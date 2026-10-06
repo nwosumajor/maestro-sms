@@ -1,6 +1,35 @@
 import { RingService } from "./ring-service";
 import type { RingClientMessage, RingServerMessage } from "./ring-protocol";
 
+/**
+ * Does `secret` appear as a VALUE anywhere in `value`, or is any key named
+ * "secret"? Walks the parsed object rather than searching its JSON: a string
+ * search found "9012" inside the timestamp `"at":1790890129234` and failed CI on
+ * a view that leaked nothing. Ids were already being stripped for the same
+ * reason; the timestamp was the next substring. Comparing VALUES ends the class.
+ * A string must not CONTAIN the secret; a number must not EQUAL it.
+ */
+function leaks(value: unknown, secret: string): string | null {
+  if (typeof value === "string") return value.includes(secret) ? `string "${value}"` : null;
+  if (typeof value === "number") return value === Number(secret) ? `number ${value}` : null;
+  if (Array.isArray(value)) {
+    for (const v of value) {
+      const hit = leaks(v, secret);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "secret") return `key "secret"`;
+      const hit = leaks(v, secret);
+      if (hit) return `${k}: ${hit}`;
+    }
+  }
+  return null;
+}
+
+
 /** A test connection: captures every frame the server sends to it. */
 class FakeClient {
   readonly received: RingServerMessage[] = [];
@@ -108,16 +137,9 @@ describe("RingService — server-authoritative ring orchestration (spec §4 / §
     // `secret` field is ever serialized.
     for (const client of [a, b, c]) {
       for (const msg of client.received) {
-        // Ids stripped first: a frame carries randomUUID() ids, 32 hex
-        // characters in which a four-digit run like "9012" is an ordinary
-        // substring — about 0.045% per id, which is a red CI roughly once in
-        // every 125 pushes on a test that is not wrong about anything.
-        const json = JSON.stringify(msg).replace(
-          /"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/g,
-          '"<id>"',
-        );
-        expect(json).not.toContain("9012");
-        expect(json).not.toMatch(/"secret"/);
+        // Walked, not string-searched: see `leaks`. (Stripping ids from the
+        // JSON fixed one false match; a timestamp containing 9012 was the next.)
+        expect(leaks(msg, "9012")).toBeNull();
       }
     }
   });
@@ -200,5 +222,15 @@ describe("RingService — server-authoritative ring orchestration (spec §4 / §
     jest.advanceTimersByTime(1001);
     expect(b.latestState()?.ring.players.find((p) => p.id === aPid)?.eliminated).toBe(true);
     svc.shutdown();
+  });
+});
+
+describe("the secret-leak walker", () => {
+  it("ignores a timestamp that merely contains the digits, and catches a real leak", () => {
+    // The exact frame shape that failed CI: "9012" inside `at`.
+    expect(leaks({ at: 1790890129234, value: "5678" }, "9012")).toBeNull();
+    expect(leaks({ players: [{ target: "9012" }] }, "9012")).toBe('players: target: string "9012"');
+    expect(leaks({ n: 9012 }, "9012")).toBe("n: number 9012");
+    expect(leaks({ p: { secret: "x" } }, "9012")).toBe('p: key "secret"');
   });
 });

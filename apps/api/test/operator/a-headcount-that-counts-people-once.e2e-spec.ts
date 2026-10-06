@@ -23,6 +23,7 @@
 // =============================================================================
 
 import { randomUUID } from "node:crypto";
+import { ensureRoles } from "../support/ensure-roles";
 import { Pool } from "pg";
 import { PrismaClient } from "@sms/db";
 import { headcountBySchool } from "../../src/operator/operator-people";
@@ -53,6 +54,8 @@ d("headcountBySchool (real Postgres)", () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     client = new PrismaClient({ datasourceUrl: ADMIN_URL });
+    // CI's database has no seeded roles; never depend on another suite's.
+    await ensureRoles(admin, [...new Set(people.flatMap((p) => p.roles))]);
     for (const s of [SA, SB]) {
       await admin.query(`INSERT INTO school (id,name,slug,"updatedAt") VALUES ($1,'HC',$2,now())`, [s, "hc-" + s]);
     }
