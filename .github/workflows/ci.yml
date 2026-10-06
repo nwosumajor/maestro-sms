@@ -117,6 +117,15 @@ jobs:
           DATABASE_URL: ${{ env.APP_URL }}
           DATABASE_MIGRATE_URL: ${{ env.ADMIN_URL }}
           DATABASE_RETENTION_URL: ${{ env.ADMIN_URL }}
+          # The API suite runs in ONE process that peaks above 2 GB of heap
+          # (measured; apps/api/scripts/test-with-db.mjs sets 6 GB locally for
+          # the same reason). V8 sizes its default ceiling from the machine's
+          # RAM, and the repo going PRIVATE moved CI to the 7 GB hosted runner,
+          # dropping that ceiling to ~2 GB: the job then died with "JavaScript
+          # heap out of memory" (exit 134) after ~225 suites, naming no test.
+          # 5 GB leaves room for the web and game suites Turbo runs beside it.
+          # It reaches jest only because turbo.json passes NODE_OPTIONS through.
+          NODE_OPTIONS: --max-old-space-size=5120
 
       - name: Build
         run: pnpm build

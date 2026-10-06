@@ -22,7 +22,8 @@
         "TEST_ADMIN_URL",
         "AUTH_SECRET",
         "REDIS_HOST",
-        "DATABASE_URL"
+        "DATABASE_URL",
+        "NODE_OPTIONS"
       ]
     }
   }
