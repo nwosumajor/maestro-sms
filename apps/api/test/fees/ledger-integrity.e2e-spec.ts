@@ -20,6 +20,7 @@
 // =============================================================================
 
 import { randomUUID } from "node:crypto";
+import { ensureRoles } from "../support/ensure-roles";
 import { Pool } from "pg";
 import { ConflictException, NotFoundException } from "@nestjs/common";
 import { PrismaClient } from "@sms/db";
@@ -91,6 +92,8 @@ d("ledger integrity (real Postgres)", () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     client = new PrismaClient({ datasourceUrl: ADMIN_URL });
+    // CI's database has no seeded roles; never depend on another suite's.
+    await ensureRoles(admin, ["teacher", "accountant", "student"]);
     for (const [s, n] of [[S1, "LI One"], [S2, "LI Two"]]) {
       await admin.query(`INSERT INTO school (id,name,slug,"updatedAt") VALUES ($1,$2,$3,now())`, [s, n, `li-${s}`]);
     }
@@ -126,6 +129,11 @@ d("ledger integrity (real Postgres)", () => {
     // S2: PAID by a scholarship that a superuser DELETE then removed.
     await invoice(SCHOLARSHIP_GONE, S2, PUPIL2, STAFF2, 2_000, "PAID");
     await payment(S2, SCHOLARSHIP_GONE, STAFF2, 500);
+
+    // Every role grant landed — the finance notification test depends on the
+    // accountant's, and on a role-less database none of them did.
+    const grants = await admin.query(`SELECT count(*)::int AS n FROM user_role WHERE "schoolId" = ANY($1)`, [[S1, S2]]);
+    expect(grants.rows[0].n).toBe(5);
 
     svc = new LedgerIntegrityService(
       // The audit writer is a double; `runAsTenant` hands it a transaction it ignores.
