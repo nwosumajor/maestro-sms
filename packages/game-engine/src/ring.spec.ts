@@ -1,5 +1,34 @@
 import { Ring, RingError, type RingOptions } from "./ring";
 
+/**
+ * Does `secret` appear as a VALUE anywhere in `value`, or is any key named
+ * "secret"? Walks the parsed object rather than searching its JSON: a string
+ * search found "9012" inside the timestamp `"at":1790890129234` and failed CI on
+ * a view that leaked nothing. Ids were already being stripped for the same
+ * reason; the timestamp was the next substring. Comparing VALUES ends the class.
+ * A string must not CONTAIN the secret; a number must not EQUAL it.
+ */
+function leaks(value: unknown, secret: string): string | null {
+  if (typeof value === "string") return value.includes(secret) ? `string "${value}"` : null;
+  if (typeof value === "number") return value === Number(secret) ? `number ${value}` : null;
+  if (Array.isArray(value)) {
+    for (const v of value) {
+      const hit = leaks(v, secret);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "secret") return `key "secret"`;
+      const hit = leaks(v, secret);
+      if (hit) return `${k}: ${hit}`;
+    }
+  }
+  return null;
+}
+
+
 const SECRETS: Record<string, string> = { alice: "1234", bob: "5678", carol: "9012", dave: "3456" };
 
 /** Build a ring already ACTIVE with the given players (join order = ring order).
@@ -93,15 +122,8 @@ describe("Ring — Elimination Ring engine (spec §4 / §11.6)", () => {
       // was NEVER guessed, so it must appear in no view; nor any `secret` key.
       for (const viewer of [null, "alice", "bob", "carol"]) {
         const view = r.viewFor(viewer);
-        // Ids stripped first: the view carries random ids in which a four-digit
-        // run is an ordinary substring, so an unsanitised search fails about
-        // once in 125 runs on a test that is not wrong about anything.
-        const json = JSON.stringify(view).replace(
-          /"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/g,
-          '"<id>"',
-        );
-        expect(json).not.toContain("9012"); // carol's un-cracked secret
-        expect(json).not.toMatch(/"secret"/);
+        // Walked, not string-searched: see `leaks`.
+        expect(leaks(view, "9012")).toBeNull(); // carol's un-cracked secret, and no `secret` key
         expect(view.players.every((p) => !("secret" in p))).toBe(true);
       }
     });
@@ -203,5 +225,15 @@ describe("Ring — Elimination Ring engine (spec §4 / §11.6)", () => {
       expect(r.currentTurnPlayerId).toBeNull();
       expect(() => r.results()).toThrow(/NOT_FINISHED/);
     });
+  });
+});
+
+describe("the secret-leak walker", () => {
+  it("ignores a timestamp that merely contains the digits, and catches a real leak", () => {
+    // The exact frame shape that failed CI: "9012" inside `at`.
+    expect(leaks({ at: 1790890129234, value: "5678" }, "9012")).toBeNull();
+    expect(leaks({ players: [{ target: "9012" }] }, "9012")).toBe('players: target: string "9012"');
+    expect(leaks({ n: 9012 }, "9012")).toBe("n: number 9012");
+    expect(leaks({ p: { secret: "x" } }, "9012")).toBe('p: key "secret"');
   });
 });
