@@ -33,6 +33,7 @@
 // =============================================================================
 
 import { randomUUID } from "node:crypto";
+import { ensureRoles } from "../support/ensure-roles";
 import { Pool } from "pg";
 import { PrismaClient } from "@sms/db";
 import { GROUP_PERIODS, schoolDateString, schoolMidnight } from "@sms/types";
@@ -123,6 +124,8 @@ d("group console figures (real Postgres)", () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     client = new PrismaClient({ datasourceUrl: ADMIN_URL });
+    // CI's database has no seeded roles; never depend on another suite's.
+    await ensureRoles(admin, ["teacher", "student"]);
 
     await admin.query(
       `INSERT INTO school (id,name,slug,country,"updatedAt") VALUES ($1,'GF Lagos',$2,'NG',now())`,
@@ -286,6 +289,10 @@ d("group console figures (real Postgres)", () => {
     expect(rows[0].n).toBe(7);
     const sessions = await admin.query(`SELECT count(*)::int AS n FROM attendance_session WHERE "schoolId" = $1`, [SC]);
     expect(sessions.rows[0].n).toBe(15);
+    // Every role grant landed — on a role-less database they silently did not,
+    // and the director cases then failed for a reason no assertion named.
+    const grants = await admin.query(`SELECT count(*)::int AS n FROM user_role WHERE "schoolId" = ANY($1)`, [[SA, SB, SC]]);
+    expect(grants.rows[0].n).toBe(7);
   });
 
   afterAll(async () => {
