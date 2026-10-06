@@ -6,7 +6,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 export function SetPasswordForm({ token }: { token: string }) {
@@ -53,11 +53,11 @@ export function SetPasswordForm({ token }: { token: string }) {
     <form onSubmit={submit} className="space-y-3">
       <div className="space-y-1.5">
         <Label htmlFor="sp-pw">New password</Label>
-        <Input id="sp-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+        <PasswordInput id="sp-pw" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="sp-cf">Confirm password</Label>
-        <Input id="sp-cf" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} />
+        <PasswordInput id="sp-cf" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} />
       </div>
       {err && <p className="text-sm text-destructive">{err}</p>}
       <Button type="submit" className="w-full" disabled={busy}>
