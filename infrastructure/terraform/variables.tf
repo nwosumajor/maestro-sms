@@ -240,6 +240,13 @@ variable "auth_secret_previous" {
   sensitive   = true
 }
 
+variable "platform_owner_password" {
+  description = "BOOTSTRAP ONLY: the password the seed gives owner@sms.platform. Set it for the FIRST deploy, sign in, enrol TOTP and change the password in /account, then set this back to \"\" and apply again. While it is set, EVERY release's migrate task re-applies it (the seed's documented recovery path), undoing any change the owner made. Empty = the seed leaves the owner's password alone (and on a fresh database creates the account unusable)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "stripe_secret_key" {
   description = "Stripe secret key for USD/Enterprise subscription billing (empty disables it)."
   type        = string

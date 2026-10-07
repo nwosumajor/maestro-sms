@@ -60,6 +60,12 @@ locals {
     var.redis_transit_encryption ? {
       "redis-auth-token" = random_password.redis_auth[0].result
     } : {},
+    # Bootstrap/recovery only — present ONLY while the variable is set, so a
+    # release after it is cleared cannot re-apply an old password (see the
+    # variable's description and PRODUCTION_DEPLOYMENT Step 5).
+    var.platform_owner_password != "" ? {
+      "platform-owner-password" = var.platform_owner_password
+    } : {},
   )
 }
 

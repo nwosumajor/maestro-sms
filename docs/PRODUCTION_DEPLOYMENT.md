@@ -282,6 +282,26 @@ DSN, Twilio (when ready).
    seed) → roll `web` and `api` services to the new image.
 3. Watch: ECS console → services reach steady state; the migrate task exits 0.
 
+**Bootstrap the platform owner — the first deploy only.** On a fresh database
+nothing else gives `owner@sms.platform` a usable password: production seeds NO
+demo data, and without a password the seed creates the owner account UNUSABLE
+on purpose (it logs `PLATFORM_OWNER_PASSWORD unset`). So:
+1. Before the first deploy, set `platform_owner_password` (sensitive; e.g.
+   `export TF_VAR_platform_owner_password='<long random value>'`) and
+   `terraform apply`. It is stored in Secrets Manager and handed ONLY to the
+   one-off migrate task.
+2. Deploy. Sign in as `owner@sms.platform` (Step 6), **enrol TOTP and change
+   the password** in /account.
+3. **Clear it**: `unset TF_VAR_platform_owner_password` (or set it to `""`) and
+   `terraform apply` again. This matters: while it is set, EVERY release's seed
+   re-applies it — the documented recovery path — and would undo the change you
+   just made. Clearing it removes the secret and the migrate task's reference;
+   the deploy pipeline copies the latest task revision, so later releases never
+   touch the owner's password.
+
+`manager@sms.platform` is created UNUSABLE in production and never shares the
+owner's password. Invite platform staff from the operator console instead.
+
 ### Step 6 — Smoke verification (~30 min) — do not skip
 
 **Run the rehearsal first; tick the rest by hand.**
@@ -313,8 +333,10 @@ The remaining manual checks:
 
 ```
 [ ] https://<domain>/            → homepage 200 over TLS (CloudFront header present)
-[ ] /api health + login          → sign in as the platform owner (owner@sms.platform
-                                    seed — CHANGE ITS PASSWORD IMMEDIATELY, enable TOTP)
+[ ] /api health + login          → sign in as the platform owner (owner@sms.platform,
+                                    bootstrapped in Step 5) — CHANGE ITS PASSWORD and
+                                    enable TOTP, then CLEAR platform_owner_password and
+                                    re-apply (Step 5, item 3)
 [ ] ROLE-HEAVY login             → also sign in as a principal/school_admin and load a few
                                     pages. Their session cookie is the largest (most roles/
                                     modules); an owner-only test once masked a proxy-header
@@ -337,9 +359,11 @@ The remaining manual checks:
 [ ] RDS: connect as major_user   → `SELECT` on a tenant table w/o GUC returns 0 rows (RLS live);
                                     `CREATE TABLE` fails (least-privilege role real)
 [ ] Email: trigger a set-password invite → arrives, SPF/DKIM pass (check headers)
-[ ] Seed hygiene: demo logins    → decide now: run with SEED demo data disabled/removed
-                                    for prod, or change every demo password. Demo creds
-                                    in a live system = breach waiting.
+[ ] Seed hygiene: no demo logins → `SELECT email FROM "user" WHERE email LIKE
+                                    '%@demo.school'` returns NO rows. Demo data needs
+                                    SEED_DEMO_DATA=true, which nothing in the cloud sets;
+                                    a row here means a database seeded before that gate,
+                                    so disable or re-password every one of them.
 ```
 
 ### Step 7 — Payment rails (~1 h, needs live business accounts)
@@ -711,5 +735,6 @@ or a scaling loop (cap max task count).
 | Redis transit encryption | off | Turn ON (`redis_transit_encryption=true`) — inside-VPC risk is low but the flag exists and the auth token wiring is built; cost is zero. |
 | Single NAT | 1 gateway | Accept at launch (documented in §7); revisit at Growth profile. |
 | RDS Proxy | off | Off at launch is correct; §6 trigger governs. |
-| Demo seed in prod | seed runs on migrate task | Strip demo tenants/accounts for prod or rotate all their passwords — decide before Step 5. |
+| Demo data in prod | **None.** The seed runs on every migrate task but writes the demo school and its accounts only when `SEED_DEMO_DATA=true`, which nothing in the cloud sets (fail-closed). | Leave `SEED_DEMO_DATA` unset in the cloud. Verify in Step 6 that no `@demo.school` account exists; one that does predates the gate and must be disabled or re-passworded. |
+| Platform owner sign-in | `owner@sms.platform` is created **unusable** unless `platform_owner_password` is set; `manager@sms.platform` is unusable unless its own `PLATFORM_MANAGER_PASSWORD` is set, and never shares the owner's. | Set `platform_owner_password` for the FIRST deploy only, sign in, enrol TOTP, change the password, then clear the variable and re-apply (Step 5) — left set, every release resets the owner's password. Invite further platform staff from the console. |
 | Staging environment | none | Optional: a scale-to-zero copy (~$60–80/mo if always-off outside hours). The strong test suite + smoke script partially substitutes at launch. |

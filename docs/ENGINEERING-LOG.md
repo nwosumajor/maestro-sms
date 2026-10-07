@@ -19915,3 +19915,41 @@ of the login would be the second spelling this log keeps finding drifted.
 // network `pnpm install` re-downloaded 947 packages for over 30 minutes before
 // the build timed out. Reverted; the script runs as `node scripts/…`. A
 // package.json edit is not free in this repo's Dockerfiles.
+
+### The deployment guide's deviations table, and a platform owner nobody could have signed in as
+
+Correcting one stale row of PRODUCTION_DEPLOYMENT §10 ("Demo seed in prod:
+seed runs on migrate task — strip or rotate demo accounts") found two real gaps
+behind it.
+- **The row was wrong.** Demo data has needed `SEED_DEMO_DATA=true` since the
+  fail-closed change, and nothing in Terraform or the workflows sets it, so a
+  cloud database gets no demo school and no demo accounts. The guide went on
+  telling an operator to "strip" them, and its Step 6 smoke still said "decide
+  now" about something already decided. Both now say what the code does, and
+  Step 6 VERIFIES it (no `@demo.school` row; one that exists predates the gate).
+- **Nothing gave the platform owner a password in the cloud.** Without demo
+  data, the seed creates `owner@sms.platform` UNUSABLE unless
+  `PLATFORM_OWNER_PASSWORD` is set — and nothing set it: not Terraform, not the
+  workflows, not the guide. The first production deploy would have produced a
+  platform whose only account able to provision a school could not sign in.
+  Now an optional, sensitive `platform_owner_password` variable is stored in
+  Secrets Manager and handed to the one-off migrate task ONLY while it is set.
+  The guide's Step 5 runs set → sign in → TOTP + change password → CLEAR and
+  re-apply. The last step matters: while it is set, every release's seed
+  re-applies it (the documented recovery path) and would undo the owner's own
+  change. The deploy pipeline copies the LATEST migrate task revision, so once
+  the variable is cleared and applied, later releases never touch it again.
+- **SECURITY: the manager account shared the owner's password.** The seed gave
+  `manager@sms.platform` (the lower-privileged platform-staff floor) the same
+  hash as the owner, so whoever held the manager's password held the owner's.
+  Each now takes its own variable (`PLATFORM_MANAGER_PASSWORD`), and the manager
+  is unusable otherwise. The owner invites real staff from the console.
+Verified by running the seed in production mode on a database built as CI
+builds it. With only the owner's variable set: the owner gets a bcrypt hash,
+the manager stays unusable with a warning naming its variable, and there are 0
+demo accounts. A second run WITHOUT the variable left the owner's hash
+byte-identical. `terraform validate` passes. The other five §10 rows (region,
+Redis transit encryption, single NAT, RDS Proxy, no staging) were checked
+against the Terraform defaults and are accurate.
+// The runbook's lock-out recovery now gives the AWS form of the same steps,
+// including clearing the variable afterwards.
