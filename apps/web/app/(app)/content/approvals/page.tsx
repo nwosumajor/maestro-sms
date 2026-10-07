@@ -7,6 +7,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ApprovalQueue } from "@/components/lms/ApprovalQueue";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function ContentApprovalsPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
 
   // Needs lms.content.approve. Ungated, this page loaded for every role and
   // asked anyway — 16 refusals in a single 18-role pass.
@@ -30,15 +33,17 @@ export default async function ContentApprovalsPage() {
       permissions={user.permissions}
     >
       <div className="space-y-6">
-        <PageHeader title={<>Content approvals</>} subtitle={<>Learning content awaiting your review. Approving publishes it to
-            enrolled students; you can also request a revision or reject it.</>} />
+        <PageHeader title={<>Content approvals</>} subtitle={<>Learning content goes live after two approvals — the head
+            teacher, then the principal. Once published, pupils who take the subject see it, and they and their
+            guardians are told. You can also send an item back for revision or reject it.</>} />
 
         {pending === null ? (
+          // The permission was checked above, so null here is a failed read,
+          // not a refusal — saying "no access" would send the reader to an
+          // administrator over a page that will load on refresh.
           <Alert variant="info">
-            <AlertTitle>No access</AlertTitle>
-            <AlertDescription>
-              Your role does not include <code>lms.content.approve</code>.
-            </AlertDescription>
+            <AlertTitle>Could not load the queue</AlertTitle>
+            <AlertDescription>The approval queue did not load. Refresh the page to try again.</AlertDescription>
           </Alert>
         ) : (
           <ApprovalQueue initial={pending} />

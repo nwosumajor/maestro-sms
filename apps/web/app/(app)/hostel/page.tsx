@@ -9,12 +9,15 @@ import { HostelOps } from "@/components/hostel/HostelOps";
 import { Kpi } from "@/components/charts/charts";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SweepButton } from "@/components/maintenance/SweepButton";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function HostelPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.HOSTEL);
   if (!hasPermission(user.permissions, "hostel.read")) redirect("/dashboard");
   const canManage = hasPermission(user.permissions, "hostel.manage");
   // Only a school admin / principal creates hostels; a warden manages their own.

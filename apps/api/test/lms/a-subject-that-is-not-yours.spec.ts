@@ -96,6 +96,10 @@ function harness(opts: {
     term: { findFirst: jest.fn().mockResolvedValue({ id: "term1", isCurrent: true }) },
     subjectSelection: {
       findFirst: jest.fn().mockResolvedValue(opts.selected ? { subjectIds: opts.selected } : null),
+      // The batch form the shared rule now reads — same answer for the pupil asked about.
+      findMany: jest.fn((args: { where: { studentId: { in: string[] } } }) =>
+        Promise.resolve(opts.selected ? args.where.studentId.in.map((studentId) => ({ studentId, subjectIds: opts.selected })) : []),
+      ),
     },
     lmsLiveSession: {
       create: jest.fn((a: { data: Record<string, unknown> }) => {

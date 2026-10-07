@@ -13,6 +13,8 @@ import { Composer } from "@/components/messaging/Composer";
 import { ReplyBox } from "@/components/messaging/ReplyBox";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { MessageSearch } from "@/components/messaging/MessageSearch";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ type Contact = Serialized<UserSummaryDto>;
 export default async function MessagesPage({ searchParams }: { searchParams: { thread?: string } }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.MESSAGING);
   // Dates follow the SCHOOL's timezone, not the platform's.
   const region = regionOf(user);
   // Gate matches this section's AppShell nav entry ("message.read"), so the page

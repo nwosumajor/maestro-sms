@@ -9,6 +9,8 @@ import { LoadFailure } from "@/components/ui/load-failure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { ContentDetail } from "@/components/lms/ContentDetail";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ export const dynamic = "force-dynamic";
 export default async function ContentDetailPage({ params }: { params: { id: string } }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
   if (!hasPermission(user.permissions, "lms.content.read")) redirect("/dashboard");
 
   const content = await apiGet<Serialized<LmsContentDto>>(`/content/${params.id}`);

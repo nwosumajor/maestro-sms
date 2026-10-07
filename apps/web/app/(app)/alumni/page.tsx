@@ -8,6 +8,8 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { AlumniManager } from "@/components/alumni/AlumniManager";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,7 @@ export default async function AlumniPage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.ALUMNI);
   if (!hasPermission(user.permissions, "alumni.manage")) redirect("/dashboard");
   const page = Math.max(1, Number(searchParams?.page ?? 1) || 1);
   // A FAILED READ IS NOT AN EMPTY REGISTER. `?? []` rendered "no alumni yet" —

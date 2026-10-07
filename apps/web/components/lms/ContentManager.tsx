@@ -5,8 +5,8 @@
 // =============================================================================
 // Display/UX only: the API is authoritative for every permission, relationship
 // (teacher-of-class / enrolled), approval transition and quiz answer-key
-// redaction. Authors create DRAFTs and submit for principal approval; the
-// principal approves/rejects/requests-revision here; everyone opens an item to
+// redaction. Authors create DRAFTs and submit them into the head teacher →
+// principal chain, decided on /content/approvals; everyone opens an item to
 // the detail screen to read/take/post. Posts go through the same-origin BFF.
 // =============================================================================
 
@@ -116,10 +116,19 @@ export function ContentManager({
     return () => { live = false; };
   }, [classId]);
 
+  // One action at a time: a double click on Submit sent it twice, and the
+  // second came back as an error after the first had succeeded.
+  const [busy, setBusy] = React.useState(false);
   const act = async (label: string, fn: () => Promise<{ ok: boolean; error: string | null }>) => {
-    const r = await fn();
-    setMsg(r.ok ? label : r.error);
-    if (r.ok) router.refresh();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await fn();
+      setMsg(r.ok ? label : r.error);
+      if (r.ok) router.refresh();
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Group content into its modules (ordered), then a "General" bucket for the rest.
@@ -198,24 +207,22 @@ export function ContentManager({
                         {canAuthor && (c.status === "DRAFT" || c.status === "REVISION_REQUESTED") && (
                           <Button
                             size="sm"
-                            onClick={() => act("Submitted for approval.", () => post(`/content/${c.id}/submit`))}
+                            disabled={busy}
+                            onClick={() => act("Submitted — it goes to the head teacher, then the principal.", () => post(`/content/${c.id}/submit`))}
                           >
                             Submit for approval
                           </Button>
                         )}
 
+                        {/* Decided on the approvals queue, which knows which of the
+                            two stages each item waits at and whether that stage is
+                            the reader's. A second set of buttons here offered both
+                            approvers Approve on every row and said "Published." after
+                            the head teacher's stage, which publishes nothing. */}
                         {canReview && c.status === "PENDING_APPROVAL" && (
-                          <>
-                            <Button size="sm" onClick={() => act("Published.", () => post(`/content/${c.id}/review`, { action: "APPROVE" }))}>
-                              Approve &amp; publish
-                            </Button>
-                            <Button size="sm" variant="outline" onClick={() => act("Revision requested.", () => post(`/content/${c.id}/review`, { action: "REQUEST_REVISION" }))}>
-                              Request revision
-                            </Button>
-                            <Button size="sm" variant="destructive" onClick={() => act("Rejected.", () => post(`/content/${c.id}/review`, { action: "REJECT" }))}>
-                              Reject
-                            </Button>
-                          </>
+                          <Link href="/content/approvals" className={buttonVariants({ size: "sm" })}>
+                            Review in approvals →
+                          </Link>
                         )}
 
                         {canAuthor && modules.length > 0 && (
@@ -476,8 +483,8 @@ function CreateForm({
       <CardHeader>
         <CardTitle className="text-base">Create content</CardTitle>
         <CardDescription>
-          Saved as a draft. Submit it for the principal to approve before students
-          can see it.
+          Saved as a draft. Submit it for approval — the head teacher, then the
+          principal — before pupils can see it.
         </CardDescription>
       </CardHeader>
       <CardContent>

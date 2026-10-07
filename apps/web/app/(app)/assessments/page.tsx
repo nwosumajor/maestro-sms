@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { CreateAssessment } from "@/components/assessment/CreateAssessment";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export default async function AssessmentsPage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.INTEGRITY);
   if (!hasPermission(user.permissions, "assessment.read")) redirect("/dashboard");
   const canReview = hasPermission(user.permissions, "integrity.report.read");
   const canWrite = hasPermission(user.permissions, "assessment.write");

@@ -17,6 +17,8 @@ import { EmployeeRow } from "@/components/hr/EmployeeRow";
 import { SalaryChanges } from "@/components/hr/SalaryChanges";
 import { LeaveAdmin } from "@/components/hr/LeaveAdmin";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +44,7 @@ export default async function HrPage({
   const sp = await searchParams;
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.HR);
   if (!hasPermission(user.permissions, "hr.read")) redirect("/dashboard");
   const canWrite = hasPermission(user.permissions, "hr.write");
   const canSalaryRequest = hasPermission(user.permissions, "hr.salary.request");

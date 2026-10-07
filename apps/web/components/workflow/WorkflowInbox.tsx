@@ -470,7 +470,7 @@ export function WorkflowInbox({
                   <div>
                     <CardTitle className="text-base">{w.title}</CardTitle>
                     <CardDescription>
-                      {w.type.replace("_", " ")} ·{" "}
+                      {WORKFLOW_TYPE_META[w.type as WorkflowType]?.label ?? w.type.replace(/_/g, " ").toLowerCase()} ·{" "}
                       {w.initiatorId === userId ? "you initiated" : "from a colleague"}
                     </CardDescription>
                     {/* The facts behind the request. An approver deciding on a
@@ -478,6 +478,13 @@ export function WorkflowInbox({
                         they are approving is the end of a child's access. */}
                     {w.summary && (
                       <p className="mt-1 text-sm text-muted-foreground">{w.summary}</p>
+                    )}
+                    {/* SEE IT BEFORE DECIDING IT — the lesson, the paper, the
+                        marks. The inbox offered Approve on a title alone. */}
+                    {w.link && (
+                      <a href={w.link} className="mt-1 inline-block text-sm text-primary hover:underline">
+                        Open what you are approving →
+                      </a>
                     )}
                     {/* Who decided what, and whether under a temporary grant.
                         The endpoint behind this existed and nothing called it. */}

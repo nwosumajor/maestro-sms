@@ -22,6 +22,7 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { teachesAnyOf, teachesClass, teachesSubjectInClass } from "../common/teaches";
@@ -60,6 +61,7 @@ import {
 import { WorkflowService } from "../workflow/workflow.service";
 import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
+import { NotificationService } from "../notifications/notification.service";
 import { createPdfDocument } from "../common/pdf-document";
 
 // Who may grade ANY class-subject in the school. `principal` was missing while
@@ -91,13 +93,27 @@ interface UpsertResultInput extends ComponentInput {
 
 @Injectable()
 export class TermResultService {
+  private readonly logger = new Logger("TermResults");
+
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
     private readonly workflow: WorkflowService,
     hooks: WorkflowHooksService,
     private readonly region: SchoolRegionService,
+    private readonly notifications: NotificationService,
   ) {
+    // TELL THE FAMILIES, after the approval has committed. Publishing results
+    // used to notify nobody: the principal's approval made a subject's marks
+    // visible and a family found out only by looking, or when a report card
+    // happened to be filed. Outside the transaction (onCommitted), so an alert
+    // can never announce a publication that rolled back.
+    hooks.onCommitted(async (req) => {
+      if (req.type !== "GRADE_PUBLISH" || req.state !== "APPROVED") return;
+      const pl = req.payload as { classId?: string; subjectId?: string; termId?: string } | null;
+      if (!pl?.classId || !pl.subjectId || !pl.termId) return;
+      await this.notifyResultsPublished(req.schoolId, req.initiatorId, pl.classId, pl.subjectId, pl.termId);
+    });
     // Maker-checker reactor: when the head-teacher→principal GRADE_PUBLISH
     // chain finalizes, flip the batch in the SAME tenant tx as the transition
     // (atomic). APPROVED → PUBLISHED (families can now see them); REJECTED →
@@ -539,7 +555,7 @@ export class TermResultService {
       // silently changed behind the approvers' backs.
       const existing = await tx.subjectResult.findFirst({
         where: { sessionId: term.sessionId, termId, subjectId, studentId },
-        select: { status: true },
+        select: { status: true, exam: true, midterm: true, assignment: true, classNote: true },
       });
       if (existing?.status === "PENDING_APPROVAL") {
         throw new ConflictException(
@@ -553,7 +569,21 @@ export class TermResultService {
       const revertedFromPublished = existing?.status === "PUBLISHED";
 
       const grading = (await this.region.academicInTx(tx, p.schoolId)).grading;
-      const scored = this.applyComponents(input, grading);
+      // A COMPONENT NOT SENT IS A COMPONENT NOT CHANGED. This wrote all four
+      // from the input, so an omitted one was stored as NULL: saving the
+      // midterm, assignment and class note wiped the exam mark a CBT push had
+      // recorded seconds earlier — and the result then published as 30 / F with
+      // the exam blank. Measured live, and the row lock above could not help:
+      // it was never a race, the second write simply said "null" for a field it
+      // had not mentioned. `undefined` keeps the stored value; an explicit
+      // `null` still clears it, which is what a teacher emptying a box means.
+      const merged: ComponentInput = {
+        exam: input.exam !== undefined ? input.exam : (existing?.exam ?? null),
+        midterm: input.midterm !== undefined ? input.midterm : (existing?.midterm ?? null),
+        assignment: input.assignment !== undefined ? input.assignment : (existing?.assignment ?? null),
+        classNote: input.classNote !== undefined ? input.classNote : (existing?.classNote ?? null),
+      };
+      const scored = this.applyComponents(merged, grading);
       // `complete` is COMPUTED, not stored — there is no such column, and
       // spreading it into the write makes Prisma reject the whole upsert. It is
       // derived on every read from the four components, which is the only way it
@@ -740,6 +770,61 @@ export class TermResultService {
     });
   }
 
+  /**
+   * Tell each pupil whose result in this class/subject/term was just published,
+   * and their guardians. Counted by who was TOLD; one failure does not stop the
+   * rest. Only PUBLISHED rows are announced — a batch row that did not publish
+   * (none should, but a pupil could have left between submit and approve) is
+   * not a result the family can see.
+   */
+  private async notifyResultsPublished(
+    schoolId: string,
+    actorId: string,
+    classId: string,
+    subjectId: string,
+    termId: string,
+  ): Promise<number> {
+    const ctx = { schoolId, userId: actorId };
+    const { recipients, subjectName, termName } = await this.db.runAsTenant(ctx, async (tx) => {
+      const [rows, subject, term] = await Promise.all([
+        tx.subjectResult.findMany({
+          where: { classId, subjectId, termId, status: "PUBLISHED" },
+          select: { studentId: true },
+        }) as Promise<Array<{ studentId: string }>>,
+        tx.subject.findFirst({ where: { id: subjectId }, select: { name: true } }),
+        tx.term.findFirst({ where: { id: termId }, select: { name: true } }),
+      ]);
+      const studentIds = [...new Set(rows.map((r) => r.studentId))];
+      const links = studentIds.length
+        ? ((await tx.parentChild.findMany({
+            where: { studentId: { in: studentIds } },
+            select: { parentId: true, studentId: true },
+          })) as Array<{ parentId: string; studentId: string }>)
+        : [];
+      return {
+        recipients: [...new Set([...studentIds, ...links.map((l) => l.parentId)])],
+        subjectName: subject?.name ?? "A subject",
+        termName: term?.name ?? "this term",
+      };
+    });
+    let told = 0;
+    for (const recipientId of recipients) {
+      try {
+        await this.notifications.enqueue(ctx, {
+          recipientId,
+          type: "RESULTS_PUBLISHED",
+          title: `${subjectName} results published`,
+          body: `${subjectName} results for ${termName} are now available to view.`,
+          data: { classId, subjectId, termId },
+        });
+        told += 1;
+      } catch (err) {
+        this.logger.warn(`results notification failed for ${recipientId}: ${(err as Error).message}`);
+      }
+    }
+    return told;
+  }
+
   // ---------------------------------------------------------------------------
   // Publish — MAKER-CHECKER. The teacher's "publish" does NOT go live: it claims
   // the batch (DRAFT → PENDING_APPROVAL) and raises a GRADE_PUBLISH workflow
@@ -749,7 +834,7 @@ export class TermResultService {
   async publishResults(
     p: Principal,
     args: { classId: string; subjectId: string; termId: string },
-  ): Promise<{ pendingApproval: true; requestId: string; submitted: number }> {
+  ): Promise<{ pendingApproval: true; requestId: string; submitted: number; incomplete: number }> {
     const { classId, subjectId, termId } = args;
     // Step 1 (tenant tx): validate scope + atomically CLAIM the draft batch.
     // The status filter doubles as the concurrency/idempotency guard — a second
@@ -821,7 +906,9 @@ export class TermResultService {
         stages: GRADE_PUBLISH_CHAIN,
       })) as { id: string };
       await this.workflow.submit(p, req.id);
-      return { pendingApproval: true, requestId: req.id, submitted: claimed.count };
+      // `incomplete` goes back to the TEACHER as well as onto the approver's
+      // request: they are the one who can still finish the marks.
+      return { pendingApproval: true, requestId: req.id, submitted: claimed.count, incomplete: claimed.incomplete };
     } catch (err) {
       await this.db.runAsTenant(this.ctx(p), (tx) =>
         tx.subjectResult.updateMany({

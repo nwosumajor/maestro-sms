@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **403 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **411 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -917,7 +917,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **403 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **411 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1175,11 +1175,11 @@ These are the rules; the log is why each one exists.
   that catches a service method no CONTROLLER reaches.
 - **A SUMMARY MUST NOT NARROW WITH THE FILTER BELOW IT.** The desk's day counts
   are a `groupBy` over the whole day, independent of `?purpose=` and the page.
-- **A field the API accepts that no screen sends** is a feature nobody has
-  (`a-field-no-screen-can-fill-in`); **a method no controller reaches** shipped
-  with no door (`service-methods-nobody-calls`); **a page nothing links to** is
-  not delivered (`every-page-can-be-reached`).
-- **A duty given with a notice is taken away with one**; retract only what was SENT.
+- **A field the API accepts that no screen sends** is a feature nobody has (`a-field-no-screen-can-fill-in`);
+  **a method no controller reaches** shipped with no door (`service-methods-nobody-calls`); **a page
+  nothing links to** is not delivered (`every-page-can-be-reached`). **A hidden nav item is not a gate**:
+  a module page calls `requireModule` (`every-module-page-checks-the-plan`).
+- **A duty given with a notice is taken away with one**; retract only what was SENT; announce a DECISION in `hooks.onCommitted`, never in-tx.
 - **Fixing where it hurts and leaving the siblings is how the class survives.**
 
 ### Tests, gates and probes

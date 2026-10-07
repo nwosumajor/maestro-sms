@@ -55,6 +55,9 @@ import type {
 } from "@sms/types";
 import { badgeMeta, gradeComponentMax, isBadgeKey, LMS_PERMISSIONS,
   LMS_CONTENT_PUBLISH_CHAIN,
+  canDecideWorkflowNow,
+  type RecordedApproval,
+  type WorkflowStage,
   MAX_RECORDING_BYTES,
   recordingTooLargeMessage,
 } from "@sms/types";
@@ -455,6 +458,18 @@ export class LmsContentService {
   }
 
   // --- approval workflow ----------------------------------------------------
+  private async approvalSummary(p: Principal, row: ContentRow): Promise<string> {
+    const { klass, subject } = await this.db.runAsTenant(this.ctx(p), async (tx) => ({
+      klass: (await tx.class.findFirst({ where: { id: row.classId }, select: { name: true } })) as { name: string } | null,
+      subject: row.subjectId
+        ? ((await tx.subject.findFirst({ where: { id: row.subjectId }, select: { name: true } })) as { name: string } | null)
+        : null,
+    }));
+    const kind = row.type.replace(/_/g, " ").toLowerCase();
+    const who = subject ? `pupils taking ${subject.name}` : "the whole class";
+    return `A ${kind} for ${klass?.name ?? "a class"} — visible to ${who} once published`;
+  }
+
   /** Author submits content for principal approval (creates/advances a workflow). */
   async submitForApproval(p: Principal, contentId: string): Promise<LmsContentDto> {
     // 1) validate + capture (own tx)
@@ -473,7 +488,14 @@ export class LmsContentService {
       const req = await this.workflow.createRequest(p, {
         type: "LMS_CONTENT_PUBLISH",
         title: `Publish: ${row.title}`,
-        payload: { contentId, classId: row.classId, contentType: row.type },
+        payload: {
+          contentId,
+          classId: row.classId,
+          contentType: row.type,
+          // What the approver is deciding, in a line: a title alone does not
+          // say which class, or whether it reaches everyone or one subject.
+          summary: await this.approvalSummary(p, row),
+        },
         // Head teacher, then principal — the same two pairs of eyes a grade
         // gets. Without a chain this was legacy single-stage, so one reviewer
         // could put a lesson in front of a class on their own.
@@ -537,7 +559,8 @@ export class LmsContentService {
       await this.log(tx, p, "lms.content.review", contentId, { action, status });
       // On publish, resolve the audience (enrolled students + their guardians)
       // inside the tenant tx; the actual enqueue happens best-effort post-commit.
-      const recipients = status === "PUBLISHED" ? await this.contentAudience(tx, row.classId) : [];
+      const recipients =
+        status === "PUBLISHED" ? await this.contentAudience(tx, row.classId, row.subjectId ?? null) : [];
       return { dto: this.toDto(updated, true, await this.nameOf(tx, updated.authorId)), recipients };
     });
 
@@ -545,10 +568,22 @@ export class LmsContentService {
     return dto;
   }
 
-  /** Enrolled students of a class + their linked guardians (de-duplicated). */
-  private async contentAudience(tx: TenantTx, classId: string): Promise<string[]> {
+  /**
+   * Who is told that content went live: the pupils who can SEE it, and their
+   * guardians.
+   *
+   * Untagged content is for the whole class. Tagged content reaches only the
+   * pupils who take that subject (`offeredSubjectsByStudent`, the rule the
+   * pupil's own list applies) — and a guardian only through a child who can
+   * see it, so a parent is not told about a lesson their child will not find.
+   */
+  private async contentAudience(tx: TenantTx, classId: string, subjectId: string | null): Promise<string[]> {
     const enrolled = await tx.enrollment.findMany({ where: { status: "ACTIVE", classId }, select: { studentId: true } });
-    const studentIds = enrolled.map((e: { studentId: string }) => e.studentId);
+    let studentIds = enrolled.map((e: { studentId: string }) => e.studentId);
+    if (subjectId) {
+      const offered = await this.offeredSubjectsByStudent(tx, studentIds);
+      studentIds = studentIds.filter((id) => !offered.has(id) || offered.get(id)!.has(subjectId));
+    }
     const recipients = new Set<string>(studentIds);
     if (studentIds.length > 0) {
       const links = await tx.parentChild.findMany({
@@ -633,22 +668,40 @@ export class LmsContentService {
    * Two indexed reads: Term.isCurrent, then the UNIQUE (termId, studentId).
    */
   private async offeredSubjectIds(tx: TenantTx, studentId: string): Promise<Set<string> | null> {
+    return (await this.offeredSubjectsByStudent(tx, [studentId])).get(studentId) ?? null;
+  }
+
+  /**
+   * The same rule for MANY pupils at once — two queries for a whole class, not
+   * two per pupil. `offeredSubjectIds` calls this, so the rule that decides
+   * what a pupil SEES and the rule that decides who is TOLD about it are one
+   * rule: the publish alert used to go to every pupil in the class, and a pupil
+   * who does not take Physics was told a Physics lesson was "now available in
+   * your class" and then could not find it.
+   *
+   * A pupil missing from the map is fail-open (no current term, no approved
+   * selection, or an empty one) — they see everything, exactly as above.
+   */
+  private async offeredSubjectsByStudent(tx: TenantTx, studentIds: string[]): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>();
+    if (studentIds.length === 0) return out;
     const term = (await tx.term.findFirst({
       where: { isCurrent: true },
       select: { id: true },
     })) as { id: string } | null;
-    if (!term) return null;
+    if (!term) return out;
 
-    const sel = (await tx.subjectSelection.findFirst({
-      where: { termId: term.id, studentId, status: "APPROVED" },
-      select: { subjectIds: true },
-    })) as { subjectIds: unknown } | null;
-    if (!sel) return null;
-
-    const ids = Array.isArray(sel.subjectIds)
-      ? (sel.subjectIds as unknown[]).filter((x): x is string => typeof x === "string")
-      : [];
-    return ids.length > 0 ? new Set(ids) : null;
+    const selections = (await tx.subjectSelection.findMany({
+      where: { termId: term.id, studentId: { in: studentIds }, status: "APPROVED" },
+      select: { studentId: true, subjectIds: true },
+    })) as Array<{ studentId: string; subjectIds: unknown }>;
+    for (const sel of selections) {
+      const ids = Array.isArray(sel.subjectIds)
+        ? (sel.subjectIds as unknown[]).filter((x): x is string => typeof x === "string")
+        : [];
+      if (ids.length > 0) out.set(sel.studentId, new Set(ids));
+    }
+    return out;
   }
 
   /**
@@ -791,29 +844,48 @@ export class LmsContentService {
    */
   async myLearning(p: Principal): Promise<MyLearningDto> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      // CURRENT classes only. This read had no status filter, so a pupil's
+      // to-do list carried every class they had EVER been in — last year's
+      // work listed as "not yet completed", each item linking to a class page
+      // that (rightly) requires an ACTIVE enrolment and refused them.
       const enrolled = (await tx.enrollment.findMany({
-        where: { studentId: p.userId },
+        where: { studentId: p.userId, status: "ACTIVE" },
         select: { classId: true },
       })) as Array<{ classId: string }>;
       const classIds = [...new Set(enrolled.map((e) => e.classId))];
-      if (classIds.length === 0) return { outstanding: 0, items: [] };
 
       // The SAME subject narrowing as the per-class list. This feed is the one a
       // pupil actually opens, so leaving it out would route every hidden item
       // straight back to them and make the filter cosmetic.
-      const offered = (await this.narrowToOfferedSubjects(tx, p, false)).where;
+      const narrowing = await this.narrowToOfferedSubjects(tx, p, false);
+      if (classIds.length === 0) return { outstanding: 0, total: 0, items: [], narrowed: narrowing.narrowed };
+      const where = { classId: { in: classIds }, status: "PUBLISHED" as const, ...narrowing.where };
 
       const rows = (await tx.lmsContent.findMany({
-        where: {
-          classId: { in: classIds },
-          status: "PUBLISHED",
-          ...offered,
-        },
-        orderBy: { createdAt: "desc" },
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: MY_LEARNING_MAX,
         select: { id: true, classId: true, type: true, title: true, createdAt: true },
       })) as Array<{ id: string; classId: string; type: LmsContentType; title: string; createdAt: Date }>;
-      if (rows.length === 0) return { outstanding: 0, items: [] };
+      if (rows.length === 0) return { outstanding: 0, total: 0, items: [], narrowed: narrowing.narrowed };
+
+      // THE COUNT IS OVER EVERYTHING, NOT THE PAGE. `outstanding` was the
+      // unfinished share of the 400 newest, so an old unfinished assignment
+      // fell out of the number the page leads with. A pupil's completions are
+      // bounded by what they have done (hundreds a year), so reading their ids
+      // is cheap; both counts then run over the same `where` as the list.
+      const completedIds = (
+        (await tx.lmsProgress.findMany({
+          where: { studentId: p.userId, status: "COMPLETED" },
+          select: { contentId: true },
+        })) as Array<{ contentId: string }>
+      ).map((r) => r.contentId);
+      const [total, completedTotal] = await Promise.all([
+        rows.length < MY_LEARNING_MAX ? Promise.resolve(rows.length) : tx.lmsContent.count({ where }),
+        completedIds.length === 0
+          ? Promise.resolve(0)
+          : tx.lmsContent.count({ where: { AND: [where, { id: { in: completedIds } }] } }),
+      ]);
 
       // Two batched lookups for the whole list: completion state and class names.
       const [done, classes] = await Promise.all([
@@ -837,7 +909,7 @@ export class LmsContentService {
       // things you already did is just an archive.
       items.sort((a, b) => Number(a.completed) - Number(b.completed) || b.createdAt.localeCompare(a.createdAt));
 
-      return { outstanding: items.filter((i) => !i.completed).length, items };
+      return { outstanding: total - completedTotal, total, items, narrowed: narrowing.narrowed };
     });
   }
 
@@ -861,7 +933,46 @@ export class LmsContentService {
       await this.reconcile(tx, pending); // drop any already-decided via the inbox
       const still = pending.filter((r) => r.status === "PENDING_APPROVAL");
       const names = await this.nameMap(tx, still.map((r) => r.authorId));
-      return still.map((r) => this.toDto(r, true, names.get(r.authorId) ?? "User"));
+      // WHERE EACH ONE WAITS, AND WHETHER IT WAITS ON THE READER. This list is
+      // every pending item in the school, read by the head teacher AND the
+      // principal; it offered both of them Approve on every row, so the
+      // principal was refused on anything still at the head teacher's stage
+      // and the reverse. The rule is the engine's own, not a second copy.
+      const reqs = (await tx.workflowRequest.findMany({
+        where: { id: { in: still.map((r) => r.approvalRequestId).filter((x): x is string => !!x) } },
+        select: { id: true, state: true, initiatorId: true, currentStage: true, stages: true, approvals: true },
+      })) as Array<{
+        id: string;
+        state: string;
+        initiatorId: string;
+        currentStage: number;
+        stages: unknown;
+        approvals: unknown;
+      }>;
+      const reqById = new Map(reqs.map((r) => [r.id, r]));
+      return still.map((r) => {
+        const dto = this.toDto(r, true, names.get(r.authorId) ?? "User");
+        const req = r.approvalRequestId ? reqById.get(r.approvalRequestId) : undefined;
+        if (!req) return { ...dto, approval: { stage: null, awaitingMe: false, final: false } };
+        const stages = (Array.isArray(req.stages) ? req.stages : []) as WorkflowStage[];
+        return {
+          ...dto,
+          approval: {
+            stage: stages[req.currentStage]?.label ?? null,
+            awaitingMe: canDecideWorkflowNow(
+              {
+                state: req.state,
+                initiatorId: req.initiatorId,
+                currentStage: req.currentStage,
+                stages,
+                approvals: (Array.isArray(req.approvals) ? req.approvals : []) as RecordedApproval[],
+              },
+              { userId: p.userId, permissions: p.permissions },
+            ),
+            final: stages.length === 0 || req.currentStage >= stages.length - 1,
+          },
+        };
+      });
     });
   }
 

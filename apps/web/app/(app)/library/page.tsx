@@ -7,6 +7,8 @@ import { money, regionOf } from "@/lib/format";
 import { AppShell } from "@/components/shell/AppShell";
 import { LibraryManager } from "@/components/library/LibraryManager";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "/api/sms";
 export default async function LibraryPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LIBRARY);
   if (!hasPermission(user.permissions, "library.read")) redirect("/dashboard");
   const canManage = hasPermission(user.permissions, "library.manage");
   // The reader's own locale, so the strip and the loan table beside it render

@@ -6,12 +6,15 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { DiscussionHub } from "@/components/discussion/DiscussionHub";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function DiscussionPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.DISCUSSION);
   if (!hasPermission(user.permissions, "discussion.participate")) redirect("/dashboard");
   const canModerate = hasPermission(user.permissions, "discussion.moderate");
   const groups = (await apiGet<Serialized<DiscussionGroupDto>[]>("/discussion/groups")) ?? [];

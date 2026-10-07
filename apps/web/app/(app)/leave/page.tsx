@@ -11,12 +11,15 @@ import { MyCompensation } from "@/components/hr/MyCompensation";
 import { MyAttendance } from "@/components/hr/MyAttendance";
 import { MyDuties } from "@/components/hr/DutyRoster";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function LeavePage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.HR);
   // Self-service leave is open to any staff member (hr.self).
   if (!hasPermission(user.permissions, "hr.self")) redirect("/dashboard");
 

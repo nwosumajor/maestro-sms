@@ -51,6 +51,13 @@ function harness(opts: {
       findFirst: jest.fn().mockResolvedValue(opts.currentTerm === false ? null : { id: "term1" }),
     },
     subjectSelection: {
+      // The batch form the shared rule now reads; honours the same status filter.
+      findMany: jest.fn((args: { where: { status?: string; studentId: { in: string[] } } }) => {
+        const sel = opts.selection;
+        if (!sel) return Promise.resolve([]);
+        if (args.where.status && args.where.status !== sel.status) return Promise.resolve([]);
+        return Promise.resolve(args.where.studentId.in.map((studentId) => ({ studentId, subjectIds: sel.subjectIds })));
+      }),
       findFirst: jest.fn((args: { where: { status?: string } }) => {
         const sel = opts.selection;
         if (!sel) return Promise.resolve(null);

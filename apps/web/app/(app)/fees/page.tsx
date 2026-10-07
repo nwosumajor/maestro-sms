@@ -9,6 +9,8 @@ import { FeesAdmin } from "@/components/fees/FeesAdmin";
 import { PendingPayments, type PendingPage } from "@/components/fees/PendingPayments";
 import { InvoiceBrowser } from "@/components/fees/InvoiceBrowser";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export default async function FeesPage({
   const sp = (await searchParams) ?? {};
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.FEES);
   // /invoices and /invoices/summary both require fee.read; without this the
   // page loaded for roles that hold none of it and asked twice anyway.
   if (!hasPermission(user.permissions, "fee.read")) redirect("/dashboard");

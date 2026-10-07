@@ -67,12 +67,12 @@ function svc(peers: Row[], me: string) {
   };
   const stub = { record: jest.fn().mockResolvedValue(undefined) };
   // The service registers a GRADE_PUBLISH reactor on construction.
-  const hooks = { onFinalized: jest.fn() };
+  const hooks = { onFinalized: jest.fn(), onCommitted: jest.fn() };
   const academic = {
     academicInTx: async () => ({ calendarTemplate: "THREE_TERM", grading: null }),
     academicForSchool: async () => ({ calendarTemplate: "THREE_TERM", grading: null }),
   };
-  return new TermResultService(db as never, stub as never, stub as never, hooks as never, academic as never);
+  return new TermResultService(db as never, stub as never, stub as never, hooks as never, academic as never, { enqueue: jest.fn() } as never);
 }
 
 const rankOf = async (peers: Row[], me: string) => {

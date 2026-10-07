@@ -10,6 +10,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { regionOf, shortDate } from "@/lib/format";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default async function LearningPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
   // Dates follow the SCHOOL's timezone, not the platform's.
   const region = regionOf(user);
   // Gate matches this section's AppShell nav entry ("lms.quiz.attempt"), so the page
@@ -60,9 +63,10 @@ export default async function LearningPage() {
         />
 
         {data === null ? (
+          // Gated above, so null is a failed read — not a missing permission.
           <Alert variant="info">
-            <AlertTitle>No access</AlertTitle>
-            <AlertDescription>Your role does not include learning content.</AlertDescription>
+            <AlertTitle>Could not load your learning</AlertTitle>
+            <AlertDescription>Your learning list did not load. Refresh the page to try again.</AlertDescription>
           </Alert>
         ) : items.length === 0 ? (
           <Alert variant="info">
@@ -73,14 +77,26 @@ export default async function LearningPage() {
           </Alert>
         ) : (
           <>
+            {/* SAY WHEN THE SUBJECT RULE FAILED OPEN. "You take them all" and
+                "nobody has approved your choices" look identical otherwise. */}
+            {data.narrowed === false && (
+              <p className="text-xs text-muted-foreground">
+                Showing every subject in your classes — your subject choices for this term have not been approved yet.
+              </p>
+            )}
+            {data.total > items.length && (
+              <p className="text-xs text-muted-foreground">
+                Showing the newest {items.length} of {data.total} items. Older work is on each class&apos;s content page.
+              </p>
+            )}
             <p className="text-sm">
-              {outstanding.length === 0 ? (
+              {data.outstanding === 0 ? (
                 <span className="font-medium text-emerald-700 dark:text-emerald-400">
-                  You&apos;re up to date — all {items.length} item{items.length === 1 ? "" : "s"} completed.
+                  You&apos;re up to date — all {data.total} item{data.total === 1 ? "" : "s"} completed.
                 </span>
               ) : (
                 <span className="font-medium">
-                  {outstanding.length} item{outstanding.length === 1 ? "" : "s"} not yet completed
+                  {data.outstanding} item{data.outstanding === 1 ? "" : "s"} not yet completed
                 </span>
               )}
             </p>
@@ -95,7 +111,7 @@ export default async function LearningPage() {
                     {group.map((i) => (
                       <li key={i.id} className="border-b border-border last:border-0">
                         <Link
-                          href={`/classes/${i.classId}/content?item=${i.id}`}
+                          href={`/content/${i.id}`}
                           className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-accent/40"
                         >
                           <span className="flex items-center gap-2">
@@ -123,7 +139,7 @@ export default async function LearningPage() {
                   {done.map((i) => (
                     <li key={i.id} className="border-b border-border last:border-0">
                       <Link
-                        href={`/classes/${i.classId}/content?item=${i.id}`}
+                        href={`/content/${i.id}`}
                         className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm hover:bg-accent/40"
                       >
                         <span className="flex items-center gap-2 text-muted-foreground">

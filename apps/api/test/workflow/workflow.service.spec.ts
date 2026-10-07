@@ -33,7 +33,7 @@ function makeService(request: Record<string, unknown> | null) {
     },
   } as unknown as TenantTx;
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
-  const hooks = { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined) };
+  const hooks = { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) };
   // The engine now tells whoever must act next; these suites assert transitions,
   // so the notifier is a no-op that records nothing.
   const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
@@ -166,6 +166,7 @@ describe("WorkflowService multi-stage chain (head -> HR -> principal)", () => {
       expect.objectContaining({ data: expect.objectContaining({ state: "PENDING_REVIEW", currentStage: 1 }) }),
     );
     expect(hooks.runFinalized).not.toHaveBeenCalled(); // not terminal yet
+    expect(hooks.runCommitted).not.toHaveBeenCalled(); // nothing to tell families yet
   });
 
   it("the wrong-stage approver is rejected (HR can't approve the HEAD stage)", async () => {
@@ -186,6 +187,11 @@ describe("WorkflowService multi-stage chain (head -> HR -> principal)", () => {
     expect(hooks.runFinalized).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ type: "LEAVE", state: "APPROVED" }),
+    );
+    // And, after the transaction, the after-commit stage — with WHAT was
+    // decided, which is what a reactor such as the results alert acts on.
+    expect(hooks.runCommitted).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "w1", type: "LEAVE", state: "APPROVED" }),
     );
   });
 
@@ -236,7 +242,7 @@ describe("WorkflowService initiator-routed chains (named approvers)", () => {
       },
     } as unknown as TenantTx;
     const db = { runAsTenant: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
-    const hooks = { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined) };
+    const hooks = { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) };
     const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
     return { service: new WorkflowService(db as never, hooks as never, notifications as never), updateMany, notifications };
   }

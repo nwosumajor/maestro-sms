@@ -16,6 +16,8 @@ import { Awards } from "@/components/lms/Awards";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ContentFilterBar } from "@/components/lms/ContentFilterBar";
 import { SyllabusPanel } from "@/components/lms/SyllabusPanel";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +35,7 @@ export default async function ClassContentPage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
   // Same gate as the section index — a detail page is reachable by URL
   // whether or not the list that links to it was.
   if (!hasPermission(user.permissions, "class.read")) redirect("/dashboard");

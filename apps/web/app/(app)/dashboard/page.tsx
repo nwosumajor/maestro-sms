@@ -11,6 +11,7 @@ import type {
 // A VALUE import: the neighbours pass module keys as bare strings, and a typo
 // there silently returns false — the figure would simply never be fetched.
 import { MODULES } from "@sms/types";
+import { moduleLabel } from "@/lib/module-gate";
 import Link from "next/link";
 import {
   BellIcon,
@@ -147,7 +148,7 @@ function Action({ icon: Icon, label, href, hint }: { icon: LucideIcon; label: st
   );
 }
 
-export default async function DashboardPage({ searchParams }: { searchParams: { fresh?: string } }) {
+export default async function DashboardPage({ searchParams }: { searchParams: { fresh?: string; notInPlan?: string } }) {
   const session = await auth();
   const user = session!.user;
   // Dates follow the SCHOOL's timezone, not the platform's.
@@ -328,6 +329,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="dashboard" permissions={user.permissions}>
       <div className="space-y-6">
+        {/* Where `requireModule` sends a typed or bookmarked URL for a section
+            the school's plan does not include — said, not a silent bounce. */}
+        {moduleLabel(searchParams.notInPlan) && (
+          <p role="status" className="rounded-md border border-border bg-muted/50 px-3 py-2 text-sm">
+            <strong>{moduleLabel(searchParams.notInPlan)}</strong> is not part of your school&rsquo;s plan, so that page
+            is not available. A school administrator can upgrade the plan, or add the module where it is sold separately, from <span className="font-medium">Billing</span>.
+          </p>
+        )}
         {/* ---- The day-ledger header: today's page of the register ---------- */}
         <PageHeader
           eyebrow={DAY_FMT.format(lagosNow())}

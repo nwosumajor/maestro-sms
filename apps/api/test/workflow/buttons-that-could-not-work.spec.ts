@@ -115,7 +115,7 @@ function makeService(request: Record<string, unknown>) {
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
   return new WorkflowService(
     db as never,
-    { runFinalized: jest.fn().mockResolvedValue(undefined) } as never,
+    { runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) } as never,
     { enqueueMany: jest.fn().mockResolvedValue(undefined) } as never,
   );
 }
