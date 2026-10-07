@@ -72,6 +72,7 @@ function harness(opts: { state?: string; stages?: unknown; approvals?: unknown; 
   const atts: Att[] = [];
   const files = opts.files ?? {};
   const audits: Array<{ action: string; metadata: Record<string, unknown> }> = [];
+  const pending: Array<{ fileKey: string; purpose: string }> = [];
   const presigned: Array<{ key: string; inline?: string }> = [];
   const matches = (a: Att, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) =>
@@ -104,6 +105,14 @@ function harness(opts: { state?: string; stages?: unknown; approvals?: unknown; 
       groupBy: async () => [],
     },
     workflowAuditLog: { findMany: async () => [], create: async () => ({}) },
+    pendingUpload: {
+      create: async ({ data }: { data: { fileKey: string; purpose: string } }) => void pending.push(data),
+      deleteMany: async ({ where }: { where: { fileKey: string } }) => {
+        const before = pending.length;
+        for (let i = pending.length - 1; i >= 0; i--) if (pending[i].fileKey === where.fileKey) pending.splice(i, 1);
+        return { count: before - pending.length };
+      },
+    },
     user: {
       findMany: async () => [{ id: "maker", name: "Maker" }],
       findFirst: async () => ({ id: "x", name: "Maker" }),
@@ -127,7 +136,7 @@ function harness(opts: { state?: string; stages?: unknown; approvals?: unknown; 
     storage as never,
     audit as never,
   );
-  return { svc, req, atts, audits, presigned, files };
+  return { svc, req, atts, audits, presigned, files, pending };
 }
 
 const key = (name: string) => `workflow/S/${REQ}/k_${name}`;
@@ -216,6 +225,25 @@ describe("adding a file", () => {
     const { svc } = harness({ files });
     for (const n of [1, 2, 3, 4, 5]) await svc.confirmAttachment(P("maker"), REQ, { key: key(`${n}.pdf`), fileName: `${n}.pdf` });
     await expect(svc.confirmAttachment(P("maker"), REQ, { key: key("6.pdf"), fileName: "6.pdf" })).rejects.toThrow(/at most 5 files/);
+  });
+});
+
+describe("an upload that is never finished can be found", () => {
+  it("issuing a link writes it down; confirming the file crosses it off", async () => {
+    const h = harness();
+    const { key: k } = await h.svc.presignAttachment(P("maker"), REQ, { fileName: "a.pdf", contentType: "application/pdf", sizeBytes: PDF.length });
+    expect(h.pending).toEqual([expect.objectContaining({ fileKey: k, purpose: "WORKFLOW_ATTACHMENT" })]);
+    h.files[k] = PDF;
+    await h.svc.confirmAttachment(P("maker"), REQ, { key: k, fileName: "a.pdf" });
+    expect(h.pending).toHaveLength(0);
+  });
+
+  it("a REFUSED confirm leaves it written down, for the sweep to remove", async () => {
+    const h = harness();
+    const { key: k } = await h.svc.presignAttachment(P("maker"), REQ, { fileName: "a.pdf", contentType: "application/pdf", sizeBytes: 50 });
+    h.files[k] = NOT_A_PDF;
+    await expect(h.svc.confirmAttachment(P("maker"), REQ, { key: k, fileName: "a.pdf" })).rejects.toThrow(/not a PDF/);
+    expect(h.pending.map((x) => x.fileKey)).toEqual([k]);
   });
 });
 

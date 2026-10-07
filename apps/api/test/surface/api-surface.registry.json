@@ -2245,6 +2245,10 @@
       "kind": "ui",
       "note": "DocumentChecklist waive"
     },
+    "POST /documents/uploads/abandoned/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
+    },
     "POST /events": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

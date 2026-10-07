@@ -28,6 +28,7 @@ import { randomUUID } from "node:crypto";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
+import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import {
   CUSTOM_CHAIN_MAX_STAGES,
   CUSTOM_CHAIN_MIN_STAGES,
@@ -782,6 +783,9 @@ export class WorkflowService {
         throw new ConflictException(`A request can carry at most ${MAX_WORKFLOW_ATTACHMENTS} files. Remove one first.`);
       }
       const key = `workflow/${p.schoolId}/${id}/${randomUUID()}_${safeFileSegment(input.fileName)}`;
+      // Written down BEFORE the link exists, so an upload that is never
+      // confirmed is found and removed by the abandoned-upload sweep.
+      await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "WORKFLOW_ATTACHMENT", createdById: p.userId });
       const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
       return { url, key };
     });
@@ -851,6 +855,8 @@ export class WorkflowService {
           sha256: verified.sha256,
         },
       })) as { id: string; createdAt: Date };
+      // Confirmed in the same transaction that records it — never swept.
+      await clearPendingUpload(tx, key);
       await this.audit.record(
         {
           actorId: p.userId,

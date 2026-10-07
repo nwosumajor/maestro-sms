@@ -169,3 +169,26 @@ model DocumentSubmission {
   @@index([status, createdAt])
   @@map("document_submission")
 }
+
+/// An upload link that was ISSUED and not yet CONFIRMED. Written when a
+/// presigned PUT is minted (approval attachments, discipline evidence), deleted
+/// in the same transaction as the confirm that records the file. A row still
+/// here after a day is an ABANDONED upload — bytes in the bucket that no record
+/// points at — and the abandoned-upload sweep deletes the bytes, then the row.
+/// Tenant-scoped (RLS 115).
+model PendingUpload {
+  id          String   @id @default(uuid()) @db.Uuid
+  schoolId    String   @db.Uuid
+  fileKey     String   @unique
+  /// WORKFLOW_ATTACHMENT | DISCIPLINE_EVIDENCE — what minted it.
+  purpose     String
+  /// Scalar + DB FK to "user" (migration), no Prisma relation.
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@index([createdAt])
+  @@index([schoolId])
+  @@map("pending_upload")
+}

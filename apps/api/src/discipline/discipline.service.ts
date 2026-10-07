@@ -16,6 +16,7 @@ import type { DisciplineComplaintDto, DisciplineEvidencePresignDto, IdNameDto, P
 import { decodeCursor, pageLimit, seekWhere, toPage } from "../common/keyset-cursor";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
+import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { NotificationService } from "../notifications/notification.service";
 import {
   AUDIT_LOG_SERVICE,
@@ -513,6 +514,7 @@ export class DisciplineService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
       const key = `discipline/${p.schoolId}/${complaintId}/${Date.now()}_${safeFileSegment(input.fileName)}`;
+      await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "DISCIPLINE_EVIDENCE", createdById: p.userId });
       const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
       return { url, key };
     });
@@ -540,6 +542,7 @@ export class DisciplineService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
       await tx.disciplineEvidence.create({ data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: input.key, fileName: input.fileName } });
+      await clearPendingUpload(tx, input.key);
       await this.log(tx, p, "discipline.evidence", complaintId, {
         fileName: input.fileName,
         contentType: verified.contentType,

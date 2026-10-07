@@ -21,6 +21,7 @@ import { safeDownloadType, safeFilename } from "./safe-content-type";
 import { SuppliedDocumentsService } from "./supplied-documents.service";
 import { JobRunsService } from "../maintenance/job-runs.service";
 import { SubmissionRetentionService, type SubmissionRetentionResult } from "./submission-retention.service";
+import { AbandonedUploadService, type AbandonedUploadResult } from "./abandoned-upload.service";
 import { RequirePermission } from "../auth/require-permission.decorator";
 
 const requirementCreateSchema = z.object({
@@ -95,6 +96,7 @@ export class SuppliedDocumentsController {
   constructor(
     private readonly supplied: SuppliedDocumentsService,
     private readonly retention: SubmissionRetentionService,
+    private readonly abandoned: AbandonedUploadService,
     private readonly jobRuns: JobRunsService,
   ) {}
 
@@ -155,6 +157,17 @@ export class SuppliedDocumentsController {
     return this.jobRuns.record("documents.submissionRetention", "MANUAL", () =>
       this.retention.purgeRejected("MANUAL", fleet ? undefined : p.schoolId),
     );
+  }
+
+  /**
+   * Remove abandoned uploads now rather than tonight. PLATFORM only: it is one
+   * pass over every school's unconfirmed upload links, and no school-held
+   * permission may run the fleet (a-fleet-sweep-one-school-could-fire).
+   */
+  @Post("uploads/abandoned/run")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
+  runAbandonedUploads(): Promise<AbandonedUploadResult> {
+    return this.jobRuns.record("documents.abandonedUploads", "MANUAL", () => this.abandoned.sweep("MANUAL"));
   }
 
   /**

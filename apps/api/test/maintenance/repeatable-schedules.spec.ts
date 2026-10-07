@@ -141,6 +141,7 @@ describe("the catalogue matches the cron the code actually uses", () => {
     // the catalogue drifting TWICE.
     ["DEFAULT_ATTENDANCE_ROLLUP_CRON", "attendance/attendance.constants.ts", "attendance.rollup"],
     ["DEFAULT_SUBMISSION_RETENTION_CRON", "documents/submission-retention.constants.ts", "documents.submissionRetention"],
+    ["DEFAULT_ABANDONED_UPLOAD_CRON", "documents/abandoned-upload.constants.ts", "documents.abandonedUploads"],
     ["DEFAULT_INDEX_BLOAT_CRON", "maintenance/index-bloat.service.ts", "maintenance.indexBloat"],
     ["DEFAULT_NOTIFICATION_RECOVERY_CRON", "notifications/notification-recovery.service.ts", "notifications.deliveryRecovery"],
     ["DEFAULT_BREACH_DEADLINE_CRON", "privacy/privacy.constants.ts", "privacy.breachDeadline"],

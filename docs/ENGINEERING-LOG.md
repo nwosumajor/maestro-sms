@@ -20189,3 +20189,33 @@ record, the stage-holder read or the byte check each fails its test.
 // is not scoped to your edit — revert the noise before it reaches a diff.
 // GOTCHA: the walkthrough's first run 404'd creating a request: the demo school
 // is STANDARD and WORKFLOW is not in it. Plan enforcement, not a defect.
+
+### Abandoned uploads: bytes in the bucket that nothing records
+
+A presigned PUT goes browser → bucket, so an upload can complete with nothing
+ever recording it: the tab is closed, the connection drops, or confirm REFUSES
+the file (which the new byte check now does on purpose). Those objects are
+unreachable from any screen and still hold a sick note or a photo from a child's
+case. The storage provider cannot LIST, so "objects nobody references" is not a
+question the bucket can answer.
+Every minted upload link for an approval attachment or a piece of discipline
+evidence is now written to `pending_upload` (migration `20270502000000`,
+rls/115) in the presign transaction and crossed off in the SAME transaction that
+confirms the file. `AbandonedUploadService` (nightly, `documents.abandonedUploads`,
+PLATFORM-scoped manual trigger `POST /documents/uploads/abandoned/run`) takes
+rows older than 24 hours, oldest first, capped at 500: bytes first, then the row
+(the row is the only record of where the object lives), `failed` counted and
+retried, `backlog` counted over the same predicate as the page. A key that a
+confirmed attachment or evidence row DOES name is never deleted, whatever the
+pending table says — it cannot happen through the code, which is the reason to
+check it in the one sweep that deletes a person's file.
+Verified live 13/13: an abandoned upload's bytes gone from storage, a planted
+stale row naming a confirmed file left the bytes alone, an upload from minutes
+ago untouched, the run on the jobs record, a school user refused (403).
+// GOTCHA: the sweep's double sorted the rows itself, so flipping the query to
+// newest-first PASSED. It now reads the direction off the SQL it is given — a
+// double must honour the query's own ORDER BY, not just its WHERE.
+// GOTCHA: my live probe first reported both files missing from storage before
+// the sweep had run — it grepped the storage root for a file name, and the stub
+// keeps the key's folder structure. A probe that guesses a layout reports a fact
+// about itself; test the exact path.

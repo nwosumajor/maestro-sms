@@ -17,11 +17,20 @@ const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 
 function makeService(bytes: Buffer | null) {
   const created: unknown[] = [];
+  const pending: string[] = [KEY]; // as if this key's link had been issued
   const audits: Array<{ action: string; metadata: Record<string, unknown> }> = [];
   const tx = {
     disciplineComplaint: { findFirst: jest.fn(async () => ({ id: "c-1", againstId: "pupil-9", againstType: "STUDENT" })) },
     disciplineAssignee: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     disciplineEvidence: { create: jest.fn(async (a: { data: unknown }) => void created.push(a.data)) },
+    pendingUpload: {
+      create: jest.fn(async (a: { data: { fileKey: string } }) => void pending.push(a.data.fileKey)),
+      deleteMany: jest.fn(async (a: { where: { fileKey: string } }) => {
+        const i = pending.indexOf(a.where.fileKey);
+        if (i >= 0) pending.splice(i, 1);
+        return { count: i >= 0 ? 1 : 0 };
+      }),
+    },
   } as unknown as TenantTx;
   const run = <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx);
   const service = new DisciplineService(
@@ -32,14 +41,15 @@ function makeService(bytes: Buffer | null) {
   );
   // The case read-back after a write is not what is under test here.
   jest.spyOn(service as unknown as { complaintDto: () => Promise<unknown> }, "complaintDto").mockResolvedValue({ id: "c-1" });
-  return { service, created, audits };
+  return { service, created, audits, pending };
 }
 
 describe("a piece of evidence is checked before it is recorded", () => {
-  it("records a real JPEG, with what the server found in the audit", async () => {
-    const { service, created, audits } = makeService(JPEG);
+  it("records a real JPEG, with what the server found in the audit — and crosses the upload off", async () => {
+    const { service, created, audits, pending } = makeService(JPEG);
     await service.confirmEvidence(manager, "c-1", { key: KEY, fileName: "photo.jpg" });
     expect(created).toHaveLength(1);
+    expect(pending).toHaveLength(0);
     expect(audits.at(-1)?.metadata).toMatchObject({ contentType: "image/jpeg", sizeBytes: JPEG.length, sha256: expect.any(String) });
   });
 

@@ -8,6 +8,10 @@ import { SubmissionRetentionService } from "./submission-retention.service";
 import { SubmissionRetentionProcessor } from "./submission-retention.processor";
 import { SubmissionRetentionScheduler } from "./submission-retention.scheduler";
 import { SUBMISSION_RETENTION_QUEUE } from "./submission-retention.constants";
+import { AbandonedUploadService } from "./abandoned-upload.service";
+import { AbandonedUploadProcessor } from "./abandoned-upload.processor";
+import { AbandonedUploadScheduler } from "./abandoned-upload.scheduler";
+import { ABANDONED_UPLOAD_QUEUE } from "./abandoned-upload.constants";
 import { MaintenanceModule } from "../maintenance/maintenance.module";
 import { PrivilegedDatabaseModule } from "../common/privileged-database.module";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
@@ -24,7 +28,7 @@ import { usingS3 } from "./storage-provider.config";
 // student document is uploaded. Storage backend is selected by env: STORAGE_PROVIDER=s3
 // binds the real S3/R2 presigner (cloud); anything else keeps the local stub.
 @Module({
-  imports: [NotificationModule, MaintenanceModule, PrivilegedDatabaseModule, BullModule.registerQueue({ name: SUBMISSION_RETENTION_QUEUE })],
+  imports: [NotificationModule, MaintenanceModule, PrivilegedDatabaseModule, BullModule.registerQueue({ name: SUBMISSION_RETENTION_QUEUE }), BullModule.registerQueue({ name: ABANDONED_UPLOAD_QUEUE })],
   // ORDER MATTERS. DocumentsController serves `GET /documents/:id`, which
   // matches any single segment — including the literal `requirements` and
   // `checklist` this module also owns. Nest matches in REGISTRATION order, so
@@ -53,6 +57,9 @@ import { usingS3 } from "./storage-provider.config";
     SubmissionRetentionService,
     SubmissionRetentionProcessor,
     SubmissionRetentionScheduler,
+    AbandonedUploadService,
+    AbandonedUploadProcessor,
+    AbandonedUploadScheduler,
     {
       provide: STORAGE_PROVIDER,
       useClass:
