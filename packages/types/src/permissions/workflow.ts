@@ -274,6 +274,17 @@ export const STAGED_WORKFLOW_TYPES: ReadonlySet<WorkflowType> = new Set<Workflow
  *  not a filing cabinet: past a handful an approver stops reading them. */
 export const MAX_WORKFLOW_ATTACHMENTS = 5;
 
+/**
+ * Request types whose files are personal data of a special kind — a LEAVE
+ * request's attachment is a sick note, i.e. health data. Their files are
+ * readable only by the applicant, whoever is deciding the CURRENT stage, anyone
+ * who already decided a stage of THAT request, and HR (`hr.leave.manage`) — not
+ * by every school-wide reviewer, and not by the board's oversight veto. Those
+ * readers still see that a file EXISTS (a count), never its name or contents:
+ * a file name can disclose a diagnosis.
+ */
+export const RESTRICTED_ATTACHMENT_TYPES: readonly string[] = ["LEAVE"];
+
 /** States in which the INITIATOR may still add or remove files. Once a request
  *  is under review its attachments are frozen, so every approver approves the
  *  same documents; a revision request reopens them. */

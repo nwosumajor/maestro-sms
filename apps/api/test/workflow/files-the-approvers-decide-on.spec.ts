@@ -52,13 +52,13 @@ type Att = {
 const P = (userId: string, permissions: string[] = []): Principal =>
   ({ schoolId: "S", userId, roles: ["teacher"], permissions }) as unknown as Principal;
 
-function harness(opts: { state?: string; stages?: unknown; approvals?: unknown; files?: Record<string, Buffer> } = {}) {
+function harness(opts: { state?: string; type?: string; stages?: unknown; approvals?: unknown; files?: Record<string, Buffer> } = {}) {
   const req: Row = {
     id: REQ,
     schoolId: "S",
     initiatorId: "maker",
     state: opts.state ?? "DRAFT",
-    type: "STAFF_REQUEST",
+    type: opts.type ?? "STAFF_REQUEST",
     title: "Travel",
     payload: {},
     stages: opts.stages ?? [
@@ -284,5 +284,48 @@ describe("a decision records the files it was made on", () => {
     expect(detail.stages[0].decidedBy?.attachmentHashes).toEqual([a.sha256]);
     expect(detail.attachments.map((x) => x.sha256)).toEqual([a.sha256]);
     expect(detail.canEditAttachments).toBe(false);
+  });
+});
+
+describe("a sick note is for the people deciding the leave, not every reviewer", () => {
+  // A LEAVE request's file is health data. The request itself stays readable
+  // by school-wide reviewers and the board's veto; its FILE is not.
+  async function leaveWithNote(approvals: unknown = []) {
+    const h = harness({ type: "LEAVE", files: { [key("note.pdf")]: PDF }, approvals });
+    const a = await h.svc.confirmAttachment(P("maker"), REQ, { key: key("note.pdf"), fileName: "hospital-letter.pdf" });
+    h.req.state = "PENDING_REVIEW";
+    return { h, a };
+  }
+  const opens = async (who: Principal, approvals: unknown = []) => {
+    const { h, a } = await leaveWithNote(approvals);
+    return h.svc.attachmentUrl(who, REQ, a.id).then(() => true, () => false);
+  };
+
+  it("the applicant can open it", async () => expect(await opens(P("maker"))).toBe(true));
+  it("whoever is deciding the CURRENT stage can open it", async () =>
+    expect(await opens(P("head", ["workflow.review", "workflow.review.head"]))).toBe(true));
+  it("HR (hr.leave.manage) can open it", async () =>
+    expect(await opens(P("hr", ["workflow.review", "hr.leave.manage"]))).toBe(true));
+  it("someone who already decided a stage of THIS leave can open it", async () =>
+    expect(await opens(P("past", ["workflow.review"]), [{ stageKey: "HEAD", approverId: "past", at: "2026-10-02T00:00:00Z" }])).toBe(true));
+  it("a school-wide reviewer OUTSIDE the chain cannot — 404", async () =>
+    expect(await opens(P("admin", ["workflow.review"]))).toBe(false));
+  it("the board's oversight veto cannot", async () => expect(await opens(P("board", ["workflow.veto"]))).toBe(false));
+  it("a later stage's holder cannot while it is not yet theirs", async () =>
+    expect(await opens(P("prin", ["workflow.review", "workflow.review.principal"]))).toBe(false));
+
+  it("the restricted reader still SEES that a file exists — but not its name", async () => {
+    const { h } = await leaveWithNote();
+    const d = await h.svc.getRequest(P("admin", ["workflow.review"]), REQ);
+    expect(d.attachments).toEqual([]);
+    expect(d.attachmentsRestricted).toBe(true);
+    expect(JSON.stringify(d)).not.toContain("hospital-letter");
+  });
+
+  it("other request types keep the request's own read rule", async () => {
+    const h = harness({ files: { [key("r.pdf")]: PDF } });
+    const a = await h.svc.confirmAttachment(P("maker"), REQ, { key: key("r.pdf"), fileName: "receipt.pdf" });
+    h.req.state = "PENDING_REVIEW";
+    await expect(h.svc.attachmentUrl(P("admin", ["workflow.review"]), REQ, a.id)).resolves.toBeTruthy();
   });
 });

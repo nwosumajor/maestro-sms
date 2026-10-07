@@ -295,8 +295,14 @@ export interface WorkflowDetailDto {
     decidedBy: WorkflowApprovalDto | null;
   }>;
   trail: WorkflowTrailEntryDto[];
-  /** The initiator's files — what the approvers are asked to look at. */
+  /** The initiator's files — what the approvers are asked to look at. EMPTY
+   *  when `attachmentsRestricted` (the reader may see the request, not its
+   *  files). */
   attachments: WorkflowAttachmentDto[];
+  /** True when this request has files the reader may NOT open — a sick note on
+   *  someone else's leave, read by a reviewer outside its chain. The screen says
+   *  so instead of showing an empty list. */
+  attachmentsRestricted: boolean;
   /** Whether the reader may add or remove files now: the initiator, while the
    *  request is a DRAFT or sent back for revision. Frozen under review, so an
    *  approver approves exactly what they saw. */

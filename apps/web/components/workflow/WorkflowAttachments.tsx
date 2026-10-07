@@ -38,6 +38,7 @@ export function WorkflowAttachments({
 }) {
   const [files, setFiles] = React.useState<Attachment[] | null>(null);
   const [editable, setEditable] = React.useState(false);
+  const [restricted, setRestricted] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -49,6 +50,7 @@ export function WorkflowAttachments({
       const d = (await res.json()) as Serialized<WorkflowDetailDto>;
       setFiles(d.attachments);
       setEditable(d.canEditAttachments);
+      setRestricted(d.attachmentsRestricted);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -68,6 +70,16 @@ export function WorkflowAttachments({
     );
   }
   if (!files) return <p className="mt-2 text-xs text-muted-foreground">Loading files…</p>;
+  // A sick note on someone else's leave: the reader may see the request but
+  // not the document. SAID, so an empty list is never mistaken for "no file".
+  if (restricted) {
+    return (
+      <p className="mt-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+        {count} supporting document{count === 1 ? "" : "s"} attached — visible only to the applicant, the people
+        deciding this request, and HR.
+      </p>
+    );
+  }
 
   const open = async (a: Attachment) => {
     setMsg(null);

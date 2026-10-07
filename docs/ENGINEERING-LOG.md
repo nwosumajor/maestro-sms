@@ -20219,3 +20219,22 @@ ago untouched, the run on the jobs record, a school user refused (403).
 // the sweep had run — it grepped the storage root for a file name, and the stub
 // keeps the key's folder structure. A probe that guesses a layout reports a fact
 // about itself; test the exact path.
+
+### A sick note readable by every reviewer and the board
+
+Attachments on approval requests followed the REQUEST's read rule — initiator,
+any `workflow.review` / `workflow.veto` holder, current-stage holder, past
+approvers. For a LEAVE request that file is a sick note, i.e. health data, and
+the rule let every school-wide reviewer (principal, school_admin, head teacher,
+head admin, HR manager) and the board's oversight veto open every staff
+member's medical documents, whether or not the leave was theirs to decide.
+`RESTRICTED_ATTACHMENT_TYPES` (`["LEAVE"]`) narrows the FILE rule only:
+applicant, whoever decides the CURRENT stage while it is under review, anyone
+who already decided a stage of that request, and HR (`hr.leave.manage`). The
+request itself stays readable as before. A restricted reader is told a document
+exists (`attachmentsRestricted`, a count) and never given its NAME, because a
+file name can disclose a diagnosis; opening it is a 404 in the same words as an
+unknown id. Other request types are unchanged. Tests drive each reader; removing
+the restriction fails four of them by name.
+// The deliberate cost: a revision request resets a chain's approvals, so a past
+// approver loses sight of the note until it reaches their stage again.

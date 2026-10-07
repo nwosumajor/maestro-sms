@@ -41,6 +41,8 @@ import {
   WORKFLOW_PERMISSIONS,
   WORKFLOW_TRANSITIONS,
   MAX_WORKFLOW_ATTACHMENTS,
+  RESTRICTED_ATTACHMENT_TYPES,
+  HR_PERMISSIONS,
   WORKFLOW_ATTACHMENT_EDITABLE_STATES,
   type WorkflowAttachmentDto,
   type WorkflowAttachmentPresignDto,
@@ -632,7 +634,10 @@ export class WorkflowService {
       if (!this.canReadRequest(p, req)) {
         throw new NotFoundException("Request not found"); // 404, not 403
       }
-      const attachments = await this.attachmentDtos(tx, id);
+      const mayOpen = this.canReadAttachments(p, req);
+      const attachments = mayOpen ? await this.attachmentDtos(tx, id) : [];
+      const attachmentsRestricted =
+        !mayOpen && (await tx.workflowAttachment.count({ where: { requestId: id } })) > 0;
       const trail = (await tx.workflowAuditLog.findMany({
         where: { requestId: id },
         orderBy: { timestamp: "asc" },
@@ -706,6 +711,7 @@ export class WorkflowService {
           comments: t.comments,
         })),
         attachments,
+        attachmentsRestricted,
         canEditAttachments: this.attachmentsEditable(p, req),
       };
     });
@@ -717,6 +723,27 @@ export class WorkflowService {
   // (browser PUTs straight to storage) → confirm (the server reads the bytes:
   // arrived, fit, the type they claim — `verifyUploadedFile`) → a row. Frozen
   // once under review; the record of each approval carries the files' hashes.
+
+  /**
+   * WHO MAY OPEN A REQUEST'S FILES. For most types, whoever may read the
+   * request. For a RESTRICTED type (leave — a sick note is health data) the
+   * circle is the people the decision actually belongs to: the applicant, the
+   * CURRENT stage's decider while it is under review, anyone who already
+   * decided a stage of this request, and HR. A school-wide reviewer outside
+   * the chain, or the board, may read the request and is told a file exists.
+   */
+  private canReadAttachments(
+    p: Principal,
+    req: { type: string; state: string; initiatorId: string; stages: unknown; currentStage: number; approvals: unknown },
+  ): boolean {
+    if (!this.canReadRequest(p, req)) return false;
+    if (!RESTRICTED_ATTACHMENT_TYPES.includes(req.type)) return true;
+    if (req.initiatorId === p.userId) return true;
+    if (p.permissions.includes(HR_PERMISSIONS.HR_LEAVE_MANAGE)) return true;
+    if (((req.approvals as StageApproval[] | null) ?? []).some((a) => a.approverId === p.userId)) return true;
+    const current = ((req.stages as WorkflowStage[] | null) ?? [])[req.currentStage];
+    return req.state === "PENDING_REVIEW" && !!current && p.permissions.includes(current.permission);
+  }
 
   private attachmentsEditable(p: Principal, req: { initiatorId: string; state: string }): boolean {
     return (
@@ -924,7 +951,10 @@ export class WorkflowService {
   async attachmentUrl(p: Principal, id: string, attachmentId: string): Promise<{ url: string }> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const req = (await tx.workflowRequest.findFirst({ where: { id } })) as RequestRow | null;
-      if (!req || !this.canReadRequest(p, req)) throw new NotFoundException("Attachment not found");
+      // The FILE rule, not the request rule: a restricted type's sick note is
+      // refused to a reviewer who may read the request itself — as NOT FOUND,
+      // in the same words as an id that does not exist.
+      if (!req || !this.canReadAttachments(p, req)) throw new NotFoundException("Attachment not found");
       const row = (await tx.workflowAttachment.findFirst({
         where: { id: attachmentId, requestId: id },
         select: { fileKey: true, fileName: true, contentType: true },
