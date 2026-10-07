@@ -102,6 +102,8 @@ describe("who the page may offer a decision to", () => {
 
 function makeService(request: Record<string, unknown>) {
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findFirst: jest.fn().mockResolvedValue({ id: "w1", type: "LEAVE", title: "t", payload: {}, ...request }),
       findMany: jest.fn().mockResolvedValue([]),
@@ -117,6 +119,7 @@ function makeService(request: Record<string, unknown>) {
     db as never,
     { runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) } as never,
     { enqueueMany: jest.fn().mockResolvedValue(undefined) } as never,
+    { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
   );
 }
 

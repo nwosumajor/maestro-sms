@@ -77,6 +77,8 @@ const pending = (n: number): Row[] =>
 
 function makeService(rows: Row[]) {
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findMany: jest.fn(async ({ where, orderBy, skip = 0, take = 25 }: {
         where?: Record<string, unknown>; orderBy?: unknown; skip?: number; take?: number;
@@ -126,6 +128,7 @@ function makeService(rows: Row[]) {
     } as never,
     { record: jest.fn() } as never,
     { notify: jest.fn() } as never,
+    { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
   );
   return { svc, tx };
 }

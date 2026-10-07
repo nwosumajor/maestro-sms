@@ -20144,3 +20144,48 @@ happens next to a draft, a pending item or one sent back.
 // GOTCHA: a test double with a `class` model already carrying `findFirst`
 // answered the new context lookup with `{ id }` and no name — the second time
 // in this file a double shaped like a previous caller has needed widening.
+
+### Approvers could not see what they were approving
+
+An approval request carried a title and a JSON payload and nothing else, so an
+initiator could not attach the receipt, quotation or sick note the decision
+turned on. Built as files on the request (`workflow_attachment`, migration
+`20270501000000`, rls/114, one shared `verifyUploadedFile` in documents/):
+- **The server reads the bytes before a row exists**: arrived, within 10 MB, and
+  a PDF / JPEG / PNG by their magic bytes; the STORED type is the sniffed one.
+  The claim is also refused at presign so a 40 MB scan is not uploaded first.
+- **Frozen under review.** Only the initiator, only while DRAFT or sent back for
+  revision — re-checked INSIDE the write, because the request can be submitted
+  while the bytes are being read (a snapshot is not a reservation). Every stage
+  decision records the files' SHA-256s, so the trail names WHAT was approved.
+- **One read rule for a request and its files** (`canReadRequest`): initiator,
+  general reviewer, CURRENT stage holder (a stage lent by elevation need not come
+  with `workflow.review`), anyone who already decided. Every view audited; served
+  inline only as the sniffed type (JPEG joined the inline table for phone photos).
+- **Gates admit `hr.self`.** A warden or driver raises leave through HR
+  self-service and holds no workflow permission; a workflow-only gate would have
+  refused them their own sick note. `GET /workflows/:id` had the same mismatch —
+  the service let any initiator read their request and the gate refused them.
+Verified live 29/29 + 6/6: a PDF and a photo attached, a disguised HTML file and
+an .exe refused, frozen after submit, the head teacher opens the exact bytes
+inline, an uninvolved member of staff gets 404, views audited, the approval
+records both hashes. Mutation-checked: removing the in-write freeze, the hash
+record, the stage-holder read or the byte check each fails its test.
+// GOTCHA: LEAVE ALREADY HAD AN ATTACHMENT, AND ITS APPROVER COULD NOT OPEN IT.
+// The sick note went to the Document Vault and the inbox summary said "see the
+// leave page" — a page that lists only the APPLICANT's own requests. Now the
+// leave service verifies the document BEFORE raising anything (a bad file
+// refuses the application rather than leaving a stray draft) and attaches it to
+// the approval request before submit. Bytes the Vault owns are never deleted by
+// removing the attachment (`workflow/` keys only).
+// GOTCHA: DISCIPLINE EVIDENCE WAS RECORDED ON THE CALLER'S WORD — any type, any
+// size, a PUT that never happened — and NO SCREEN COULD UPLOAD OR OPEN IT: the
+// Discipline Room printed file names and nothing else, while the surface
+// registry said "a call in DisciplineRoom.tsx builds this path" for all three
+// routes. A `reviewed:` note is prose; nothing checks it. Evidence now goes
+// through the same verifier and the same `FileAttach` uploader, managers add and
+// open, resolvers open, the filer still sees only that evidence exists.
+// GOTCHA: `prisma format` re-aligned 18 schema files I had not touched. Format
+// is not scoped to your edit — revert the noise before it reaches a diff.
+// GOTCHA: the walkthrough's first run 404'd creating a request: the demo school
+// is STANDARD and WORKFLOW is not in it. Plan enforcement, not a defect.

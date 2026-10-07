@@ -24,7 +24,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma } from "@sms/db";
+import { randomUUID } from "node:crypto";
 import { NotificationService } from "../notifications/notification.service";
+import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
+import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
 import {
   CUSTOM_CHAIN_MAX_STAGES,
   CUSTOM_CHAIN_MIN_STAGES,
@@ -36,6 +39,10 @@ import {
   STAFF_REQUEST_CHAIN,
   WORKFLOW_PERMISSIONS,
   WORKFLOW_TRANSITIONS,
+  MAX_WORKFLOW_ATTACHMENTS,
+  WORKFLOW_ATTACHMENT_EDITABLE_STATES,
+  type WorkflowAttachmentDto,
+  type WorkflowAttachmentPresignDto,
   type WorkflowAction,
   type WorkflowApproverOptionDto,
   type WorkflowInboxItemDto,
@@ -47,7 +54,9 @@ import {
   type WorkflowType,
 } from "@sms/types";
 import {
+  AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
+  type AuditLogService,
   type Principal,
   type TenantContext,
   type TenantDatabase,
@@ -79,6 +88,8 @@ interface StageApproval {
    *  grant rather than their role — the cover case. Recorded because the trail
    *  should show that a stand-in decided it, not merely who. */
   viaElevation?: boolean;
+  /** SHA-256 of each attachment present when the stage was decided. */
+  attachmentHashes?: string[];
 }
 
 interface RequestRow {
@@ -106,6 +117,8 @@ export class WorkflowService {
     // cannot close a cycle — the failure a cycle causes is Nest refusing to
     // boot, which no unit test would catch.
     private readonly notifications: NotificationService,
+    @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
+    @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -113,6 +126,24 @@ export class WorkflowService {
   }
   private isReviewer(p: Principal): boolean {
     return p.permissions.some((perm) => REVIEW_PERMS.has(perm));
+  }
+
+  /**
+   * WHO MAY READ A REQUEST — and therefore its attachments. One rule for the
+   * request and its files, so an approver can never be shown a request whose
+   * documents then refuse them.
+   *
+   * The initiator; a general reviewer (`workflow.review` / `workflow.veto`);
+   * whoever holds the CURRENT stage's permission (a stage lent by an elevation
+   * grant need not come with `workflow.review`, and a stage-holder must be able
+   * to open its own door); and anyone who has already decided a stage.
+   */
+  private canReadRequest(p: Principal, req: { initiatorId: string; stages: unknown; currentStage: number; approvals: unknown }): boolean {
+    if (req.initiatorId === p.userId || this.isReviewer(p)) return true;
+    const stages = (req.stages as WorkflowStage[] | null) ?? [];
+    const current = stages[req.currentStage];
+    if (current && p.permissions.includes(current.permission)) return true;
+    return ((req.approvals as StageApproval[] | null) ?? []).some((a) => a.approverId === p.userId);
   }
 
   /**
@@ -468,6 +499,19 @@ export class WorkflowService {
           holdersByPermission.set(permission, await holdersOf(tx, permission));
         }
 
+        // Files per request — ONE grouped count for the batch, never one per row.
+        const fileCounts = new Map<string, number>(
+          batch.length
+            ? (
+                (await tx.workflowAttachment.groupBy({
+                  by: ["requestId"],
+                  where: { requestId: { in: batch.map((r) => r.id) } },
+                  _count: { _all: true },
+                })) as unknown as Array<{ requestId: string; _count: { _all: number } }>
+              ).map((g) => [g.requestId, g._count._all] as [string, number])
+            : [],
+        );
+
         return batch.map((r) => {
           const stages = (r.stages as WorkflowStage[] | null) ?? [];
           const pending = r.state === "PENDING_REVIEW" ? (stages[r.currentStage]?.label ?? null) : null;
@@ -490,6 +534,7 @@ export class WorkflowService {
               ? String((r.payload as { summary: unknown }).summary).slice(0, 300)
               : null,
             link: workflowSubjectHref(r.type, r.payload),
+            attachmentCount: fileCounts.get(r.id) ?? 0,
             // Whether this caller can act on it NOW — the same rule the engine
             // enforces, so the page stops offering buttons that 403.
             awaitingMe: canDecideWorkflowNow(
@@ -583,9 +628,10 @@ export class WorkflowService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const req = (await tx.workflowRequest.findFirst({ where: { id } })) as RequestRow | null;
       if (!req) throw new NotFoundException("Request not found");
-      if (!this.isReviewer(p) && req.initiatorId !== p.userId) {
+      if (!this.canReadRequest(p, req)) {
         throw new NotFoundException("Request not found"); // 404, not 403
       }
+      const attachments = await this.attachmentDtos(tx, id);
       const trail = (await tx.workflowAuditLog.findMany({
         where: { requestId: id },
         orderBy: { timestamp: "asc" },
@@ -646,6 +692,7 @@ export class WorkflowService {
                   approverName: nameOf.get(decided.approverId) ?? "Unknown",
                   at: new Date(decided.at),
                   viaElevation: decided.viaElevation === true,
+                  attachmentHashes: decided.attachmentHashes ?? [],
                 }
               : null,
           };
@@ -657,7 +704,243 @@ export class WorkflowService {
           newState: t.newState,
           comments: t.comments,
         })),
+        attachments,
+        canEditAttachments: this.attachmentsEditable(p, req),
       };
+    });
+  }
+
+  // --- attachments ------------------------------------------------------------
+  //
+  // A file the INITIATOR attaches for the approvers to see. Flow: presign
+  // (browser PUTs straight to storage) → confirm (the server reads the bytes:
+  // arrived, fit, the type they claim — `verifyUploadedFile`) → a row. Frozen
+  // once under review; the record of each approval carries the files' hashes.
+
+  private attachmentsEditable(p: Principal, req: { initiatorId: string; state: string }): boolean {
+    return (
+      req.initiatorId === p.userId &&
+      (WORKFLOW_ATTACHMENT_EDITABLE_STATES as readonly string[]).includes(req.state)
+    );
+  }
+
+  /** The request, refused as NOT FOUND unless the caller is its initiator and it
+   *  is still editable — with a reason when it is theirs but frozen. */
+  private async editableRequest(tx: TenantTx, p: Principal, id: string): Promise<RequestRow> {
+    const req = (await tx.workflowRequest.findFirst({ where: { id } })) as RequestRow | null;
+    if (!req || req.initiatorId !== p.userId) throw new NotFoundException("Request not found");
+    if (!this.attachmentsEditable(p, req)) {
+      throw new ConflictException(
+        "Files can only be added or removed before the request is submitted, or after it is sent back for revision — the approvers are deciding on the files as they are.",
+      );
+    }
+    return req;
+  }
+
+  private async attachmentDtos(tx: TenantTx, requestId: string): Promise<WorkflowAttachmentDto[]> {
+    const rows = (await tx.workflowAttachment.findMany({
+      where: { requestId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    })) as Array<{
+      id: string;
+      fileName: string;
+      contentType: string;
+      sizeBytes: number;
+      sha256: string;
+      uploadedById: string;
+      createdAt: Date;
+    }>;
+    if (rows.length === 0) return [];
+    const people = (await tx.user.findMany({
+      where: { id: { in: [...new Set(rows.map((r) => r.uploadedById))] } },
+      select: { id: true, name: true },
+    })) as Array<{ id: string; name: string }>;
+    const nameOf = new Map(people.map((u) => [u.id, u.name]));
+    return rows.map((r) => ({
+      id: r.id,
+      fileName: r.fileName,
+      contentType: r.contentType,
+      sizeBytes: r.sizeBytes,
+      sha256: r.sha256,
+      uploadedByName: nameOf.get(r.uploadedById) ?? "Unknown",
+      createdAt: r.createdAt,
+    }));
+  }
+
+  async presignAttachment(
+    p: Principal,
+    id: string,
+    input: { fileName: string; contentType: string; sizeBytes: number },
+  ): Promise<WorkflowAttachmentPresignDto> {
+    // The CLAIM is checked here so a 40 MB scan is refused before an upload,
+    // not after one. The bytes are checked again on confirm.
+    assertClaimedUpload(input);
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      await this.editableRequest(tx, p, id);
+      const count = await tx.workflowAttachment.count({ where: { requestId: id } });
+      if (count >= MAX_WORKFLOW_ATTACHMENTS) {
+        throw new ConflictException(`A request can carry at most ${MAX_WORKFLOW_ATTACHMENTS} files. Remove one first.`);
+      }
+      const key = `workflow/${p.schoolId}/${id}/${randomUUID()}_${safeFileSegment(input.fileName)}`;
+      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
+      return { url, key };
+    });
+  }
+
+  async confirmAttachment(p: Principal, id: string, input: { key: string; fileName: string }): Promise<WorkflowAttachmentDto> {
+    // The key must be one THIS request minted; a key from another request (or
+    // another school) is refused before any bytes are read.
+    const prefix = `workflow/${p.schoolId}/${id}/`;
+    if (!input.key.startsWith(prefix) || input.key.includes("..")) {
+      throw new BadRequestException("That upload does not belong to this request.");
+    }
+    await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.editableRequest(tx, p, id));
+    // Read the bytes OUTSIDE a transaction — up to 10 MB from storage must not
+    // hold a pooled connection open.
+    const verified = await verifyUploadedFile(this.storage, input.key);
+    return this.recordVerified(p, id, input.key, input.fileName, verified);
+  }
+
+  /**
+   * Check bytes ALREADY in storage — a file uploaded through another feature
+   * (the leave form's sick note goes to the Document Vault). Same checks as a
+   * confirm; called BEFORE the request is raised, so a bad file refuses the
+   * whole application instead of leaving a stray draft behind.
+   */
+  verifyStoredFile(key: string): Promise<{ contentType: string; sizeBytes: number; sha256: string }> {
+    return verifyUploadedFile(this.storage, key);
+  }
+
+  /** Attach a file already verified by `verifyStoredFile` — for a service that
+   *  raises a request on the initiator's behalf (leave). Not a route. */
+  attachVerified(
+    p: Principal,
+    id: string,
+    key: string,
+    fileName: string,
+    verified: { contentType: string; sizeBytes: number; sha256: string },
+  ): Promise<WorkflowAttachmentDto> {
+    return this.recordVerified(p, id, key, fileName, verified);
+  }
+
+  private recordVerified(
+    p: Principal,
+    id: string,
+    key: string,
+    fileNameIn: string,
+    verified: { contentType: string; sizeBytes: number; sha256: string },
+  ): Promise<WorkflowAttachmentDto> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // RE-ASSERTED INSIDE THE WRITE: the check above is a snapshot, and the
+      // request may have been submitted while the bytes were being read.
+      await this.editableRequest(tx, p, id);
+      const count = await tx.workflowAttachment.count({ where: { requestId: id } });
+      if (count >= MAX_WORKFLOW_ATTACHMENTS) {
+        throw new ConflictException(`A request can carry at most ${MAX_WORKFLOW_ATTACHMENTS} files. Remove one first.`);
+      }
+      const fileName = (fileNameIn || "file").slice(0, 200);
+      const row = (await tx.workflowAttachment.create({
+        data: {
+          schoolId: p.schoolId,
+          requestId: id,
+          uploadedById: p.userId,
+          fileKey: key,
+          fileName,
+          contentType: verified.contentType,
+          sizeBytes: verified.sizeBytes,
+          sha256: verified.sha256,
+        },
+      })) as { id: string; createdAt: Date };
+      await this.audit.record(
+        {
+          actorId: p.userId,
+          action: "workflow.attachment.add",
+          entity: "workflow_request",
+          entityId: id,
+          schoolId: p.schoolId,
+          metadata: { attachmentId: row.id, fileName, contentType: verified.contentType, sizeBytes: verified.sizeBytes, sha256: verified.sha256 },
+        },
+        tx,
+      );
+      const me = (await tx.user.findFirst({ where: { id: p.userId }, select: { name: true } })) as { name: string } | null;
+      return {
+        id: row.id,
+        fileName,
+        contentType: verified.contentType,
+        sizeBytes: verified.sizeBytes,
+        sha256: verified.sha256,
+        uploadedByName: me?.name ?? "Unknown",
+        createdAt: row.createdAt,
+      };
+    });
+  }
+
+  async removeAttachment(p: Principal, id: string, attachmentId: string): Promise<{ removed: true }> {
+    const key = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      await this.editableRequest(tx, p, id);
+      const row = (await tx.workflowAttachment.findFirst({
+        where: { id: attachmentId, requestId: id },
+        select: { fileKey: true, fileName: true, sha256: true },
+      })) as { fileKey: string; fileName: string; sha256: string } | null;
+      if (!row) throw new NotFoundException("Attachment not found");
+      await tx.workflowAttachment.delete({ where: { id: attachmentId } });
+      await this.audit.record(
+        {
+          actorId: p.userId,
+          action: "workflow.attachment.remove",
+          entity: "workflow_request",
+          entityId: id,
+          schoolId: p.schoolId,
+          metadata: { attachmentId, fileName: row.fileName, sha256: row.sha256 },
+        },
+        tx,
+      );
+      return row.fileKey;
+    });
+    // The row is gone either way; a storage hiccup leaves an unreferenced
+    // object, never a reference to a missing one. Bytes are deleted only when
+    // THIS feature owns them (`workflow/…`): a leave sick note lives in the
+    // Document Vault and is that record's to keep.
+    if (key.startsWith("workflow/")) {
+      await this.storage.delete(key).catch((err) =>
+        this.logger.warn(`attachment bytes not deleted for ${attachmentId}: ${(err as Error).message}`),
+      );
+    }
+    return { removed: true };
+  }
+
+  /**
+   * Open one file — for anyone who may read the request (the same rule), and
+   * AUDITED, because a sick note or a receipt is personal data. Served INLINE
+   * with the type the SERVER found, never the uploader's claim, so a file
+   * cannot be served as something it is not.
+   */
+  async attachmentUrl(p: Principal, id: string, attachmentId: string): Promise<{ url: string }> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const req = (await tx.workflowRequest.findFirst({ where: { id } })) as RequestRow | null;
+      if (!req || !this.canReadRequest(p, req)) throw new NotFoundException("Attachment not found");
+      const row = (await tx.workflowAttachment.findFirst({
+        where: { id: attachmentId, requestId: id },
+        select: { fileKey: true, fileName: true, contentType: true },
+      })) as { fileKey: string; fileName: string; contentType: string } | null;
+      if (!row) throw new NotFoundException("Attachment not found");
+      await this.audit.record(
+        {
+          actorId: p.userId,
+          action: "workflow.attachment.read",
+          entity: "workflow_request",
+          entityId: id,
+          schoolId: p.schoolId,
+          metadata: { attachmentId },
+        },
+        tx,
+      );
+      const inline =
+        row.contentType === "application/pdf" || row.contentType === "image/png" || row.contentType === "image/jpeg"
+          ? row.contentType
+          : undefined;
+      const { url } = await this.storage.presignDownload({ key: row.fileKey, filename: row.fileName, inline });
+      return { url };
     });
   }
 
@@ -773,11 +1056,20 @@ export class WorkflowService {
         if (approvals.some((a) => a.approverId === p.userId)) {
           throw new ForbiddenException("You have already acted on this request");
         }
+        // THE DOCUMENTS DECIDED ON. Attachments are frozen under review, so
+        // these are the files this approver could see; recording their hashes
+        // makes the decision name WHAT was approved, not merely that it was.
+        const decidedOn = (await tx.workflowAttachment.findMany({
+          where: { requestId: id },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { sha256: true },
+        })) as Array<{ sha256: string }>;
         const record: StageApproval = {
           stageKey: stage.key,
           approverId: p.userId,
           at: new Date().toISOString(),
           ...(p.elevated?.includes(stage.permission) ? { viaElevation: true } : {}),
+          ...(decidedOn.length ? { attachmentHashes: decidedOn.map((a) => a.sha256) } : {}),
         };
         if (action === "APPROVE") {
           nextApprovals = [...approvals, record];

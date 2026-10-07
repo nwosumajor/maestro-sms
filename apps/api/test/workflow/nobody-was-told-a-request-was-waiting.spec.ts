@@ -183,6 +183,8 @@ describe("a real transition", () => {
       createdAt: new Date(),
     };
     const tx = {
+      workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
       workflowRequest: {
         findFirst: jest.fn().mockResolvedValue(request),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -197,6 +199,7 @@ describe("a real transition", () => {
       } as never,
       { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined) } as never,
       { enqueueMany } as never,
+      { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
     );
     const initiator: Principal = { schoolId: "A", userId: INITIATOR, roles: ["teacher"], permissions: ["workflow.create"] };
     await svc.submit(initiator, "wf-1");

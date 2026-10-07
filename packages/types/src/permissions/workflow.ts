@@ -270,6 +270,15 @@ export const STAGED_WORKFLOW_TYPES: ReadonlySet<WorkflowType> = new Set<Workflow
 // workflow.create), gated by an extra permission, or system-only (created by a
 // service, never the public create endpoint).
 // ---------------------------------------------------------------------------
+/** At most this many files on one approval request. A request is a decision,
+ *  not a filing cabinet: past a handful an approver stops reading them. */
+export const MAX_WORKFLOW_ATTACHMENTS = 5;
+
+/** States in which the INITIATOR may still add or remove files. Once a request
+ *  is under review its attachments are frozen, so every approver approves the
+ *  same documents; a revision request reopens them. */
+export const WORKFLOW_ATTACHMENT_EDITABLE_STATES = ["DRAFT", "REVISION_REQUESTED"] as const;
+
 export const SPECIAL_REQUEST_CATEGORIES = [
   "EQUIPMENT",
   "TRAVEL",

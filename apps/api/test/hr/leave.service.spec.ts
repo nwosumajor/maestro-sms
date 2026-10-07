@@ -45,11 +45,18 @@ function makeService(over: {
     runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const workflow = { createRequest: jest.fn().mockResolvedValue({ id: "wf1" }), submit: jest.fn().mockResolvedValue({}) };
+  // Ordered call log, so a test can assert WHEN the sick note was attached.
+  const calls: string[] = [];
+  const workflow = {
+    createRequest: jest.fn(async () => (calls.push("create"), { id: "wf1" })),
+    submit: jest.fn(async () => (calls.push("submit"), {})),
+    verifyStoredFile: jest.fn(async (key: string) => (calls.push(`verify:${key}`), { contentType: "application/pdf", sizeBytes: 9, sha256: "abc" })),
+    attachVerified: jest.fn(async () => (calls.push("attach"), {})),
+  };
   let captured: ((tx: TenantTx, req: FinalizedRequest) => Promise<void>) | undefined;
   const hooks = { onFinalized: jest.fn((h: never) => { captured = h; }), runFinalized: jest.fn() };
   const service = new LeaveService(db as never, audit as never, workflow as never, hooks as never);
-  return { service, tx, workflow, audit, leaveRequestCreate, leaveRequestUpdate, leaveBalanceCreate, leaveBalanceUpdate, getHook: () => captured };
+  return { service, tx, workflow, calls, audit, leaveRequestCreate, leaveRequestUpdate, leaveBalanceCreate, leaveBalanceUpdate, getHook: () => captured };
 }
 
 const p = (userId = "staff"): Principal => ({ schoolId: "A", userId, roles: [], permissions: [] });
@@ -80,6 +87,30 @@ describe("LeaveService", () => {
     await expect(
       bad.service.requestLeave(p(), { leaveTypeId: "t1", startDate: "2026-02-01", endDate: "2026-02-03", days: 0 }),
     ).rejects.toThrow(/positive/i);
+  });
+
+  it("a sick note is VERIFIED before anything is raised, and attached before the request is submitted", async () => {
+    // The approvers could not open it: the Vault document was reachable only
+    // from the applicant's own leave page. It now rides on the approval request.
+    const { service, calls, workflow } = makeService({
+      leaveType: { id: "t1", name: "Sick" },
+      document: { id: "d1", storageKey: "schools/A/documents/d1/note.pdf", title: "Leave attachment — note.pdf" },
+    });
+    await service.requestLeave(p(), { leaveTypeId: "t1", startDate: "2026-02-01", endDate: "2026-02-03", days: 3, attachmentDocId: "11111111-1111-1111-1111-111111111111" });
+    expect(calls).toEqual(["verify:schools/A/documents/d1/note.pdf", "create", "attach", "submit"]);
+    expect(workflow.attachVerified).toHaveBeenCalledWith(expect.anything(), "wf1", "schools/A/documents/d1/note.pdf", "Leave attachment — note.pdf", expect.objectContaining({ sha256: "abc" }));
+  });
+
+  it("a sick note that fails verification refuses the application — nothing is raised", async () => {
+    const { service, workflow } = makeService({
+      leaveType: { id: "t1", name: "Sick" },
+      document: { id: "d1", storageKey: "schools/A/documents/d1/note.pdf", title: "note" },
+    });
+    workflow.verifyStoredFile.mockRejectedValueOnce(new Error("The file has not arrived."));
+    await expect(
+      service.requestLeave(p(), { leaveTypeId: "t1", startDate: "2026-02-01", endDate: "2026-02-03", days: 3, attachmentDocId: "11111111-1111-1111-1111-111111111111" }),
+    ).rejects.toThrow(/has not arrived/);
+    expect(workflow.createRequest).not.toHaveBeenCalled();
   });
 
   it("requestLeave rejects an attachment the caller did not upload", async () => {

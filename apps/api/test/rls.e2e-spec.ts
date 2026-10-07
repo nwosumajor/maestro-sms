@@ -31,6 +31,7 @@ d("RLS cross-tenant isolation", () => {
   const submissionA = randomUUID();
   const gradeA = randomUUID();
   const workflowReqA = randomUUID();
+  const workflowAttachmentA = randomUUID();
   const profileA = randomUUID();
   const contactA = randomUUID();
   const medicalA = randomUUID();
@@ -282,6 +283,11 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO workflow_request (id,"schoolId",type,title,payload,"initiatorId","updatedAt") VALUES ($1,$2,'LEAVE','T','{}'::jsonb,$3,now())`,
       [workflowReqA, A, userA],
+    );
+    // An initiator's file on that request (bytes in storage; the row is the record).
+    await a.query(
+      `INSERT INTO workflow_attachment (id,"schoolId","requestId","uploadedById","fileKey","fileName","contentType","sizeBytes",sha256) VALUES ($1,$2,$3,$4,'workflow/rls/k','note.pdf','application/pdf',10,'abc')`,
+      [workflowAttachmentA, A, workflowReqA, userA],
     );
     // SIS: profile -> emergency contact + medical record (all school A)
     await a.query(
@@ -1383,6 +1389,8 @@ const documentSubmissionA = randomUUID();
       "subject_result",
       "subject_selection",
       "scholarship_application",
+      // attachment.requestId -> workflow_request, so the file goes first.
+      "workflow_attachment",
       "workflow_request",
       "submission",
       "assessment",
@@ -1447,6 +1455,7 @@ const documentSubmissionA = randomUUID();
     ["subject_selection", subjectSelectionA],
     ["scholarship_application", scholarshipApplicationA],
     ["workflow_request", workflowReqA],
+    ["workflow_attachment", workflowAttachmentA],
     ["student_profile", profileA],
     ["emergency_contact", contactA],
     ["medical_record", medicalA],

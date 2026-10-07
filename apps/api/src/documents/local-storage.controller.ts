@@ -79,6 +79,8 @@ export const STORAGE_KEY_PREFIXES = [
   "discipline",
   "submissions",
   "tasks",
+  // Files attached to an approval request (`WorkflowService`).
+  "workflow",
 ] as const;
 
 const KEY_SHAPE = new RegExp(

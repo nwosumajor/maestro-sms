@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **929 routes across 90 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **933 routes across 90 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -216,7 +216,11 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **929 routes across 90
 |---|---|---|---|
 | GET | `/workflows` | 🔑 `workflow.read` · 📦 `workflow` | The approvals register: filtered, searchable, paged. |
 | POST | `/workflows` | 🔑 `workflow.create` · 📦 `workflow` | Start a multi-stage approval request |
-| GET | `/workflows/:id` | 🔑 `workflow.read` · 📦 `workflow` | The whole story of one request — the chain as designed, who decided each stage (and whether under an elevation grant), and the immutable trail. |
+| GET | `/workflows/:id` | 🔑 `...REQUEST_READ` · 📦 `workflow` | The whole story of one request — the chain as designed, who decided each stage (and whether under an elevation grant), and the immutable trail. |
+| DELETE | `/workflows/:id/attachments/:attachmentId` | 🔑 `...ATTACH_WRITE` · 📦 `workflow` | Remove Attachment |
+| GET | `/workflows/:id/attachments/:attachmentId/url` | 🔑 `...REQUEST_READ` · 📦 `workflow` | A short-lived link to open one file inline — audited. |
+| POST | `/workflows/:id/attachments/confirm` | 🔑 `...ATTACH_WRITE` · 📦 `workflow` | Record the file once the server has read it (arrived, fits, is the type it claims). |
+| POST | `/workflows/:id/attachments/presign` | 🔑 `...ATTACH_WRITE` · 📦 `workflow` | Where to PUT a file for this request (the initiator, before submission or after a revision request). |
 | POST | `/workflows/:id/review` | 🔑 `workflow.review` · 📦 `workflow` | Approve/advance a stage (separation of duties) |
 | POST | `/workflows/:id/submit` | 🔑 `workflow.create` · 📦 `workflow` | Submit for review |
 | POST | `/workflows/:id/veto` | 🔑 `workflow.veto` · 📦 `workflow` | Board veto |

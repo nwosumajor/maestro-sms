@@ -82,12 +82,10 @@ describe("the chain can now be read", () => {
     expect(CODE).toMatch(/where: \{ id: \{ in: ids \} \}/);
   });
 
-  it("still refuses anyone but a reviewer or the initiator, with a 404", () => {
-    const at = CODE.indexOf("async getRequest");
-    const body = CODE.slice(at, at + 900);
-    expect(body).toMatch(/!this\.isReviewer\(p\) && req\.initiatorId !== p\.userId/);
-    expect(body).toMatch(/NotFoundException\("Request not found"\)/);
-  });
+  // WHO may read a request is now driven, not read off the source: see
+  // `files-the-approvers-decide-on.spec.ts`, which runs getRequest for an
+  // outsider (404), the initiator, a reviewer, a current-stage holder and a
+  // past approver. That rule is shared with the request's attachments.
 
   it("never returns the raw payload — only a service-written summary", () => {
     const at = CODE.indexOf("async getRequest");

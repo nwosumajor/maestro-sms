@@ -186,6 +186,7 @@ model School {
 
   // Approval workflow
   workflowRequests  WorkflowRequest[]
+  workflowAttachments WorkflowAttachment[]
   workflowAuditLogs WorkflowAuditLog[]
 
   // integrity-module relations

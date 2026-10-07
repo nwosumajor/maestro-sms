@@ -15,6 +15,7 @@ import { teacherIdsOfClasses } from "../common/teaches";
 import type { DisciplineComplaintDto, DisciplineEvidencePresignDto, IdNameDto, PageDto, FileTargetsDto } from "@sms/types";
 import { decodeCursor, pageLimit, seekWhere, toPage } from "../common/keyset-cursor";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
+import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
 import { NotificationService } from "../notifications/notification.service";
 import {
   AUDIT_LOG_SERVICE,
@@ -503,25 +504,48 @@ export class DisciplineService {
 
   // --- evidence -------------------------------------------------------------
 
-  async presignEvidence(p: Principal, complaintId: string, input: { fileName: string; contentType: string }): Promise<DisciplineEvidencePresignDto> {
+  async presignEvidence(p: Principal, complaintId: string, input: { fileName: string; contentType: string; sizeBytes?: number }): Promise<DisciplineEvidencePresignDto> {
     this.requireManage(p);
+    // The claim, refused before an upload rather than after one (PDF/JPEG/PNG,
+    // 10 MB). It accepted ANY type, so an .exe or an .html file was a valid
+    // piece of "evidence" on a child's disciplinary case.
+    assertClaimedUpload(input);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
-      const safe = input.fileName.replace(/[^A-Za-z0-9._-]/g, "_");
-      const key = `discipline/${p.schoolId}/${complaintId}/${Date.now()}_${safe}`;
+      const key = `discipline/${p.schoolId}/${complaintId}/${Date.now()}_${safeFileSegment(input.fileName)}`;
       const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
       return { url, key };
     });
   }
 
+  /**
+   * Record a piece of evidence ONLY once the server has read the bytes.
+   *
+   * This wrote the row on the caller's word: a PUT that failed, a file of any
+   * type, any size — all recorded as evidence on a child's case, and listed to
+   * everyone who could see it. It now goes through `verifyUploadedFile`, the
+   * same check as an approval-request attachment: arrived, within 10 MB, and
+   * actually a PDF / JPEG / PNG by its bytes. A refusal records nothing.
+   */
   async confirmEvidence(p: Principal, complaintId: string, input: { key: string; fileName: string }): Promise<DisciplineComplaintDto> {
     this.requireManage(p);
+    const prefix = `discipline/${p.schoolId}/${complaintId}/`;
+    if (!input.key.startsWith(prefix) || input.key.includes("..")) {
+      throw new BadRequestException("key does not match this complaint");
+    }
+    await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.requireVisible(tx, p, complaintId));
+    // Read OUTSIDE a transaction: up to 10 MB from storage must not hold a
+    // pooled connection.
+    const verified = await verifyUploadedFile(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
-      const prefix = `discipline/${p.schoolId}/${complaintId}/`;
-      if (!input.key.startsWith(prefix)) throw new BadRequestException("key does not match this complaint");
       await tx.disciplineEvidence.create({ data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: input.key, fileName: input.fileName } });
-      await this.log(tx, p, "discipline.evidence", complaintId, { fileName: input.fileName });
+      await this.log(tx, p, "discipline.evidence", complaintId, {
+        fileName: input.fileName,
+        contentType: verified.contentType,
+        sizeBytes: verified.sizeBytes,
+        sha256: verified.sha256,
+      });
       return this.complaintDto(tx, complaintId);
     });
   }
