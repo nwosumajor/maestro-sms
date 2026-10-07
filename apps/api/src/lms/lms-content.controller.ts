@@ -200,6 +200,17 @@ export class LmsContentController {
     return this.content.myLearning(p);
   }
 
+  /** Whether the reader's content lists are narrowed to their approved
+   *  subjects (true), failed OPEN because nothing is approved yet (false), or
+   *  the rule does not apply to them (null). Self-scoped, no id. The class
+   *  content list returns a bare array, so this is how that page SAYS it is
+   *  showing every subject — as My learning and live classes already do. */
+  @Get("my/subject-scope")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  mySubjectScope(@CurrentPrincipal() p: Principal): Promise<{ narrowed: boolean | null }> {
+    return this.content.mySubjectScope(p);
+  }
+
   @Get("content/approvals/pending")
   @RequirePermission(LMS_PERMISSIONS.CONTENT_APPROVE)
   pending(@CurrentPrincipal() p: Principal): Promise<LmsContentDto[]> {

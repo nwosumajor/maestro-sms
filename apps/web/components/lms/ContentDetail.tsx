@@ -36,6 +36,23 @@ import { useFormat } from "@/components/shell/RegionProvider";
 type Content = Serialized<LmsContentDto>;
 type Post = Serialized<ForumPostDto>;
 
+const TYPE_LABEL: Record<string, string> = {
+  MATERIAL: "Material",
+  LESSON: "Lesson",
+  QUIZ: "Quiz",
+  FORUM_THREAD: "Discussion",
+  VIDEO: "Video",
+  ASSIGNMENT: "Assignment",
+};
+
+/** What happens next, for staff, on an item pupils cannot yet see. */
+const STATUS_NEXT: Record<string, string> = {
+  DRAFT: "Draft — pupils cannot see it. Submit it for approval from the class content page.",
+  PENDING_APPROVAL: "Waiting for approval (head teacher, then principal) — pupils cannot see it yet.",
+  REVISION_REQUESTED: "Sent back for revision — edit it, then submit it again from the class content page.",
+  REJECTED: "Rejected — pupils cannot see it.",
+};
+
 async function post<T = unknown>(
   path: string,
   body?: unknown,
@@ -66,6 +83,7 @@ export function ContentDetail({
   isStaff,
 }: {
   content: Content;
+  /** Posts for a discussion thread; empty for any other kind of item. */
   forum: Post[];
   priorResult: QuizAttemptResultDto | null;
   canQuiz: boolean;
@@ -79,13 +97,37 @@ export function ContentDetail({
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
           <CardTitle>{content.title}</CardTitle>
-          <CardDescription>by {content.authorName}</CardDescription>
+          {/* WHERE THIS SITS. The header said only who wrote it, so a pupil
+              opening an item from My learning could not see which class or
+              subject it belonged to. */}
+          <CardDescription>
+            {TYPE_LABEL[content.type] ?? content.type}
+            {content.context && (
+              <>
+                {" · "}
+                {content.context.className}
+                {" · "}
+                {content.context.subjectName ?? "whole class"}
+              </>
+            )}
+            {" · by "}
+            {content.authorName}
+          </CardDescription>
         </div>
-        <Badge variant={content.status === "PUBLISHED" ? "default" : "outline"}>
-          {content.status.replace(/_/g, " ").toLowerCase()}
-        </Badge>
+        {/* Families only ever reach PUBLISHED items, so the status is staff
+            information — and "pending approval" alone did not say what next. */}
+        {isStaff && (
+          <Badge variant={content.status === "PUBLISHED" ? "default" : "outline"}>
+            {content.status.replace(/_/g, " ").toLowerCase()}
+          </Badge>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
+        {isStaff && content.status !== "PUBLISHED" && (
+          <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            {STATUS_NEXT[content.status] ?? "Not visible to pupils."}
+          </p>
+        )}
         {body.kind === "LESSON" && <LessonBlocks blocks={body.blocks} />}
 
         {body.kind === "MATERIAL" && (
@@ -152,16 +194,27 @@ export function ContentDetail({
 function CompleteToggle({ contentId, initial }: { contentId: string; initial: boolean }) {
   const [done, setDone] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  // A failure SAYS so. It used to do nothing, so a pupil pressed "Mark
+  // complete", saw no change, and could not tell a refusal from a slow click.
   const toggle = async () => {
     setBusy(true);
-    const res = await fetch(`/api/sms/content/${contentId}/complete`, { method: done ? "DELETE" : "POST" });
-    setBusy(false);
-    if (res.ok) setDone((d) => !d);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/sms/content/${contentId}/complete`, { method: done ? "DELETE" : "POST" });
+      if (res.ok) setDone((d) => !d);
+      else setErr(interpretApiError(res.status));
+    } catch {
+      setErr("That did not reach the server — check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3">
       <span className="text-sm text-muted-foreground">
         {done ? "You've marked this complete." : "Finished with this? Mark it complete."}
+        {err && <span className="block text-destructive">{err}</span>}
       </span>
       <Button size="sm" variant={done ? "outline" : "default"} disabled={busy} onClick={toggle}>
         {done ? "✓ Completed" : "Mark complete"}
@@ -224,16 +277,38 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
   const [text, setText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
+  // LOADED BEFORE IT CAN BE OVERWRITTEN. A failed read used to leave the box
+  // empty and the button saying "Submit", exactly as for a pupil who had never
+  // submitted — and pressing it would REPLACE the work they had already handed
+  // in. Nothing is offered until we know which of the two it is.
+  const [load, setLoad] = React.useState<"loading" | "ready" | "failed">("loading");
   React.useEffect(() => {
+    let live = true;
     (async () => {
-      const res = await fetch(`/api/sms/content/${contentId}/submission/me`);
-      if (!res.ok) return;
-      const raw = await res.text(); // API returns an empty body for "no submission yet"
-      const s = raw ? (JSON.parse(raw) as Submission) : null;
-      if (s) { setSub(s); setText(s.text); }
+      try {
+        const res = await fetch(`/api/sms/content/${contentId}/submission/me`);
+        if (!res.ok) throw new Error(String(res.status));
+        const raw = await res.text(); // API returns an empty body for "no submission yet"
+        const s = raw ? (JSON.parse(raw) as Submission) : null;
+        if (!live) return;
+        if (s) { setSub(s); setText(s.text); }
+        setLoad("ready");
+      } catch {
+        if (live) setLoad("failed");
+      }
     })();
+    return () => { live = false; };
   }, [contentId]);
   const graded = sub?.status === "GRADED";
+  if (load === "loading") return <p className="text-sm text-muted-foreground">Loading your submission…</p>;
+  if (load === "failed") {
+    return (
+      <p className="text-sm text-destructive">
+        Could not load your submission. Reload the page before submitting — this does not mean you have not
+        submitted, and submitting now could replace work you already handed in.
+      </p>
+    );
+  }
   const submit = async () => {
     setBusy(true); setMsg(null);
     const res = await post<Submission>(`/content/${contentId}/submission`, { text });
@@ -285,11 +360,20 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
 
 function TeacherSubmissions({ contentId, points }: { contentId: string; points: number | null }) {
   const [subs, setSubs] = React.useState<Submission[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  // A failure is said, not shown as "Loading…" for ever.
   const load = React.useCallback(async () => {
-    const res = await fetch(`/api/sms/content/${contentId}/submissions`);
-    if (res.ok) setSubs((await res.json()) as Submission[]);
+    try {
+      const res = await fetch(`/api/sms/content/${contentId}/submissions`);
+      if (!res.ok) throw new Error(String(res.status));
+      setSubs((await res.json()) as Submission[]);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
   }, [contentId]);
   React.useEffect(() => { void load(); }, [load]);
+  if (failed) return <p className="text-sm text-destructive">Could not load the submissions. Reload to try again — this is not a report that nobody has submitted.</p>;
   if (!subs) return <p className="text-sm text-muted-foreground">Loading submissions…</p>;
   if (subs.length === 0) return <p className="text-sm text-muted-foreground">No submissions yet.</p>;
   return (
@@ -603,11 +687,26 @@ type AttemptGrade = Serialized<QuizAttemptGradeDto>;
 
 function QuizGrading({ contentId }: { contentId: string }) {
   const [attempts, setAttempts] = React.useState<AttemptGrade[] | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  // Rendering NOTHING on a failure read as "no essays to mark".
   const load = React.useCallback(async () => {
-    const res = await fetch(`/api/sms/content/${contentId}/attempts`);
-    if (res.ok) setAttempts((await res.json()) as AttemptGrade[]);
+    try {
+      const res = await fetch(`/api/sms/content/${contentId}/attempts`);
+      if (!res.ok) throw new Error(String(res.status));
+      setAttempts((await res.json()) as AttemptGrade[]);
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
   }, [contentId]);
   React.useEffect(() => { void load(); }, [load]);
+  if (failed) {
+    return (
+      <p className="border-t border-border pt-4 text-sm text-destructive">
+        Could not load quiz attempts, so essay answers awaiting marking cannot be shown. Reload to try again.
+      </p>
+    );
+  }
   if (!attempts) return null;
   const withEssays = attempts.filter((a) => a.essays.length > 0);
   if (withEssays.length === 0) return null;
@@ -697,18 +796,29 @@ function ForumView({
   const [posts, setPosts] = React.useState<Post[]>(initial);
   const [draft, setDraft] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
+  const { dateTime } = useFormat();
 
+  // One reply per press: without a lock a double click posted it twice.
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending) return;
     setError(null);
     const text = draft.trim();
     if (!text) return;
-    const r = await post<Post>(`/content/${contentId}/forum`, { body: text });
-    if (r.ok && r.data) {
-      setPosts((p) => [...p, r.data as Post]);
-      setDraft("");
-    } else {
-      setError(r.error ?? "Could not post.");
+    setSending(true);
+    try {
+      const r = await post<Post>(`/content/${contentId}/forum`, { body: text });
+      if (r.ok && r.data) {
+        setPosts((p) => [...p, r.data as Post]);
+        setDraft("");
+      } else {
+        setError(r.error ?? "Could not post.");
+      }
+    } catch {
+      setError("Your reply did not reach the server — it was not posted. Try again.");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -722,7 +832,9 @@ function ForumView({
         ) : (
           posts.map((p) => (
             <div key={p.id} className="rounded-md border border-border p-3">
-              <p className="text-xs font-medium text-muted-foreground">{p.authorName}</p>
+              <p className="text-xs font-medium text-muted-foreground">
+                {p.authorName} · {dateTime(p.createdAt)}
+              </p>
               <p className="text-sm">{p.body}</p>
             </div>
           ))
@@ -737,8 +849,8 @@ function ForumView({
             rows={3}
             placeholder="Write a reply…"
           />
-          <Button type="submit" size="sm" disabled={!draft.trim()}>
-            Post reply
+          <Button type="submit" size="sm" disabled={sending || !draft.trim()}>
+            {sending ? "Posting…" : "Post reply"}
           </Button>
         </form>
       )}

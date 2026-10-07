@@ -174,6 +174,10 @@ export interface LmsContentDto {
    * Absent everywhere else.
    */
   approval?: { stage: string | null; awaitingMe: boolean; final: boolean };
+  /** ON THE ITEM PAGE ONLY: where this sits — the class, and the subject it is
+   *  tagged to (null = the whole class). The page showed a title and an author
+   *  and nothing saying which class or subject a pupil was looking at. */
+  context?: { className: string; subjectName: string | null };
   createdAt: Date;
   updatedAt: Date;
 }

@@ -50,10 +50,13 @@ export default async function ClassContentPage({
   // Fetched alongside the content, not after it: the scheme of work is the
   // first thing on the page, and a second round trip to fill it in would show
   // the plan arriving after the items it is supposed to frame.
-  const [content, offerings, sessions] = await Promise.all([
+  // The subject rule applies only to a pupil; nobody else is asked.
+  const isPupil = user.roles.includes("student");
+  const [content, offerings, sessions, scope] = await Promise.all([
     apiGet<Serialized<LmsContentDto>[]>(`/classes/${classId}/content${suffix}`),
     apiGet<Array<{ subjectId: string; subjectName: string; teacherId: string }>>(`/classes/${classId}/subjects`),
     apiGet<Array<{ isCurrent: boolean; terms: Array<{ id: string; name: string; isCurrent: boolean }> }>>("/academic/sessions"),
+    isPupil ? apiGet<{ narrowed: boolean | null }>("/my/subject-scope") : Promise.resolve(null),
   ]);
   const currentTerm = (sessions ?? []).flatMap((x) => x.terms).find((t) => t.isCurrent) ?? null;
 
@@ -71,8 +74,8 @@ export default async function ClassContentPage({
       <div className="space-y-6">
         <div className="flex items-start justify-between gap-3">
           <PageHeader title={<>Learning content</>} subtitle={<>Materials, lessons, quizzes and forum threads for this class.
-              Publication is approval-gated through the principal — only published
-              content reaches enrolled students.</>} />
+              Each item goes live after two approvals — the head teacher, then the principal — and
+              reaches the pupils who take its subject (untagged items reach the whole class).</>} />
           {canAuthor && (
             <Link href={`/classes/${classId}/analytics`} className={buttonVariants({ size: "sm", variant: "outline" })}>
               Analytics
@@ -108,13 +111,21 @@ export default async function ClassContentPage({
 
         {content === null ? (
           <Alert variant="info">
-            <AlertTitle>No access</AlertTitle>
+            <AlertTitle>Not available</AlertTitle>
             <AlertDescription>
-              You can’t view content for this class, or the session expired.
+              This class&rsquo;s content is not available to you — you may not teach or be enrolled in it.
             </AlertDescription>
           </Alert>
         ) : (
           <>
+            {/* SAY WHEN THE SUBJECT RULE FAILED OPEN, as My learning and live
+                classes do: "you take them all" and "nobody has approved your
+                choices yet" otherwise look identical. */}
+            {scope?.narrowed === false && (
+              <p className="text-xs text-muted-foreground">
+                Showing every subject in this class — your subject choices for this term have not been approved yet.
+              </p>
+            )}
             {canAuthor && <ClassProgress classId={classId} />}
             <Awards classId={classId} canManage={canAuthor} />
             <LiveSessions
