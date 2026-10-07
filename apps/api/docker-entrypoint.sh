@@ -188,6 +188,8 @@ apply_rls packages/db/prisma/rls/110_document_submission_rls.sql document_submis
 apply_rls packages/db/prisma/rls/111_module_addon_price_rls.sql module_addon_price_select
 apply_rls packages/db/prisma/rls/112_report_card_attestation_rls.sql report_card_attestation_update
 apply_rls packages/db/prisma/rls/113_staff_attendance_event_rls.sql staff_attendance_event_insert
+apply_rls packages/db/prisma/rls/114_workflow_attachment_rls.sql workflow_attachment_delete
+apply_rls packages/db/prisma/rls/115_pending_upload_rls.sql pending_upload_delete
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then

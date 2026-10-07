@@ -1,9 +1,15 @@
-import { Body, Controller, ForbiddenException, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Post, Query } from "@nestjs/common";
 import { MODULES } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
-import type { WorkflowApproverOptionDto, WorkflowPageDto, WorkflowDetailDto } from "@sms/types";
+import type {
+  WorkflowApproverOptionDto,
+  WorkflowAttachmentDto,
+  WorkflowAttachmentPresignDto,
+  WorkflowPageDto,
+  WorkflowDetailDto,
+} from "@sms/types";
 import { z } from "zod";
-import { canInitiateWorkflowType, WORKFLOW_PERMISSIONS, WORKFLOW_TYPES } from "@sms/types";
+import { canInitiateWorkflowType, HR_PERMISSIONS, WORKFLOW_PERMISSIONS, WORKFLOW_TYPES } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -23,6 +29,20 @@ const reviewSchema = z.object({
   comments: z.string().max(2000).optional(),
 });
 const commentSchema = z.object({ comments: z.string().max(2000).optional() });
+const attachmentPresignSchema = z.object({
+  fileName: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(100),
+  sizeBytes: z.number().int().min(1),
+});
+const attachmentConfirmSchema = z.object({ key: z.string().min(1).max(500), fileName: z.string().min(1).max(200) });
+
+// WHO REACHES THE FILE ROUTES. The service decides (initiator for writes; the
+// request's read rule for reads). The gate is only "may use approvals at all",
+// and it must admit `hr.self`: a warden or driver raises LEAVE through HR
+// self-service and holds no workflow.* permission, so a workflow-only gate would
+// stop them attaching the sick note to their own leave request.
+const ATTACH_WRITE = [WORKFLOW_PERMISSIONS.CREATE, HR_PERMISSIONS.HR_SELF] as const;
+const REQUEST_READ = [WORKFLOW_PERMISSIONS.READ, HR_PERMISSIONS.HR_SELF] as const;
 /** Register filters. All optional — omitting everything gives the most recent
  *  page, which is what the endpoint always returned. `mine` is a string because
  *  it arrives on a query string; anything but "0"/"false" means yes. */
@@ -151,9 +171,56 @@ export class WorkflowController {
   /** The whole story of one request — the chain as designed, who decided each
    *  stage (and whether under an elevation grant), and the immutable trail.
    *  Reviewer or initiator only; 404 for anyone else. */
+  // `hr.self` too: the service lets an initiator read their own request, and a
+  // leave applicant with no workflow.read (warden, driver) was refused at the
+  // gate the service would have let them through.
   @Get(":id")
-  @RequirePermission(WORKFLOW_PERMISSIONS.READ)
+  @RequirePermission(...REQUEST_READ)
   get(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<WorkflowDetailDto> {
     return this.workflow.getRequest(p, id);
+  }
+
+  /** Where to PUT a file for this request (the initiator, before submission or
+   *  after a revision request). The bytes go straight to storage. */
+  @Post(":id/attachments/presign")
+  @RequirePermission(...ATTACH_WRITE)
+  presignAttachment(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(attachmentPresignSchema)) body: z.infer<typeof attachmentPresignSchema>,
+  ): Promise<WorkflowAttachmentPresignDto> {
+    return this.workflow.presignAttachment(p, id, body);
+  }
+
+  /** Record the file once the server has read it (arrived, fits, is the type it claims). */
+  @Post(":id/attachments/confirm")
+  @RequirePermission(...ATTACH_WRITE)
+  confirmAttachment(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(attachmentConfirmSchema)) body: z.infer<typeof attachmentConfirmSchema>,
+  ): Promise<WorkflowAttachmentDto> {
+    return this.workflow.confirmAttachment(p, id, body);
+  }
+
+  @Delete(":id/attachments/:attachmentId")
+  @RequirePermission(...ATTACH_WRITE)
+  removeAttachment(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+  ): Promise<{ removed: true }> {
+    return this.workflow.removeAttachment(p, id, attachmentId);
+  }
+
+  /** A short-lived link to open one file inline — audited. */
+  @Get(":id/attachments/:attachmentId/url")
+  @RequirePermission(...REQUEST_READ)
+  attachmentUrl(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+  ): Promise<{ url: string }> {
+    return this.workflow.attachmentUrl(p, id, attachmentId);
   }
 }

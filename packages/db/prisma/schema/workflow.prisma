@@ -36,6 +36,7 @@ model WorkflowRequest {
   school    School             @relation(fields: [schoolId], references: [id])
   initiator User               @relation("InitiatedWorkflows", fields: [initiatorId], references: [id])
   auditLogs WorkflowAuditLog[]
+  attachments WorkflowAttachment[]
 
   @@index([schoolId])
   @@index([schoolId, state])
@@ -63,4 +64,34 @@ model WorkflowAuditLog {
   @@index([schoolId])
   @@index([schoolId, requestId])
   @@map("workflow_audit_log")
+}
+
+/// A file the INITIATOR attached for the approvers to see (a sick note, a
+/// receipt, a quotation). Tenant-scoped (RLS 114). The bytes live in object
+/// storage under `workflow/{schoolId}/{requestId}/…`; this row exists only once
+/// the server has READ them and confirmed they arrived, fit, and are the type
+/// they claim — `contentType` is the SNIFFED type, never the uploader's claim.
+/// `sha256` is what an approval records, so the trail says WHICH document was
+/// approved. Rows are never updated; the initiator may remove one only while
+/// the request is a DRAFT or sent back for revision (attachments are FROZEN
+/// once it is under review, so an approver approves what they saw).
+model WorkflowAttachment {
+  id           String   @id @default(uuid()) @db.Uuid
+  schoolId     String   @db.Uuid
+  requestId    String   @db.Uuid
+  /// Scalar + DB FK to "user" (migration), no Prisma relation — keeps User lean.
+  uploadedById String   @db.Uuid
+  fileKey      String
+  fileName     String
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  createdAt    DateTime @default(now())
+
+  school  School          @relation(fields: [schoolId], references: [id])
+  request WorkflowRequest @relation(fields: [requestId], references: [id])
+
+  @@unique([fileKey])
+  @@index([schoolId, requestId])
+  @@map("workflow_attachment")
 }

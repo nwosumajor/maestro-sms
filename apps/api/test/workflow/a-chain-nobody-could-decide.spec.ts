@@ -42,6 +42,8 @@ function makeService(holders: Record<string, string[]>, over: Record<string, unk
     return Promise.resolve((holders[key] ?? []).map((userId) => ({ userId })));
   });
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findFirst: jest.fn().mockResolvedValue({
         id: "w1",
@@ -67,6 +69,7 @@ function makeService(holders: Record<string, string[]>, over: Record<string, unk
     db as never,
     { runFinalized: jest.fn().mockResolvedValue(undefined) } as never,
     { enqueueMany: jest.fn().mockResolvedValue(undefined) } as never,
+    { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
   );
   return { svc, updateMany };
 }

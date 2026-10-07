@@ -33,6 +33,8 @@ function makeService(rows: Array<Record<string, unknown>>) {
   );
   const count = jest.fn().mockResolvedValue(rows.length);
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: { findMany, count },
     user: { findMany: jest.fn().mockResolvedValue([]) },
     // The list also asks who could decide each pending stage, to say which
@@ -44,7 +46,7 @@ function makeService(rows: Array<Record<string, unknown>>) {
     runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
   };
   return {
-    service: new WorkflowService(db as never, {} as never, {} as never),
+    service: new WorkflowService(db as never, {} as never, {} as never, { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never),
     findMany,
     count,
     where: () => findMany.mock.calls[0][0].where as Record<string, unknown>,

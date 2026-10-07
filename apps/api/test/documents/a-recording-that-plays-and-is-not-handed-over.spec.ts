@@ -77,8 +77,12 @@ describe("which operation is signed", () => {
     // It was a hand-written `??` chain. A third inline type would have been
     // signed correctly, refused as inline, and served as a byte stream — a
     // download, which is the one outcome this feature exists to prevent.
+    // One op per inline type, derived from the table — not a count typed in
+    // here, which went stale the day a phone-photo JPEG (an approval
+    // attachment) joined PNG, PDF and video.
     expect(INLINE_OPS).toContain("get-inline-video");
-    expect(INLINE_OPS).toHaveLength(3);
+    expect(INLINE_OPS).toContain("get-inline-jpeg");
+    expect(new Set(INLINE_OPS).size).toBe(INLINE_OPS.length);
     expect(INLINE_OPS).not.toContain("get");
   });
 

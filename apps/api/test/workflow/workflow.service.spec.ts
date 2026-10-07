@@ -14,6 +14,8 @@ function makeService(request: Record<string, unknown> | null) {
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
   const auditCreate = jest.fn().mockResolvedValue({});
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findFirst: jest.fn().mockResolvedValue(request),
       create: jest.fn(({ data }: { data: Record<string, unknown> }) =>
@@ -37,7 +39,7 @@ function makeService(request: Record<string, unknown> | null) {
   // The engine now tells whoever must act next; these suites assert transitions,
   // so the notifier is a no-op that records nothing.
   const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
-  return { service: new WorkflowService(db as never, hooks as never, notifications as never), update, updateMany, auditCreate, hooks, notifications };
+  return { service: new WorkflowService(db as never, hooks as never, notifications as never, { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never), update, updateMany, auditCreate, hooks, notifications };
 }
 
 const p = (permissions: string[], userId = "me"): Principal => ({
@@ -219,6 +221,8 @@ describe("WorkflowService initiator-routed chains (named approvers)", () => {
   ) {
     const updateMany = jest.fn().mockResolvedValue({ count: 1 });
     const tx = {
+      workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
       workflowRequest: {
         findFirst: jest.fn().mockResolvedValue(request),
         create: jest.fn(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: "w1", ...data })),
@@ -244,7 +248,7 @@ describe("WorkflowService initiator-routed chains (named approvers)", () => {
     const db = { runAsTenant: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
     const hooks = { onFinalized: jest.fn(), runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) };
     const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
-    return { service: new WorkflowService(db as never, hooks as never, notifications as never), updateMany, notifications };
+    return { service: new WorkflowService(db as never, hooks as never, notifications as never, { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never), updateMany, notifications };
   }
 
   const routedStages = [

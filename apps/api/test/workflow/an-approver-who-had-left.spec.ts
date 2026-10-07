@@ -75,6 +75,8 @@ describe("who counts as an approver", () => {
 
 function makeList(rows: Array<Record<string, unknown>>, holders: Record<string, string[]>) {
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findMany: jest.fn().mockResolvedValue(rows),
       count: jest.fn().mockResolvedValue(rows.length),
@@ -93,6 +95,7 @@ function makeList(rows: Array<Record<string, unknown>>, holders: Record<string, 
     } as never,
     { runFinalized: jest.fn() } as never,
     { enqueueMany: jest.fn() } as never,
+    { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
   );
   return { svc, tx };
 }
@@ -181,6 +184,8 @@ describe("where the dead-end check has to happen", () => {
   function makeCreator(holders: Record<string, string[]>) {
     const create = jest.fn().mockResolvedValue({ id: "w1" });
     const tx = {
+      workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
       workflowRequest: { create },
       workflowAuditLog: { create: jest.fn().mockResolvedValue({}) },
       userRole: {
@@ -193,6 +198,7 @@ describe("where the dead-end check has to happen", () => {
       { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) } as never,
       { runFinalized: jest.fn() } as never,
       { enqueueMany: jest.fn() } as never,
+      { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never,
     );
     return { svc, create };
   }

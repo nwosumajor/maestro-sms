@@ -20144,3 +20144,97 @@ happens next to a draft, a pending item or one sent back.
 // GOTCHA: a test double with a `class` model already carrying `findFirst`
 // answered the new context lookup with `{ id }` and no name — the second time
 // in this file a double shaped like a previous caller has needed widening.
+
+### Approvers could not see what they were approving
+
+An approval request carried a title and a JSON payload and nothing else, so an
+initiator could not attach the receipt, quotation or sick note the decision
+turned on. Built as files on the request (`workflow_attachment`, migration
+`20270501000000`, rls/114, one shared `verifyUploadedFile` in documents/):
+- **The server reads the bytes before a row exists**: arrived, within 10 MB, and
+  a PDF / JPEG / PNG by their magic bytes; the STORED type is the sniffed one.
+  The claim is also refused at presign so a 40 MB scan is not uploaded first.
+- **Frozen under review.** Only the initiator, only while DRAFT or sent back for
+  revision — re-checked INSIDE the write, because the request can be submitted
+  while the bytes are being read (a snapshot is not a reservation). Every stage
+  decision records the files' SHA-256s, so the trail names WHAT was approved.
+- **One read rule for a request and its files** (`canReadRequest`): initiator,
+  general reviewer, CURRENT stage holder (a stage lent by elevation need not come
+  with `workflow.review`), anyone who already decided. Every view audited; served
+  inline only as the sniffed type (JPEG joined the inline table for phone photos).
+- **Gates admit `hr.self`.** A warden or driver raises leave through HR
+  self-service and holds no workflow permission; a workflow-only gate would have
+  refused them their own sick note. `GET /workflows/:id` had the same mismatch —
+  the service let any initiator read their request and the gate refused them.
+Verified live 29/29 + 6/6: a PDF and a photo attached, a disguised HTML file and
+an .exe refused, frozen after submit, the head teacher opens the exact bytes
+inline, an uninvolved member of staff gets 404, views audited, the approval
+records both hashes. Mutation-checked: removing the in-write freeze, the hash
+record, the stage-holder read or the byte check each fails its test.
+// GOTCHA: LEAVE ALREADY HAD AN ATTACHMENT, AND ITS APPROVER COULD NOT OPEN IT.
+// The sick note went to the Document Vault and the inbox summary said "see the
+// leave page" — a page that lists only the APPLICANT's own requests. Now the
+// leave service verifies the document BEFORE raising anything (a bad file
+// refuses the application rather than leaving a stray draft) and attaches it to
+// the approval request before submit. Bytes the Vault owns are never deleted by
+// removing the attachment (`workflow/` keys only).
+// GOTCHA: DISCIPLINE EVIDENCE WAS RECORDED ON THE CALLER'S WORD — any type, any
+// size, a PUT that never happened — and NO SCREEN COULD UPLOAD OR OPEN IT: the
+// Discipline Room printed file names and nothing else, while the surface
+// registry said "a call in DisciplineRoom.tsx builds this path" for all three
+// routes. A `reviewed:` note is prose; nothing checks it. Evidence now goes
+// through the same verifier and the same `FileAttach` uploader, managers add and
+// open, resolvers open, the filer still sees only that evidence exists.
+// GOTCHA: `prisma format` re-aligned 18 schema files I had not touched. Format
+// is not scoped to your edit — revert the noise before it reaches a diff.
+// GOTCHA: the walkthrough's first run 404'd creating a request: the demo school
+// is STANDARD and WORKFLOW is not in it. Plan enforcement, not a defect.
+
+### Abandoned uploads: bytes in the bucket that nothing records
+
+A presigned PUT goes browser → bucket, so an upload can complete with nothing
+ever recording it: the tab is closed, the connection drops, or confirm REFUSES
+the file (which the new byte check now does on purpose). Those objects are
+unreachable from any screen and still hold a sick note or a photo from a child's
+case. The storage provider cannot LIST, so "objects nobody references" is not a
+question the bucket can answer.
+Every minted upload link for an approval attachment or a piece of discipline
+evidence is now written to `pending_upload` (migration `20270502000000`,
+rls/115) in the presign transaction and crossed off in the SAME transaction that
+confirms the file. `AbandonedUploadService` (nightly, `documents.abandonedUploads`,
+PLATFORM-scoped manual trigger `POST /documents/uploads/abandoned/run`) takes
+rows older than 24 hours, oldest first, capped at 500: bytes first, then the row
+(the row is the only record of where the object lives), `failed` counted and
+retried, `backlog` counted over the same predicate as the page. A key that a
+confirmed attachment or evidence row DOES name is never deleted, whatever the
+pending table says — it cannot happen through the code, which is the reason to
+check it in the one sweep that deletes a person's file.
+Verified live 13/13: an abandoned upload's bytes gone from storage, a planted
+stale row naming a confirmed file left the bytes alone, an upload from minutes
+ago untouched, the run on the jobs record, a school user refused (403).
+// GOTCHA: the sweep's double sorted the rows itself, so flipping the query to
+// newest-first PASSED. It now reads the direction off the SQL it is given — a
+// double must honour the query's own ORDER BY, not just its WHERE.
+// GOTCHA: my live probe first reported both files missing from storage before
+// the sweep had run — it grepped the storage root for a file name, and the stub
+// keeps the key's folder structure. A probe that guesses a layout reports a fact
+// about itself; test the exact path.
+
+### A sick note readable by every reviewer and the board
+
+Attachments on approval requests followed the REQUEST's read rule — initiator,
+any `workflow.review` / `workflow.veto` holder, current-stage holder, past
+approvers. For a LEAVE request that file is a sick note, i.e. health data, and
+the rule let every school-wide reviewer (principal, school_admin, head teacher,
+head admin, HR manager) and the board's oversight veto open every staff
+member's medical documents, whether or not the leave was theirs to decide.
+`RESTRICTED_ATTACHMENT_TYPES` (`["LEAVE"]`) narrows the FILE rule only:
+applicant, whoever decides the CURRENT stage while it is under review, anyone
+who already decided a stage of that request, and HR (`hr.leave.manage`). The
+request itself stays readable as before. A restricted reader is told a document
+exists (`attachmentsRestricted`, a count) and never given its NAME, because a
+file name can disclose a diagnosis; opening it is a 404 in the same words as an
+unknown id. Other request types are unchanged. Tests drive each reader; removing
+the restriction fails four of them by name.
+// The deliberate cost: a revision request resets a chain's approvals, so a past
+// approver loses sight of the note until it reaches their stage again.

@@ -197,6 +197,8 @@ export interface WorkflowInboxItemDto {
    * is guessing; computed by `workflowSubjectHref`, one rule for every reader.
    */
   link: string | null;
+  /** How many files the initiator attached — counted in one batched query. */
+  attachmentCount: number;
 }
 
 
@@ -218,6 +220,33 @@ export interface WorkflowApprovalDto {
   /** The approver held this stage's permission through an elevation grant, not
    *  their role. */
   viaElevation: boolean;
+  /** SHA-256 of each attachment present when this stage was decided — so the
+   *  record names the documents the approver approved, not merely that they
+   *  approved. Empty for a request with no files (or decided before files
+   *  existed). */
+  attachmentHashes: string[];
+}
+
+/**
+ * A file the initiator attached to an approval request.
+ *
+ * `contentType` is what the SERVER found the bytes to be (PDF / JPEG / PNG),
+ * never the uploader's claim; `sha256` is what an approval records.
+ */
+export interface WorkflowAttachmentDto {
+  id: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  sha256: string;
+  uploadedByName: string;
+  createdAt: Date;
+}
+
+/** Where to PUT an attachment's bytes, and the key to confirm afterwards. */
+export interface WorkflowAttachmentPresignDto {
+  url: string;
+  key: string;
 }
 
 /** One entry of the immutable WorkflowAuditLog. */
@@ -266,6 +295,18 @@ export interface WorkflowDetailDto {
     decidedBy: WorkflowApprovalDto | null;
   }>;
   trail: WorkflowTrailEntryDto[];
+  /** The initiator's files — what the approvers are asked to look at. EMPTY
+   *  when `attachmentsRestricted` (the reader may see the request, not its
+   *  files). */
+  attachments: WorkflowAttachmentDto[];
+  /** True when this request has files the reader may NOT open — a sick note on
+   *  someone else's leave, read by a reviewer outside its chain. The screen says
+   *  so instead of showing an empty list. */
+  attachmentsRestricted: boolean;
+  /** Whether the reader may add or remove files now: the initiator, while the
+   *  request is a DRAFT or sent back for revision. Frozen under review, so an
+   *  approver approves exactly what they saw. */
+  canEditAttachments: boolean;
 }
 
 /**

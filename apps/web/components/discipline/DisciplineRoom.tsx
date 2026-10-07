@@ -7,6 +7,7 @@
 
 import type { DisciplineComplaintDto, Serialized } from "@sms/types";
 import * as React from "react";
+import { FileAttach, openFile } from "@/components/ui/file-attach";
 import { TargetPicker } from "./TargetPicker";
 import { useRouter } from "next/navigation";
 import { postSms, sendSms } from "@/components/game/play-ui";
@@ -28,9 +29,11 @@ const STATUS_VARIANT: Record<string, "secondary" | "outline" | "destructive"> = 
 };
 
 export function DisciplineRoom({
-  page, staff, teachers, students, canManage, studentTotal, teacherTotal,
+  page, staff, teachers, students, canManage, studentTotal, teacherTotal, userId,
 }: {
   page: Paged<Complaint>; staff: Person[]; teachers: Person[]; students: Person[]; canManage: boolean;
+  /** The reader — a case's RESOLVER may open its evidence, as a manager may. */
+  userId: string;
   /** How many the caller may file against IN ALL. The seeds above are one page:
    *  a 1,200-pupil roll arrived as 500 names, A to K. */
   studentTotal: number; teacherTotal: number;
@@ -142,7 +145,18 @@ export function DisciplineRoom({
                 ))}
               </div>
             )}
-            {c.evidence.length > 0 && <p className="text-xs text-muted-foreground">Evidence: {c.evidence.map((e) => e.fileName).join(", ")}</p>}
+            {/* EVIDENCE HAD NO DOOR. The API could take and serve it; this page
+                only ever printed the file names, so a photo could neither be
+                added nor opened. Managers attach (checked by the server: it
+                arrived, it fits, it is a PDF / JPEG / PNG by its bytes);
+                managers and the case's resolvers open — the server's rule. The
+                filer still sees only that evidence exists, deliberately. */}
+            <EvidencePanel
+              complaint={c}
+              canOpen={canManage || c.assignees.some((a) => a.assigneeId === userId)}
+              canAttach={canManage && c.status !== "RESOLVED" && c.status !== "DISMISSED"}
+              onChange={() => router.refresh()}
+            />
             {c.entries.map((e) => <p key={e.id} className="text-sm"><span className="font-medium">{e.authorName}:</span> {e.body}</p>)}
             {c.resolution && <p className="text-sm rounded-md border border-border p-2"><span className="font-medium">Resolution:</span> {c.resolution}</p>}
 
@@ -174,6 +188,59 @@ export function DisciplineRoom({
       ))}
 
       <LoadMore hasMore={hasMore} loading={loading} onClick={loadMore} />
+    </div>
+  );
+}
+
+function EvidencePanel({
+  complaint,
+  canOpen,
+  canAttach,
+  onChange,
+}: {
+  complaint: Complaint;
+  canOpen: boolean;
+  canAttach: boolean;
+  onChange: () => void;
+}) {
+  const [err, setErr] = React.useState<string | null>(null);
+  if (complaint.evidence.length === 0 && !canAttach) return null;
+  return (
+    <div className="space-y-1.5">
+      {complaint.evidence.length > 0 && (
+        <ul className="space-y-1">
+          {complaint.evidence.map((e) => (
+            <li key={e.id} className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                Evidence: <span className="font-medium text-foreground">{e.fileName}</span> · added by {e.uploadedByName}
+              </span>
+              {canOpen && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-xs"
+                  onClick={async () => {
+                    setErr(null);
+                    const failed = await openFile(`discipline/complaints/${complaint.id}/evidence/${e.id}`).catch(() => "Could not open the file.");
+                    if (failed) setErr(failed);
+                  }}
+                >
+                  Open
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canAttach && (
+        <FileAttach
+          presignPath={`discipline/complaints/${complaint.id}/evidence/presign`}
+          confirmPath={`discipline/complaints/${complaint.id}/evidence/confirm`}
+          label="Add evidence"
+          onAttached={onChange}
+        />
+      )}
+      {err && <p className="text-xs text-destructive">{err}</p>}
     </div>
   );
 }

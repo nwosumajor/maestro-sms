@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { WorkflowChain } from "./WorkflowChain";
+import { WorkflowAttachments } from "./WorkflowAttachments";
+import { readApiError } from "@/lib/api-error";
 import { useRouter } from "next/navigation";
 import {
   WORKFLOW_PERMISSIONS,
@@ -140,12 +142,18 @@ export function WorkflowInbox({
     });
     setBusy(null);
     if (!res.ok) {
+      // The SERVER's reason first; these are only fallbacks. A fixed sentence
+      // per status told people they had initiated a request they had not —
+      // a 403 has several causes and the page knows none of them.
       setError(
-        res.status === 409
-          ? "That action isn't allowed from the request's current state."
-          : res.status === 403
-            ? "You can't take that action (insufficient permission, or you initiated it)."
-            : `Request failed (${res.status}).`,
+        await readApiError(
+          res,
+          res.status === 409
+            ? "That action isn't allowed from the request's current state."
+            : res.status === 403
+              ? "You can't take that action on this request."
+              : undefined,
+        ),
       );
       return;
     }
@@ -172,6 +180,7 @@ export function WorkflowInbox({
       "workflows",
       { type, title: finalTitle, payload, ...(pickedRoute.length >= 2 ? { approverIds: pickedRoute } : {}) },
       "create",
+      "Request created as a draft. Attach any files the approvers need on it below, then press Submit for review.",
     );
     setTitle("");
     setDetails("");
@@ -479,6 +488,11 @@ export function WorkflowInbox({
                     {w.summary && (
                       <p className="mt-1 text-sm text-muted-foreground">{w.summary}</p>
                     )}
+                    {w.attachmentCount > 0 && (
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {w.attachmentCount} file{w.attachmentCount === 1 ? "" : "s"} attached
+                      </p>
+                    )}
                     {/* SEE IT BEFORE DECIDING IT — the lesson, the paper, the
                         marks. The inbox offered Approve on a title alone. */}
                     {w.link && (
@@ -499,6 +513,13 @@ export function WorkflowInbox({
                         Roles page and this will move.
                       </p>
                     )}
+                    {/* The files the approvers decide on — attachable by the
+                        initiator before submission or after a revision request. */}
+                    <WorkflowAttachments
+                      requestId={w.id}
+                      count={w.attachmentCount}
+                      mayEdit={w.initiatorId === userId && (w.state === "DRAFT" || w.state === "REVISION_REQUESTED")}
+                    />
                     <WorkflowChain requestId={w.id} />
                   </div>
                   <div className="flex flex-col items-end gap-1">

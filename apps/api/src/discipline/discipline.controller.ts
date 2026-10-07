@@ -19,7 +19,13 @@ const fileSchema = z.object({
 const assignSchema = z.object({ assigneeId: z.string().uuid() });
 const entrySchema = z.object({ body: z.string().min(1).max(2000) });
 const resolveSchema = z.object({ status: z.enum(["OPEN", "IN_REVIEW", "RESOLVED", "DISMISSED"]), resolution: z.string().max(2000).optional() });
-const presignSchema = z.object({ fileName: z.string().min(1).max(200), contentType: z.string().min(1).max(120) });
+const presignSchema = z.object({
+  fileName: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(120),
+  // Optional for older callers; when sent, a too-large file is refused before
+  // it is uploaded. The bytes are checked on confirm either way.
+  sizeBytes: z.number().int().min(1).optional(),
+});
 const confirmSchema = z.object({ key: z.string().min(1).max(400), fileName: z.string().min(1).max(200) });
 
 @RequireModule(MODULES.DISCIPLINE)

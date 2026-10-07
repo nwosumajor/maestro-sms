@@ -51,6 +51,7 @@ export default async function DisciplinePage() {
           teachers={teachers}
           students={students}
           canManage={canManage}
+          userId={user.id}
           studentTotal={studentList?.total ?? students.length}
           teacherTotal={teacherList?.total ?? teachers.length}
         />

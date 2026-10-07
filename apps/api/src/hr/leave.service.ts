@@ -199,17 +199,27 @@ export class LeaveService implements OnModuleInit {
     // Validate the leave type exists in this tenant; and if an attachment is given,
     // verify it is a document the CALLER uploaded (in-tenant, owned) — so a
     // request can't reference a foreign/arbitrary document id.
+    let attachment: { key: string; fileName: string } | null = null;
     const type = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (input.attachmentDocId) {
         const doc = await tx.document.findFirst({
           where: { id: input.attachmentDocId, uploadedById: p.userId },
-          select: { id: true },
+          select: { id: true, storageKey: true, title: true },
         });
         if (!doc) throw new BadRequestException("Attachment must be a document you uploaded");
+        attachment = { key: doc.storageKey, fileName: doc.title };
       }
       return tx.leaveType.findFirst({ where: { id: input.leaveTypeId } });
     });
     if (!type) throw new NotFoundException("Leave type not found");
+    // THE APPROVERS MUST BE ABLE TO OPEN IT. The sick note went to the Vault
+    // and the inbox said "see the leave page" — a page that lists only the
+    // APPLICANT's own requests, so the head teacher deciding the leave could not
+    // open the evidence at all. It is now an attachment on the approval
+    // request, read under the request's own rule and audited. Verified here,
+    // BEFORE anything is raised, so a file that never arrived (or is not what it
+    // claims) refuses the application rather than leaving a stray draft.
+    const verified = attachment ? await this.workflow.verifyStoredFile((attachment as { key: string }).key) : null;
 
     // WHAT THE APPROVER WILL ACTUALLY SEE.
     //
@@ -243,7 +253,7 @@ export class LeaveService implements OnModuleInit {
       // summons was attached — the document they most want before deciding.
       // It cannot be a LINK from here (the payload is a string), so it points
       // at the page that can show it.
-      (input.attachmentDocId ? " · a supporting document is attached — see the leave page" : "");
+      (input.attachmentDocId ? " · a supporting document is attached — open it below" : "");
 
     // 1) staged workflow request (head → HR → principal), 2) the leave row, 3) submit.
     const wf = await this.workflow.createRequest(p, {
@@ -273,6 +283,11 @@ export class LeaveService implements OnModuleInit {
       );
       return lr;
     });
+    // Attached while the request is still a DRAFT — attachments freeze on submit.
+    if (attachment && verified) {
+      const a = attachment as { key: string; fileName: string };
+      await this.workflow.attachVerified(p, wf.id, a.key, a.fileName, verified);
+    }
     await this.workflow.submit(p, wf.id);
     return this.decorateRequest(created, type.name, null);
   }

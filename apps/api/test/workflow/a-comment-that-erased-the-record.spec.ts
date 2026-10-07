@@ -36,6 +36,8 @@ import type { Principal, TenantContext, TenantTx } from "../../src/integrity/int
 function makeService(request: Record<string, unknown> | null) {
   const auditCreate = jest.fn().mockResolvedValue({});
   const tx = {
+    workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
+
     workflowRequest: {
       findFirst: jest.fn().mockResolvedValue(request),
       findMany: jest.fn().mockResolvedValue([]),
@@ -49,7 +51,7 @@ function makeService(request: Record<string, unknown> | null) {
   const hooks = { runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) };
   const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
   return {
-    service: new WorkflowService(db as never, hooks as never, notifications as never),
+    service: new WorkflowService(db as never, hooks as never, notifications as never, { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined } as never, { record: async () => undefined } as never),
     auditCreate,
     trail: () => (auditCreate.mock.calls[0]?.[0] as { data: { comments: string | null } })?.data.comments,
   };

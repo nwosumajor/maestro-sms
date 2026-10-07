@@ -249,6 +249,20 @@ export const SCHEDULED_JOBS = [
     },
   },
   {
+    key: "documents.abandonedUploads",
+    label: "Abandoned uploads",
+    // NIGHTLY. An upload link that was issued and never confirmed leaves bytes
+    // in the bucket that no screen can reach — a sick note, a photo from a
+    // child's case. A day old means abandoned, never "still uploading".
+    everyMinutes: 1440,
+    manual: {
+      path: "documents/uploads/abandoned/run",
+      permission: "platform.operate",
+      // PLATFORM: one pass over every school's unconfirmed uploads.
+      scope: "PLATFORM",
+    },
+  },
+  {
     key: "documents.submissionRetention",
     label: "Declined-applicant documents",
     // NIGHTLY. This is the platform letting go of a minor's identity documents

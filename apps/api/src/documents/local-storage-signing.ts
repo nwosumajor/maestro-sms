@@ -23,13 +23,24 @@ import { MAX_RECORDING_BYTES, MAX_UPLOAD_BYTES, RECORDING_UPLOAD_TYPES } from "@
  * stored-XSS this module already has a write-up for. So it is spelt into the op
  * and covered by the HMAC.
  */
-export type InlineType = "image/png" | "application/pdf" | "video/mp4";
-export type StorageOp = "put" | "put-recording" | "get" | "get-inline" | "get-inline-pdf" | "get-inline-video";
+export type InlineType = "image/png" | "image/jpeg" | "application/pdf" | "video/mp4";
+export type StorageOp =
+  | "put"
+  | "put-recording"
+  | "get"
+  | "get-inline"
+  | "get-inline-jpeg"
+  | "get-inline-pdf"
+  | "get-inline-video";
 
 /** The op that serves this type inline, and the type an inline op serves. One
  *  table, so the two directions cannot disagree. */
 const INLINE_OP: Record<InlineType, StorageOp> = {
   "image/png": "get-inline",
+  // A phone photo of a sick note or a receipt, attached to an approval. JPEG
+  // is what a phone camera writes; served inline only once the server has
+  // SNIFFED it as one (`verifyUploadedFile`).
+  "image/jpeg": "get-inline-jpeg",
   "application/pdf": "get-inline-pdf",
   // A class recording. There is NO "get" (attachment) op minted for one
   // anywhere — that is what "plays but is not offered for download" means here,

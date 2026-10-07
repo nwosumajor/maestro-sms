@@ -189,6 +189,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "DELETE /workflows/:p/attachments/:p": {
+      "kind": "ui",
+      "note": "reviewed: components/workflow/WorkflowAttachments.tsx \u2014 Remove on a file, initiator only, before submission"
+    },
     "GET /academic/grading-policy": {
       "kind": "ui",
       "note": "reviewed: components/lms/GradingPolicyCard.tsx loads the scale and its choices on /classes"
@@ -559,7 +563,7 @@
     },
     "GET /discipline/complaints/:p/evidence/:p": {
       "kind": "ui",
-      "note": "reviewed: a call in components/discipline/DisciplineRoom.tsx builds this path"
+      "note": "reviewed: EvidencePanel in components/discipline/DisciplineRoom.tsx \u2014 Open, via openFile"
     },
     "GET /discipline/file-targets": {
       "kind": "ui",
@@ -1721,6 +1725,10 @@
       "kind": "ui",
       "note": "reviewed: components/workflow/WorkflowChain.tsx \u2014 the 'Approval history' disclosure on each row of the approvals inbox. The previous note claimed app/(app)/admin/page.tsx built this path; that page only calls GET /workflows (the list), so the route in fact had NO reader."
     },
+    "GET /workflows/:p/attachments/:p/url": {
+      "kind": "ui",
+      "note": "reviewed: components/workflow/WorkflowAttachments.tsx \u2014 View on a file, via openFile in components/ui/file-attach.tsx"
+    },
     "GET /workflows/approvers": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -2167,11 +2175,11 @@
     },
     "POST /discipline/complaints/:p/evidence/confirm": {
       "kind": "ui",
-      "note": "reviewed: a call in components/discipline/DisciplineRoom.tsx builds this path"
+      "note": "reviewed: components/ui/file-attach.tsx (FileAttach) \u2014 paths from EvidencePanel in components/discipline/DisciplineRoom.tsx"
     },
     "POST /discipline/complaints/:p/evidence/presign": {
       "kind": "ui",
-      "note": "reviewed: a call in components/discipline/DisciplineRoom.tsx builds this path"
+      "note": "reviewed: components/ui/file-attach.tsx (FileAttach) \u2014 paths from EvidencePanel in components/discipline/DisciplineRoom.tsx"
     },
     "POST /discipline/complaints/:p/resolve": {
       "kind": "ui",
@@ -2236,6 +2244,10 @@
     "POST /documents/submissions/waive": {
       "kind": "ui",
       "note": "DocumentChecklist waive"
+    },
+    "POST /documents/uploads/abandoned/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     },
     "POST /events": {
       "kind": "ui",
@@ -3380,6 +3392,14 @@
     "POST /workflows": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "POST /workflows/:p/attachments/confirm": {
+      "kind": "ui",
+      "note": "reviewed: components/ui/file-attach.tsx (FileAttach) \u2014 confirmPath from WorkflowAttachments.tsx"
+    },
+    "POST /workflows/:p/attachments/presign": {
+      "kind": "ui",
+      "note": "reviewed: components/ui/file-attach.tsx (FileAttach) \u2014 presignPath from WorkflowAttachments.tsx"
     },
     "POST /workflows/:p/review": {
       "kind": "ui",

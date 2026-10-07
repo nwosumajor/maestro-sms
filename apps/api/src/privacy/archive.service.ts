@@ -506,6 +506,14 @@ export class SchoolArchiveService {
     const workflows = await take("workflowRequests", (skip, n) =>
       tx.workflowRequest.findMany({
         where: inWindow ? { createdAt: inWindow } : {},
+        // The files each decision was made on — named and fingerprinted (the
+        // hash a stage approval records), never the storage key or the bytes.
+        include: {
+          attachments: {
+            select: { fileName: true, contentType: true, sizeBytes: true, sha256: true, uploadedById: true, createdAt: true },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          },
+        },
         skip, take: n, orderBy: { createdAt: "asc" },
       }),
     );
