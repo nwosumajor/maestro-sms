@@ -30,10 +30,15 @@ export default async function ContentDetailPage({ params }: { params: { id: stri
   const canPost = hasPermission(user.permissions, "lms.forum.post");
   const isStaff = hasPermission(user.permissions, "lms.content.write");
 
-  const forum =
+  // THREE STATES, NOT TWO. `undefined` = not a thread, nothing to load;
+  // `null` = a thread whose posts could not be read; an array = the posts.
+  // This was `: null` for every non-thread item, so every lesson, material,
+  // quiz and assignment carried a red "Forum posts could not be loaded" alert
+  // about a discussion that does not exist.
+  const forum: Serialized<ForumPostDto>[] | null | undefined =
     content?.type === "FORUM_THREAD"
       ? await apiGet<Serialized<ForumPostDto>[]>(`/content/${params.id}/forum`)
-      : null;
+      : undefined;
   // A student who already attempted a quiz sees their (server re-graded) result
   // instead of the form. Staff don't have an attempt of their own.
   const priorResult =
@@ -65,7 +70,7 @@ export default async function ContentDetailPage({ params }: { params: { id: stri
             >
               ← Back to class content
             </Link>
-            {forum === null && (
+            {content.type === "FORUM_THREAD" && forum === null && (
               <LoadFailure what="Forum posts">
                 The discussion below will look empty — that is this page failing, not the class being quiet.
               </LoadFailure>

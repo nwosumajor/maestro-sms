@@ -1085,6 +1085,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /my/subject-scope": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "GET /notifications": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

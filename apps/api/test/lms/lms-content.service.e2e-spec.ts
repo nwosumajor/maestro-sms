@@ -204,6 +204,9 @@ d("LmsContentService integration (authoring, approval, quiz, forum, RLS)", () =>
     expect(approved.status).toBe("PUBLISHED");
     const seen = await svc.listContent(student(S1), CLS);
     expect(seen.map((x) => x.id)).toContain(c.id);
+    // The item page says WHERE it sits: the class, and (untagged) the whole class.
+    const one = await svc.getContent(student(S1), c.id);
+    expect(one.context).toEqual({ className: "Class A", subjectName: null });
   });
 
   it("quiz: auto-graded, single attempt, answer key hidden from the student", async () => {

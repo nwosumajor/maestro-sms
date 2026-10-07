@@ -20105,3 +20105,42 @@ both fail with the merge removed.
 // GOTCHA: `markField()` is `.nullish()`, which keeps `undefined` distinct from
 // `null` through the boundary — a `.default(null)` there would have made the
 // server fix silently inert, the same shape as a `z.object` stripping a field.
+
+### A red "could not be loaded" on every lesson, about a forum that was not there
+
+The content item page loaded forum posts as `type === "FORUM_THREAD" ? apiGet(...)
+: null` and then rendered `LoadFailure "Forum posts"` whenever `forum === null`
+— so every lesson, material, quiz, video and assignment carried a red alert saying
+the discussion "will look empty — that is this page failing". It was never a
+failure: there was no forum to load. Made far more visible by the previous change,
+which pointed My learning's links at this page. A false error on every page is
+worse than none, because readers learn to ignore the red box — including the day
+it is true. Three states now (`undefined` = not a thread, `null` = a thread whose
+posts could not be read, an array), and the alert is tied to the thread case; a
+source gate fails with either half reverted.
+Swept the same component for the same shape, a failed read rendered as a fact:
+- **Assignment, pupil:** a failed load of "my submission" showed an empty box and
+  "Submit", exactly as for a pupil who had never submitted — and pressing it
+  would REPLACE the work already handed in. Nothing is offered until the read
+  says which it is; a failure says so and warns against submitting.
+- **Assignment, teacher:** a failed load was "Loading submissions…" for ever.
+- **Quiz essay marking:** a failed load rendered NOTHING, which reads as "no
+  essays to mark".
+- **Mark complete:** a refusal did nothing visible.
+- **Forum reply:** no lock, so a double click posted twice; posts now show when
+  they were written, and come back in a TOTAL order (`createdAt, id`).
+The header said only who wrote an item; it now names the type, the class and the
+subject (`context` on the item read), and the status badge — meaningless to a
+family, who only reach PUBLISHED items — is staff-only, with a line saying what
+happens next to a draft, a pending item or one sent back.
+// The class content list was the third screen that narrows by subject and the
+// only one that did not SAY when it failed open (My learning and live classes
+// do). Its endpoint returns a bare array consumed by two readers, so rather than
+// change a shared shape, `GET /my/subject-scope` returns the same `narrowed` the
+// others report, from the same `narrowToOfferedSubjects` — two indexed reads,
+// asked only for a pupil. The page's subtitle also said publication was gated
+// "through the principal" and reached "enrolled students"; it is the head
+// teacher then the principal, and the pupils who take the subject.
+// GOTCHA: a test double with a `class` model already carrying `findFirst`
+// answered the new context lookup with `{ id }` and no name — the second time
+// in this file a double shaped like a previous caller has needed widening.

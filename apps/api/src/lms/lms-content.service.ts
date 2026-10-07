@@ -913,13 +913,30 @@ export class LmsContentService {
     });
   }
 
+  /** The subject rule's verdict for this reader — the same function every
+   *  narrowed list applies, so the screen and the list cannot disagree. */
+  async mySubjectScope(p: Principal): Promise<{ narrowed: boolean | null }> {
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => ({
+      narrowed: (await this.narrowToOfferedSubjects(tx, p, false)).narrowed,
+    }));
+  }
+
   async getContent(p: Principal, contentId: string): Promise<LmsContentDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.reconcile(tx, [row]);
       const staff = await this.assertCanRead(tx, p, row);
       const completed = staff ? false : (await this.completedSet(tx, p.userId, [row.id])).has(row.id);
-      return this.toDto(row, staff, await this.nameOf(tx, row.authorId), completed, staff ? undefined : p.userId);
+      const [klass, subject] = await Promise.all([
+        tx.class.findFirst({ where: { id: row.classId }, select: { name: true } }) as Promise<{ name: string } | null>,
+        row.subjectId
+          ? (tx.subject.findFirst({ where: { id: row.subjectId }, select: { name: true } }) as Promise<{ name: string } | null>)
+          : Promise.resolve(null),
+      ]);
+      return {
+        ...this.toDto(row, staff, await this.nameOf(tx, row.authorId), completed, staff ? undefined : p.userId),
+        context: { className: klass?.name ?? "—", subjectName: subject?.name ?? null },
+      };
     });
   }
 
@@ -2910,9 +2927,11 @@ export class LmsContentService {
       const row = await this.requireContent(tx, contentId);
       if (row.type !== "FORUM_THREAD") throw new BadRequestException("Not a forum thread");
       await this.assertCanRead(tx, p, row);
+      // A TOTAL order: two replies in the same millisecond otherwise come back
+      // in whatever order Postgres likes, and swap places between reloads.
       const posts = await tx.forumPost.findMany({
         where: { contentId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       });
       const names = await this.nameMap(tx, posts.map((x: { authorId: string }) => x.authorId));
       return posts.map((x: { id: string; authorId: string; body: string; createdAt: Date }) => ({

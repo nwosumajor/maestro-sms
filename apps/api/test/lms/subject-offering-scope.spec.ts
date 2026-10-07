@@ -85,6 +85,9 @@ function harness(opts: {
     // HONOURS THE WHERE. "Which classes exist" and "which classes do I
     // supervise" are different questions, and a stub answering both with the
     // same row makes every caller — including a pupil — a class teacher.
+    // The item read names its class and subject (`context`), as a real client
+    // answers for any id.
+    subject: { findFirst: jest.fn().mockResolvedValue({ name: "Physics" }) },
     class: {
       findMany: jest.fn(({ where }: { where?: { supervisorId?: string } } = {}) =>
         Promise.resolve(
@@ -95,7 +98,7 @@ function harness(opts: {
             : [{ id: "cls1", name: "JSS2" }],
         ),
       ),
-      findFirst: jest.fn().mockResolvedValue({ id: "cls1" }),
+      findFirst: jest.fn().mockResolvedValue({ id: "cls1", name: "JSS2" }),
     },
     classSubjectTeacher: {
       findFirst: jest.fn().mockResolvedValue(opts.staff ? { id: "o1" } : null),

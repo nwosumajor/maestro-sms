@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **928 routes across 90 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **929 routes across 90 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -862,6 +862,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **928 routes across 90
 | PUT | `/modules/:id` | 🔑 `lms.content.write` · 📦 `lms` | Rename Module |
 | DELETE | `/modules/:id` | 🔑 `lms.content.write` · 📦 `lms` | Delete Module |
 | GET | `/my/learning` | 🔑 `lms.content.read` · 📦 `lms` | A student's learning across every class they are enrolled in, unfinished first. |
+| GET | `/my/subject-scope` | 🔑 `lms.content.read` · 📦 `lms` | Whether the reader's content lists are narrowed to their approved subjects (true), failed OPEN because nothing is approved yet (false), or the rule does not apply to them (null). |
 | GET | `/promotions` | 🔑 `class.promote` · 📦 `lms` | Promotions |
 | POST | `/promotions` | 🔑 `class.promote` · 📦 `lms` | Start an end-of-term promotion batch (PENDING) |
 | GET | `/promotions/:id` | 🔑 `class.promote` · 📦 `lms` | Get Promotion |
