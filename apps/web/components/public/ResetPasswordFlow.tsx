@@ -8,6 +8,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
 export function ResetPasswordFlow({ token }: { token: string }) {
@@ -91,11 +92,11 @@ export function ResetPasswordFlow({ token }: { token: string }) {
     <form onSubmit={confirmReset} className="space-y-3">
       <div className="space-y-1.5">
         <Label htmlFor="rp-pw">New password</Label>
-        <Input id="rp-pw" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
+        <PasswordInput id="rp-pw" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} />
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="rp-cf">Confirm password</Label>
-        <Input id="rp-cf" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} />
+        <PasswordInput id="rp-cf" value={confirm} onChange={(e) => setConfirm(e.target.value)} required minLength={8} />
       </div>
       {err && <p className="text-sm text-destructive">{err}</p>}
       <Button type="submit" className="w-full" disabled={busy}>

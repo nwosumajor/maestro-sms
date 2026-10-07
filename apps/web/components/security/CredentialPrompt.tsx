@@ -20,6 +20,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { PasswordInput } from "@/components/ui/password-input";
 
 type Mode = "password" | "code";
 type PendingRequest = { message: string; mode: Mode; resolve: (value: string | null) => void };
@@ -36,14 +37,16 @@ export function requestCredential(message: string, mode: Mode = "password"): Pro
 export function CredentialPromptHost() {
   const [pending, setPending] = React.useState<PendingRequest | null>(null);
   const [value, setValue] = React.useState("");
-  const [reveal, setReveal] = React.useState(false);
+  // A fresh key per request remounts the field, so every prompt — including a
+  // re-prompt after a wrong password — starts MASKED whatever the last one showed.
+  const [promptId, setPromptId] = React.useState(0);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     openRequest = (req) =>
       new Promise<string | null>((resolve) => {
         setValue("");
-        setReveal(false);
+        setPromptId((n) => n + 1);
         setPending({ ...req, resolve });
       });
     return () => {
@@ -61,7 +64,6 @@ export function CredentialPromptHost() {
       setPending(null);
       // Do not leave the secret sitting in component state after the dialog closes.
       setValue("");
-      setReveal(false);
     },
     [pending],
   );
@@ -95,12 +97,12 @@ export function CredentialPromptHost() {
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">{pending.message}</p>
 
-        <div className="relative mt-4">
-          <input
+        <div className="mt-4">
+          <PasswordInput
+            key={promptId}
             ref={inputRef}
             // Masked by default — the whole point. A code stays masked too:
             // it is still a credential someone can read over your shoulder.
-            type={reveal ? "text" : "password"}
             value={value}
             onChange={(e) => setValue(e.target.value)}
             // Lets password managers fill this properly instead of forcing a
@@ -108,16 +110,8 @@ export function CredentialPromptHost() {
             autoComplete={isCode ? "one-time-code" : "current-password"}
             inputMode={isCode ? "numeric" : undefined}
             aria-label={isCode ? "2FA code" : "Password"}
-            className="h-10 w-full rounded-md border border-input bg-background px-3 pr-16 text-sm outline-none focus:border-primary/60"
+            revealNoun={isCode ? "code" : "password"}
           />
-          <button
-            type="button"
-            onClick={() => setReveal((v) => !v)}
-            aria-pressed={reveal}
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            {reveal ? "Hide" : "Show"}
-          </button>
         </div>
 
         <div className="mt-5 flex items-center gap-2">
