@@ -79,7 +79,7 @@ export function RemarksEditor({
     setMsg(null);
     const r = await downloadReportCard(studentId, termId);
     setBusy(false);
-    setMsg(r.ok ? `Saved ${r.filename}` : r.error);
+    setMsg(r.ok ? `Saved ${r.filename}.${r.note}` : r.error);
   };
 
   if (terms.length === 0) {

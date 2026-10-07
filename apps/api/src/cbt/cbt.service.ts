@@ -982,7 +982,11 @@ export class CbtService {
         throw new ConflictException("Only a draft exam can be submitted for publication approval");
       }
       await this.log(tx, p, "cbt.exam.publish.requested", examId, { title: exam.title });
-      return { title: exam.title };
+      return {
+        title: exam.title,
+        // The approver's one line: what they are letting candidates sit.
+        summary: `${exam.questionCount} question${exam.questionCount === 1 ? "" : "s"} from a bank of ${available}, ${exam.durationMinutes} minutes`,
+      };
     });
 
     // Step 2: raise + submit the approval request. If this fails, RELEASE the
@@ -991,7 +995,7 @@ export class CbtService {
       const req = (await this.workflow.createRequest(p, {
         type: "CBT_EXAM_PUBLISH",
         title: `Publish CBT exam: ${claimed.title}`,
-        payload: { examId },
+        payload: { examId, summary: claimed.summary },
       })) as { id: string };
       await this.workflow.submit(p, req.id);
       return { pendingApproval: true, requestId: req.id };

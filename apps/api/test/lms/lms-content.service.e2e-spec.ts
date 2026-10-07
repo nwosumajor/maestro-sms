@@ -142,7 +142,7 @@ d("LmsContentService integration (authoring, approval, quiz, forum, RLS)", () =>
     const notifier = { enqueue: async () => undefined } as never;
     const hooks = new WorkflowHooksService();
     const workflow = new WorkflowService(tenant, hooks, { enqueueMany: async () => undefined } as never);
-    const termResults = new TermResultService(tenant, new AuditLogService() as never, workflow, hooks, { academicInTx: async () => ({ calendarTemplate: "THREE_TERM", grading: { components: GRADE_COMPONENTS } }), academicForSchool: async () => ({ calendarTemplate: "THREE_TERM", grading: { components: GRADE_COMPONENTS } }) } as never);
+    const termResults = new TermResultService(tenant, new AuditLogService() as never, workflow, hooks, { academicInTx: async () => ({ calendarTemplate: "THREE_TERM", grading: { components: GRADE_COMPONENTS } }), academicForSchool: async () => ({ calendarTemplate: "THREE_TERM", grading: { components: GRADE_COMPONENTS } }) } as never, notifier as never);
     svc = new LmsContentService(
       tenant,
       new AuditLogService() as never,
@@ -290,10 +290,34 @@ d("LmsContentService integration (authoring, approval, quiz, forum, RLS)", () =>
       expect(mine.items.length).toBe(published.length);
     });
 
+    it("my learning leaves out a class the pupil has LEFT, and counts what it shows", async () => {
+      // Last year's class, still holding published work. Its enrolment is closed,
+      // so the class page refuses this pupil — and the to-do list must not list
+      // work from it as "not yet completed" behind links that are refused.
+      const OLD = randomUUID();
+      await admin.query(`INSERT INTO class (id,"schoolId",name,"updatedAt") VALUES ($1,$2,'Old Class',now())`, [OLD, SA]);
+      await admin.query(
+        `INSERT INTO enrollment (id,"schoolId","classId","studentId",status) VALUES ($1,$2,$3,$4,'TRANSFERRED')`,
+        [randomUUID(), SA, OLD, S1],
+      );
+      const oldItem = randomUUID();
+      await admin.query(
+        `INSERT INTO lms_content (id,"schoolId","classId",type,title,status,"authorId","updatedAt")
+         VALUES ($1,$2,$3,'LESSON','Last year''s lesson','PUBLISHED',$4,now())`,
+        [oldItem, SA, OLD, T],
+      );
+      const mine = await svc.myLearning(student(S1));
+      expect(mine.items.map((i) => i.id)).not.toContain(oldItem);
+      expect(mine.items.every((i) => i.classId !== OLD)).toBe(true);
+      // Under the cap, the counts describe exactly the list.
+      expect(mine.total).toBe(mine.items.length);
+      expect(mine.outstanding).toBe(mine.items.filter((i) => !i.completed).length);
+    });
+
     it("my learning is empty for a student with no enrolments", async () => {
       // S2 is deliberately not enrolled — this must be an empty list, not an error
       // and not another class's work.
-      expect(await svc.myLearning(student(S2))).toEqual({ outstanding: 0, items: [] });
+      expect(await svc.myLearning(student(S2))).toMatchObject({ outstanding: 0, total: 0, items: [] });
     });
   });
 

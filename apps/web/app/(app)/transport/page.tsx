@@ -8,12 +8,15 @@ import { TransportManager } from "@/components/transport/TransportManager";
 import { TransportOps } from "@/components/transport/TransportOps";
 import { Kpi } from "@/components/charts/charts";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function TransportPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.TRANSPORT);
   if (!hasPermission(user.permissions, "transport.read")) redirect("/dashboard");
   const canManage = hasPermission(user.permissions, "transport.manage");
   const isDriver = user.roles.includes("driver") && !canManage;

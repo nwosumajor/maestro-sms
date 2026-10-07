@@ -6,12 +6,15 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { DisciplineRoom } from "@/components/discipline/DisciplineRoom";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function DisciplinePage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.DISCIPLINE);
   if (!hasPermission(user.permissions, "discipline.file")) redirect("/dashboard");
   const canManage = hasPermission(user.permissions, "discipline.manage");
 

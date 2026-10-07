@@ -17,7 +17,7 @@ import { readApiError } from "@/lib/api-error";
 export async function downloadReportCard(
   studentId: string,
   termId?: string,
-): Promise<{ ok: true; filename: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; filename: string; note: string } | { ok: false; error: string }> {
   const qs = termId ? `?termId=${encodeURIComponent(termId)}` : "";
   const res = await fetch(`/api/sms/reportcards/${studentId}/generate${qs}`, { method: "POST" });
   if (!res.ok) return { ok: false, error: await readApiError(res) };
@@ -30,7 +30,28 @@ export async function downloadReportCard(
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-  return { ok: true, filename };
+  return { ok: true, filename, note: filedNote(res.headers) };
+}
+
+/**
+ * What happened to the FAMILY's copy, which the server reports in a header.
+ *
+ * The caller always gets their PDF. The copy filed to the pupil's documents —
+ * the one guardians are notified about — is withheld while any of the term's
+ * marks are unpublished, so a draft mark never reaches a family. Every print
+ * button said only "Saved <file>", and a teacher printing early reasonably
+ * believed the family had theirs.
+ */
+export function filedNote(headers: Headers): string {
+  const filed = headers.get("x-report-card-filed");
+  if (filed === "yes") return " A copy was filed to the pupil's documents and their guardians were told.";
+  if (filed === "no") {
+    const n = Number(headers.get("x-report-card-unpublished-marks") ?? "0");
+    return n > 0
+      ? ` Not sent to the family: ${n} mark${n === 1 ? " is" : "s are"} not yet published for this term. Their copy is filed once every subject is approved.`
+      : " Not sent to the family.";
+  }
+  return "";
 }
 
 /**

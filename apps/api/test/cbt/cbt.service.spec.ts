@@ -298,7 +298,8 @@ describe("CbtService — exam publish maker-checker", () => {
     });
     expect(workflow.createRequest).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ type: "CBT_EXAM_PUBLISH", payload: { examId: "e1" } }),
+      // The approver's one-line summary rides beside the id.
+      expect.objectContaining({ type: "CBT_EXAM_PUBLISH", payload: expect.objectContaining({ examId: "e1", summary: expect.any(String) }) }),
     );
     expect(workflow.submit).toHaveBeenCalledWith(expect.anything(), "wf1");
   });

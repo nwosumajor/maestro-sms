@@ -397,6 +397,31 @@ export interface RecordedApproval {
  * Pure and shared so the page and the engine cannot drift into disagreeing
  * about who may act, which is the failure this whole field exists to prevent.
  */
+/**
+ * The page on which an approver can SEE what a request is about. One mapping,
+ * so the inbox and anything else that links to a request agree. Ids come from
+ * the request's own payload, written by the service that raised it; anything
+ * that is not a plain id is ignored rather than put into a URL.
+ */
+export function workflowSubjectHref(type: string, payload: unknown): string | null {
+  const pl = (payload ?? {}) as Record<string, unknown>;
+  const id = (v: unknown) => (typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+  switch (type) {
+    case "LMS_CONTENT_PUBLISH": {
+      const contentId = id(pl.contentId);
+      return contentId ? `/content/${contentId}` : null;
+    }
+    case "GRADE_PUBLISH":
+      // The class broadsheet on the gradebook shows every mark in the batch.
+      return "/gradebook";
+    case "CBT_EXAM_PUBLISH":
+    case "CBT_ANSWER_RELEASE":
+      return "/cbt";
+    default:
+      return null;
+  }
+}
+
 export function canDecideWorkflowNow(
   request: {
     state: string;

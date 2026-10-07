@@ -19953,3 +19953,155 @@ Redis transit encryption, single NAT, RDS Proxy, no staging) were checked
 against the Terraform defaults and are accurate.
 // The runbook's lock-out recovery now gives the AWS form of the same steps,
 // including clearing the variable afterwards.
+
+### A lesson announced to pupils who could not open it
+
+The LMS publish alert went to every ACTIVE pupil in the class and every
+guardian, while a subject-tagged item is VISIBLE only to pupils who take that
+subject (`narrowToOfferedSubjects`). A pupil who does not take History was told
+"a History lesson is now available in your class" and then could not find it —
+a notification promising something the screen withholds. `contentAudience` now
+applies the same rule through the same function: `offeredSubjectIds` became a
+one-pupil call into a new batch form, `offeredSubjectsByStudent` (two queries
+for a class, not two per pupil), so the rule that decides what a pupil SEES and
+the rule that decides who is TOLD cannot drift. A guardian is told only through
+a child who can see it. Fail-open is preserved (no current term, no approved
+selection → everyone sees it, so everyone is told). Verified live: with the
+demo pupil given an approved choice that excluded History, a History lesson
+told 0 people and a whole-class item told 2 (pupil + guardian), and the pupil's
+My learning agreed.
+// GOTCHA: my live probe first reported "0 told" for the fail-open case and the
+// code was right — I had matched the lesson name in the TITLE, and the title is
+// the generic "New learning content". A probe that guesses a field reports a
+// fact about itself; match on `data->>'contentId'`.
+
+### Publishing a term's results told nobody, and the engine had nowhere to say it
+
+The principal's final GRADE_PUBLISH approval made a subject's marks visible to
+families and enqueued nothing: a family found out by looking, or when a report
+card happened to be filed. The fix needed a place to put it. `WorkflowHooks`
+had only `onFinalized`, which runs INSIDE the transition's transaction — and a
+notification commits in its own transaction, so sending one there would
+announce a publication a later failure rolled back. Added `onCommitted` /
+`runCommitted`: called by the engine after the transition commits (beside its
+own `announce`), never fatal, one failing handler does not stop the others. The
+transition result now carries `type` and `payload` so after-commit reactors
+know WHAT was decided. TermResultService registers one: on APPROVED it tells
+every pupil whose row in that class/subject/term is PUBLISHED, and their
+guardians, with a new `RESULTS_PUBLISHED` type — mutable, with its own label,
+so a parent of several children can quiet it without muting everything. Not on
+REJECTED, not for other types. Verified live: after the head teacher's approval
+the family saw nothing and nobody was told; after the principal's, pupil and
+guardian were each told and the parent's report showed the result.
+// The teacher's publish response now also returns `incomplete` — the approver
+// was told how many grades had a blank component (counted as zero) and the one
+// person who could still finish the marks was not.
+
+### Two approvers, one queue, and an Approve button that was right half the time
+
+`/content/approvals` listed every PENDING item in the school to everyone with
+`lms.content.approve` and offered Approve on all of them. Content publishes
+through TWO stages (head teacher, then principal), so the principal was refused
+403 on anything still at the head teacher's stage and the reverse — and after
+the head teacher's approval the screen said "Published." although nothing was
+published. The class content page had a SECOND copy of the same buttons saying
+the same thing. The queue now carries `approval: { stage, awaitingMe, final }`
+computed with the engine's own `canDecideWorkflowNow`, offers decisions only
+where they will succeed ("Waiting on you · Head teacher" vs "With Principal"),
+labels the button by what it does ("Approve → principal" / "Approve & publish"),
+reports the SERVER's resulting status, carries a note to the teacher (the
+endpoint always accepted `comments`; nothing sent one), and locks while a
+decision is in flight. The duplicate buttons on the class page became a link to
+the queue rather than a second fix. A failed read no longer says "No access"
+under a permission gate the reader has already passed.
+// Same class in the general approvals inbox: content and CBT requests carried
+// no `summary`, so an approver decided on a title. Both now write one ("A
+// lesson for History 101 — visible to pupils taking History", "3 questions from
+// a bank of 3, 10 minutes"), and every inbox item carries `link` from one shared
+// `workflowSubjectHref` — the lesson, the CBT console, the marks — so the
+// approver can SEE what they are deciding. The type label also printed
+// `LMS CONTENT_PUBLISH` (`replace("_", " ")` replaces once).
+
+### My learning listed last year's classes, and counted from a capped page
+
+`myLearning` read the pupil's enrolments with no status filter, so the to-do list
+carried work from every class they had EVER been in, as "not yet completed",
+each item linking to a class page that requires an ACTIVE enrolment and refused
+them. The headline `outstanding` was the unfinished share of the 400 newest
+items, so an old unfinished assignment fell out of the number the page leads
+with. And the page never said when the subject rule failed open, which CLAUDE.md
+requires of every screen that narrows by subject. Now: ACTIVE enrolments only;
+`outstanding` and `total` counted in SQL over the same `where` as the list; and
+`narrowed` reported, with a line saying "your subject choices for this term have
+not been approved yet" when it failed open. The item links went to
+`/classes/<id>/content?item=<id>`, a page that ignores `item`, so the pupil
+landed on the class's whole list — they now open the item. A DB e2e enrols the
+pupil in a left class holding published work and asserts it is absent; it fails
+with the filter removed.
+
+### Saving one pupil's marks erased everyone else's
+
+The grading console's per-row Save reloaded the roster and reset EVERY row from
+the server, so marks typed into other rows and not yet saved silently vanished —
+the commonest way a teacher enters a class's marks. `loadRoster(keepUnsaved)`
+now keeps any row whose draft still differs from what the server held; a
+"Save all changes (n)" button saves the dirty rows with ONE refresh and names
+any that failed; publishing refuses while changes are unsaved (they would not be
+in the batch); the confirm says how many pupils have a blank component. The
+column headers printed the PLATFORM's maxima ("/60") above inputs enforcing the
+SCHOOL's — the sibling of a description line fixed for exactly this, and left.
+Rows awaiting approval are locked server-side, so their inputs and Save are now
+absent rather than a button that fails. The gradebook page's staff subtitle
+hard-coded "exam 60% · midterm 20% …" for the same reason.
+
+### Smaller ones on the same three flows
+
+- **CBT panel: a success message erased by its own page reload.** `act` did
+  `window.location.reload()` straight after setting the message, so "Submitted
+  for approval" and "Closed" were never seen. It is `router.refresh()` now (the
+  lists are server props), with try/finally so a network failure cannot leave
+  every button disabled. Results / Mark theory / Record to gradesheet now appear
+  only once an exam has opened; on a draft they had no candidates to act on.
+- **A printed report card said nothing about the family's copy.** The API
+  withholds the vault copy (the one guardians are notified about) while any of
+  the term's marks are unpublished and SAYS so in `X-Report-Card-Filed` — and the
+  BFF forwarded it to a helper that ignored it. All three print buttons said
+  "Saved <file>". `filedNote` turns the header into the sentence.
+
+### A section the plan does not include, opened by typing its URL
+
+The nav hides a section whose module the school's plan does not include and the
+API 404s its routes — but 29 of the 30 module pages checked only the PERMISSION,
+so a typed or bookmarked URL opened the section anyway. Found driving CBT on the
+demo school (Standard plan): `/cbt` rendered 200 with an empty console, "No exams
+yet", and every form failed on Save with a bare 404. Only `/admin/admissions`
+had a hand-written module check. `requireModule(user, MODULES.X)` in
+`lib/module-gate.ts` now sits beside the permission gate on every module page
+(plus the LMS content sub-pages) and sends the reader to the dashboard, which
+says the section is not in the school's plan and where to change that — rather
+than a silent bounce. Gate `every-module-page-checks-the-plan` READS the nav's
+`module:` tags, so tagging a new entry demands the call; comments are stripped,
+and commenting the call out on `/cbt` fails it naming `/cbt`.
+// The demo pupil's and parent's pages all 307'd to /account/password?expired=1
+// during the walkthrough — the 30-day forced reset doing its job on a local DB
+// whose demo passwords had aged past it. Not a defect; the probe's fixture.
+
+### Saving three marks wiped the fourth, and published a 60 as a blank
+
+Found by the walkthrough, not by reading. CBT's `record-grades` wrote a pupil's
+exam mark (60/60); the teacher then saved the midterm, assignment and class
+note through `POST /term-results` without sending `exam`; the batch was
+approved — and the family's card read **30 / F with the exam blank**.
+`upsertResult` built all four components from the input (`c.exam ?? null`), so
+a component the caller did not MENTION was written as NULL. The row lock that
+guards the three writers of `subject_result` could not help: it was never a
+race, the second write simply said "null" for a field it had not sent. Now an
+omitted component keeps its stored value and an explicit `null` still clears it
+(a teacher emptying a box). The grading console had the same hole one level
+up — it sent all four from its draft, so a console opened BEFORE a CBT push
+would send its stale blank exam box on the next save — and now sends only the
+components the teacher changed. Two unit tests (kept / explicitly cleared);
+both fail with the merge removed.
+// GOTCHA: `markField()` is `.nullish()`, which keeps `undefined` distinct from
+// `null` through the boundary — a `.default(null)` there would have made the
+// server fix silently inert, the same shape as a `z.object` stripping a field.

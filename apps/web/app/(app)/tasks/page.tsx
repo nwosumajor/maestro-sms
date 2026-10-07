@@ -6,6 +6,8 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { TaskBoard } from "@/components/task/TaskBoard";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +16,7 @@ type Person = { id: string; name: string };
 export default async function TasksPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.TASK);
   if (!hasPermission(user.permissions, "task.participate")) redirect("/dashboard");
   const canAssign = hasPermission(user.permissions, "task.assign");
 

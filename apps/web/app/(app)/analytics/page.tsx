@@ -11,6 +11,8 @@ import { RC } from "@/components/charts/colors";
 import { money, regionOf } from "@/lib/format";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { PeriodBar } from "@/components/analytics/PeriodBar";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export default async function AnalyticsPage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.ANALYTICS);
   // The SCHOOL's region, not the platform's — see lib/format.ts.
   const region = regionOf(user);
   // Analytics serves fee.read holders only — school-wide staff + families. Other

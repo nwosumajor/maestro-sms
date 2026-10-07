@@ -165,18 +165,29 @@ export function CbtStaffPanel({
   // updates the bank's question count without the full page reload `act` does.
   const router = useRouter();
 
+  // A SOFT refresh. This used to `window.location.reload()`, which threw the
+  // success message away the instant it was set — the teacher pressed "Submit
+  // for approval" and saw the page blink, with nothing saying it had worked.
+  // The lists are server props, so `router.refresh()` re-reads them and keeps
+  // this component's state, the message included.
   const act = async (fn: () => Promise<Response>, okMsg: string, reload = true) => {
     setBusy(true);
     setMsg(null);
-    const res = await fn();
-    setBusy(false);
-    if (res.ok) {
-      setMsg(okMsg);
-      if (reload) window.location.reload();
-      return res;
+    try {
+      const res = await fn();
+      if (res.ok) {
+        setMsg(okMsg);
+        if (reload) router.refresh();
+        return res;
+      }
+      setMsg(await readApiError(res));
+      return null;
+    } catch {
+      setMsg("The request did not reach the server — check your connection and try again.");
+      return null;
+    } finally {
+      setBusy(false);
     }
-    setMsg(await readApiError(res));
-    return null;
   };
 
   /**
@@ -191,8 +202,13 @@ export function CbtStaffPanel({
   const recordGrades = async (examId: string) => {
     setBusy(true);
     setMsg(null);
-    const res = await post(`cbt/exams/${examId}/record-grades`);
+    // A network failure must not leave every button on the panel disabled.
+    const res = await post(`cbt/exams/${examId}/record-grades`).catch(() => null);
     setBusy(false);
+    if (!res) {
+      setMsg("The request did not reach the server — check your connection and try again.");
+      return;
+    }
     if (!res.ok) {
       setMsg(await readApiError(res));
       return;
@@ -632,6 +648,9 @@ export function CbtStaffPanel({
               {exams.map((e) => {
                 const windowEnded = new Date(e.endAt).getTime() < Date.now();
                 const releasable = (e.status === "CLOSED" || windowEnded) && e.answerRelease === "HIDDEN";
+                // Results, marking and recording mean nothing before the paper
+                // has been approved and opened: a draft has no candidates.
+                const opened = e.status === "PUBLISHED" || e.status === "CLOSED";
                 return (
                   <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
                     <span>
@@ -647,12 +666,12 @@ export function CbtStaffPanel({
                     </span>
                     <span className="flex gap-2">
                       {e.status === "DRAFT" && (
-                        <Button size="sm" disabled={busy} onClick={() => act(() => post(`cbt/exams/${e.id}/request-publish`), "Submitted for approval.")}>
+                        <Button size="sm" disabled={busy} onClick={() => act(() => post(`cbt/exams/${e.id}/request-publish`), `“${e.title}” submitted — a senior colleague (not you) approves it under Approvals, and it opens to candidates at its start time.`)}>
                           Submit for approval
                         </Button>
                       )}
                       {e.status === "PUBLISHED" && (
-                        <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => post(`cbt/exams/${e.id}/status`, { status: "CLOSED" }, "PUT"), "Closed.")}>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => post(`cbt/exams/${e.id}/status`, { status: "CLOSED" }, "PUT"), `“${e.title}” closed — mark any theory answers, then record to the gradesheet.`)}>
                           Close
                         </Button>
                       )}
@@ -666,17 +685,19 @@ export function CbtStaffPanel({
                           Request answer release
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={async () => {
-                          const res = await act(() => fetch(`/api/sms/cbt/exams/${e.id}/results`), "", false);
-                          if (res) setResults((await res.json()) as Serialized<CbtExamResultsDto>);
-                        }}
-                      >
-                        Results
-                      </Button>
+                      {opened && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={async () => {
+                            const res = await act(() => fetch(`/api/sms/cbt/exams/${e.id}/results`), "", false);
+                            if (res) setResults((await res.json()) as Serialized<CbtExamResultsDto>);
+                          }}
+                        >
+                          Results
+                        </Button>
+                      )}
                       {/* PRINTABLE PAPER — for an offline sitting, moderation, or
                           a paper archive. Two documents, deliberately: the paper
                           carries no answers and anyone who may see the bank may
@@ -698,9 +719,11 @@ export function CbtStaffPanel({
                         </a>
                       )}
                       {/* Theory marking: vertical, one question across the class. */}
-                      <Button size="sm" variant="outline" disabled={busy} onClick={() => setMarking({ id: e.id, title: e.title })}>
-                        Mark theory
-                      </Button>
+                      {opened && (
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => setMarking({ id: e.id, title: e.title })}>
+                          Mark theory
+                        </Button>
+                      )}
                       {/* ONE PRESS: Section A + Section B -> each candidate's
                           gradesheet. Refused server-side while marking is open.
 
@@ -712,13 +735,16 @@ export function CbtStaffPanel({
                           recorded the whole class. The teacher would not look
                           again until the exam column came out empty on the
                           report cards. */}
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => void recordGrades(e.id)}
-                      >
-                        Record to gradesheet
-                      </Button>
+                      {opened && (
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          title="Record before the term's results are submitted for publication — recording over a published result sends it back to draft."
+                          onClick={() => void recordGrades(e.id)}
+                        >
+                          Record to gradesheet
+                        </Button>
+                      )}
                     </span>
                   </li>
                 );

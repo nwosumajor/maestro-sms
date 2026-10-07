@@ -8,6 +8,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ReportCardConsole } from "@/components/reportcards/ReportCardConsole";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,7 @@ type Named = { id: string; name: string };
 export default async function ReportCardsPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.GRADEBOOK);
   if (!hasPermission(user.permissions, "grade.read")) redirect("/dashboard");
   const isStaff = !user.roles.includes("student") && !user.roles.includes("parent");
   if (!isStaff) redirect("/gradebook");

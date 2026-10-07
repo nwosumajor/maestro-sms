@@ -18,6 +18,8 @@ import { SubjectCatalogue } from "@/components/lms/SubjectCatalogue";
 import { GradingPolicyCard } from "@/components/lms/GradingPolicyCard";
 import { CalendarHealth } from "@/components/lms/CalendarHealth";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +27,7 @@ export const dynamic = "force-dynamic";
 export default async function ClassesPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
   // Gate matches this section's AppShell nav entry ("class.read"), so the page
   // cannot be reached by URL by someone the nav hides it from.
   if (!hasPermission(user.permissions, "class.read")) redirect("/dashboard");

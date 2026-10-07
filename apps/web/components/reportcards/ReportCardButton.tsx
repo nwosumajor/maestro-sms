@@ -12,7 +12,7 @@ export function ReportCardButton({ studentId }: { studentId: string }) {
     setBusy(true); setMsg(null);
     const r = await downloadReportCard(studentId);
     setBusy(false);
-    setMsg(r.ok ? `Saved ${r.filename}` : r.error);
+    setMsg(r.ok ? `Saved ${r.filename}.${r.note}` : r.error);
   };
 
   return (

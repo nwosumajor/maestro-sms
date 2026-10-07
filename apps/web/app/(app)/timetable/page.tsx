@@ -11,6 +11,8 @@ import { MyCoverDuties } from "@/components/timetable/MyCoverDuties";
 import { UnstaffedLessons } from "@/components/timetable/UnstaffedLessons";
 import { TimetableViews, TeacherLoadPanel } from "@/components/timetable/TimetableViews";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,7 @@ export default async function TimetablePage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.TIMETABLE);
   // Gate matches this section's AppShell nav entry ("timetable.read"), so the page
   // cannot be reached by URL by someone the nav hides it from.
   if (!hasPermission(user.permissions, "timetable.read")) redirect("/dashboard");

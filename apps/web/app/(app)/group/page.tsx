@@ -5,6 +5,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { GroupBoard } from "@/components/group/GroupBoard";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,7 @@ export default async function GroupPage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.GROUP);
   const q = new URLSearchParams();
   if (searchParams.groupId) q.set("groupId", searchParams.groupId);
   if (searchParams.period) q.set("period", searchParams.period);

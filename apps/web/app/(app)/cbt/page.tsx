@@ -8,6 +8,8 @@ import { CbtStaffPanel } from "@/components/cbt/CbtStaffPanel";
 import { CbtReviewPanel } from "@/components/cbt/CbtReviewPanel";
 import { CbtStudentList } from "@/components/cbt/CbtStudentList";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,7 @@ export const dynamic = "force-dynamic";
 export default async function CbtPage({ searchParams }: { searchParams?: Promise<{ q?: string; page?: string }> }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.CBT);
   // Mirrors the nav's anyPerm — any ONE of these may open the section.
   if (!hasPermission(user.permissions, "cbt.manage") && !hasPermission(user.permissions, "cbt.take") && !hasPermission(user.permissions, "cbt.review")) redirect("/dashboard");
   const isStaff = hasPermission(user.permissions, "cbt.manage");

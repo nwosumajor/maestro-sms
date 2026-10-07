@@ -46,7 +46,7 @@ function makeService(request: Record<string, unknown> | null) {
     user: { findFirst: jest.fn().mockResolvedValue({ id: "someone", name: "Someone", status: "ACTIVE" }) },
   } as unknown as TenantTx;
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
-  const hooks = { runFinalized: jest.fn().mockResolvedValue(undefined) };
+  const hooks = { runFinalized: jest.fn().mockResolvedValue(undefined), runCommitted: jest.fn().mockResolvedValue(undefined) };
   const notifications = { enqueueMany: jest.fn().mockResolvedValue(undefined) };
   return {
     service: new WorkflowService(db as never, hooks as never, notifications as never),

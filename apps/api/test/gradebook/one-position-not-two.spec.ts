@@ -91,8 +91,9 @@ function makeService() {
     db as never,
     { record: jest.fn() } as never,
     {} as never,
-    { onFinalized: jest.fn() } as never,
+    { onFinalized: jest.fn(), onCommitted: jest.fn() } as never,
     region as never,
+    { enqueue: jest.fn() } as never,
   );
   return { svc };
 }

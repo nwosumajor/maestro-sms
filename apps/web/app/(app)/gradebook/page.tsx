@@ -14,6 +14,8 @@ import { ReportCard } from "@/components/gradebook/ReportCard";
 import { SubjectPicker } from "@/components/gradebook/SubjectPicker";
 import { SelectionReview } from "@/components/gradebook/SelectionReview";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +26,7 @@ type Report = Serialized<StudentSessionReportDto>;
 export default async function GradebookPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.GRADEBOOK);
   // Gate matches this section's AppShell nav entry ("grade.read"), so the page
   // cannot be reached by URL by someone the nav hides it from.
   if (!hasPermission(user.permissions, "grade.read")) redirect("/dashboard");
@@ -48,23 +51,26 @@ export default async function GradebookPage() {
   const classes = canGrade || canViewBroadsheet ? ((await apiGet<Named[]>("/classes/mine")) ?? []) : [];
 
   let reports: Report[] = [];
+  // NULL IS NOT EMPTY: a report that failed to load must not read as "no
+  // results yet" — that tells a parent their child has nothing published.
+  let unloaded: string[] = [];
   if (!canGrade && currentSession) {
     // /students is relationship-scoped: a student sees themselves, a parent their children.
     const students = (await apiGet<Named[]>("/students")) ?? [];
-    reports = (
-      await Promise.all(
-        students.map((s) =>
-          apiGet<Report>(`/term-results/report/${s.id}/${currentSession.id}`).catch(() => null),
-        ),
-      )
-    ).filter((r): r is Report => r !== null);
+    const fetched = await Promise.all(
+      students.map((s) =>
+        apiGet<Report>(`/term-results/report/${s.id}/${currentSession.id}`).catch(() => null),
+      ),
+    );
+    reports = fetched.filter((r): r is Report => r !== null);
+    unloaded = students.filter((_, i) => fetched[i] === null).map((s) => s.name);
   }
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="gradebook" permissions={user.permissions}>
       <div className="space-y-6">
         <PageHeader title={<>Grades</>} subtitle={<>{canGrade
-              ? "Enter each student's exam, midterm, assignment and class-note scores for a subject and term; the weighted total (exam 60% · midterm 20% · assignment 10% · class note 10%) is calculated automatically. Submitting for publication routes through head-teacher and principal approval before families see the grades."
+              ? "Enter each student's exam, midterm, assignment and class-note scores for a subject and term; the weighted total is calculated automatically using your school's weighting. Submitting for publication routes through head-teacher and principal approval; families see the grades, and are told, once the principal approves."
               : "Your published results for each subject, term by term, across the session."}</>} />
 
         {/* A pupil's own marks, assessment by assessment. The report card is
@@ -83,6 +89,14 @@ export default async function GradebookPage() {
             so this does not need to know the caller's role. */}
         {canViewBroadsheet && <SubjectAnalytics sessions={sessions} />}
 
+        {unloaded.length > 0 && (
+          <Alert variant="info">
+            <AlertTitle>Some results did not load</AlertTitle>
+            <AlertDescription>
+              Could not load results for {unloaded.join(", ")}. Refresh the page to try again.
+            </AlertDescription>
+          </Alert>
+        )}
         {/* Student / parent report cards (their own / children's). */}
         {!canGrade && reports.length > 0 && (
           <div className="space-y-6">
@@ -91,12 +105,12 @@ export default async function GradebookPage() {
         )}
         {/* Empty state only for a pure family viewer — staff have the grading /
             broadsheet panels above and shouldn't see a "no results" notice. */}
-        {!canGrade && !canViewBroadsheet && reports.length === 0 && (
+        {!canGrade && !canViewBroadsheet && reports.length === 0 && unloaded.length === 0 && (
           <Alert variant="info">
             <AlertTitle>No results yet</AlertTitle>
             <AlertDescription>
               {currentSession
-                ? "No published grades to show for the current session yet. They'll appear here once your teachers publish them."
+                ? "No published grades to show for the current session yet. Each subject appears here once it is approved for publication — you'll get a notification when it is."
                 : "The school hasn't set up an academic session yet."}
             </AlertDescription>
           </Alert>

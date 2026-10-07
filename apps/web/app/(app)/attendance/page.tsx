@@ -24,6 +24,8 @@ import { ClassAttendanceBoard } from "@/components/attendance/ClassAttendanceBoa
 import { PupilAttendanceCompiled } from "@/components/attendance/PupilAttendanceCompiled";
 import { StudentPicker } from "@/components/attendance/StudentPicker";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +64,7 @@ export default async function AttendancePage({
 }) {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.ATTENDANCE);
   // Dates follow the SCHOOL's timezone, not the platform's.
   const region = regionOf(user);
   // Gate matches this section's AppShell nav entry ("attendance.read"), so the page

@@ -6,12 +6,15 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { PollBoard } from "@/components/poll/PollBoard";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function PollsPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.POLL);
   if (!hasPermission(user.permissions, "poll.vote")) redirect("/dashboard");
   const canManage = hasPermission(user.permissions, "poll.manage");
   const page = (await apiGet<PageDto<Serialized<PollDto>>>("/polls")) ?? { items: [], nextCursor: null };

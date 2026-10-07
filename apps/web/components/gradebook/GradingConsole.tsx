@@ -11,6 +11,7 @@ import type { GradingRosterDto, IdNameDto, AcademicSessionDto, Serialized, Grade
 import { GRADE_COMPONENTS, GRADE_TOTAL_MAX, gradeComponentMax, computeTermSubjectGrade } from "@sms/types";
 import * as React from "react";
 import { sendSms } from "@/components/game/play-ui";
+import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,6 +23,9 @@ type Offering = { subjectId: string; subjectName: string; teacherId: string; tea
 type Draft = { exam: string; midterm: string; assignment: string; classNote: string };
 
 const sel = "h-9 rounded-md border border-input bg-background px-3 text-sm";
+
+const sameDraft = (a: Draft, b: Draft) =>
+  a.exam === b.exam && a.midterm === b.midterm && a.assignment === b.assignment && a.classNote === b.classNote;
 
 function toDraft(r: Roster["students"][number]): Draft {
   const v = (n: number | null | undefined) => (n === null || n === undefined ? "" : String(n));
@@ -85,43 +89,130 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
     return () => { live = false; };
   }, [classId]);
 
-  const loadRoster = React.useCallback(async () => {
+  // What the server last said each row holds — "unsaved" is a draft that
+  // differs from this.
+  const savedRef = React.useRef<Record<string, Draft>>({});
+
+  /**
+   * `keepUnsaved` is the difference between a refresh and a data loss. Saving
+   * one row used to reload the roster and reset EVERY row from the server, so
+   * marks typed into the other rows and not yet saved silently vanished. A
+   * refresh after a save now keeps any row whose draft still differs from what
+   * the server held before it; only a change of class/subject/term starts clean.
+   */
+  const loadRoster = React.useCallback(async (keepUnsaved = false) => {
     if (!classId || !subjectId || !termId) { setRoster(null); return; }
-    setBusy(true); setMsg(null);
-    const res = await fetch(`/api/sms/term-results/roster?classId=${classId}&subjectId=${subjectId}&termId=${termId}`);
-    setBusy(false);
-    if (!res.ok) { setRoster(null); setMsg(res.status === 404 ? "You can't grade this subject, or it doesn't exist." : `Failed to load roster (${res.status}).`); return; }
-    const data = (await res.json()) as Roster;
-    setRoster(data);
-    setDrafts(Object.fromEntries(data.students.map((s) => [s.studentId, toDraft(s)])));
+    setBusy(true);
+    if (!keepUnsaved) setMsg(null);
+    try {
+      const res = await fetch(`/api/sms/term-results/roster?classId=${classId}&subjectId=${subjectId}&termId=${termId}`);
+      if (!res.ok) {
+        setRoster(null);
+        setMsg(await readApiError(res, res.status === 404 ? "You can't grade this subject, or it doesn't exist." : undefined));
+        return;
+      }
+      const data = (await res.json()) as Roster;
+      const before = savedRef.current;
+      const fresh: Record<string, Draft> = Object.fromEntries(data.students.map((s) => [s.studentId, toDraft(s)]));
+      savedRef.current = fresh;
+      setRoster(data);
+      setDrafts((cur) =>
+        Object.fromEntries(
+          data.students.map((s) => {
+            const mine = cur[s.studentId];
+            const prev = before[s.studentId];
+            const unsaved = keepUnsaved && mine !== undefined && prev !== undefined && !sameDraft(mine, prev);
+            return [s.studentId, unsaved ? mine : fresh[s.studentId]];
+          }),
+        ),
+      );
+    } catch {
+      setMsg("The roster did not load — check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }, [classId, subjectId, termId]);
 
-  React.useEffect(() => { loadRoster(); }, [loadRoster]);
+  React.useEffect(() => { void loadRoster(); }, [loadRoster]);
+
+  const locked = (s: Roster["students"][number]) => s.result?.status === "PENDING_APPROVAL";
+  const unsavedIds = (roster?.students ?? [])
+    .filter((s) => {
+      const d = drafts[s.studentId];
+      const was = savedRef.current[s.studentId];
+      return !locked(s) && d !== undefined && was !== undefined && !sameDraft(d, was);
+    })
+    .map((s) => s.studentId);
 
   const setField = (studentId: string, key: keyof Draft, value: string) =>
     setDrafts((d) => ({ ...d, [studentId]: { ...d[studentId], [key]: value } }));
 
-  const saveRow = async (studentId: string) => {
+  const nameOf = (id: string) => roster?.students.find((s) => s.studentId === id)?.studentName ?? "a pupil";
+  // SEND ONLY WHAT THE TEACHER CHANGED. Sending all four from the draft let a
+  // console opened before a CBT push overwrite the exam mark it recorded: the
+  // exam box still held its old blank, so saving the midterm sent `exam: null`.
+  // The server keeps any component not sent; this is the client's half.
+  const saveOne = (studentId: string) => {
     const d = drafts[studentId];
+    const was = savedRef.current[studentId];
     const num = (s: string) => (s.trim() === "" ? null : Number(s));
-    setBusy(true); setMsg(null);
-    const res = await sendSms("POST", "term-results", {
+    const changed = (["exam", "midterm", "assignment", "classNote"] as const).filter((k) => !was || d[k] !== was[k]);
+    return sendSms("POST", "term-results", {
       termId, classId, subjectId, studentId,
-      exam: num(d.exam), midterm: num(d.midterm), assignment: num(d.assignment), classNote: num(d.classNote),
-    });
-    setBusy(false);
-    if (res.ok) { setMsg("Saved."); loadRoster(); } else setMsg(res.error ?? `Save failed (${res.status}).`);
+      ...Object.fromEntries(changed.map((k) => [k, num(d[k])])),
+    }).catch(() => ({ ok: false, status: 0, data: null, error: "did not reach the server" }));
+  };
+
+  /** Save the given rows, then ONE refresh — and say exactly what did not save. */
+  const saveRows = async (ids: string[]) => {
+    if (ids.length === 0) return;
+    setBusy(true); setMsg(null);
+    const failed: string[] = [];
+    try {
+      for (const id of ids) {
+        const res = await saveOne(id);
+        if (!res.ok) failed.push(`${nameOf(id)}: ${res.error ?? `failed (${res.status})`}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+    const saved = ids.length - failed.length;
+    await loadRoster(true);
+    setMsg(
+      failed.length === 0
+        ? `Saved ${saved} pupil${saved === 1 ? "" : "s"}.`
+        : `Saved ${saved} of ${ids.length}. Not saved — ${failed.join("; ")}.`,
+    );
   };
 
   const publish = async () => {
-    if (!confirm("Submit these grades for publication? The head teacher and then the principal must approve before students and parents can see them.")) return;
+    // Unsaved marks are not on the server, so they would not be in the batch.
+    if (unsavedIds.length > 0) {
+      setMsg(`Save your ${unsavedIds.length} unsaved change${unsavedIds.length === 1 ? "" : "s"} first — they are not included until saved.`);
+      return;
+    }
+    const blankNow = (roster?.students ?? []).filter((s) => {
+      const r = s.result;
+      return r?.status === "DRAFT" && [r.exam, r.midterm, r.assignment, r.classNote].some((v) => v === null || v === undefined);
+    }).length;
+    const warn = blankNow > 0
+      ? `\n\n${blankNow} pupil${blankNow === 1 ? " has" : "s have"} a component still blank — a blank counts as ZERO once published.`
+      : "";
+    if (!confirm(`Submit these grades for publication? The head teacher and then the principal must approve before students and parents can see them.${warn}`)) return;
     setBusy(true); setMsg(null);
-    const res = await sendSms("POST", "term-results/publish", { classId, subjectId, termId });
+    const res = await sendSms<{ submitted?: number; incomplete?: number }>("POST", "term-results/publish", { classId, subjectId, termId })
+      .catch(() => ({ ok: false, status: 0, data: null, error: "The request did not reach the server — try again." }));
     setBusy(false);
-    if (res.ok) { setMsg("Submitted for approval — the grades go live once the head teacher and principal have both approved."); loadRoster(); }
-    else setMsg(res.error ?? `Submission failed (${res.status}).`);
+    if (res.ok) {
+      const n = res.data?.submitted ?? 0;
+      const blank = res.data?.incomplete ?? 0;
+      await loadRoster(true);
+      setMsg(
+        `Submitted ${n} grade${n === 1 ? "" : "s"} for approval — they go live, and families are told, once the head teacher and then the principal approve.` +
+          (blank > 0 ? ` ${blank} still ha${blank === 1 ? "s" : "ve"} a blank component, which will count as zero.` : ""),
+      );
+    } else setMsg(res.error ?? `Submission failed (${res.status}).`);
   };
-
   return (
     <Card>
       <CardHeader>
@@ -162,7 +253,11 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
                 <thead>
                   <tr className="border-b border-border text-left text-muted-foreground">
                     <th className="px-3 py-2.5 font-medium">Student</th>
-                    {GRADE_COMPONENTS.map((c) => (
+                    {/* The SCHOOL's labels and maxima — the same ones the inputs
+                        and the save enforce. These read the platform's, so a
+                        school marking its exam out of 70 saw "/60" above a box
+                        that accepted 70. */}
+                    {comps.map((c) => (
                       <th key={c.key} className="px-2 py-2.5 font-medium">{c.label}<span className="text-muted-foreground/60"> /{c.max}</span></th>
                     ))}
                     <th className="px-3 py-2.5 font-medium">Total</th>
@@ -184,6 +279,8 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
                         {(["exam", "midterm", "assignment", "classNote"] as const).map((k) => (
                           <td key={k} className="px-2 py-2">
                             <Input type="number" min={0} max={maxOf(k)} value={d[k]} className="h-8 w-16 text-xs"
+                              aria-label={`${s.studentName} ${k}`}
+                              disabled={locked(s)}
                               onChange={(e) => setField(s.studentId, k, e.target.value)} />
                           </td>
                         ))}
@@ -198,20 +295,33 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
                           </span>
                         </td>
                         <td className="px-3 py-2">
-                          <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy} onClick={() => saveRow(s.studentId)}>Save</Button>
+                          {/* Locked while the batch awaits approval — the server
+                              refuses an edit then, so the control is absent rather
+                              than a button that fails. */}
+                          {!locked(s) && (
+                            <Button size="sm" variant={unsavedIds.includes(s.studentId) ? "default" : "outline"} className="h-7 text-xs"
+                              disabled={busy} onClick={() => void saveRows([s.studentId])}>
+                              Save
+                            </Button>
+                          )}
                         </td>
                       </tr>
                     );
                   })}
                   {roster.students.length === 0 && (
-                    <tr><td colSpan={GRADE_COMPONENTS.length + 5} className="px-3 py-4 text-muted-foreground">No students enrolled in this class.</td></tr>
+                    <tr><td colSpan={comps.length + 5} className="px-3 py-4 text-muted-foreground">No students enrolled in this class.</td></tr>
                   )}
                 </tbody>
               </table>
             </div>
             {roster.students.length > 0 && (
               <div className="space-y-1.5">
-                <Button disabled={busy} onClick={publish}>Submit saved grades for publication</Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" disabled={busy || unsavedIds.length === 0} onClick={() => void saveRows(unsavedIds)}>
+                    {unsavedIds.length > 0 ? `Save all changes (${unsavedIds.length})` : "No unsaved changes"}
+                  </Button>
+                  <Button disabled={busy} onClick={() => void publish()}>Submit saved grades for publication</Button>
+                </div>
                 <p className="text-xs text-muted-foreground">
                   Publication is approved in two stages — head teacher, then principal — before families can see the grades.
                   Grades awaiting approval are locked; editing an already-published grade sends it back through approval.

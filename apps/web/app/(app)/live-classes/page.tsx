@@ -8,6 +8,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { LiveClassTable } from "@/components/lms/LiveClassTable";
 import { SweepButton } from "@/components/maintenance/SweepButton";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,7 @@ export default async function LiveClassesPage({
   const sp = (await searchParams) ?? {};
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.LMS);
   if (!hasPermission(user.permissions, "lms.content.read")) redirect("/dashboard");
 
   const query = new URLSearchParams();

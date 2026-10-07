@@ -129,8 +129,16 @@ export interface MyLearningItemDto {
 
 /** A student's learning across every class they are enrolled in. */
 export interface MyLearningDto {
+  /** Unfinished items across ALL the pupil's published content — counted in
+   *  SQL, not off `items`, which is capped. */
   outstanding: number;
+  /** Every published item the pupil can see; `items` is the newest of them. */
+  total: number;
   items: MyLearningItemDto[];
+  /** The subject rule (see `narrowToOfferedSubjects`): true = narrowed to the
+   *  pupil's approved subjects, false = it applies but failed OPEN (no current
+   *  term or no approved selection, so every subject is shown), null = n/a. */
+  narrowed: boolean | null;
 }
 
 export interface LmsContentDto {
@@ -157,6 +165,15 @@ export interface LmsContentDto {
   /** For a STUDENT viewer: whether they have marked this item complete. Always
    *  false for staff/parents (not applicable). */
   completed: boolean;
+  /**
+   * ON THE APPROVAL QUEUE ONLY: where the item sits in its two-person chain.
+   * `stage` is the label of the stage it waits at ("Head teacher", "Principal
+   * (final)"); `awaitingMe` is the engine's own rule (`canDecideWorkflowNow`)
+   * applied to the reader, so the queue offers Approve only where it would
+   * succeed. `final` says whether an approval here PUBLISHES or passes it on.
+   * Absent everywhere else.
+   */
+  approval?: { stage: string | null; awaitingMe: boolean; final: boolean };
   createdAt: Date;
   updatedAt: Date;
 }

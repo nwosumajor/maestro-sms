@@ -32,6 +32,7 @@ import {
   LIST_CAP,
   WORKFLOW_PAGE_SIZE,
   canDecideWorkflowNow,
+  workflowSubjectHref,
   STAFF_REQUEST_CHAIN,
   WORKFLOW_PERMISSIONS,
   WORKFLOW_TRANSITIONS,
@@ -488,6 +489,7 @@ export class WorkflowService {
             summary: (r.payload as { summary?: unknown } | null)?.summary
               ? String((r.payload as { summary: unknown }).summary).slice(0, 300)
               : null,
+            link: workflowSubjectHref(r.type, r.payload),
             // Whether this caller can act on it NOW — the same rule the engine
             // enforces, so the page stops offering buttons that 403.
             awaitingMe: canDecideWorkflowNow(
@@ -880,6 +882,9 @@ export class WorkflowService {
         initiatorId: req.initiatorId,
         title: req.title,
         stages: stages as WorkflowStage[],
+        // For the after-commit reactors, which act on WHAT was decided.
+        type: req.type,
+        payload: req.payload,
       };
     });
     // TELL WHOEVER HAS TO ACT NEXT. Outside the transaction and never fatal:
@@ -887,6 +892,18 @@ export class WorkflowService {
     // transaction, so sending it from inside would announce a state a later
     // failure rolled back.
     await this.announce(p, out, action, comments);
+    // Then the reactors' own after-commit work (e.g. telling families their
+    // results are out) — same reasoning, same place.
+    if (out.state === "APPROVED" || out.state === "REJECTED") {
+      await this.hooks.runCommitted({
+        id: out.id,
+        schoolId: p.schoolId,
+        type: out.type,
+        state: out.state,
+        payload: out.payload,
+        initiatorId: out.initiatorId,
+      });
+    }
     return { id: out.id, state: out.state, currentStage: out.currentStage };
   }
 

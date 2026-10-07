@@ -7,12 +7,15 @@ import { CertificateIssuer } from "@/components/certificate/CertificateIssuer";
 import { ClassIssuer } from "@/components/certificate/ClassIssuer";
 import { SerialLookup } from "@/components/certificate/SerialLookup";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function CertificatesPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.CERTIFICATE);
   if (!hasPermission(user.permissions, "certificate.issue")) redirect("/dashboard");
 
   // Categorised: the issuer picks Student or Staff first, then a name from ONLY

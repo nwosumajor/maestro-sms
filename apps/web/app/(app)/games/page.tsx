@@ -36,6 +36,8 @@ import { CreateLeagueForm } from "@/components/game/CreateLeagueForm";
 import { GameSettingsForm } from "@/components/game/GameSettingsForm";
 import { OpenDuels } from "@/components/game/OpenDuels";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +84,7 @@ function SectionIcon({ children, className }: { children: React.ReactNode; class
 export default async function GamesPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.GAMES);
   // The Games section is gated on game.leaderboard.read — the same permission
   // the AppShell nav uses. Without this the nav merely HID the link: all 18
   // pages stayed reachable by URL and fetched anyway, so the 14 roles that

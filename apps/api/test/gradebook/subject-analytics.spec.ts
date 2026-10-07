@@ -77,8 +77,9 @@ function makeService(opts: { offerings?: Array<{ classId: string; subjectId: str
     db as never,
     { record: jest.fn() } as never,
     {} as never,
-    { onFinalized: jest.fn() } as never,
+    { onFinalized: jest.fn(), onCommitted: jest.fn() } as never,
     { academicInTx: async () => ({ grading: null }) } as never,
+    { enqueue: jest.fn() } as never,
   );
   return { service, tx, sqlOf: () => captured };
 }

@@ -55,6 +55,10 @@ export const MUTABLE_NOTIFICATION_TYPES: { type: NotificationTypeValue; label: s
   { type: "ANNOUNCEMENT", label: "School announcements" },
   { type: "FEE_REMINDER", label: "Fee reminders" },
   { type: "LMS_CONTENT_PUBLISH", label: "New lessons & materials" },
+  // A term result going live, one subject at a time as each is approved. Its
+  // own switch: "results are out" is the alert a family most wants, and the one
+  // a parent of several children might most want quiet.
+  { type: "RESULTS_PUBLISHED", label: "Results published" },
   { type: "ATTENDANCE_LATE", label: "Late-arrival alerts" },
   { type: "DOCUMENT_AVAILABLE", label: "New documents" },
 ];
@@ -63,10 +67,11 @@ export const MUTABLE_NOTIFICATION_TYPES: { type: NotificationTypeValue; label: s
 // sign of it — a control that appears to work and does not is worse than one
 // that is missing, because the reader stops looking for the real switch.
 //
-//   GRADE_PUBLISH       a WORKFLOW request type. Publishing grades enqueues no
-//                       notification at all; the guardian hears through the
-//                       report card, which is DOCUMENT_AVAILABLE and already
-//                       has its own checkbox two lines up.
+//   GRADE_PUBLISH       a WORKFLOW request type, not a notification. Families
+//                       are now told when results go live through their own
+//                       type, RESULTS_PUBLISHED, sent when the principal's
+//                       approval commits — before this, nothing told them at
+//                       all until a report card happened to be filed.
 //   LMS_CONTENT_PUBLISH also a workflow type — but here the promise was worth
 //                       keeping rather than deleting, because "new lessons"
 //                       genuinely is a thing a parent might want quiet. The

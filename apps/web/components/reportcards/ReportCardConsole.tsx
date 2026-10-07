@@ -78,7 +78,7 @@ export function ReportCardConsole({
     setMsg(null);
     const r = await downloadReportCard(studentId, termId);
     setBusy(null);
-    setMsg(r.ok ? `Saved ${r.filename}` : `${name}: ${r.error}`);
+    setMsg(r.ok ? `Saved ${r.filename}.${r.note}` : `${name}: ${r.error}`);
   };
 
   const printAll = async () => {

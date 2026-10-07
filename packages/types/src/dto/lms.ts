@@ -191,6 +191,12 @@ export interface WorkflowInboxItemDto {
    * goes on seeing "pending" with nothing anywhere to say otherwise.
    */
   stalled: boolean;
+  /**
+   * Where to SEE what is being decided — the lesson, the exam, the marks — or
+   * null for a type with nothing to open. An approver deciding on a title alone
+   * is guessing; computed by `workflowSubjectHref`, one rule for every reader.
+   */
+  link: string | null;
 }
 
 

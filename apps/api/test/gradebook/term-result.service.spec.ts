@@ -83,9 +83,14 @@ function makeService(over: {
   };
   // Capture the finalized reactor so tests can invoke it directly.
   let finalized: FinalizedHandler | undefined;
-  const hooks = { onFinalized: (h: FinalizedHandler) => { finalized = h; } };
-  const service = new TermResultService(db as never, audit as never, workflow as never, hooks as never, { academicInTx: async () => ({ calendarTemplate: "THREE_TERM", grading: over.grading ?? { components: GRADE_COMPONENTS } }), academicForSchool: async () => ({ calendarTemplate: "THREE_TERM", grading: over.grading ?? { components: GRADE_COMPONENTS } }) } as never);
-  return { service, tx, upsert, updateMany, audit, workflow, finalized: finalized! };
+  let committed: ((req: Parameters<FinalizedHandler>[1]) => Promise<void>) | undefined;
+  const hooks = {
+    onFinalized: (h: FinalizedHandler) => { finalized = h; },
+    onCommitted: (h: (req: Parameters<FinalizedHandler>[1]) => Promise<void>) => { committed = h; },
+  };
+  const notifications = { enqueue: jest.fn().mockResolvedValue(undefined) };
+  const service = new TermResultService(db as never, audit as never, workflow as never, hooks as never, { academicInTx: async () => ({ calendarTemplate: "THREE_TERM", grading: over.grading ?? { components: GRADE_COMPONENTS } }), academicForSchool: async () => ({ calendarTemplate: "THREE_TERM", grading: over.grading ?? { components: GRADE_COMPONENTS } }) } as never, notifications as never);
+  return { service, tx, upsert, updateMany, audit, workflow, finalized: finalized!, committed: committed!, notifications };
 }
 
 const p = (roles: string[] = ["teacher"], userId = "teacher-1"): Principal => ({
@@ -178,6 +183,39 @@ describe("TermResultService — grading", () => {
     ).rejects.toThrow(/between 0 and 20/i);
   });
 
+  it("a component the caller does NOT send keeps its stored value (a CBT exam mark survives)", async () => {
+    // Measured live: CBT recorded exam 60, the teacher saved the other three,
+    // and the row was stored with exam NULL — published as 30 / F.
+    const { service, upsert } = makeService({
+      ...baseGrade,
+      classSubjectTeacher: { id: "cst1", findMany: jest.fn().mockResolvedValue([]) },
+      enrollment: { id: "e1" },
+      student: { id: "stu1", name: "Ada" },
+      existingResult: { status: "DRAFT", exam: 55, midterm: null, assignment: null, classNote: null },
+    });
+    const res = await service.upsertResult(p(), {
+      termId: "t1", classId: "c1", subjectId: "sub1", studentId: "stu1",
+      midterm: 15, assignment: 8, classNote: 7,
+    });
+    const written = (upsert.mock.calls[0][0] as { update: Record<string, unknown> }).update;
+    expect(written.exam).toBe(55);
+    expect(res.total).toBe(55 + 15 + 8 + 7);
+  });
+
+  it("an explicit null still CLEARS a component — emptying a box is a real edit", async () => {
+    const { service, upsert } = makeService({
+      ...baseGrade,
+      classSubjectTeacher: { id: "cst1", findMany: jest.fn().mockResolvedValue([]) },
+      enrollment: { id: "e1" },
+      student: { id: "stu1", name: "Ada" },
+      existingResult: { status: "DRAFT", exam: 55, midterm: 15, assignment: 8, classNote: 7 },
+    });
+    await service.upsertResult(p(), { termId: "t1", classId: "c1", subjectId: "sub1", studentId: "stu1", exam: null });
+    const written = (upsert.mock.calls[0][0] as { update: Record<string, unknown> }).update;
+    expect(written.exam).toBeNull();
+    expect(written.midterm).toBe(15);
+  });
+
   it("editing is blocked while the batch awaits head-teacher/principal approval", async () => {
     const { service } = makeService({
       ...baseGrade,
@@ -249,7 +287,7 @@ describe("TermResultService — GRADE_PUBLISH maker-checker", () => {
       updateManyCount: 3,
     });
     const res = await service.publishResults(p(), { classId: "c1", subjectId: "sub1", termId: "t1" });
-    expect(res).toEqual({ pendingApproval: true, requestId: "wf1", submitted: 3 });
+    expect(res).toEqual({ pendingApproval: true, requestId: "wf1", submitted: 3, incomplete: 0 });
     // Claimed, not published: DRAFT -> PENDING_APPROVAL.
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: expect.objectContaining({ status: "DRAFT" }), data: { status: "PENDING_APPROVAL" } }),

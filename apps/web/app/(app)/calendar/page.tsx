@@ -10,6 +10,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dateTime, regionOf, shortDate } from "@/lib/format";
 import { EventForm } from "@/components/calendar/EventForm";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ type Entry = { key: string; at: number; title: string; when: string; kind: "even
 export default async function CalendarPage() {
   const session = await auth();
   const user = session!.user;
+  requireModule(user, MODULES.CALENDAR);
   // Dates follow the SCHOOL's timezone, not the platform's.
   const region = regionOf(user);
   // Gate matches this section's AppShell nav entry ("event.read"), so the page
