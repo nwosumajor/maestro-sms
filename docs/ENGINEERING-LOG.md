@@ -20238,3 +20238,47 @@ unknown id. Other request types are unchanged. Tests drive each reader; removing
 the restriction fails four of them by name.
 // The deliberate cost: a revision request resets a chain's approvals, so a past
 // approver loses sight of the note until it reaches their stage again.
+
+### Storage that only grows: recordings from the edge, documents to archive, attachments retired
+
+Three changes to what the documents bucket costs over the years, plus the report
+that makes it visible.
+- **Recordings through CloudFront** (`cdn-recordings.tf`, `documents/cdn-signer.ts`).
+  A recording streamed straight out of S3 paid full internet egress on every
+  watch — the largest bill the platform would run, far above storage. A separate
+  distribution serves `lms/*` from the edge: Origin Access Control to the bucket
+  (bucket policy admits only this distribution, for `lms/*`), the vault KMS key
+  allows only this distribution to decrypt, every viewer needs a SIGNED URL from
+  a trusted key group, and the cache key ignores the signature so one cached copy
+  serves every signed viewer. `playRecording` signs only after the same access
+  check. Off unless both key variables are set; the API REFUSES TO BOOT
+  half-configured, because a partial setup signs URLs CloudFront rejects — every
+  recording broken, nothing logged. The signer is tested against the PUBLIC key
+  of a generated pair over the exact canned policy.
+- **Documents to Glacier Instant Retrieval after a year** (`s3.tf`), per prefix
+  (`schools/ workflow/ discipline/ submissions/ tasks/ careers/`), objects over
+  128 KB only — below that Glacier IR's minimum billable size makes it dearer.
+- **Approval attachments retired six years after the decision**
+  (`WORKFLOW_ATTACHMENT_RETENTION_YEARS`, `attachmentRetainUntil` — ONE
+  arithmetic for the sweep and every screen). Bytes removed, `bytesRemovedAt`
+  stamped, row and SHA-256 kept so the decision still names its document; opening
+  one is a 410 saying when and why. A leave sick note is ONE object shared with a
+  Vault document, so its Vault row goes too and the leave's link is cleared —
+  removing only the attachment would have kept the note for ever.
+- **Per-school storage report** (`StorageUsageService`): one aggregate over every
+  object-bearing table, read under RLS by the school (`/billing`) and on the
+  privileged client by the operator (`/operator/storage`, largest first). Files
+  whose size was never recorded are COUNTED, not treated as zero; a Vault-backed
+  attachment is counted once. Discipline evidence now records its size.
+Verified: real-DB e2e for the report; retention live (a fresh file on disk, gone
+after the sweep, row stamped; a sick note's Vault copy removed); report live for
+the principal and the operator, 403 for a school user.
+// GOTCHA: both new doubles first applied the query's filters THEMSELVES, so a
+// sweep that dropped `state IN ('APPROVED','REJECTED')` passed. They now apply a
+// clause only if the SQL they are handed contains it.
+// GOTCHA: the local stub storage lives in the API container's /tmp with no
+// volume, so every locally uploaded file vanishes on a rebuild — a live probe's
+// "file is in storage" pre-check failed on files uploaded four rebuilds earlier.
+// Production is S3; locally, re-upload after a rebuild.
+// GOTCHA: `a-credit-spent-by-two-jobs` failed once in a full run and passed four
+// times alone — an intermittent race test in notifications, untouched here.

@@ -63,6 +63,10 @@ locals {
     # Bootstrap/recovery only — present ONLY while the variable is set, so a
     # release after it is cleared cannot re-apply an old password (see the
     # variable's description and PRODUCTION_DEPLOYMENT Step 5).
+    # The recordings CDN's signing key — only when the CDN exists.
+    var.recordings_cdn_private_key_pem != "" ? {
+      "cdn-private-key" = var.recordings_cdn_private_key_pem
+    } : {},
     var.platform_owner_password != "" ? {
       "platform-owner-password" = var.platform_owner_password
     } : {},

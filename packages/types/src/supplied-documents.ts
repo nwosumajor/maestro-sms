@@ -345,3 +345,8 @@ export function submissionProgress<
     complete: missingMandatory === 0,
   };
 }
+
+/** S3 Standard list price (USD per GB-month, eu-west-1) used to ESTIMATE what a
+ *  school's files cost to keep. An upper bound — older documents move to
+ *  Glacier Instant Retrieval at roughly a fifth of this. */
+export const STORAGE_LIST_PRICE_USD_PER_GB_MONTH = 0.023;

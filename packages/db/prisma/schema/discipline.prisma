@@ -65,6 +65,8 @@ model DisciplineEvidence {
   /// Object-storage key + display name (attachment / photo / document).
   fileKey      String
   fileName     String
+  /// Bytes as READ at confirm (null for evidence recorded before sizes were).
+  sizeBytes    Int?
   createdAt    DateTime @default(now())
 
   complaint DisciplineComplaint @relation(fields: [complaintId], references: [id])

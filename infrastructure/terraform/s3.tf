@@ -123,6 +123,114 @@ resource "aws_s3_bucket_lifecycle_configuration" "documents" {
   # Scoped to lms/ because Intelligent-Tiering carries a per-OBJECT monitoring
   # fee, which is nothing across a few thousand recordings and real across
   # hundreds of thousands of small documents.
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-schools"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "schools/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-workflow"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "workflow/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-discipline"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "discipline/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-submissions"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "submissions/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-tasks"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "tasks/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
+  # Documents a school keeps for years and rarely re-opens -> Glacier IR.
+  rule {
+    id     = "archive-careers"
+    status = "Enabled"
+
+    filter {
+      and {
+        prefix                   = "careers/"
+        object_size_greater_than = 131072
+      }
+    }
+
+    transition {
+      days          = var.documents_archive_tier_days
+      storage_class = "GLACIER_IR"
+    }
+  }
+
   rule {
     id     = "tier-lesson-recordings"
     status = "Enabled"

@@ -378,3 +378,36 @@ variable "documents_recording_tiering_days" {
   type        = number
   default     = 30
 }
+
+variable "recordings_cdn_public_key_pem" {
+  description = <<-EOT
+    PEM public key CloudFront uses to verify the API's signed recording URLs.
+    Empty (default) = no recordings CDN; recordings stay on presigned S3 URLs.
+    Generate a pair with `openssl genrsa -out cdn.pem 2048` and
+    `openssl rsa -pubout -in cdn.pem -out cdn.pub.pem`; set the PRIVATE half
+    in `recordings_cdn_private_key_pem`.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "recordings_cdn_private_key_pem" {
+  description = "PEM private key matching recordings_cdn_public_key_pem. Stored in Secrets Manager; read only by the API."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "documents_archive_tier_days" {
+  description = <<-EOT
+    Days before a stored DOCUMENT (report cards, vault files, approval
+    attachments, discipline evidence, submissions, task files, CVs) moves to S3
+    Glacier Instant Retrieval: same millisecond reads and the same API, ~80%
+    cheaper storage, a per-GB retrieval fee — right for files that are kept for
+    years and rarely opened after the first one. Objects under 128 KB are left
+    in Standard, where Glacier IR's 128 KB minimum billable size would make them
+    dearer. Recordings (lms/) have their own rule.
+  EOT
+  type        = number
+  default     = 365
+}

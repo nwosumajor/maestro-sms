@@ -128,6 +128,7 @@ type NavKey =
   | "operatorgroups"
   | "operatortenants"
   | "operatorjobs"
+  | "operatorstorage"
   | "operatorscholarships"
   | "operatorquestionbanks"
   | "operatoraudit"
@@ -167,6 +168,7 @@ const NAV: {
   { key: "operatorgroups", label: "School groups", icon: NetworkIcon, href: "/operator/groups", perm: "platform.subscription.manage" },
   { key: "operatortenants", label: "Tenant registry", icon: ServerIcon, href: "/operator/tenants", perm: "platform.tenants.read" },
   { key: "operatorjobs", label: "Background jobs", icon: ClockIcon, href: "/operator/jobs", perm: "platform.tenants.read" },
+  { key: "operatorstorage", label: "Storage", icon: ServerIcon, href: "/operator/storage", perm: "platform.tenants.read" },
   { key: "operatorscholarships", label: "Scholarship admin", icon: AwardIcon, href: "/operator/scholarships", perm: "scholarship.admin" },
   { key: "operatorquestionbanks", label: "Question banks", icon: AwardIcon, href: "/operator/question-banks", perm: "scholarship.admin" },
   { key: "operatoraudit", label: "Platform audit", icon: ScrollTextIcon, href: "/operator/audit", perm: "platform.audit.read" },
@@ -305,6 +307,7 @@ const PLATFORM_OWNER_NAV = new Set<NavKey>([
   // the platform's sweeps was the one role the link was hidden from — the page
   // and its permission were right, only this allow-list was not.
   "operatorjobs",
+  "operatorstorage",
   "operatorscholarships",
   "operatorquestionbanks",
   "operatoraudit",
@@ -342,7 +345,7 @@ const NAV_GROUP: Record<NavKey, string> = {
   workflows: "operations", tasks: "operations", scholarships: "operations",
   discussion: "community", polls: "community", forms: "community", discipline: "community",
   games: "community", ultimate: "community",
-  operator: "platform", operatorattention: "platform", operatorpricing: "platform", operatorgroups: "platform", operatortenants: "platform", operatorjobs: "platform", operatorscholarships: "platform", operatorquestionbanks: "platform",
+  operator: "platform", operatorattention: "platform", operatorpricing: "platform", operatorgroups: "platform", operatortenants: "platform", operatorjobs: "platform", operatorstorage: "platform", operatorscholarships: "platform", operatorquestionbanks: "platform",
   operatoraudit: "platform", runbooks: "platform", directory: "platform", admin: "platform", account: "platform",
   feedback: "platform", operatorfeedback: "platform",
   help: "platform",

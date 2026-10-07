@@ -22,6 +22,7 @@ import { SuppliedDocumentsService } from "./supplied-documents.service";
 import { JobRunsService } from "../maintenance/job-runs.service";
 import { SubmissionRetentionService, type SubmissionRetentionResult } from "./submission-retention.service";
 import { AbandonedUploadService, type AbandonedUploadResult } from "./abandoned-upload.service";
+import { AttachmentRetentionService, type AttachmentRetentionResult } from "./attachment-retention.service";
 import { RequirePermission } from "../auth/require-permission.decorator";
 
 const requirementCreateSchema = z.object({
@@ -97,6 +98,7 @@ export class SuppliedDocumentsController {
     private readonly supplied: SuppliedDocumentsService,
     private readonly retention: SubmissionRetentionService,
     private readonly abandoned: AbandonedUploadService,
+    private readonly attachmentRetention: AttachmentRetentionService,
     private readonly jobRuns: JobRunsService,
   ) {}
 
@@ -168,6 +170,14 @@ export class SuppliedDocumentsController {
   @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
   runAbandonedUploads(): Promise<AbandonedUploadResult> {
     return this.jobRuns.record("documents.abandonedUploads", "MANUAL", () => this.abandoned.sweep("MANUAL"));
+  }
+
+  /** Remove approval attachments past their 6-year retention now. PLATFORM only
+   *  — one pass over every school's decided requests. */
+  @Post("attachments/retention/run")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
+  runAttachmentRetention(): Promise<AttachmentRetentionResult> {
+    return this.jobRuns.record("workflow.attachmentRetention", "MANUAL", () => this.attachmentRetention.sweep("MANUAL"));
   }
 
   /**

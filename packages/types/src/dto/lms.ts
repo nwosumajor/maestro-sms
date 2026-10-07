@@ -241,6 +241,9 @@ export interface WorkflowAttachmentDto {
   sha256: string;
   uploadedByName: string;
   createdAt: Date;
+  /** When the 6-year retention sweep removed the bytes; null while held. The
+   *  name and hash remain so the decision still names the file. */
+  removedAt: Date | null;
 }
 
 /** Where to PUT an attachment's bytes, and the key to confirm afterwards. */
@@ -303,6 +306,9 @@ export interface WorkflowDetailDto {
    *  someone else's leave, read by a reviewer outside its chain. The screen says
    *  so instead of showing an empty list. */
   attachmentsRestricted: boolean;
+  /** When this request's files are due for removal (6 years after it was
+   *  decided); null while it is undecided. */
+  attachmentsRetainUntil: Date | null;
   /** Whether the reader may add or remove files now: the initiator, while the
    *  request is a DRAFT or sent back for revision. Frozen under review, so an
    *  approver approves exactly what they saw. */
@@ -349,4 +355,54 @@ export interface WorkflowApproverOptionDto {
   name: string;
   /** Their role names, for display in the picker. */
   roles: string[];
+}
+
+// =============================================================================
+// Storage used — per school
+// =============================================================================
+
+/** One kind of stored file. `unsizedFiles` counts files whose size was never
+ *  recorded (older rows, or a feature that does not record one): their bytes
+ *  are NOT in `bytes`, and the screen says so rather than reporting zero. */
+export interface StorageCategoryDto {
+  key: StorageCategoryKey;
+  label: string;
+  files: number;
+  bytes: number;
+  unsizedFiles: number;
+}
+
+export type StorageCategoryKey =
+  | "vault"
+  | "admissions"
+  | "recordings"
+  | "approvals"
+  | "discipline"
+  | "archives"
+  | "materials"
+  | "assessments"
+  | "tasks"
+  | "cvs";
+
+export interface SchoolStorageDto {
+  schoolId: string;
+  schoolName: string;
+  totalBytes: number;
+  totalFiles: number;
+  unsizedFiles: number;
+  categories: StorageCategoryDto[];
+  /** Approximate monthly storage cost in USD at S3 Standard list price — an
+   *  UPPER bound: documents older than a year sit in Glacier IR at ~a fifth. */
+  estimatedMonthlyUsd: number;
+}
+
+export interface StorageUsagePageDto {
+  /** Schools on this page, largest first. */
+  items: SchoolStorageDto[];
+  /** Every school with any stored file. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** The whole platform, by category — never narrowed by the page. */
+  platform: Omit<SchoolStorageDto, "schoolId" | "schoolName">;
 }

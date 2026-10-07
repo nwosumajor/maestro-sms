@@ -19,6 +19,7 @@ import * as React from "react";
 import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { FileAttach, openFile } from "@/components/ui/file-attach";
+import { useFormat } from "@/components/shell/RegionProvider";
 
 type Attachment = Serialized<WorkflowAttachmentDto>;
 
@@ -39,6 +40,8 @@ export function WorkflowAttachments({
   const [files, setFiles] = React.useState<Attachment[] | null>(null);
   const [editable, setEditable] = React.useState(false);
   const [restricted, setRestricted] = React.useState(false);
+  const [retainUntil, setRetainUntil] = React.useState<string | null>(null);
+  const { shortDate } = useFormat();
   const [failed, setFailed] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -51,6 +54,7 @@ export function WorkflowAttachments({
       setFiles(d.attachments);
       setEditable(d.canEditAttachments);
       setRestricted(d.attachmentsRestricted);
+      setRetainUntil(d.attachmentsRetainUntil);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -107,6 +111,11 @@ export function WorkflowAttachments({
         {editable ? ` of ${MAX_WORKFLOW_ATTACHMENTS}` : ""})
         {!editable && files.length > 0 && " — fixed while under review; each decision records exactly these files"}
       </p>
+      {/* THE RETENTION DATE, stated where the files are — six years after the
+          decision, then the bytes go and the name and fingerprint stay. */}
+      {retainUntil && files.some((f) => !f.removedAt) && (
+        <p className="text-xs text-muted-foreground">Kept until {shortDate(retainUntil)} (six years after the decision).</p>
+      )}
       {files.length === 0 && <p className="text-xs text-muted-foreground">No files attached.</p>}
       <ul className="space-y-1">
         {files.map((a) => (
@@ -115,9 +124,15 @@ export function WorkflowAttachments({
             <span className="text-xs text-muted-foreground">
               {kindOf(a.contentType)} · {sizeOf(a.sizeBytes)}
             </span>
-            <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy === a.id} onClick={() => void open(a)}>
-              View
-            </Button>
+            {a.removedAt ? (
+              <span className="text-xs text-muted-foreground">
+                removed {shortDate(a.removedAt)} under the six-year retention rule — its name and fingerprint stay on the record
+              </span>
+            ) : (
+              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={busy === a.id} onClick={() => void open(a)}>
+                View
+              </Button>
+            )}
             {editable && (
               <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy === a.id} onClick={() => void remove(a)}>
                 Remove

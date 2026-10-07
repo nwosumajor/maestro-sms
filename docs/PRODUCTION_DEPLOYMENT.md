@@ -188,6 +188,17 @@ auto-scaling, `cache.m7g.large`, 500 GB+, higher log/WAF volumes.
    outside working hours — never do this to production.
 8. **AWS Budgets** with alerts at 80%/100% of the profile figure — costs
    nothing, catches runaway spend (see §9).
+9. **Recordings through CloudFront** (`cdn-recordings.tf`, off by default):
+   lesson recordings are the largest objects and are re-watched, so serving
+   them from the edge cache replaces most of S3's per-GB internet egress. Turn
+   on by setting the key pair in Step 2. Signed URLs only; nothing goes public.
+10. **Documents to Glacier Instant Retrieval after a year**
+    (`documents_archive_tier_days`, default 365; objects > 128 KB) — ~80%
+    cheaper to keep, same instant reads. Already applied by `s3.tf`.
+11. **Approval attachments removed 6 years after the decision** (the
+    `workflow.attachmentRetention` job) and **abandoned uploads after a day**
+    (`documents.abandonedUploads`) — both cap what the bucket accumulates. Watch
+    per-school growth on **Operator → Storage**.
 
 ### 3.5 Cost cuts to REFUSE (they have user consequences)
 | Tempting cut | Saves | Why not |
@@ -228,7 +239,14 @@ github_repo      = "nwosumajor/maestro-sms"   # OIDC trust
 # Launch profile = keep every sizing default (db.t4g.small, 2+2 tasks,
 # multi_az=true, replicas=0, proxy=false).
 paystack_secret_key = ""   # set LIVE key here or rotate in later via console
+# OPTIONAL — serve lesson recordings from CloudFront (see §3.4 item 9):
+#   openssl genrsa -out cdn.pem 2048 && openssl rsa -pubout -in cdn.pem -out cdn.pub.pem
+# recordings_cdn_public_key_pem  = file("cdn.pub.pem")
+# recordings_cdn_private_key_pem = file("cdn.pem")   # -> Secrets Manager, API only
 ```
+The API refuses to START if only part of the recordings CDN is configured
+(`CDN_RECORDINGS_DOMAIN` / `CDN_KEY_PAIR_ID` / `CDN_PRIVATE_KEY`) — set both
+key variables or neither. Keep `cdn.pem` out of the repo like every other secret.
 Never commit `terraform.tfvars` or `backend.tf` (already gitignored).
 
 ### Step 3 — Apply (~25 min; CloudFront is the slow part)

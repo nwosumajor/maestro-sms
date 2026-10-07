@@ -17,6 +17,7 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -42,6 +43,8 @@ import {
   WORKFLOW_TRANSITIONS,
   MAX_WORKFLOW_ATTACHMENTS,
   RESTRICTED_ATTACHMENT_TYPES,
+  attachmentRetainUntil,
+  WORKFLOW_ATTACHMENT_RETENTION_YEARS,
   HR_PERMISSIONS,
   WORKFLOW_ATTACHMENT_EDITABLE_STATES,
   type WorkflowAttachmentDto,
@@ -107,6 +110,8 @@ interface RequestRow {
   currentStage: number;
   approvals: unknown;
   createdAt: Date;
+  /** Bumped by every transition; on a decided request, when it was decided. */
+  updatedAt: Date;
 }
 
 @Injectable()
@@ -712,6 +717,7 @@ export class WorkflowService {
         })),
         attachments,
         attachmentsRestricted,
+        attachmentsRetainUntil: attachmentRetainUntil(req.state, req.updatedAt),
         canEditAttachments: this.attachmentsEditable(p, req),
       };
     });
@@ -777,6 +783,7 @@ export class WorkflowService {
       sha256: string;
       uploadedById: string;
       createdAt: Date;
+      bytesRemovedAt: Date | null;
     }>;
     if (rows.length === 0) return [];
     const people = (await tx.user.findMany({
@@ -792,6 +799,7 @@ export class WorkflowService {
       sha256: r.sha256,
       uploadedByName: nameOf.get(r.uploadedById) ?? "Unknown",
       createdAt: r.createdAt,
+      removedAt: r.bytesRemovedAt,
     }));
   }
 
@@ -904,6 +912,7 @@ export class WorkflowService {
         sha256: verified.sha256,
         uploadedByName: me?.name ?? "Unknown",
         createdAt: row.createdAt,
+        removedAt: null,
       };
     });
   }
@@ -957,9 +966,16 @@ export class WorkflowService {
       if (!req || !this.canReadAttachments(p, req)) throw new NotFoundException("Attachment not found");
       const row = (await tx.workflowAttachment.findFirst({
         where: { id: attachmentId, requestId: id },
-        select: { fileKey: true, fileName: true, contentType: true },
-      })) as { fileKey: string; fileName: string; contentType: string } | null;
+        select: { fileKey: true, fileName: true, contentType: true, bytesRemovedAt: true },
+      })) as { fileKey: string; fileName: string; contentType: string; bytesRemovedAt: Date | null } | null;
       if (!row) throw new NotFoundException("Attachment not found");
+      // GONE, and said so: the file existed and was deliberately removed under
+      // the retention rule — not "not found", which would read as a fault.
+      if (row.bytesRemovedAt) {
+        throw new GoneException(
+          `This file was removed on ${row.bytesRemovedAt.toISOString().slice(0, 10)}, ${WORKFLOW_ATTACHMENT_RETENTION_YEARS} years after the request was decided. Its name and fingerprint remain on the record.`,
+        );
+      }
       await this.audit.record(
         {
           actorId: p.userId,

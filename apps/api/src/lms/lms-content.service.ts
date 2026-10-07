@@ -90,6 +90,11 @@ import {
 } from "./lms-content.util";
 import { isJoinable, normalizeJoinUrl } from "./lms-live.util";
 import { TermResultService } from "../gradebook/term-result.service";
+import { cdnConfig, signCdnUrl } from "../documents/cdn-signer";
+
+/** How long a signed recording link lasts — a lesson's length plus slack, so a
+ *  pupil who pauses half-way is not cut off. The CDN re-checks it per request. */
+const RECORDING_URL_TTL_SECONDS = 3 * 60 * 60;
 
 /** Teaching PDFs are lesson handouts, not archives. Mirrors the integrity
  *  module's cap so the platform has one answer to "how big may a file be". */
@@ -2582,6 +2587,12 @@ export class LmsContentService {
       await this.log(tx, p, "lms.live.recording.play", sessionId);
       return { key: row.recordingKey };
     });
+    // FROM THE EDGE when the recordings CDN is configured: a signed CloudFront
+    // URL, cached once per edge and shared by every signed viewer, instead of a
+    // presigned S3 GET that paid full egress per watch. Same expiry window, and
+    // only ever signed after the access check above.
+    const cdn = cdnConfig();
+    if (cdn) return { url: signCdnUrl(cdn, file.key, RECORDING_URL_TTL_SECONDS), expiresInSeconds: RECORDING_URL_TTL_SECONDS };
     return this.storage.presignDownload({ key: file.key, inline: "video/mp4" });
   }
 
