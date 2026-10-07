@@ -209,17 +209,23 @@ const ALL_PERMS = [...new Set([...PERMS, ...Object.values(ROLE_PERMS).flat()])];
 // new permissions reach a live DB.
 const SEED_DEMO_DATA = process.env.SEED_DEMO_DATA === "true";
 
-// The platform owner exists in every environment, but must NEVER carry a known
-// password. Production supplies PLATFORM_OWNER_PASSWORD; without it the account
-// is created UNUSABLE (bcrypt can never match a "!" literal) and an operator has
-// to set the password deliberately. Demo mode keeps the convenient default.
-async function ownerPasswordHash(): Promise<{ hash: string; explicit: boolean }> {
-  const explicit = process.env.PLATFORM_OWNER_PASSWORD;
+// The platform accounts exist in every environment, but must NEVER carry a known
+// password. Each takes its OWN variable — owner@ from PLATFORM_OWNER_PASSWORD,
+// manager@ from PLATFORM_MANAGER_PASSWORD. Without one the account is created
+// UNUSABLE (bcrypt can never match a "!" literal) and an operator has to set the
+// password deliberately. Demo mode keeps the convenient default.
+//
+// SECURITY: the manager account used to be given the OWNER's password, so in
+// production whoever knew the lower-privileged manager's password knew the
+// owner's. The owner can invite further platform staff from the console; the
+// seeded manager stays unusable unless its own password is supplied.
+async function platformPasswordHash(envVar: string, email: string): Promise<{ hash: string; explicit: boolean }> {
+  const explicit = process.env[envVar];
   if (explicit) return { hash: await bcrypt.hash(explicit, 10), explicit: true };
   if (SEED_DEMO_DATA) return { hash: await bcrypt.hash("password123", 10), explicit: false };
   console.warn(
-    "[seed] PLATFORM_OWNER_PASSWORD unset -> owner@sms.platform created with an " +
-      "UNUSABLE password. Set PLATFORM_OWNER_PASSWORD and re-run the seed to enable sign-in.",
+    `[seed] ${envVar} unset -> ${email} created with an UNUSABLE password. ` +
+      `Set ${envVar} and re-run the seed to enable sign-in.`,
   );
   return { hash: "!no-password-set", explicit: false };
 }
@@ -274,7 +280,10 @@ async function main() {
   }
 
   // ---- Platform accounts: REQUIRED in every environment -------------------
-  const { hash: ownerHash, explicit: ownerPasswordExplicit } = await ownerPasswordHash();
+  const { hash: ownerHash, explicit: ownerPasswordExplicit } = await platformPasswordHash(
+    "PLATFORM_OWNER_PASSWORD",
+    "owner@sms.platform",
+  );
   // Only an EXPLICIT PLATFORM_OWNER_PASSWORD rewrites an existing hash — that is
   // the documented recovery path. Without it we never touch a password the owner
   // may have already changed themselves.
@@ -289,10 +298,14 @@ async function main() {
   // then reads "St. Andrews Academy"). Relocate explicitly on every seed.
   await prisma.user.update({ where: { id: owner.id }, data: { schoolId: platformOrg.id } });
   // Platform STAFF employed by the owner: same org, deliberately fewer powers.
+  const { hash: managerHash, explicit: managerPasswordExplicit } = await platformPasswordHash(
+    "PLATFORM_MANAGER_PASSWORD",
+    "manager@sms.platform",
+  );
   const managerAdmin = await prisma.user.upsert({
     where: { email: "manager@sms.platform" },
-    update: ownerPasswordUpdate,
-    create: { schoolId: platformOrg.id, email: "manager@sms.platform", name: "Platform Manager", passwordHash: ownerHash },
+    update: managerPasswordExplicit ? { passwordHash: managerHash } : {},
+    create: { schoolId: platformOrg.id, email: "manager@sms.platform", name: "Platform Manager", passwordHash: managerHash },
   });
   await prisma.user.update({ where: { id: managerAdmin.id }, data: { schoolId: platformOrg.id } });
 

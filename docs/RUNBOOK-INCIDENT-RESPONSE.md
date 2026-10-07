@@ -605,7 +605,10 @@ Work outward from the smallest scope:
 
 **If you locked yourself out as the only super_admin**, `PLATFORM_OWNER_PASSWORD`
 plus a re-run of the seed rewrites `owner@sms.platform`'s password. That is the
-documented recovery path (see CLAUDE.md).
+documented recovery path (see CLAUDE.md). In AWS: set `platform_owner_password`,
+`terraform apply`, run the migrate task once (or the next deploy runs it), sign
+in and change the password — then **clear the variable and apply again**, or
+every later release resets the password to it (PRODUCTION_DEPLOYMENT Step 5).
 
 ### 5.8 A scheduled job didn't run
 

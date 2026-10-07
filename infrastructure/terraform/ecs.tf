@@ -203,13 +203,21 @@ resource "aws_ecs_task_definition" "migrate" {
       { name = "NODE_ENV", value = "production" },
       { name = "RUN_MODE", value = "migrate" },
     ]
-    secrets = [
+    secrets = concat([
       { name = "DATABASE_URL", valueFrom = local.secret_arns["db-app-url"] },
       { name = "DATABASE_MIGRATE_URL", valueFrom = local.secret_arns["db-migrate-url"] },
       { name = "APP_DB_PASSWORD", valueFrom = local.secret_arns["db-app-password"] },
       { name = "AUTH_SECRET", valueFrom = local.secret_arns["auth-secret"] },
       { name = "DATA_ENCRYPTION_KEY", valueFrom = local.secret_arns["data-encryption-key"] },
-    ]
+      ],
+      # The seed reads PLATFORM_OWNER_PASSWORD to give owner@sms.platform a usable
+      # password. Injected ONLY while `platform_owner_password` is set: on a fresh
+      # database nothing else ever makes the owner able to sign in, and left set
+      # it would reset the owner's password on every release.
+      var.platform_owner_password != "" ? [
+        { name = "PLATFORM_OWNER_PASSWORD", valueFrom = local.secret_arns["platform-owner-password"] },
+      ] : [],
+    )
     logConfiguration = {
       logDriver = "awslogs"
       options = {
