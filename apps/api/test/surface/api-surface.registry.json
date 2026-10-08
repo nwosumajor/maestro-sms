@@ -1265,6 +1265,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /operator/schools/:p/storage": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/operator/schools/[id]/page.tsx \u2014 the Storage card (components/operator/OperatorSchoolStorage.tsx)"
+    },
     "GET /operator/storage": {
       "kind": "ui",
       "note": "reviewed: app/(app)/operator/storage/page.tsx"

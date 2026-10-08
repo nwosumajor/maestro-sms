@@ -4,6 +4,7 @@ import type {
   CalendarWindowDto,
   DashboardSummaryDto,
   GamesAnalyticsDto,
+  StorageUsagePageDto,
   NotificationInboxDto,
   PlatformAnalyticsDto,
   Serialized,
@@ -39,6 +40,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { money, regionOf, shortDate, type DisplayRegion } from "@/lib/format";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { PlatformAnalytics } from "@/components/operator/PlatformAnalytics";
+import { StorageAnalytics } from "@/components/operator/StorageAnalytics";
 import { readForCard } from "@/lib/card-read";
 import { GamesAnalytics } from "@/components/operator/GamesAnalytics";
 
@@ -163,11 +165,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
     // Each card's read is caught ON ITS OWN (readForCard): awaited together
     // raw, one failing read threw into the error boundary and blanked the
     // whole dashboard, the other card included.
-    const [analytics, games] = await Promise.all([
+    const [analytics, games, storage] = await Promise.all([
       // `?fresh=` comes from the Refresh button: recompute rather than serve the
       // copy, which can be up to a minute old.
       readForCard(apiGet<Serialized<PlatformAnalyticsDto>>(searchParams.fresh ? "/operator/analytics?fresh=1" : "/operator/analytics")),
       readForCard(apiGet<Serialized<GamesAnalyticsDto>>("/operator/games-analytics")),
+      // Two orders of ONE cached ranking (the storage page's), so this card
+      // adds no aggregate of its own.
+      readForCard(
+        Promise.all([
+          apiGet<Serialized<StorageUsagePageDto>>("/operator/storage"),
+          apiGet<Serialized<StorageUsagePageDto>>("/operator/storage?sort=perStudent"),
+        ]).then(([bySize, byPerStudent]) => (bySize && byPerStudent ? { bySize, byPerStudent } : null)),
+      ),
     ]);
     return (
       <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="dashboard" permissions={user.permissions}>
@@ -179,6 +189,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
             actions={<Link href="/operator"><Button variant="outline">Operator console →</Button></Link>}
           />
           <PlatformAnalytics read={analytics} region={region} />
+          <StorageAnalytics read={storage} region={region} />
           <GamesAnalytics read={games} />
         </div>
       </AppShell>

@@ -14,7 +14,9 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { money, shortDate } from "@/lib/format";
+import { money, regionOf, shortDate } from "@/lib/format";
+import { OperatorSchoolStorage } from "@/components/operator/OperatorSchoolStorage";
+import type { OperatorSchoolStoragePageDto } from "@sms/types";
 import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -49,7 +51,10 @@ export default async function OperatorSchoolProfilePage({ params }: { params: { 
   const user = session!.user;
   if (!hasPermission(user.permissions, "platform.tenants.read")) redirect("/dashboard");
 
-  const s = await apiGet<Profile>(`/operator/schools/${params.id}/profile`);
+  const [s, storage] = await Promise.all([
+    apiGet<Profile>(`/operator/schools/${params.id}/profile`),
+    apiGet<Serialized<OperatorSchoolStoragePageDto>>(`/operator/schools/${params.id}/storage`).catch(() => null),
+  ]);
   if (!s) notFound();
   // The region editor is owner-tier: changing a country moves every register's
   // day boundary and switches the privacy regime, so it is gated on its own
@@ -217,6 +222,8 @@ export default async function OperatorSchoolProfilePage({ params }: { params: { 
             </CardContent>
           </Card>
         </div>
+
+        <OperatorSchoolStorage data={storage} region={regionOf(user)} />
 
         <Card>
           <CardHeader><CardTitle className="text-base">Platform payments (latest {s.payments.length})</CardTitle></CardHeader>

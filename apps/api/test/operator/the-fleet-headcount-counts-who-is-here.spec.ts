@@ -38,9 +38,16 @@ describe("the cross-tenant headcount query", () => {
     // second hand-written copy is how one part would drift.
     // Behaviour, for every category, is proven against a real database in
     // a-headcount-that-counts-people-once.e2e-spec.ts.
-    const fragment = sql.match(/const onRoll = Prisma\.sql`([\s\S]*?)`;/);
+    // The fragment lives in ONE function, `onRollRoleRows`; the full headcount
+    // reads it twice through `onRoll`, and the pupils-only count (the storage
+    // report's) reads it directly — no caller writes its own join.
+    const fragment = sql.match(/function onRollRoleRows\([^)]*\)[^{]*\{([\s\S]*?)\n\}/);
     expect(fragment?.[1]).toMatch(/JOIN "user" u ON u\.id = ur\."userId" AND u\.status = 'ACTIVE'/);
+    expect(sql).toMatch(/const onRoll = onRollRoleRows\(scope\);/);
     expect(sql.match(/\$\{onRoll\}/g)).toHaveLength(2);
+    expect(sql).toMatch(/studentsOnRollBySchool[\s\S]*?\$\{onRollRoleRows\(scope\)\} AND r\.name = 'student'/);
+    // And nothing else in the file spells the join out.
+    expect(sql.match(/JOIN "user" u ON u\.id = ur\."userId"/g)).toHaveLength(1);
   });
 
   it("still groups per school, so one tenant cannot absorb another's count", () => {

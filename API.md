@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **938 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **939 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -429,6 +429,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **938 routes across 91
 | POST | `/documents/uploads/abandoned/run` | 🔑 `platform.operate` · 📦 `documents` | Remove abandoned uploads now rather than tonight. |
 | GET | `/local-storage/*` | 🌐 public | Get — * |
 | PUT | `/local-storage/*` | 🌐 public | Put — * |
+| GET | `/operator/schools/:id/storage` | 🔑 `platform.tenants.read` | One school's storage for the operator's school page: its breakdown, per pupil against the platform's typical, cost against its price where the currencies match, and what removes each kind. |
 | GET | `/operator/storage` | 🔑 `platform.tenants.read` | Every school, largest first. |
 | POST | `/public/documents/:id/confirm` | 🌐 public | Confirm |
 | GET | `/public/documents/checklist` | 🌐 public | Checklist |

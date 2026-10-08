@@ -26,6 +26,7 @@ d("storage used per school (real DB)", () => {
   const A = randomUUID(), B = randomUUID();
   const userA = randomUUID(), userB = randomUUID();
   const reqA = randomUUID();
+  const pupil1 = randomUUID(), pupil2 = randomUUID(), leaver = randomUUID();
   const MB = 1024 * 1024;
 
   beforeAll(async () => {
@@ -63,10 +64,21 @@ d("storage used per school (real DB)", () => {
         [id, A, cls, userA, `lms/${A}/v/lesson.mp4`, 5 * MB],
       );
     }
+    // PUPILS ON ROLL, through the real on-roll SQL: two active pupils and one
+    // who has LEFT (status EXITED) in school A — the leaver must not count.
+    const studentRole = (await admin.query(`SELECT id FROM role WHERE name = 'student'`)).rows[0]?.id as string;
+    for (const [uid, status] of [[pupil1, "ACTIVE"], [pupil2, "ACTIVE"], [leaver, "EXITED"]] as const) {
+      await admin.query(
+        `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash",status,"updatedAt") VALUES ($1,$2,$3,'P','x',$4,now())`,
+        [uid, A, `p-${uid}@t.test`, status],
+      );
+      await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), A, uid, studentRole]);
+    }
     svc = new StorageUsageService(new PrismaTenantService() as never, { client: privileged } as never);
   });
 
   afterAll(async () => {
+    await admin.query(`DELETE FROM user_role WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM lms_content WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM class WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM workflow_attachment WHERE "schoolId" = ANY($1)`, [[A, B]]);
@@ -99,5 +111,13 @@ d("storage used per school (real DB)", () => {
     const ours = page.items.filter((s) => s.schoolId === A || s.schoolId === B);
     expect(ours.map((s) => s.schoolName)).toEqual(["Storage B", "Storage A"]);
     expect(page.platform.totalBytes).toBeGreaterThanOrEqual(26 * MB);
+  });
+
+  it("the operator's school view counts pupils ON ROLL (a leaver is not one) and divides by them", async () => {
+    const page = await svc.forSchoolAsOperator(A);
+    expect(page.school.students).toBe(2);
+    expect(page.school.bytesPerStudent).toBe(page.school.totalBytes / 2);
+    // No subscription row: nothing to compare the cost with, and it says so.
+    expect(page.school.costVsPrice).toEqual({ comparable: false, reason: expect.stringMatching(/No paid subscription/) });
   });
 });

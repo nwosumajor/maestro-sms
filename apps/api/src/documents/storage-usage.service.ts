@@ -19,16 +19,28 @@
 // Approval attachments that point at a Vault document (a leave sick note) are
 // counted ONCE, under the Vault: the attachment row shares the object.
 // =============================================================================
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import {
+  REJECTED_SUBMISSION_RETENTION_DAYS,
   STORAGE_LIST_PRICE_USD_PER_GB_MONTH,
+  WORKFLOW_ATTACHMENT_RETENTION_YEARS,
+  bytesPerStudent,
+  isHeavyStorageUser,
+  medianOf,
+  storageCostVsPrice,
+  timesTypical,
+  type OperatorSchoolStorageDto,
+  type OperatorSchoolStoragePageDto,
+  type StorageSort,
   type SchoolStorageDto,
   type StorageCategoryDto,
   type StorageCategoryKey,
   type StorageUsagePageDto,
 } from "@sms/types";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { ALL_CUSTOMER_SCHOOLS } from "../operator/operator-fleet";
+import { studentsOnRollBySchool } from "../operator/operator-people";
 import { TENANT_DATABASE, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 
 export const STORAGE_CATEGORY_LABELS: Record<StorageCategoryKey, string> = {
@@ -44,6 +56,27 @@ export const STORAGE_CATEGORY_LABELS: Record<StorageCategoryKey, string> = {
   cvs: "Job applicants' CVs",
 };
 const ORDER = Object.keys(STORAGE_CATEGORY_LABELS) as StorageCategoryKey[];
+
+/**
+ * What removes each kind of file, IN WORDS, so a large figure on the operator's
+ * school page reads as "will fall away" or "will only grow". Numbers come from
+ * the constants the sweeps use, so the sentence cannot drift from the rule.
+ * Archive storage (Glacier Instant Retrieval) is the S3 lifecycle rule in
+ * infrastructure/terraform/s3.tf — a year by default (`documents_archive_tier_days`).
+ */
+export const STORAGE_RETENTION_RULES: Record<StorageCategoryKey, string> = {
+  vault: "Kept. Moves to archive storage after a year (about a fifth of the price); removed only by an erasure request.",
+  admissions: `A declined applicant's files are removed ${REJECTED_SUBMISSION_RETENTION_DAYS} days after the decision; an admitted pupil's are kept.`,
+  recordings: "Removed at the end of the academic session they were taught in (or when the teacher removes them).",
+  approvals: `Removed ${WORKFLOW_ATTACHMENT_RETENTION_YEARS} years after the request is decided, sick notes included.`,
+  discipline: "Kept with the case. Moves to archive storage after a year.",
+  archives: "Kept — a session archive is the school's permanent record. Moves to archive storage after a year.",
+  materials: "Kept while the lesson exists; no rule removes them. Rarely watched files tier down automatically.",
+  assessments: "Kept with the pupil's work. Moves to archive storage after a year.",
+  tasks: "Kept. Moves to archive storage after a year.",
+  // SAID, not softened: nothing removes an unsuccessful applicant's CV.
+  cvs: "Kept — NO rule removes an applicant's CV yet, including candidates who were not hired. Moves to archive storage after a year.",
+};
 const PAGE_SIZE = 50;
 /**
  * HOW LONG ONE PLATFORM AGGREGATE IS REUSED. The operator view sums every file
@@ -58,11 +91,41 @@ const PAGE_SIZE = 50;
 export const PLATFORM_STORAGE_TTL_MS = 10 * 60_000;
 
 type Row = { schoolId: string; cat: StorageCategoryKey; files: number; bytes: number; unsized: number };
+type Ranked = Omit<OperatorSchoolStorageDto, "schoolName">;
 type PlatformRanking = {
-  ranked: Array<Omit<SchoolStorageDto, "schoolName">>;
+  /** Largest first. */
+  ranked: Ranked[];
   platform: Omit<SchoolStorageDto, "schoolId" | "schoolName">;
+  typicalBytesPerStudent: number | null;
+  heavyCount: number;
   computedAt: Date;
 };
+type SubscriptionPrice = { priceMinor: number | null; currency: string | null; billingCycle: string | null };
+
+/** The operator's judgement on one school's figures, against a typical value. */
+function judge(
+  base: Omit<SchoolStorageDto, "schoolName">,
+  students: number,
+  typical: number | null,
+  sub: SubscriptionPrice | null,
+): Ranked {
+  const perStudent = bytesPerStudent(base.totalBytes, students);
+  const multiple = timesTypical(perStudent, typical);
+  return {
+    ...base,
+    students,
+    bytesPerStudent: perStudent,
+    timesTypical: multiple,
+    heavy: isHeavyStorageUser(base.totalBytes, multiple),
+    costVsPrice: storageCostVsPrice(base.estimatedMonthlyUsd, sub),
+  };
+}
+
+const bySize = (a: Ranked, b: Ranked) =>
+  b.totalBytes - a.totalBytes || b.totalFiles - a.totalFiles || a.schoolId.localeCompare(b.schoolId);
+/** Heaviest per pupil first; schools with nobody on roll last; ties by size. */
+const byPerStudent = (a: Ranked, b: Ranked) =>
+  (b.timesTypical ?? -1) - (a.timesTypical ?? -1) || bySize(a, b);
 
 /** Every object-bearing table, one row per (school, category). `onlySchool`
  *  narrows it for the tenant reader. */
@@ -159,10 +222,29 @@ export class StorageUsageService {
         if (list) list.push(r);
         else bySchool.set(r.schoolId, [r]);
       }
-      const ranked = [...bySchool.entries()]
-        .map(([schoolId, rs]) => ({ schoolId, ...summarise(rs) }))
-        .sort((a, b) => b.totalBytes - a.totalBytes || b.totalFiles - a.totalFiles || a.schoolId.localeCompare(b.schoolId));
-      return { ranked, platform: summarise(rows), computedAt: new Date(now) };
+      // Pupils and prices for the WHOLE fleet, once per computation: the
+      // per-pupil ranking and the typical figure need every school, not the
+      // page. Pupils only — the full headcount's DISTINCT staff count is the
+      // expensive half and nothing here needs it.
+      const [students, subs] = await Promise.all([
+        studentsOnRollBySchool(client, ALL_CUSTOMER_SCHOOLS),
+        client.schoolSubscription.findMany({ select: { schoolId: true, priceMinor: true, currency: true, billingCycle: true } }),
+      ]);
+      const priceOf = new Map(
+        subs.map((x) => [x.schoolId, { priceMinor: x.priceMinor === null ? null : Number(x.priceMinor), currency: x.currency, billingCycle: x.billingCycle }]),
+      );
+      const bases = [...bySchool.entries()].map(([schoolId, rs]) => ({ schoolId, ...summarise(rs) }));
+      const typical = medianOf(bases.map((b) => bytesPerStudent(b.totalBytes, students.get(b.schoolId) ?? 0)));
+      const ranked = bases
+        .map((b) => judge(b, students.get(b.schoolId) ?? 0, typical, priceOf.get(b.schoolId) ?? null))
+        .sort(bySize);
+      return {
+        ranked,
+        platform: summarise(rows),
+        typicalBytesPerStudent: typical,
+        heavyCount: ranked.filter((r) => r.heavy).length,
+        computedAt: new Date(now),
+      };
     })();
     this.platformCache = { at: now, value };
     value.catch(() => {
@@ -171,13 +253,14 @@ export class StorageUsageService {
     return value;
   }
 
-  /** Every school, largest first — the operator's view. */
-  async forPlatform(page = 1): Promise<StorageUsagePageDto> {
+  /** Every school, largest first (or heaviest per pupil) — the operator's view. */
+  async forPlatform(page = 1, sort: StorageSort = "size"): Promise<StorageUsagePageDto> {
     const client = this.privileged.client;
     if (!client) throw new Error("No privileged database: the platform storage report needs DATABASE_MIGRATE_URL.");
-    const { ranked, platform, computedAt } = await this.platformRanking(client);
+    const { ranked, platform, computedAt, typicalBytesPerStudent, heavyCount } = await this.platformRanking(client);
+    const ordered = sort === "perStudent" ? [...ranked].sort(byPerStudent) : ranked;
     const p = Math.max(1, Math.floor(page));
-    const slice = ranked.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
+    const slice = ordered.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
     const names = new Map(
       (
         (await client.school.findMany({ where: { id: { in: slice.map((s) => s.schoolId) } }, select: { id: true, name: true } })) as Array<{
@@ -188,12 +271,43 @@ export class StorageUsageService {
     );
     return {
       items: slice.map((s) => ({ ...s, schoolName: names.get(s.schoolId) ?? "Unknown school" })),
+      sort,
       total: ranked.length,
       page: p,
       pageSize: PAGE_SIZE,
       platform,
+      typicalBytesPerStudent,
+      heavyCount,
       computedAt,
       refreshSeconds: PLATFORM_STORAGE_TTL_MS / 1000,
+    };
+  }
+
+  /**
+   * ONE school, for the operator's school page. Its own figures are read LIVE
+   * (its rows, through the school index — ~10 ms at 2,000 schools / 2.3M rows);
+   * the typical figure it is compared with is the platform's, from the cached
+   * ranking, and says when it was computed. 404 for a school that is not a
+   * customer school, the same as every other operator school read.
+   */
+  async forSchoolAsOperator(schoolId: string): Promise<OperatorSchoolStoragePageDto> {
+    const client = this.privileged.client;
+    if (!client) throw new Error("No privileged database: the platform storage report needs DATABASE_MIGRATE_URL.");
+    const school = await client.school.findFirst({ where: { id: schoolId, isPlatform: false }, select: { id: true, name: true } });
+    if (!school) throw new NotFoundException("School not found");
+    const [rows, students, sub, ranking] = await Promise.all([
+      client.$queryRaw(usageSql(schoolId)) as Promise<Row[]>,
+      studentsOnRollBySchool(client, [schoolId]),
+      client.schoolSubscription.findFirst({ where: { schoolId }, select: { priceMinor: true, currency: true, billingCycle: true } }),
+      this.platformRanking(client),
+    ]);
+    const price = sub ? { priceMinor: sub.priceMinor === null ? null : Number(sub.priceMinor), currency: sub.currency, billingCycle: sub.billingCycle } : null;
+    const judged = judge({ schoolId, ...summarise(rows) }, students.get(schoolId) ?? 0, ranking.typicalBytesPerStudent, price);
+    return {
+      school: { ...judged, schoolName: school.name },
+      typicalBytesPerStudent: ranking.typicalBytesPerStudent,
+      typicalComputedAt: ranking.computedAt,
+      retention: ORDER.map((key) => ({ key, rule: STORAGE_RETENTION_RULES[key] })),
     };
   }
 }
