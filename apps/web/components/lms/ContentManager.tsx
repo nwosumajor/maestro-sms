@@ -192,7 +192,8 @@ export function ContentManager({
                             </Link>
                           </CardTitle>
                           <CardDescription>
-                            {TYPE_LABEL[c.type]} · by {c.authorName}
+                            {TYPE_LABEL[c.type]}
+                            {awaitsVideo(c) && " · video not uploaded yet"} · by {c.authorName}
                           </CardDescription>
                         </div>
                         <Badge variant={STATUS_VARIANT[c.status] ?? "outline"}>
@@ -204,7 +205,15 @@ export function ContentManager({
                           Open
                         </Link>
 
-                        {canAuthor && (c.status === "DRAFT" || c.status === "REVISION_REQUESTED") && (
+                        {/* An uploaded-video item with no file yet cannot go for
+                            approval (the server refuses it) — so offer the step
+                            that comes first instead of a button that fails. */}
+                        {canAuthor && (c.status === "DRAFT" || c.status === "REVISION_REQUESTED") && awaitsVideo(c) && (
+                          <Link href={`/content/${c.id}`} className={buttonVariants({ size: "sm" })}>
+                            Upload the video
+                          </Link>
+                        )}
+                        {canAuthor && (c.status === "DRAFT" || c.status === "REVISION_REQUESTED") && !awaitsVideo(c) && (
                           <Button
                             size="sm"
                             disabled={busy}
@@ -878,4 +887,10 @@ function QuizBuilder({
       ))}
     </div>
   );
+}
+
+/** An uploaded-video item whose MP4 has not arrived yet — nothing to approve. */
+function awaitsVideo(c: { body: unknown; fileReady: boolean }): boolean {
+  const b = c.body as { kind?: string; provider?: string } | null;
+  return b?.kind === "VIDEO" && b.provider === "UPLOAD" && !c.fileReady;
 }
