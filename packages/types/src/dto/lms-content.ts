@@ -87,6 +87,11 @@ export type LmsContentBody =
   | { kind: "FORUM_THREAD"; intro: string }
   /** `url` is the CANONICAL, host-allowlisted embed URL (server-normalised). */
   | { kind: "VIDEO"; provider: VideoProvider; url: string; description?: string }
+  /** A video the teacher UPLOADED (MP4). No URL is stored: the file rides the
+   *  item's `fileKey`, goes through the same head teacher → principal approval,
+   *  and plays through a short-lived signed link (the recordings CDN when
+   *  configured). */
+  | { kind: "VIDEO"; provider: "UPLOAD"; description?: string }
   /** An assignment brief. `dueAt` is an ISO string; `points` is the max mark. */
   | { kind: "ASSIGNMENT"; instructions: string; dueAt?: string; allowLate?: boolean; points?: number };
 
@@ -151,8 +156,11 @@ export interface LmsContentDto {
   /** The content body. For a QUIZ shown to a STUDENT, the per-question `answer`
    *  keys are stripped server-side (only the author/staff see the key). */
   body: LmsContentBody;
-  /** MATERIAL only: original filename of the uploaded PDF (if any). */
+  /** MATERIAL / uploaded VIDEO: original filename of the uploaded file (if any). */
   fileName: string | null;
+  /** True once the uploaded file has ARRIVED and been checked — a name alone
+   *  only means an upload was started. */
+  fileReady: boolean;
   /** The linked approval workflow request id, once submitted. */
   approvalRequestId: string | null;
   /** The module/unit this item belongs to, or null (ungrouped / "General"). */

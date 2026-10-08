@@ -69,6 +69,9 @@ function harness(bytes: Buffer | null) {
     presignUpload: jest.fn(async ({ key }: { key: string }) => ({ url: `https://bucket/${key}?put`, key, expiresInSeconds: 600 })),
     presignDownload: jest.fn(async (a: { key: string }) => ({ url: `https://bucket/${a.key}`, key: a.key, expiresInSeconds: 600 })),
     download: jest.fn(async () => bytes),
+    // The size-and-first-bytes read a large upload is checked with — derived
+    // from the SAME bytes the download double serves, so the two cannot disagree.
+    head: jest.fn(async (_k: string, n: number) => { const b = bytes; return b ? { size: b.length, first: b.subarray(0, n) } : null; }),
     delete: jest.fn(async () => undefined),
   };
 

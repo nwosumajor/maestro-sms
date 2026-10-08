@@ -541,6 +541,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /content/:p/video": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/ContentDetail.tsx \u2014 UploadedVideoView's Play button"
+    },
     "GET /content/approvals/pending": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

@@ -81,6 +81,8 @@ export class AbandonedUploadService {
           SELECT "fileKey" AS key FROM workflow_attachment WHERE "fileKey" = ANY(${keys})
           UNION
           SELECT "fileKey" AS key FROM discipline_evidence WHERE "fileKey" = ANY(${keys})
+          UNION
+          SELECT "fileKey" AS key FROM lms_content WHERE "fileKey" = ANY(${keys}) AND "fileUploaded"
         `)) as Array<{ key: string }>
       ).map((r) => r.key),
     );

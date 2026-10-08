@@ -80,3 +80,24 @@ function describe(accept: readonly string[]): string {
   const names = accept.map((t) => (t === "application/pdf" ? "PDF" : t === "image/jpeg" ? "JPEG photo" : t === "image/png" ? "PNG image" : t));
   return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 }
+
+/**
+ * The same three checks for a LARGE file (a lesson video, up to 1.5 GB) WITHOUT
+ * reading it whole: its size and its first bytes come from `storage.head`. The
+ * buffered `verifyUploadedFile` would hold the entire object in memory — a
+ * crash on a Fargate task for the first big upload. No hash: hashing 1.5 GB to
+ * record a fingerprint nothing compares is a cost with no reader.
+ */
+export async function verifyLargeUpload(
+  storage: StorageProvider,
+  key: string,
+  opts: { maxBytes: number; accept: "video/mp4"; tooLarge: (bytes: number) => string; wrongType: string; missing: string },
+): Promise<{ contentType: "video/mp4"; sizeBytes: number }> {
+  // 64 bytes covers every signature the sniffer knows (an MP4's `ftyp` box
+  // sits at offset 4).
+  const h = await storage.head(key, 64);
+  if (!h || h.size === 0) throw new BadRequestException(opts.missing);
+  if (h.size > opts.maxBytes) throw new BadRequestException(opts.tooLarge(h.size));
+  if (sniffUploadType(h.first) !== opts.accept) throw new BadRequestException(opts.wrongType);
+  return { contentType: opts.accept, sizeBytes: h.size };
+}

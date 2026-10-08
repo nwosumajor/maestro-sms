@@ -38,7 +38,7 @@ export const STORAGE_CATEGORY_LABELS: Record<StorageCategoryKey, string> = {
   approvals: "Approval attachments",
   discipline: "Discipline evidence",
   archives: "Session archives",
-  materials: "Lesson materials",
+  materials: "Lesson materials and videos",
   assessments: "Assessment uploads",
   tasks: "Task attachments",
   cvs: "Job applicants' CVs",
@@ -72,7 +72,7 @@ function usageSql(onlySchool: string | null): Prisma.Sql {
     SELECT "schoolId", 'archives', count(*)::int, coalesce(sum("sizeBytes"),0)::float8, 0
       FROM school_archive WHERE "storageKey" IS NOT NULL ${f('"schoolId"')} GROUP BY 1
     UNION ALL
-    SELECT "schoolId", 'materials', count(*)::int, 0::float8, count(*)::int
+    SELECT "schoolId", 'materials', count(*)::int, coalesce(sum("fileSizeBytes"),0)::float8, count(*) FILTER (WHERE "fileSizeBytes" IS NULL)::int
       FROM lms_content WHERE "fileKey" IS NOT NULL AND "fileUploaded" ${f('"schoolId"')} GROUP BY 1
     UNION ALL
     SELECT "schoolId", 'assessments', count(*)::int, 0::float8, count(*)::int

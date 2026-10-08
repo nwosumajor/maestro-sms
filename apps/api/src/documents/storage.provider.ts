@@ -47,6 +47,13 @@ export interface StorageProvider {
   /** Server-side download of raw bytes (null if the object is absent). */
   download(key: string): Promise<Buffer | null>;
   /**
+   * The object's size and FIRST `bytes` bytes, without reading the rest — null
+   * if absent. For checking a LARGE upload (a 1.5 GB lesson video): `download`
+   * holds the whole object in one Buffer, which on a Fargate task is an
+   * out-of-memory crash waiting for the first big file.
+   */
+  head(key: string, bytes: number): Promise<{ size: number; first: Buffer } | null>;
+  /**
    * Is there actually an object at this key?
    *
    * Needed because a presigned PUT happens between the browser and the bucket,
@@ -169,6 +176,21 @@ export class StubStorageProvider implements StorageProvider {
       return await fs.readFile(this.pathFor(key));
     } catch {
       return null;
+    }
+  }
+
+  async head(key: string, bytes: number): Promise<{ size: number; first: Buffer } | null> {
+    let fh: Awaited<ReturnType<typeof fs.open>> | undefined;
+    try {
+      fh = await fs.open(this.pathFor(key), "r");
+      const { size } = await fh.stat();
+      const first = Buffer.alloc(Math.min(bytes, size));
+      await fh.read(first, 0, first.length, 0);
+      return { size, first };
+    } catch {
+      return null;
+    } finally {
+      await fh?.close();
     }
   }
 

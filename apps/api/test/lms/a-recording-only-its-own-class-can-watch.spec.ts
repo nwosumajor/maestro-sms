@@ -94,6 +94,9 @@ function harness(session: SessionRow, opts: { bytes?: Buffer } = {}) {
       expiresInSeconds: 600,
     })),
     download: jest.fn(async () => opts.bytes ?? null),
+    // The size-and-first-bytes read a large upload is checked with — derived
+    // from the SAME bytes the download double serves, so the two cannot disagree.
+    head: jest.fn(async (_k: string, n: number) => { const b = opts.bytes ?? null; return b ? { size: b.length, first: b.subarray(0, n) } : null; }),
     delete: jest.fn(async (k: string) => { deleted.push(k); }),
   };
 
