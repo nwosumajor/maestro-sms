@@ -128,14 +128,22 @@ describe("GameService — server-authoritative orchestration (spec §11 step 2)"
             expect(player.secret).toBeUndefined();
           }
           // Belt as well as braces — the secret must not reach the client by any
-          // OTHER field either — but with the random ids removed first, since
-          // they are the only part of the frame that can collide by chance.
-          const withoutIds = JSON.stringify(msg).replace(
-            /"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"/g,
-            '"<id>"',
-          );
-          expect(withoutIds).not.toContain("1234");
-          expect(withoutIds).not.toContain("5678");
+          // OTHER field either. Walk the PARSED frame and compare VALUES: a
+          // substring search over the serialised frame failed CI again after the
+          // ids were masked, because a guess's millisecond timestamp
+          // (`"at":1791451123456`) contains "1234" too. No field may EQUAL a
+          // secret, in either its string or numeric spelling.
+          const secrets = new Set(["1234", "5678"]);
+          const leaks: string[] = [];
+          const walk = (v: unknown, path: string): void => {
+            if (typeof v === "string" || typeof v === "number") {
+              if (secrets.has(String(v))) leaks.push(path);
+            } else if (v && typeof v === "object") {
+              for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+            }
+          };
+          walk(JSON.parse(JSON.stringify(msg)), "frame");
+          expect(leaks).toEqual([]);
         }
       }
     }
