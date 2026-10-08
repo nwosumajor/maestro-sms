@@ -405,4 +405,9 @@ export interface StorageUsagePageDto {
   pageSize: number;
   /** The whole platform, by category — never narrowed by the page. */
   platform: Omit<SchoolStorageDto, "schoolId" | "schoolName">;
+  /** When these figures were computed. The platform view is ONE aggregate over
+   *  every file row, reused for a few minutes (`refreshSeconds`) — say so, so a
+   *  file added a minute ago is not taken as missing. */
+  computedAt: Date;
+  refreshSeconds: number;
 }

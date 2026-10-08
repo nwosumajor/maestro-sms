@@ -8,6 +8,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StorageBreakdown, formatBytes } from "@/components/storage/StorageBreakdown";
+import { dateTime, regionOf } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +46,12 @@ export default async function OperatorStoragePage({ searchParams }: { searchPara
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">The whole platform</CardTitle>
+                {/* ONE aggregate over every file row, reused for a few minutes —
+                    said, so a file added a minute ago is not read as missing. */}
+                <p className="text-xs text-muted-foreground">
+                  Figures as of {dateTime(data.computedAt, regionOf(user))} — recounted every{" "}
+                  {Math.round(data.refreshSeconds / 60)} minutes.
+                </p>
               </CardHeader>
               <CardContent>
                 <StorageBreakdown usage={data.platform} />

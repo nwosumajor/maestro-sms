@@ -20379,3 +20379,27 @@ kept on replacement, failure reported as done — each fails a named case); API
 test:db 6,758, web 571; live 9/9 on the stack (replace deletes the old file,
 audit says `replaced`, Remove deletes and records `{fileDeleted, cdnPurge}`).
 NOT exercised against a real CloudFront distribution — none exists yet.
+
+### The platform storage report summed every file on the platform on every click
+
+Measured, not assumed, at 2,000 schools / 2.3M file rows in the test database:
+a school's own report (`/billing`, `forMySchool`) is ~10 ms — every file table
+has a `schoolId`-leading index and RLS confines the read. The OPERATOR's report
+(`forPlatform`) was ~800 ms on EVERY load, including each click to the next
+page of the same ranking: one aggregate over every file row on the platform,
+which grows with the platform's whole lifetime of files, so at the 5,000-school
+target with years of report cards it heads for seconds a click. The ranking is
+now computed once per `PLATFORM_STORAGE_TTL_MS` (10 min, per API task), the
+in-flight promise shared by concurrent readers, a failed computation never
+cached, and the DTO carries `computedAt`/`refreshSeconds` so the page says
+"Figures as of …" rather than letting a file added a minute ago read as missing.
+Measured after: first load 801 ms, every later page 2 ms.
+Rejected: a nightly snapshot table (a migration, an RLS file, a sweep and a
+staleness question, for a page one operator reads) and covering indexes on the
+hot file tables (write amplification on every upload to speed up a rare read).
+// GOTCHA on the way: grouping the rows by school did
+// `bySchool.set(id, [...(bySchool.get(id) ?? []), r])` — a full copy of the
+// school's list per row, quadratic in categories per school. Pushes now.
+Verified: 4 unit cases (page 2 reuses page 1's aggregate, concurrent loads share
+one query, a failure is retried, recount after the TTL) — each mutation-checked;
+API test:db 6,762, web 571. The volume fixture was removed afterwards.
