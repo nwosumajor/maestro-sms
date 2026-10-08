@@ -20297,3 +20297,29 @@ the REAL function; the theme-hash test that read `middleware.ts` source now does
 too. Mutation-checked.
 // GOTCHA: a CSP is only exercised by the origins a deployment actually uses —
 // a same-origin local stack can never fail a cross-origin rule.
+
+### A lesson video a teacher uploads — and a recording check that read 1.5 GB into memory
+
+A Video item could only be a YouTube or Vimeo link, so a teacher's own MP4 had
+to be hosted elsewhere first. It can now be UPLOADED (`provider: "UPLOAD"`,
+which stores no URL at all): save the item, upload the MP4 on it (presign → PUT →
+confirm, MP4 only, the recording ceiling of 1.5 GB), and it goes through the same
+head teacher → principal approval as any lesson. An upload-type item cannot be
+SUBMITTED until its file has arrived — an approver would otherwise be shown an
+empty lesson. Playback is `GET /content/:id/video`: the item's own read rule
+(staff of the class and its reviewers; pupils and guardians only once PUBLISHED,
+a pupil only for a subject they take), a signed short-lived link (the recordings
+CDN when configured), every play audited, fetched on Play rather than on page
+load so the audit records a viewing. Uploads are written to `pending_upload` like
+every other presigned file; `lms_content.fileSizeBytes` (migration
+`20270504000000`) lets the storage report count lesson files.
+// GOTCHA, found building it: confirming a LIVE-CLASS RECORDING read the whole
+// object into one Buffer to sniff 12 bytes — up to 1.5 GB in one API task, an
+// out-of-memory crash on the first big lesson. `StorageProvider.head` (a ranged
+// GET on S3, a partial read on the stub) returns the size and first bytes, and
+// `verifyLargeUpload` checks both; recordings and uploaded videos use it, and the
+// video test makes `download` THROW so the full read cannot creep back.
+Verified live 13/13: refused submit with no file, disguised file refused, MP4
+confirmed with its size recorded, pupil refused before publication, head teacher
+watches what they approve, head → principal → PUBLISHED, the pupil receives the
+exact bytes as video/mp4, plays audited.

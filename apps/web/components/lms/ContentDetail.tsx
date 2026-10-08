@@ -21,6 +21,7 @@ import type {
   Serialized,
 } from "@sms/types";
 import * as React from "react";
+import { MAX_RECORDING_BYTES } from "@sms/types";
 
 /** Mirrors the server cap; the server re-checks both type and size. */
 const MAX_MATERIAL_BYTES = 25 * 1024 * 1024;
@@ -32,6 +33,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { LessonBlocks } from "./LessonBlocks";
 import { interpretApiError } from "@/lib/api-error";
 import { useFormat } from "@/components/shell/RegionProvider";
+import { FileAttach } from "@/components/ui/file-attach";
+import { useRouter } from "next/navigation";
 
 type Content = Serialized<LmsContentDto>;
 type Post = Serialized<ForumPostDto>;
@@ -154,7 +157,19 @@ export function ContentDetail({
           <ForumView contentId={content.id} intro={body.intro} initial={forum} canPost={canPost} />
         )}
 
-        {body.kind === "VIDEO" && (
+        {body.kind === "VIDEO" && body.provider === "UPLOAD" && (
+          <UploadedVideoView
+            contentId={content.id}
+            title={content.title}
+            description={body.description ?? null}
+            fileReady={content.fileReady}
+            fileName={content.fileName}
+            isStaff={isStaff}
+            editable={content.status === "DRAFT" || content.status === "REVISION_REQUESTED"}
+          />
+        )}
+
+        {body.kind === "VIDEO" && body.provider !== "UPLOAD" && (
           // The URL is a server-canonicalised, host-allowlisted embed (youtube-nocookie / vimeo).
           <div className="space-y-3">
             <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-black">
@@ -855,6 +870,94 @@ function ForumView({
         </form>
       )}
       {error && <p className="text-sm text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+// --- uploaded video ---------------------------------------------------------
+// The MP4 is attached after the item is saved (presign → PUT → confirm, the
+// server checking size and type without reading it whole), goes through the
+// head teacher → principal approval with the item, and plays through a signed,
+// short-lived link fetched only when someone presses Play — so the audit
+// records a viewing, not a page load.
+function UploadedVideoView({
+  contentId,
+  title,
+  description,
+  fileReady,
+  fileName,
+  isStaff,
+  editable,
+}: {
+  contentId: string;
+  title: string;
+  description: string | null;
+  fileReady: boolean;
+  fileName: string | null;
+  isStaff: boolean;
+  editable: boolean;
+}) {
+  const router = useRouter();
+  const [src, setSrc] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+
+  const play = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await fetch(`/api/sms/content/${contentId}/video`, { cache: "no-store" });
+      if (!res.ok) {
+        setErr(interpretApiError(res.status));
+        return;
+      }
+      setSrc(((await res.json()) as { url: string }).url);
+    } catch {
+      setErr("The video could not be reached — check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      {fileReady ? (
+        src ? (
+          <video className="aspect-video w-full rounded-lg border border-border bg-black" src={src} controls autoPlay playsInline controlsList="nodownload" title={title} />
+        ) : (
+          <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-border bg-black/90">
+            <Button onClick={() => void play()} disabled={busy}>
+              {busy ? "Loading…" : "▶ Play video"}
+            </Button>
+          </div>
+        )
+      ) : (
+        <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+          {isStaff
+            ? "No video uploaded yet — upload the MP4 below before submitting it for approval."
+            : "This video is not available yet."}
+        </p>
+      )}
+      {err && <p className="text-sm text-destructive">{err}</p>}
+      {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
+      {isStaff && editable && (
+        <div className="space-y-1">
+          {fileReady && fileName && <p className="text-xs text-muted-foreground">Uploaded: {fileName}. Choosing another file replaces it.</p>}
+          <FileAttach
+            presignPath={`content/${contentId}/upload`}
+            confirmPath={`content/${contentId}/upload/confirm`}
+            label={fileReady ? "Replace the video" : "Upload the video"}
+            accept={["video/mp4"]}
+            maxBytes={MAX_RECORDING_BYTES}
+            typeHint="MP4, record at 720p"
+            wrongTypeMessage="Please choose an MP4 video — that is what every pupil's browser can play."
+            onAttached={() => {
+              setSrc(null);
+              router.refresh();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

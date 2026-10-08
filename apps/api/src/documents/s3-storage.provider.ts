@@ -138,6 +138,21 @@ export class S3StorageProvider implements StorageProvider {
     this.logger.log(`upload ${key} (${body.length} bytes)`);
   }
 
+  async head(key: string, bytes: number): Promise<{ size: number; first: Buffer } | null> {
+    try {
+      // A RANGED GET: the object's total size comes back in Content-Range, and
+      // only the first bytes cross the wire — never the whole video.
+      const res = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: `bytes=0-${Math.max(0, bytes - 1)}` }),
+      );
+      const first = Buffer.from((await res.Body?.transformToByteArray()) ?? []);
+      const total = Number(/\/(\d+)$/.exec(res.ContentRange ?? "")?.[1] ?? res.ContentLength ?? first.length);
+      return { size: total, first };
+    } catch {
+      return null;
+    }
+  }
+
   async download(key: string): Promise<Buffer | null> {
     try {
       const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));

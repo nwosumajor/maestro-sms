@@ -15,7 +15,7 @@ import type { TenantTx } from "../integrity/integrity.foundation";
  * Both calls run in the CALLER's tenant transaction, so the record and the
  * link (or the record and the confirmed file) cannot disagree.
  */
-export type PendingUploadPurpose = "WORKFLOW_ATTACHMENT" | "DISCIPLINE_EVIDENCE";
+export type PendingUploadPurpose = "WORKFLOW_ATTACHMENT" | "DISCIPLINE_EVIDENCE" | "LMS_CONTENT_FILE";
 
 export async function recordPendingUpload(
   tx: TenantTx,

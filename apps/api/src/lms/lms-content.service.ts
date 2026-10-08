@@ -75,6 +75,8 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { isRecordingUploadType, sniffUploadType } from "../documents/sniff-upload";
+import { verifyLargeUpload } from "../documents/verify-upload";
+import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { classIdsTaughtBy } from "../common/teaches";
 import { dateWindow } from "../common/status-filter";
 import {
@@ -149,6 +151,7 @@ type ContentRow = {
   fileKey: string | null;
   fileName: string | null;
   fileUploaded: boolean;
+  fileSizeBytes: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -348,9 +351,31 @@ export class LmsContentService {
     const presign = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
-      if (row.type !== "MATERIAL") throw new BadRequestException("Only MATERIAL content takes a file");
+      const isVideo = row.type === "VIDEO" && (row.body as { provider?: string } | null)?.provider === "UPLOAD";
+      if (row.type !== "MATERIAL" && !isVideo) {
+        throw new BadRequestException("Only a material (PDF) or an uploaded video takes a file");
+      }
       if (row.status !== "DRAFT" && row.status !== "REVISION_REQUESTED") {
         throw new ConflictException("Content is locked for upload");
+      }
+      if (isVideo) {
+        // An MP4, up to the recording ceiling — the same limit, message and
+        // advice ("record at 720p") as a live-class recording.
+        if (!isRecordingUploadType(input.contentType)) {
+          throw new BadRequestException("Please choose an MP4 video — that is what every pupil's browser can play.");
+        }
+        if (input.sizeBytes > MAX_RECORDING_BYTES) throw new BadRequestException(recordingTooLargeMessage(input.sizeBytes));
+        const safe = (input.fileName ?? "video.mp4").replace(/[^A-Za-z0-9._-]/g, "_");
+        const key = `lms/${p.schoolId}/${contentId}/${Date.now()}_${safe}`;
+        await tx.lmsContent.update({
+          where: { id: contentId },
+          data: { fileKey: key, fileName: input.fileName, fileUploaded: false, fileSizeBytes: null },
+        });
+        // Written down so an upload nobody finishes is removed by the
+        // abandoned-upload sweep rather than sitting in the bucket for ever.
+        await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "LMS_CONTENT_FILE", createdById: p.userId });
+        await this.log(tx, p, "lms.content.upload.presign", contentId, { fileName: input.fileName, kind: "VIDEO" });
+        return { key, contentType: "video/mp4" };
       }
       // PDF only, checked HERE and not just in the browser. This presign hands
       // out a URL that writes to our bucket; a client-side check is a
@@ -369,8 +394,9 @@ export class LmsContentService {
       const key = `lms/${p.schoolId}/${contentId}/${Date.now()}_${safe}`;
       await tx.lmsContent.update({
         where: { id: contentId },
-        data: { fileKey: key, fileName: input.fileName, fileUploaded: false },
+        data: { fileKey: key, fileName: input.fileName, fileUploaded: false, fileSizeBytes: null },
       });
+      await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "LMS_CONTENT_FILE", createdById: p.userId });
       await this.log(tx, p, "lms.content.upload.presign", contentId, { fileName: input.fileName });
       return { key, contentType: input.contentType };
     });
@@ -403,12 +429,24 @@ export class LmsContentService {
    * uploaded again rather than needing to be recreated.
    */
   async confirmUpload(p: Principal, contentId: string): Promise<LmsContentDto> {
-    const key = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+    const { key, isVideo } = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
       if (!row.fileKey) throw new BadRequestException("No upload was started");
-      return row.fileKey;
+      return { key: row.fileKey, isVideo: row.type === "VIDEO" };
     });
+
+    if (isVideo) {
+      // Size and first bytes only — never the whole video in memory.
+      const v = await verifyLargeUpload(this.storage, key, {
+        maxBytes: MAX_RECORDING_BYTES,
+        accept: "video/mp4",
+        tooLarge: recordingTooLargeMessage,
+        wrongType: "That file is not an MP4. Pupils can only play an MP4 in the browser.",
+        missing: "No video has arrived yet. Please choose the file again.",
+      });
+      return this.markFileReady(p, contentId, key, v.sizeBytes);
+    }
 
     const bytes = await this.storage.download(key);
     if (!bytes) throw new BadRequestException("No file has arrived yet. Please choose the PDF again.");
@@ -421,16 +459,46 @@ export class LmsContentService {
       throw new BadRequestException("That file is not a PDF. Pupils can only open a PDF in the browser.");
     }
 
+    return this.markFileReady(p, contentId, key, bytes.length);
+  }
+
+  /** The file is checked: mark it ready, record its size, cross the upload off
+   *  the pending list — in one transaction. The key must still be the item's
+   *  (a second upload started meanwhile replaces it). */
+  private markFileReady(p: Principal, contentId: string, key: string, sizeBytes: number): Promise<LmsContentDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
+      if (row.fileKey !== key) throw new ConflictException("A newer upload was started for this item — confirm that one.");
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
-        data: { fileUploaded: true },
+        data: { fileUploaded: true, fileSizeBytes: sizeBytes },
       })) as ContentRow;
-      await this.log(tx, p, "lms.content.upload.confirm", contentId, { sizeBytes: bytes.length });
+      await clearPendingUpload(tx, key);
+      await this.log(tx, p, "lms.content.upload.confirm", contentId, { sizeBytes });
       return this.toDto(updated, true, await this.nameOf(tx, updated.authorId));
     });
+  }
+
+  /**
+   * Play an UPLOADED lesson video — a signed, short-lived link, issued only to
+   * someone who may read the item (staff of the class, including the head
+   * teacher and principal reviewing it; pupils and guardians once PUBLISHED,
+   * and a pupil only for a subject they take). Every play is audited. From the
+   * recordings CDN when configured, else an inline presigned S3 URL.
+   */
+  async videoUrl(p: Principal, contentId: string): Promise<LmsPresignDto> {
+    const key = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const row = await this.requireContent(tx, contentId);
+      await this.assertCanRead(tx, p, row);
+      const isUpload = row.type === "VIDEO" && (row.body as { provider?: string } | null)?.provider === "UPLOAD";
+      if (!isUpload || !row.fileKey || !row.fileUploaded) throw new NotFoundException("No video available");
+      await this.log(tx, p, "lms.content.video.play", contentId);
+      return row.fileKey;
+    });
+    const cdn = cdnConfig();
+    if (cdn) return { url: signCdnUrl(cdn, key, RECORDING_URL_TTL_SECONDS), expiresInSeconds: RECORDING_URL_TTL_SECONDS };
+    return this.storage.presignDownload({ key, inline: "video/mp4" });
   }
 
   async downloadUrl(p: Principal, contentId: string): Promise<LmsPresignDto> {
@@ -483,6 +551,15 @@ export class LmsContentService {
       await this.assertTeacherOfClass(tx, p, r.classId);
       if (r.status !== "DRAFT" && r.status !== "REVISION_REQUESTED") {
         throw new ConflictException("Only draft / revision-requested content can be submitted");
+      }
+      // NOTHING TO APPROVE YET. An uploaded-video item whose file has not
+      // arrived (or a material whose PDF has not) would put an empty item in
+      // front of the head teacher and principal — and, once approved, in front
+      // of pupils as a lesson with nothing in it.
+      const awaitsFile =
+        r.type === "VIDEO" && (r.body as { provider?: string } | null)?.provider === "UPLOAD";
+      if (awaitsFile && !r.fileUploaded) {
+        throw new ConflictException("Upload the video first — there is nothing for the approvers to watch yet.");
       }
       return r;
     });
@@ -1846,6 +1923,10 @@ export class LmsContentService {
           fileKey: src.fileKey,
           fileName: src.fileName,
           fileUploaded: src.fileUploaded,
+          // A clone SHARES the original's file (nothing deletes a content file,
+          // so the shared key is safe); its size travels with it so the storage
+          // report can count that one object once, not as an unsized second.
+          fileSizeBytes: src.fileSizeBytes,
           moduleId: sameClass ? src.moduleId : null,
           subjectId: sameClass ? src.subjectId : null,
           termId: sameClass ? src.termId : null,
@@ -2009,6 +2090,7 @@ export class LmsContentService {
             fileKey: src.fileKey,
             fileName: src.fileName,
             fileUploaded: src.fileUploaded,
+            fileSizeBytes: src.fileSizeBytes,
             moduleId: null,
             // The arm's OWN week when the plans demonstrably correspond, null
             // otherwise — never the source's item, which belongs to another
@@ -2515,14 +2597,17 @@ export class LmsContentService {
     if (!key.startsWith(`lms/${p.schoolId}/live-${sessionId}/`)) {
       throw new BadRequestException("That upload does not belong to this session.");
     }
-    const bytes = await this.storage.download(key);
-    if (!bytes) throw new BadRequestException("No recording has arrived yet. Please choose the file again.");
-    if (bytes.length > MAX_RECORDING_BYTES) {
-      throw new BadRequestException(recordingTooLargeMessage(bytes.length));
-    }
-    if (sniffUploadType(bytes) !== "video/mp4") {
-      throw new BadRequestException("That file is not an MP4. Pupils can only play an MP4 in the browser.");
-    }
+    // SIZE AND FIRST BYTES ONLY. This read the whole recording into one Buffer
+    // — up to 1.5 GB in a single API task's memory, an out-of-memory crash for
+    // the first big lesson rather than a check.
+    const verified = await verifyLargeUpload(this.storage, key, {
+      maxBytes: MAX_RECORDING_BYTES,
+      accept: "video/mp4",
+      tooLarge: recordingTooLargeMessage,
+      wrongType: "That file is not an MP4. Pupils can only play an MP4 in the browser.",
+      missing: "No recording has arrived yet. Please choose the file again.",
+    });
+    const bytes = { length: verified.sizeBytes };
 
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await tx.lmsLiveSession.findFirst({ where: { id: sessionId } });
@@ -3016,8 +3101,14 @@ export class LmsContentService {
     }
     if (type === "VIDEO") {
       const v = body as { provider?: unknown; url?: unknown; description?: unknown };
+      const description =
+        typeof v.description === "string" && v.description.trim() ? { description: v.description.trim() } : {};
+      // AN UPLOADED VIDEO stores no URL at all — the file is attached to the
+      // item afterwards (presign → PUT → confirm) and played through a signed,
+      // short-lived link. Nothing a teacher types becomes a src.
+      if (v.provider === "UPLOAD") return { kind: "VIDEO", provider: "UPLOAD", ...description };
       if (v.provider !== "YOUTUBE" && v.provider !== "VIMEO") {
-        throw new BadRequestException("video provider must be YOUTUBE or VIMEO");
+        throw new BadRequestException("video provider must be YOUTUBE, VIMEO or UPLOAD");
       }
       if (typeof v.url !== "string") throw new BadRequestException("video requires a url");
       // SECURITY: never persist an arbitrary URL — parse to the canonical, host-
@@ -3331,6 +3422,7 @@ export class LmsContentService {
       authorName,
       body,
       fileName: row.fileUploaded ? row.fileName : null,
+      fileReady: row.fileUploaded,
       approvalRequestId: row.approvalRequestId,
       moduleId: row.moduleId,
       subjectId: row.subjectId,

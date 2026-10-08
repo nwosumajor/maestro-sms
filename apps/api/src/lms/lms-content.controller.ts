@@ -490,6 +490,14 @@ export class LmsContentController {
     return this.content.confirmUpload(p, id);
   }
 
+  /** A signed link to play an UPLOADED lesson video — same read rule as the
+   *  item, audited per play. */
+  @Get("content/:id/video")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  video(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<LmsPresignDto> {
+    return this.content.videoUrl(p, id);
+  }
+
   @Get("content/:id/download")
   @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
   download(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<LmsPresignDto> {

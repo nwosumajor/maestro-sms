@@ -18,7 +18,6 @@ import { ACCEPTED_UPLOAD_TYPES, MAX_UPLOAD_BYTES } from "@sms/types";
 import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 
-const ACCEPT = ACCEPTED_UPLOAD_TYPES.join(",");
 
 export function FileAttach({
   presignPath,
@@ -26,6 +25,10 @@ export function FileAttach({
   label = "Attach a file",
   disabled = false,
   onAttached,
+  accept = ACCEPTED_UPLOAD_TYPES,
+  maxBytes = MAX_UPLOAD_BYTES,
+  typeHint = "PDF, JPEG or PNG",
+  wrongTypeMessage = "Please choose a PDF, a JPEG photo or a PNG image.",
 }: {
   /** BFF-relative, e.g. `workflows/<id>/attachments/presign`. */
   presignPath: string;
@@ -34,6 +37,12 @@ export function FileAttach({
   disabled?: boolean;
   /** Called with the confirm response once the server has accepted the file. */
   onAttached: (confirmed: unknown) => void;
+  /** What this feature takes (the server re-checks the bytes). Defaults to the
+   *  document set; a lesson video passes `["video/mp4"]` and its own ceiling. */
+  accept?: readonly string[];
+  maxBytes?: number;
+  typeHint?: string;
+  wrongTypeMessage?: string;
 }) {
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<{ text: string; ok: boolean } | null>(null);
@@ -45,13 +54,13 @@ export function FileAttach({
       if (inputRef.current) inputRef.current.value = "";
     };
     if (!file) return;
-    if (!(ACCEPTED_UPLOAD_TYPES as readonly string[]).includes(file.type)) {
-      setMsg({ text: "Please choose a PDF, a JPEG photo or a PNG image.", ok: false });
+    if (!accept.includes(file.type)) {
+      setMsg({ text: wrongTypeMessage, ok: false });
       clear();
       return;
     }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setMsg({ text: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`, ok: false });
+    if (file.size > maxBytes) {
+      setMsg({ text: `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ${sizeLabel(maxBytes)}.`, ok: false });
       clear();
       return;
     }
@@ -86,11 +95,11 @@ export function FileAttach({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input ref={inputRef} type="file" accept={ACCEPT} className="hidden" onChange={onPick} aria-label={label} />
+      <input ref={inputRef} type="file" accept={accept.join(",")} className="hidden" onChange={onPick} aria-label={label} />
       <Button type="button" size="sm" variant="outline" disabled={busy || disabled} onClick={() => inputRef.current?.click()}>
         {busy ? "Uploading…" : label}
       </Button>
-      <span className="text-xs text-muted-foreground">PDF, JPEG or PNG · up to {MAX_UPLOAD_BYTES / 1024 / 1024} MB</span>
+      <span className="text-xs text-muted-foreground">{typeHint} · up to {sizeLabel(maxBytes)}</span>
       {msg && (
         <span role="status" className={msg.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
           {msg.text}
@@ -108,3 +117,5 @@ export async function openFile(path: string): Promise<string | null> {
   window.open(url, "_blank", "noopener");
   return null;
 }
+
+const sizeLabel = (n: number) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 / 1024)} MB`);

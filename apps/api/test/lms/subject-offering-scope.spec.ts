@@ -235,6 +235,7 @@ describe("attaching a PDF to a material", () => {
         findFirst: jest.fn().mockResolvedValue({ id: "cls1" }),
         findMany: jest.fn().mockResolvedValue([{ id: "cls1" }]),
       },
+      pendingUpload: { create: jest.fn(async () => ({})), deleteMany: jest.fn(async () => ({ count: 1 })) },
     } as unknown as TenantTx;
     const presignUpload = jest.fn().mockResolvedValue({ url: "https://storage/put" });
     const db = { runAsTenant: <T>(_c: unknown, fn: (t: TenantTx) => Promise<T>) => fn(tx) };

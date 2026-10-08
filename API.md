@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **937 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **938 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -854,6 +854,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **937 routes across 91
 | POST | `/content/:id/submit` | 🔑 `lms.content.write` · 📦 `lms` | Submit content for approval |
 | POST | `/content/:id/upload` | 🔑 `lms.content.write` · 📦 `lms` | Upload |
 | POST | `/content/:id/upload/confirm` | 🔑 `lms.content.write` · 📦 `lms` | Confirm |
+| GET | `/content/:id/video` | 🔑 `lms.content.read` · 📦 `lms` | A signed link to play an UPLOADED lesson video — same read rule as the item, audited per play. |
 | GET | `/content/approvals/pending` | 🔑 `lms.content.approve` · 📦 `lms` | Content awaiting approval |
 | POST | `/content/submissions/:id/grade` | 🔑 `lms.content.write` · 📦 `lms` | NAMESPACED UNDER `content/`, like every other route in this controller. |
 | POST | `/guardians` | 🔑 `guardian.write` · 📦 `lms` | Link a parent to a child |

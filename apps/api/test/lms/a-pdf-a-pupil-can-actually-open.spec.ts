@@ -57,6 +57,7 @@ function makeService(opts: { bytes?: Buffer | null; fileUploaded?: boolean } = {
   const update = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...row, ...data }));
   const tx = {
     lmsContent: { findFirst: jest.fn(async () => row), update },
+    pendingUpload: { create: jest.fn(async () => ({})), deleteMany: jest.fn(async () => ({ count: 1 })) },
     // The teacher-of-class scope resolves through several collaborators. A
     // double that answers only the ones the happy path happens to touch fails
     // in a way that reads as a code fault rather than a fixture one.
@@ -128,7 +129,7 @@ describe("confirming an upload checks the bytes, not the caller's word", () => {
   it("accepts a real PDF and marks it attached", async () => {
     const { svc, update } = makeService({ bytes: PDF });
     await svc.confirmUpload(teacher as never, "c-1");
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: PDF.length } }));
   });
 });
 

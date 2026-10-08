@@ -54,10 +54,21 @@ d("storage used per school (real DB)", () => {
     await att(`workflow/${A}/${reqA}/receipt.pdf`, 2 * MB, false);
     await att(`workflow/${A}/${reqA}/gone.pdf`, 9 * MB, true); // past retention — not stored
     await att(`schools/${A}/documents/sicknote`, 1 * MB, false); // the Vault's object — counted once, under Vault
+    // An uploaded lesson video and its CLONE share one object — counted once.
+    const cls = randomUUID();
+    await admin.query(`INSERT INTO class (id,"schoolId",name,"updatedAt") VALUES ($1,$2,'C',now())`, [cls, A]);
+    for (const id of [randomUUID(), randomUUID()]) {
+      await admin.query(
+        `INSERT INTO lms_content (id,"schoolId","classId",type,title,body,status,"authorId","fileKey","fileUploaded","fileSizeBytes","updatedAt") VALUES ($1,$2,$3,'VIDEO','V','{"kind":"VIDEO","provider":"UPLOAD"}'::jsonb,'DRAFT',$4,$5,true,$6,now())`,
+        [id, A, cls, userA, `lms/${A}/v/lesson.mp4`, 5 * MB],
+      );
+    }
     svc = new StorageUsageService(new PrismaTenantService() as never, { client: privileged } as never);
   });
 
   afterAll(async () => {
+    await admin.query(`DELETE FROM lms_content WHERE "schoolId" = ANY($1)`, [[A, B]]);
+    await admin.query(`DELETE FROM class WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM workflow_attachment WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM workflow_request WHERE "schoolId" = ANY($1)`, [[A, B]]);
     await admin.query(`DELETE FROM document WHERE "schoolId" = ANY($1)`, [[A, B]]);
@@ -77,7 +88,8 @@ d("storage used per school (real DB)", () => {
     expect(vault).toMatchObject({ files: 3, bytes: 4 * MB, unsizedFiles: 1 });
     // Only the live workflow/ file: not the removed one, not the Vault's object again.
     expect(approvals).toMatchObject({ files: 1, bytes: 2 * MB });
-    expect(mine.totalBytes).toBe(6 * MB);
+    expect(mine.categories.find((c) => c.key === "materials")).toMatchObject({ files: 1, bytes: 5 * MB, unsizedFiles: 0 });
+    expect(mine.totalBytes).toBe(11 * MB);
     expect(mine.unsizedFiles).toBe(1);
     expect(mine.schoolName).toBe("Storage A");
   });

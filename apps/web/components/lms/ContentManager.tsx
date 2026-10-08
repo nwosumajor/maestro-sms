@@ -338,7 +338,7 @@ function CreateForm({
   const [intro, setIntro] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [questions, setQuestions] = React.useState<QuizQuestionDto[]>([]);
-  const [videoProvider, setVideoProvider] = React.useState<"YOUTUBE" | "VIMEO">("YOUTUBE");
+  const [videoProvider, setVideoProvider] = React.useState<"YOUTUBE" | "VIMEO" | "UPLOAD">("YOUTUBE");
   const [videoUrl, setVideoUrl] = React.useState("");
   const [instructions, setInstructions] = React.useState("");
   const [dueAt, setDueAt] = React.useState("");
@@ -417,6 +417,9 @@ function CreateForm({
       case "FORUM_THREAD":
         return { kind: "FORUM_THREAD", intro };
       case "VIDEO":
+        // An uploaded video carries no link: the MP4 is attached on the item
+        // after saving, like a material's PDF.
+        if (videoProvider === "UPLOAD") return { kind: "VIDEO", provider: "UPLOAD", description: description || undefined };
         if (!videoUrl.trim()) return null;
         return { kind: "VIDEO", provider: videoProvider, url: videoUrl.trim(), description: description || undefined };
       case "ASSIGNMENT":
@@ -615,22 +618,30 @@ function CreateForm({
                     id="ct-vprov"
                     aria-label="Video source"
                     value={videoProvider}
-                    onChange={(e) => setVideoProvider(e.target.value as "YOUTUBE" | "VIMEO")}
+                    onChange={(e) => setVideoProvider(e.target.value as "YOUTUBE" | "VIMEO" | "UPLOAD")}
                     className={sel}
                   >
                     <option value="YOUTUBE">YouTube</option>
                     <option value="VIMEO">Vimeo</option>
+                    <option value="UPLOAD">Upload an MP4</option>
                   </select>
                 </div>
-                <div className="grow space-y-1.5">
-                  <Label htmlFor="ct-vurl">Video link</Label>
-                  <Input
-                    id="ct-vurl"
-                    value={videoUrl}
-                    onChange={(e) => setVideoUrl(e.target.value)}
-                    placeholder="Paste the YouTube or Vimeo link…"
-                  />
-                </div>
+                {videoProvider === "UPLOAD" ? (
+                  <p className="grow text-xs text-muted-foreground">
+                    Save it, then open the item to upload the MP4 (up to 1.5 GB — record at 720p). It goes to the head
+                    teacher and principal for approval like any lesson; pupils can watch it once it is published.
+                  </p>
+                ) : (
+                  <div className="grow space-y-1.5">
+                    <Label htmlFor="ct-vurl">Video link</Label>
+                    <Input
+                      id="ct-vurl"
+                      value={videoUrl}
+                      onChange={(e) => setVideoUrl(e.target.value)}
+                      placeholder="Paste the YouTube or Vimeo link…"
+                    />
+                  </div>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="ct-vdesc">Description (optional)</Label>
