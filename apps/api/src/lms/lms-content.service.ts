@@ -151,6 +151,7 @@ type ContentRow = {
   fileKey: string | null;
   fileName: string | null;
   fileUploaded: boolean;
+  fileSizeBytes: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -1922,6 +1923,10 @@ export class LmsContentService {
           fileKey: src.fileKey,
           fileName: src.fileName,
           fileUploaded: src.fileUploaded,
+          // A clone SHARES the original's file (nothing deletes a content file,
+          // so the shared key is safe); its size travels with it so the storage
+          // report can count that one object once, not as an unsized second.
+          fileSizeBytes: src.fileSizeBytes,
           moduleId: sameClass ? src.moduleId : null,
           subjectId: sameClass ? src.subjectId : null,
           termId: sameClass ? src.termId : null,
@@ -2085,6 +2090,7 @@ export class LmsContentService {
             fileKey: src.fileKey,
             fileName: src.fileName,
             fileUploaded: src.fileUploaded,
+            fileSizeBytes: src.fileSizeBytes,
             moduleId: null,
             // The arm's OWN week when the plans demonstrably correspond, null
             // otherwise — never the source's item, which belongs to another
