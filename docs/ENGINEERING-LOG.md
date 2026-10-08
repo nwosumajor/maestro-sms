@@ -20509,3 +20509,46 @@ document retention, unfinished uploads, the two approval chains) —
 mutation-checked by moving `CV_RETENTION_MONTHS` and by restoring the wrong
 approvals row. Rendered per role on the stack: each sees its own new steps and a
 pupil sees no staff guide.
+
+### The attendance calendar, the school day — and a global table read without naming the school
+
+Attendance was readable only as totals. It is now a month calendar, one square
+per day, in one set of colours everywhere: green present, yellow late, red
+absent, blue excused / on leave, GREY for a school day nobody recorded, plain
+for no school. Four views — a pupil's month, a class's month (the register
+sheet, a grey column for each register not taken), the whole school's month
+(classes x days, MISSED registers counted, worst first) and a member of staff's
+month — built from ONE set of rules (`@sms/types/attendance-calendar`) and ONE
+"what kind of day is this" (`attendance/school-calendar.ts`: the country's
+school week, dated terms, holidays — the register reminder's own facts), so no
+two views can disagree about whether the school was open. Scope is inherited
+from the register screens (public wrappers over the existing private checks,
+not copies). Every read is bounded to a month on `date`, the partition key.
+A grey day is counted BESIDE the attendance figure, never in it.
+The school day: `school.pupilResumptionTime`, `staffResumptionTime`,
+`lateGraceMinutes` (default 10), "HH:MM" on the SCHOOL's clock (migration
+`20270506000000`, which carried each school's kiosk `lateAfter` across so no
+staff member is judged by a different time tomorrow). A pupil scanned in at the
+gate after resumption + grace is LATE with `attendance_record.arrivedAt` kept;
+a teacher's LATE carries no time and none is invented; no pupil time set means
+never auto-late. Staff clock-ins (kiosk and biometric) use the same
+`isLateArrival`. `rbac.manage` + step-up, audited, from the next arrival only.
+// GOTCHA, caught by the LIVE walkthrough and by no test: **`school` is a
+// GLOBAL table** — row security does not confine it — so
+// `tx.school.findFirst()` with no `where` returns the FIRST school, and the new
+// staff late rule judged every school's staff by that one's time (a principal
+// set 07:30; the kiosk said 08:00). Every double answered "the school" whatever
+// it was asked. Fixed by naming the school; pinned by
+// `staff-are-judged-by-their-own-schools-time.spec.ts`, whose double holds TWO
+// schools and returns the first when asked without a `where`, as Postgres does.
+// GOTCHA: the platform numbers days JS-style (0 = Sunday), not ISO — the first
+// draft of `dayKind` used ISO and would have misjudged every Sunday; it calls
+// `isSchoolDay` now, one rule.
+// GOTCHA: `apiGet(`…/calendar${mq}`)` reads to the wire-shape gate as a path
+// ending in a variable and goes unchecked; a literal `?month=` lets it compare.
+Verified: 17 rule cases, 8 real-DB cases (a March with a term end, a holiday, a
+mid-month joiner, taken and missed registers, staff start date / leave / a day
+the close missed, scope 404/403), 3 gate-scan, 4 setting cases and the school
+filter — each mutation-checked; API test:db 6,838; web 571; route smoke all
+roles; live 12/12 (set, refuse, teacher 403, scan LATE at 19:51 Lagos time,
+calendars per role, kiosk reports the school's own time), settings restored.

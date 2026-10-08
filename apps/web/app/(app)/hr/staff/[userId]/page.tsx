@@ -1,3 +1,6 @@
+import { PersonMonthCalendar } from "@/components/attendance/PersonMonthCalendar";
+import { regionOf as regionOfUser } from "@/lib/format";
+import type { AttendanceCalendarDto } from "@sms/types";
 import type { StaffAttendanceHistoryDto, AppraisalDto, DisciplinaryCaseDto, EmployeeDto, EmploymentChangeDto, PayComponentDto, StaffChecklistDto, StaffDocumentDto, StaffExitDto, SubmissionChecklistDto, TrainingRecordDto, Serialized, StaffHandoverDto } from "@sms/types";
 import Link from "next/link";
 import { hasPermission } from "@/lib/permissions";
@@ -18,7 +21,7 @@ import { StaffAttendanceHistory } from "@/components/hr/StaffAttendanceHistory";
 
 export const dynamic = "force-dynamic";
 
-export default async function StaffDetailPage({ params }: { params: { userId: string } }) {
+export default async function StaffDetailPage({ params, searchParams }: { params: { userId: string }; searchParams?: { month?: string } }) {
   const session = await auth();
   const user = session!.user;
   if (!hasPermission(user.permissions, "hr.read")) redirect("/dashboard");
@@ -62,6 +65,11 @@ export default async function StaffDetailPage({ params }: { params: { userId: st
       ? apiGet<Serialized<StaffAttendanceHistoryDto>>(`/hr/attendance/staff/${userId}`)
       : Promise.resolve(null),
   ]);
+  // The month day by day, beside the compiled history — same read permission.
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams?.month ?? "") ? searchParams?.month : undefined;
+  const staffCalendar = canSeeAttendance
+    ? await apiGet<Serialized<AttendanceCalendarDto>>(`/hr/attendance/staff/${userId}/calendar?month=${month ?? ""}`)
+    : undefined;
   // The employment record is where a name comes from; it hangs off `user`. The
   // five lists below are a fallback for a record this reader cannot see, never
   // the primary source — scavenging the title from whichever of them happened
@@ -96,6 +104,9 @@ export default async function StaffDetailPage({ params }: { params: { userId: st
         {canWrite && <EmploymentLifecycle userId={userId} employee={employee} initial={changes ?? []} canApprove={canApprove} />}
         {canWrite && <CompensationPanel userId={userId} initial={components ?? []} />}
 
+        {canSeeAttendance && staffCalendar !== undefined && (
+          <PersonMonthCalendar data={staffCalendar} region={regionOfUser(user)} base={`/hr/staff/${userId}`} params={{}} />
+        )}
         {canSeeAttendance && <StaffAttendanceHistory userId={userId} initial={attendance} />}
         {canWrite && <ExitPanel userId={userId} initial={exits ?? []} canApprove={canApprove} />}
         {canWrite && <HandoverPanel handover={handover} />}

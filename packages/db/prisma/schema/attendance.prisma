@@ -108,6 +108,10 @@ model AttendanceRecord {
 
   status AttendanceStatus
   note   String?
+  /// When the pupil was SEEN arriving, where something recorded it (a gate
+  /// scan). Null for a register mark — a teacher's "late" carries no time, and
+  /// nothing here invents one.
+  arrivedAt DateTime?
 
   /// The school day this record is for — DENORMALISED from the session.
   ///

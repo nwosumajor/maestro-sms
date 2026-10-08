@@ -1,3 +1,6 @@
+import { PersonMonthCalendar } from "@/components/attendance/PersonMonthCalendar";
+import { regionOf } from "@/lib/format";
+import type { AttendanceCalendarDto } from "@sms/types";
 import type { AppraisalDto, DutyAssignmentDto, LeaveBalanceDto, LeaveRequestDto, LeaveTypeDto, MyPayslipDto, SelfProfileDto, Serialized, StaffAttendanceDto, StaffLoanDto } from "@sms/types";
 import { hasPermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
@@ -16,7 +19,7 @@ import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function LeavePage() {
+export default async function LeavePage({ searchParams }: { searchParams: { month?: string } }) {
   const session = await auth();
   const user = session!.user;
   requireModule(user, MODULES.HR);
@@ -34,6 +37,9 @@ export default async function LeavePage() {
     apiGet<Serialized<StaffAttendanceDto>[]>("/hr/attendance/me"),
     apiGet<Serialized<DutyAssignmentDto>[]>("/hr/duty/me"),
   ]);
+  // My month, day by day — the same calendar a pupil has, green to red.
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams?.month ?? "") ? searchParams.month : undefined;
+  const myCalendar = await apiGet<Serialized<AttendanceCalendarDto>>(`/hr/attendance/me/calendar?month=${month ?? ""}`);
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="leave" permissions={user.permissions}>
@@ -42,6 +48,7 @@ export default async function LeavePage() {
             teaching/administration, then HR, then the principal.</>} />
         <LeaveSelfService types={types ?? []} balances={balances ?? []} requests={requests ?? []} selfUserId={user.id} />
         <MyAttendance initial={attendance ?? []} />
+        <PersonMonthCalendar data={myCalendar} region={regionOf(user)} base="/leave" params={{}} title="My attendance by day" />
         <MyDuties initial={duties ?? []} />
         <MyCompensation slips={slips ?? []} loans={loans ?? []} />
         <MyAppraisals appraisals={appraisals ?? []} />

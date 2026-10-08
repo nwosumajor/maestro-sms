@@ -105,6 +105,16 @@ model School {
   /// afternoon shift can move it; the sweep reads it per school, so one setting
   /// does not disturb anybody else.
   registerReminderHour Int?
+  /// THE SCHOOL DAY — "HH:MM" on the school's OWN clock (its timezone), so a
+  /// Lagos 07:45 and a Toronto 07:45 each mean their own morning. A pupil
+  /// scanned in after `pupilResumptionTime` + grace is LATE; a member of staff
+  /// clocking in after `staffResumptionTime` + grace is LATE. Null = not set:
+  /// pupils are never auto-marked late, staff fall back to 08:00. Changes apply
+  /// from the NEXT arrival; a past mark is never rewritten.
+  pupilResumptionTime  String?
+  staffResumptionTime  String?
+  /// Minutes after resumption that still count as on time. Null = 10.
+  lateGraceMinutes     Int?
   /// Admission-form fee (kobo) charged to PUBLIC applicants before review;
   /// 0 = free applications. Set by finance staff (fee.manage + step-up,
   /// privileged write). Collected via the school's settlement split with the

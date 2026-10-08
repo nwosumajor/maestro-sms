@@ -1,3 +1,4 @@
+import { StaffCalendarService } from "./staff-calendar.service";
 import { Module } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { WorkflowModule } from "../workflow/workflow.module";
@@ -68,6 +69,7 @@ import { usingS3 } from "../documents/storage-provider.config";
   ],
   providers: [
     HrService,
+    StaffCalendarService,
     LeaveService,
     SalaryService,
     PayrollService,

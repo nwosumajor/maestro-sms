@@ -14,6 +14,9 @@ import { AttendanceRollupService } from "./attendance-rollup.service";
 import { RegisterReminderService } from "./register-reminder.service";
 import { JobRunsService } from "../maintenance/job-runs.service";
 import { pageNumber } from "../common/status-filter";
+import { AttendanceCalendarService } from "./attendance-calendar.service";
+import { SchoolDayService } from "./school-day.service";
+import type { AttendanceCalendarDto, ClassAttendanceMonthDto, SchoolAttendanceMonthDto, SchoolDaySettingsDto } from "@sms/types";
 import type { AttendanceCompiledDto, AttendanceGrain } from "@sms/types";
 
 /** Query-string numbers arrive as strings; coerce and bound them at the boundary. */
@@ -38,6 +41,13 @@ const markSchema = z.object({
  * say "clear it", which `.optional()` alone cannot express.
  */
 const reminderHourSchema = z.object({ hour: z.number().int().min(0).max(23).nullable() });
+// Times are validated as HH:MM in the service (one rule for both doors); the
+// boundary only bounds the shape. Empty string or null clears a time.
+const schoolDaySchema = z.object({
+  pupilResumptionTime: z.string().max(5).nullable().optional(),
+  staffResumptionTime: z.string().max(5).nullable().optional(),
+  lateGraceMinutes: z.number().int().nullable().optional(),
+});
 
 @RequireModule(MODULES.ATTENDANCE)
 @Controller()
@@ -47,7 +57,61 @@ export class AttendanceController {
     private readonly rollup: AttendanceRollupService,
     private readonly reminder: RegisterReminderService,
     private readonly jobRuns: JobRunsService,
+    private readonly calendar: AttendanceCalendarService,
+    private readonly schoolDay: SchoolDayService,
   ) {}
+
+  // --- the attendance calendar -------------------------------------------------
+  /** One pupil's month, one cell per day. Same scope as the pupil's register
+   *  history: the pupil, their guardians, their teachers, leadership. */
+  @Get("students/:studentId/attendance/calendar")
+  @RequirePermission(ATTENDANCE_PERMISSIONS.ATTENDANCE_READ)
+  pupilCalendar(
+    @CurrentPrincipal() p: Principal,
+    @Param("studentId") studentId: string,
+    @Query("month") month?: string,
+  ): Promise<AttendanceCalendarDto> {
+    return this.calendar.pupilMonth(p, studentId, month);
+  }
+
+  /** A class's month — pupils down the side, days across. Viewing scope of the
+   *  class's register. */
+  @Get("classes/:classId/attendance/month")
+  @RequirePermission(ATTENDANCE_PERMISSIONS.ATTENDANCE_READ)
+  classMonth(
+    @CurrentPrincipal() p: Principal,
+    @Param("classId") classId: string,
+    @Query("month") month?: string,
+  ): Promise<ClassAttendanceMonthDto> {
+    return this.calendar.classMonth(p, classId, month);
+  }
+
+  /** Every class's registers for the month — whole-school staff only. */
+  @Get("attendance/school-month")
+  @RequirePermission(ATTENDANCE_PERMISSIONS.ATTENDANCE_READ)
+  schoolMonth(@CurrentPrincipal() p: Principal, @Query("month") month?: string): Promise<SchoolAttendanceMonthDto> {
+    return this.calendar.schoolMonth(p, month);
+  }
+
+  /** The school day: resumption times and grace. Readable by anyone who reads
+   *  attendance, so a teacher can see what "late" was judged against. */
+  @Get("attendance/school-day")
+  @RequirePermission(ATTENDANCE_PERMISSIONS.ATTENDANCE_READ)
+  getSchoolDay(@CurrentPrincipal() p: Principal): Promise<SchoolDaySettingsDto> {
+    return this.schoolDay.get(p);
+  }
+
+  /** Change the school day — school-wide configuration, the same bar as the
+   *  reminder hour: rbac.manage + step-up. */
+  @Put("attendance/school-day")
+  @RequirePermission(ADMIN_PERMISSIONS.RBAC_MANAGE)
+  @RequireStepUp()
+  setSchoolDay(
+    @CurrentPrincipal() p: Principal,
+    @Body(new ZodValidationPipe(schoolDaySchema)) body: z.infer<typeof schoolDaySchema>,
+  ): Promise<SchoolDaySettingsDto> {
+    return this.schoolDay.set(p, body);
+  }
 
   /** Take/correct a class register for a date. Teacher-of-class scoped. */
   @Post("classes/:classId/attendance")

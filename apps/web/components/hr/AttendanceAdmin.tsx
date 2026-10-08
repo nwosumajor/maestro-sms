@@ -179,7 +179,6 @@ function KioskCard({ initial, canWrite }: { initial: Serialized<KioskConfigDto> 
   const [code, setCode] = React.useState<{ code: string; secondsRemaining: number; until: number } | null>(null);
   const [showDisplay, setShowDisplay] = React.useState(false);
   const [ips, setIps] = React.useState(initial?.allowedIps ?? "");
-  const [lateAfter, setLateAfter] = React.useState(initial?.lateAfter ?? "08:00");
   const [err, setErr] = React.useState<string | null>(null);
 
   // THE GATE DISPLAY, AND THE ONE SCREEN WHERE STALE IS WORSE THAN BLANK.
@@ -305,16 +304,14 @@ function KioskCard({ initial, canWrite }: { initial: Serialized<KioskConfigDto> 
                 <Label className="text-xs">School network IPs (comma-sep; blank = no flagging)</Label>
                 <Input className="w-64" value={ips} onChange={(e) => setIps(e.target.value)} placeholder="e.g. 197.210." />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Late after</Label>
-                <Input className="w-24" value={lateAfter} onChange={(e) => setLateAfter(e.target.value)} placeholder="08:00" />
-              </div>
-              <Button size="sm" onClick={() => save({ allowedIps: ips || null, lateAfter })}>
+              <Button size="sm" onClick={() => save({ allowedIps: ips || null })}>
                 Save
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Window {cfg?.windowStart}–{cfg?.windowEnd}. An off-network clock-in is flagged for review, never blocked.
+              Window {cfg?.windowStart}–{cfg?.windowEnd}. An off-network clock-in is flagged for review, never blocked. A clock-in after{" "}
+              {cfg?.lateAfter} (plus the grace) is late — that time is the staff resumption on{" "}
+              <a href="/attendance" className="underline">Attendance → The school day</a>, one setting for pupils and staff.
             </p>
           </div>
         )}

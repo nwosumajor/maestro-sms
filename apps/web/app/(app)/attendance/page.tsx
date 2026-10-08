@@ -1,3 +1,8 @@
+import { PersonMonthCalendar } from "@/components/attendance/PersonMonthCalendar";
+import { ClassMonthGrid } from "@/components/attendance/ClassMonthGrid";
+import { SchoolMonthBoard } from "@/components/attendance/SchoolMonthBoard";
+import { SchoolDaySettings } from "@/components/attendance/SchoolDaySettings";
+import type { AttendanceCalendarDto, ClassAttendanceMonthDto, SchoolAttendanceMonthDto, SchoolDaySettingsDto } from "@sms/types";
 import type {
   AttendanceCompiledDto,
   AttendanceRecordDto,
@@ -60,7 +65,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
 export default async function AttendancePage({
   searchParams,
 }: {
-  searchParams: { studentId?: string; page?: string; classId?: string };
+  searchParams: { studentId?: string; page?: string; classId?: string; month?: string; gridClass?: string };
 }) {
   const session = await auth();
   const user = session!.user;
@@ -170,6 +175,44 @@ export default async function AttendancePage({
   const total = history?.total ?? 0;
   const pages = Math.max(Math.ceil(total / PAGE_SIZE), 1);
 
+  // --- THE CALENDAR VIEWS — one month, one cell per day -----------------------
+  // `?month=YYYY-MM` moves every calendar on the page together; absent, each is
+  // the school's current month (the server decides "current" on the school's
+  // clock). The class grid's choices are the classes this reader can already
+  // see on the register board — the server's list, not a re-derivation.
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(searchParams.month ?? "") ? searchParams.month : undefined;
+  const gridOptions = (registerStatus?.classes ?? []).map((c) => ({ id: c.classId, name: c.className }));
+  const gridClass =
+    searchParams.gridClass && gridOptions.some((o) => o.id === searchParams.gridClass)
+      ? searchParams.gridClass
+      : ownRegisterOnly
+        ? takeable[0]?.id
+        : undefined;
+  const [pupilCalendar, classMonth, schoolMonth, schoolDay] = await Promise.all([
+    selectedId ? apiGet<Serialized<AttendanceCalendarDto>>(`/students/${selectedId}/attendance/calendar?month=${month ?? ""}`) : Promise.resolve(undefined),
+    gridClass ? apiGet<Serialized<ClassAttendanceMonthDto>>(`/classes/${gridClass}/attendance/month?month=${month ?? ""}`) : Promise.resolve(undefined),
+    canChase && schoolWide ? apiGet<Serialized<SchoolAttendanceMonthDto>>(`/attendance/school-month?month=${month ?? ""}`) : Promise.resolve(undefined),
+    canChase ? apiGet<Serialized<SchoolDaySettingsDto>>("/attendance/school-day") : Promise.resolve(undefined),
+  ]);
+  const calParams = { studentId: selectedId, gridClass };
+  // A handful of classes is a row of chips; more than that and the school board's
+  // class names are the chooser (each links here with its grid open).
+  const gridPicker =
+    gridOptions.length > 1 && gridOptions.length <= 8 ? (
+      <div className="flex flex-wrap gap-1.5 text-xs">
+        {gridOptions.map((o) => (
+          <Link
+            key={o.id}
+            href={`/attendance?${new URLSearchParams({ ...(selectedId ? { studentId: selectedId } : {}), gridClass: o.id, ...(month ? { month } : {}) })}`}
+            scroll={false}
+            className={`rounded-full border px-2 py-0.5 ${o.id === gridClass ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-muted"}`}
+          >
+            {o.name}
+          </Link>
+        ))}
+      </div>
+    ) : null;
+
   // Written once and placed twice, because WHERE it goes is the whole change and
   // a second copy of the form is how the two placements would drift apart.
   const registerCard =
@@ -228,6 +271,30 @@ export default async function AttendancePage({
             time-critical, and the 7-day correction window is why. */}
         {canChase && schoolWide && <RegisterBoard canConfigure={hasPermission(user.permissions, "rbac.manage")} />}
 
+        {/* EVERY CLASS'S REGISTERS FOR THE MONTH — leadership's view of whose
+            registers are not being taken, which an average hides. */}
+        {schoolMonth !== undefined && <SchoolMonthBoard data={schoolMonth} region={region} base="/attendance" params={calParams} />}
+
+        {/* THE CLASS'S MONTH — the register sheet, pupils by days. */}
+        {classMonth !== undefined && (
+          <ClassMonthGrid data={classMonth} region={region} base="/attendance" params={calParams} picker={gridPicker} />
+        )}
+        {classMonth === undefined && gridOptions.length > 0 && gridOptions.length <= 8 && (canChase || ownRegisterOnly) && (
+          <Card>
+            <CardContent className="flex flex-wrap items-center gap-3 py-4 text-sm">
+              <span className="text-muted-foreground">See a class&rsquo;s month, day by day:</span>
+              {gridPicker ?? (
+                <Link href={`/attendance?gridClass=${gridOptions[0].id}`} className="hover:underline">
+                  {gridOptions[0].name}
+                </Link>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+        {/* When pupils and staff are expected — what "late" is judged against. */}
+        {schoolDay !== undefined && <SchoolDaySettings initial={schoolDay} canEdit={hasPermission(user.permissions, "rbac.manage")} />}
+
         {/* The reminder runs on its own each afternoon in the school's own time.
             The button is for the morning a head of year wants to chase now —
             and it is SCHOOL-scoped, so it reaches this school's teachers only. */}
@@ -255,6 +322,12 @@ export default async function AttendancePage({
               many days were missed in each month, term and year — not which
               Tuesday. Counting that off the log by hand is how a wrong number
               reaches a meeting. */}
+          {/* THE PUPIL'S MONTH, day by day: green present, yellow late, red
+              absent, grey for a school day nobody recorded. */}
+          {selectedId && pupilCalendar !== undefined && (
+            <PersonMonthCalendar data={pupilCalendar} region={region} base="/attendance" params={calParams} />
+          )}
+
           {selectedId && <PupilAttendanceCompiled studentId={selectedId} initial={compiled} />}
 
           {/* Totals before the log. Nobody reads 200 rows to work out whether a

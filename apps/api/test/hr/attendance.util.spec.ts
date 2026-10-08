@@ -28,10 +28,17 @@ describe("inClockInWindow", () => {
 });
 
 describe("deriveClockInStatus", () => {
-  it("PRESENT up to lateAfter, LATE after", () => {
-    expect(deriveClockInStatus("08:00", at(7, 59), UTC_ZONE)).toBe("PRESENT");
-    expect(deriveClockInStatus("08:00", at(8, 0), UTC_ZONE)).toBe("PRESENT");
-    expect(deriveClockInStatus("08:00", at(8, 1), UTC_ZONE)).toBe("LATE");
+  it("with no grace: PRESENT up to lateAfter, LATE after", () => {
+    expect(deriveClockInStatus("08:00", at(7, 59), UTC_ZONE, 0)).toBe("PRESENT");
+    expect(deriveClockInStatus("08:00", at(8, 0), UTC_ZONE, 0)).toBe("PRESENT");
+    expect(deriveClockInStatus("08:00", at(8, 1), UTC_ZONE, 0)).toBe("LATE");
+  });
+
+  it("GRACE: on time up to resumption + grace, late after; unset grace is the school default of 10", () => {
+    expect(deriveClockInStatus("08:00", at(8, 15), UTC_ZONE, 15)).toBe("PRESENT");
+    expect(deriveClockInStatus("08:00", at(8, 16), UTC_ZONE, 15)).toBe("LATE");
+    expect(deriveClockInStatus("08:00", at(8, 10), UTC_ZONE, null)).toBe("PRESENT");
+    expect(deriveClockInStatus("08:00", at(8, 11), UTC_ZONE, null)).toBe("LATE");
   });
 });
 
