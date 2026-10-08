@@ -20,25 +20,15 @@
 // one fails without it: `calls` goes to the number of concurrent callers.
 // =============================================================================
 
-/** A stand-in for the memo in lib/auth.ts, kept identical in shape. Importing
- *  the real module would boot Auth.js, which needs a request scope; the logic
- *  under test is the memo, so the memo is what is reproduced here. */
+import { claimsRefreshSeconds, makeBurstMemo } from "../claims-refresh";
+
+/** The REAL memo (lib/claims-refresh.ts, which lib/auth.ts uses) on a fake
+ *  clock. This used to be a hand-kept copy of the memo — a test of a copy says
+ *  nothing about the original, and the copy did not have `notBefore`. */
 function makeMemo<T>(ttlMs: number, work: (key: string) => Promise<T>) {
-  const burst = new Map<string, { at: number; p: Promise<T> }>();
   let now = 0;
-  const advance = (ms: number) => {
-    now += ms;
-  };
-  const call = (key: string): Promise<T> => {
-    const hit = burst.get(key);
-    if (hit && now - hit.at < ttlMs) return hit.p;
-    for (const [k, v] of burst) if (now - v.at >= ttlMs) burst.delete(k);
-    const p = work(key);
-    burst.set(key, { at: now, p });
-    void p.catch(() => burst.delete(key));
-    return p;
-  };
-  return { call, advance, size: () => burst.size };
+  const memo = makeBurstMemo(ttlMs, work, () => now);
+  return { call: memo.call, size: memo.size, advance: (ms: number) => { now += ms; }, now: () => now };
 }
 
 const KEY = JSON.stringify({ userId: "u-1", schoolId: "S", roles: ["principal"] });
@@ -163,11 +153,47 @@ describe("the file the fix lives in", () => {
   it("memoises on the claims, not on the token object", () => {
     // The token is deserialised afresh per auth() call, so a reference-keyed
     // memo would never hit.
-    expect(src).toMatch(/refreshClaimsOnce\(JSON\.stringify\(input\)\)/);
+    // …and passes the token's own claimsAt, or a refresh fetched before a
+    // sign-in can overwrite it.
+    expect(src).toMatch(/refreshClaimsOnce\(JSON\.stringify\(input\), [^)]*claimsAt/);
   });
 
   it("still revalidates — the memo is a burst guard, not an opt-out", () => {
     expect(src).toMatch(/\/auth\/refresh/);
     expect(src).toMatch(/return "revoked"/);
+  });
+});
+
+describe("a refresh fetched BEFORE a sign-in is never applied after it", () => {
+  it("does not hand a session claims older than its own", async () => {
+    // Session A refreshes at t=0 (the school has no group module yet). The
+    // module is switched on, the same person signs in again at t=1000 with
+    // fresh claims, and that session's first refresh must not be served A's.
+    let n = 0;
+    const memo = makeMemo(3_000, async () => ({ modules: n++ === 0 ? ["lms"] : ["lms", "group"] }));
+    expect(await memo.call(KEY, 0)).toEqual({ modules: ["lms"] });
+    memo.advance(1_000);
+    const signedInAt = memo.now();
+    expect(await memo.call(KEY, signedInAt)).toEqual({ modules: ["lms", "group"] });
+  });
+
+  it("still shares a refresh started AFTER the session's claims", async () => {
+    let calls = 0;
+    const memo = makeMemo(3_000, async () => ({ n: ++calls }));
+    await memo.call(KEY, 0);
+    memo.advance(500);
+    await memo.call(KEY, 0);
+    expect(calls).toBe(1);
+  });
+});
+
+describe("the refresh interval", () => {
+  it("is ten minutes when unset, EMPTY, junk, zero or negative", () => {
+    // docker-compose passes `${SESSION_CLAIMS_REFRESH_SEC:-}` — an empty string
+    // whenever the variable is unset — which `Number(v ?? 600)` read as 0.
+    for (const raw of [undefined, "", "  ", "abc", "0", "-5"]) expect(claimsRefreshSeconds(raw)).toBe(600);
+  });
+  it("honours a positive number", () => {
+    expect(claimsRefreshSeconds("120")).toBe(120);
   });
 });

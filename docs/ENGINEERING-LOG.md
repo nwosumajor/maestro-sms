@@ -20323,3 +20323,29 @@ Verified live 13/13: refused submit with no file, disguised file refused, MP4
 confirmed with its size recorded, pupil refused before publication, head teacher
 watches what they approve, head → principal → PUBLISHED, the pupil receives the
 exact bytes as video/mp4, plays audited.
+
+### A fresh sign-in overwritten by a refresh fetched before it — and an empty env var read as zero
+
+Checking the web UI of three days' fixes, the group-console walkthrough failed
+4 of 53: a director was sent from `/group` to the dashboard with "not in your
+plan" although the API said the module was on. `requireModule` (PR #213) was
+right; the SESSION was wrong. The API's login answer carried the module, the
+session built from it did not. Two defects, either alone harmless:
+- `CLAIMS_REFRESH_MS = Number(process.env.SESSION_CLAIMS_REFRESH_SEC ?? 600)`.
+  docker-compose passes `${SESSION_CLAIMS_REFRESH_SEC:-}`, an EMPTY STRING when
+  unset, and `Number("")` is 0 — so every local stack re-pulled claims on nearly
+  every request instead of every ten minutes. Production (Terraform does not
+  set it) was unaffected. `??` is blind to an empty string — the class this
+  file already names.
+- The refresh burst memo is keyed on the PERSON, not the session, so with a
+  0-second interval a sign-in's first refresh could be served a refresh another
+  session of the same person started moments BEFORE the sign-in — i.e. claims
+  older than the login's own. The module enabled a second earlier vanished.
+Fix: `claimsRefreshSeconds` (600 unless a positive number) and the memo never
+serves an entry older than the token's own `claimsAt`. Both moved to
+`lib/claims-refresh.ts` so the test drives the REAL memo — `refresh-burst.test`
+had been testing a hand-kept COPY of it. Mutation-checked: dropping either guard
+fails a named case. Walkthrough 53/53, web 571, route smoke all roles.
+// GOTCHA while debugging: piping a stack script into `head` kills it when head
+// exits, so its `finally` cleanup never runs — the demo school was left with a
+// module switched on and a walkthrough group behind. Write to a file instead.
