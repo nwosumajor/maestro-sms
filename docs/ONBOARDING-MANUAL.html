@@ -805,7 +805,10 @@
             <tr><td>Salary change</td><td>HR</td><td>Principal, administrator or HR manager</td></tr>
             <tr><td>Payroll run finalisation</td><td>Whoever created the run</td><td>A different person</td></tr>
             <tr><td>Appointing a junior administrator</td><td>An administrator</td><td>A different senior</td></tr>
-            <tr><td>Publishing grades</td><td>A teacher</td><td>Principal or administrator</td></tr>
+            <tr><td>Publishing a term&rsquo;s results</td><td>A teacher</td><td>Head teacher, then the principal</td></tr>
+            <tr><td>Publishing lessons, materials and videos</td><td>A teacher</td><td>Head teacher (or head of administration), then the principal</td></tr>
+            <tr><td>Publishing the term&rsquo;s exam schedule</td><td>Whoever drafts it</td><td>Head teacher, then the principal</td></tr>
+            <tr><td>Publishing a CBT exam</td><td>Its author</td><td>One reviewer who is not the author</td></tr>
             <tr><td>Staff leave and requests</td><td>The member of staff</td><td>Head → HR manager → Principal</td></tr>
           </tbody>
         </table>
@@ -813,6 +816,30 @@
 
       <p>Payments below ₦50,000 post immediately — small routine receipts are not held up. It is the large ones and every refund that wait, because those are the two shapes financial fraud actually takes.</p>
       <p>₦50,000 is the default, and it is <strong>your school's setting</strong>: the figure lives on the finance reports page and is stated in your own currency. If your school bills in anything other than naira you must set it, because a threshold written in naira means nothing in pounds or cedis — until you do, <em>every</em> payment waits for a second person. That is deliberate: a two-person rule that never triggers is not a lighter control, it is no control at all.</p>
+
+      <h3>Evidence attached to a decision</h3>
+      <p>Whoever raises a request &mdash; a purchase, a staff request, a leave application &mdash; can attach the paperwork it rests on: up to <strong>five files</strong>, each a PDF, JPEG or PNG of up to <strong>10&nbsp;MB</strong>. Every file is checked when it arrives &mdash; that it really is the type it claims to be and no larger than allowed &mdash; and a fingerprint of it is stored, so the record can later prove which file a decision was made on.</p>
+      <p>Approvers open the files from the request under <strong>Approvals</strong>; each opening is recorded in the audit log. Files can be added or removed only while the request is a draft or after it has been sent back for revision &mdash; never while it is with an approver &mdash; so what is approved is exactly what was attached.</p>
+      <div class="note safe">
+        <span class="note-tag">Sick notes are health information</span>
+        <p>A leave request&rsquo;s attachment is usually a sick note. It can be opened only by the member of staff who applied, whoever is deciding the stage it is currently at, anyone who has already decided a stage of that request, and HR managers. Every other reviewer, and the board, can see that a file is attached but cannot open it.</p>
+      </div>
+
+      <h3>How long files are kept</h3>
+      <p>Files are not kept for ever. Each kind has its own rule, applied by a nightly sweep, and the screens state the date before it arrives:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>File</th><th>Removed</th></tr></thead>
+          <tbody>
+            <tr><td>Files attached to an approval request (sick notes included)</td><td>Six years after the request is approved or rejected. The request keeps the file&rsquo;s name and fingerprint, marked removed.</td></tr>
+            <tr><td>Recordings of live classes</td><td>At the end of the school year they were taught in &mdash; or at once, when the teacher removes or replaces one.</td></tr>
+            <tr><td>A job applicant&rsquo;s CV, if they were not hired</td><td>Six months after they were turned down &mdash; rejected, or the vacancy closed or was filled without them, whichever came first. A hired candidate&rsquo;s CV moves into their employment record and stays.</td></tr>
+            <tr><td>A declined admission applicant&rsquo;s documents</td><td>90 days after the decision.</td></tr>
+            <tr><td>An upload that was started and never finished</td><td>After 24 hours.</td></tr>
+            <tr><td>Report cards, receipts, certificates and other Vault documents</td><td>Kept. After a year they move to cheaper archive storage and open exactly as before; they are removed only by an approved erasure request.</td></tr>
+          </tbody>
+        </table>
+      </div>
 
       <h3>Audit — the record of who did what</h3>
       <p><strong>Admin → Audit</strong> is a searchable log of every sensitive action taken in your school: who did it, to what, and when. Every reading of a student's medical record and every change to money or access is written here, and it cannot be edited or deleted by anyone — including MajorGBN.</p>
@@ -928,6 +955,9 @@
       <h3>Receipts</h3>
       <p>Every subscription payment is listed under <strong>Billing</strong> with a downloadable receipt. Keep them: they are what your accountant reconciles the platform charge against, and they are separate from the receipts you issue to parents.</p>
 
+      <h3>What your school stores</h3>
+      <p><strong>Billing &rarr; Storage used</strong> shows how much your school keeps on the platform&rsquo;s storage, by kind &mdash; document vault, admission documents, lesson recordings, approval attachments, discipline evidence, session archives, lesson materials and videos, assessment uploads, task files and applicants&rsquo; CVs &mdash; with the number of files in each. Some older files, and a few features, never recorded a file&rsquo;s size; those are counted separately as &ldquo;size not recorded&rdquo; rather than quietly treated as nothing. The estimated monthly cost is what the platform pays to keep them, shown for your information: <strong>storage is not billed to your school</strong>. The rules that remove files over time are in <em>How long files are kept</em>.</p>
+
       <h3>Referrals</h3>
       <p>Under <strong>Billing</strong> you can generate a referral code. When a school you refer takes their first paid subscription, <strong>both schools receive a free term</strong>. For a proprietor with peers running other schools, this is the cheapest way to reduce your own cost.</p>
 
@@ -977,8 +1007,17 @@
       <p>Each student profile carries a completion figure showing what is still missing — contacts, medical information, a linked guardian. A daily reminder goes out until the profile is submitted, after which it passes through a short review chain on the pupil's own record: the family or your office <strong>submits</strong> it, the class supervisor <strong>checks</strong> it, and an administrator <strong>approves</strong> it. The panel shows where it has got to &mdash; not submitted, waiting for review, changes requested, or approved &mdash; and a reviewer asking for changes writes a note saying what is wrong, so it comes back corrected rather than merely returned. It is the least interesting screen in the system and the one that decides whether you can reach a parent in an emergency.</p>
       <p>When a term ends, roll the school on to the next one from Classes. It moves the <em>current</em> pointer only: past terms, their registers and their results are untouched. If you forget, a daily sweep does it for you.</p>
 
+      <h3>Lessons, materials and videos</h3>
+      <p>Under <strong>Classes &rarr; a class &rarr; Content</strong> teachers create lessons, PDF materials, videos, quizzes, assignments and discussion forums. <strong>Nothing reaches a pupil until two people have approved it</strong>: a teacher submits an item, a head teacher (or the head of administration) decides the first stage, and the principal the final one &mdash; neither of them the author. Each can approve, send it back with a note saying what to change, or reject it. Only a draft, or an item sent back, can be edited; once submitted it is frozen until the decision.</p>
+      <p>When the principal approves, the item is published and the pupils who take that subject, and their guardians, are notified (&ldquo;New lessons &amp; materials&rdquo;). An item is tagged with a subject, and that decides who sees it: a pupil on the class&rsquo;s roll who takes the subject. A school that has not yet approved its pupils&rsquo; subject choices shows everything to the whole class, and says so on the screen, so that &ldquo;you take them all&rdquo; and &ldquo;nobody has approved your choices&rdquo; never look the same.</p>
+      <p>A video is either a YouTube or Vimeo link or a file the teacher uploads &mdash; an MP4 of up to 1.5&nbsp;GB, which is a two-hour lesson recorded at 720p. An uploaded video cannot be submitted until the file has arrived, so the approvers watch exactly what pupils will. Materials are PDFs of up to 25&nbsp;MB. Every file is checked when it arrives &mdash; a file that is not really an MP4 or a PDF is refused &mdash; and pupils watch in the page through a link made at the moment they press Play, with no download button; every viewing is recorded. Content keeps its revision history, and can be cloned or copied to the other arms of a class.</p>
+
+      <h3>Live classes and their recordings</h3>
+      <p><strong>Live classes</strong> schedules a Zoom, Meet or Jitsi lesson for a class and subject, with an attendance register for the session. Afterwards the teacher attaches the recording (an MP4 of up to 1.5&nbsp;GB) for the pupils who take that subject to watch again. <strong>Replace</strong> swaps in a corrected recording &mdash; the old one plays until the new one has arrived and been checked, then it is deleted. <strong>Remove recording</strong> deletes it at once, including the copy held for fast playback, so a video that should never have been shared stops playing within minutes. Recordings are otherwise removed at the end of the school year they were taught in.</p>
+
       <h3>Grades and report cards</h3>
-      <p>Teachers enter marks for their own classes. Results are weighted per term, and <strong>publishing them requires approval</strong> — a teacher cannot release results to parents alone.</p>
+      <p>Teachers enter marks for their own classes. Results are weighted per term, and <strong>publishing them requires approval</strong> — a teacher cannot release results to parents alone. A term&rsquo;s results go to a head teacher and then the principal; when the principal gives the final approval, every pupil concerned and their guardians are notified (&ldquo;Results published&rdquo;).</p>
+      <p>Two details save teachers grief. The grading screen keeps rows that have not been saved yet and saves them all at once, and saving a mark changes only the parts the teacher actually altered &mdash; an exam mark recorded from a CBT sitting is not wiped by someone saving the class-note column. And if your school uses CBT exams, <strong>record the CBT grades before the term&rsquo;s results are published</strong>: recording them afterwards puts that subject back into draft, off every report card, until it is approved again. That is deliberate &mdash; a changed mark goes back through the two people who approved it &mdash; but the order matters.</p>
       <p>Report cards are generated as PDFs from actual grades and attendance and carry your branding. Each generated card is filed automatically into the student's document vault, so families can retrieve it later regardless of who produced it &mdash; and guardians are told only once the file genuinely exists.</p>
 
       <p>A card is assembled from four separate acts by three different people, and it is worth knowing which is which:</p>
@@ -1024,9 +1063,10 @@
       <h3>HR and payroll</h3>
       <p><strong>HR</strong> holds employment records. Salaries are encrypted, and every read of them is logged — including the list view. Payroll runs snapshot each active employee's pay, calculate statutory deductions, and must be finalised by someone other than whoever created the run. <strong>Statutory payroll is implemented for Nigeria (PAYE and pension) and the United Kingdom (PAYE, National Insurance and auto-enrolment, versioned by tax year).</strong> Anywhere else a run is refused outright rather than computed with the wrong rules — a payslip that is wrong about tax reaches both an employee and a revenue authority. Payslips are available as PDFs, and there is a bank transfer export.</p>
       <p>The module also covers recruitment, onboarding and offboarding checklists, document expiry reminders, appraisals, disciplinary case files, and final settlement when someone leaves.</p>
+      <p><strong>Recruitment.</strong> Vacancies are opened under <strong>HR &rarr; Recruitment</strong> and published on your school&rsquo;s public careers page, where candidates apply and may attach a CV (a PDF of up to 5&nbsp;MB). Converting a successful candidate creates their staff account and employment record in one step and files their CV with it. A candidate who is <em>not</em> hired gave their CV for one decision: six months after they were turned down &mdash; rejected, or the vacancy closed or was filled without them, whichever came first &mdash; it is removed automatically. The screen shows &ldquo;kept until&rdquo; with the date beforehand and &ldquo;CV removed&rdquo; afterwards; the candidate&rsquo;s name, email and stage remain, so the recruitment record still reads. Moving a candidate back into consideration, or reopening the vacancy, stops the clock.</p>
 
       <h3>Leave</h3>
-      <p>Any member of staff applies under <strong>Leave</strong>. The request travels the approval chain, and on approval the balance is decremented automatically. Half-days are supported. Approved leave feeds directly into teacher cover.</p>
+      <p>Any member of staff applies under <strong>Leave</strong>, and may attach a sick note or other evidence. The request travels the approval chain, and on approval the balance is decremented automatically. Half-days are supported. Approved leave feeds directly into teacher cover. The attached note is private (see <em>Evidence attached to a decision</em>) and is removed six years after the request is decided.</p>
 
       <h3>Parents</h3>
       <p>A linked guardian sees their own children and nothing else: attendance, grades, invoices, documents, messages. This scoping is enforced by the system rather than by the interface, so a parent cannot reach another family's records by any route.</p>
@@ -1038,7 +1078,7 @@
         <li><strong>Messages</strong> — two-way conversations. Parents and students may only message staff, never each other.</li>
         <li><strong>Notifications</strong> — automatic alerts: absence, invoices, receipts, approvals waiting on you.</li>
       </ul>
-      <p>Email and in-app messages are unlimited. <strong>SMS and WhatsApp consume message credits</strong>, purchased in bundles under Billing. A credit is only spent once the message is confirmed sent — a failed delivery costs you nothing. Everyone can control which external channels they receive under their own Account page; essential notices such as receipts and invoices always get through.</p>
+      <p>Email and in-app messages are unlimited. <strong>SMS and WhatsApp consume message credits</strong>, purchased in bundles under Billing. A credit is only spent once the message is confirmed sent — a failed delivery costs you nothing. Everyone can control which external channels they receive under their own Account page. Essential notices such as receipts and invoices ignore a muted <em>category</em>, but a <em>channel</em> someone switches off is off for everything on it, those included &mdash; and the in-app inbox always keeps every notice, whatever is switched off.</p>
 
       <p><strong>When something does not arrive.</strong> An email can bounce, a phone number can be rejected by the network, and a message can be skipped because the school has run out of credits. Every one of those is listed for your staff on the Notifications page, with the reason and the person it was meant for &mdash; so you find out that a fee notice never reached a family from your own screen rather than from the family. Everyone listed still has the message in their in-app inbox; it is the email, SMS or WhatsApp copy that failed. The panel stays hidden when there is nothing wrong, so seeing it at all means something needs attention.</p>
 
@@ -1055,7 +1095,7 @@
         <div class="card">
           <h4>Each morning · 5 min</h4>
           <ul>
-            <li>Clear <strong>Approvals</strong> — nothing should wait a day</li>
+            <li>Clear <strong>Approvals</strong> — nothing should wait a day, lessons and materials included: until they are approved, pupils cannot see them</li>
             <li>Scan <strong>Notifications</strong></li>
             <li>Check attendance was taken</li>
           </ul>
@@ -1077,6 +1117,7 @@
             <li>Confirm results were published and cards issued</li>
             <li>Check the <strong>term archive</strong> exists and is labelled for that term</li>
             <li>Check the subscription against real student numbers</li>
+            <li>Glance at <strong>Billing &rarr; Storage used</strong> — a sudden jump is usually full-length recordings at 1080p</li>
           </ul>
         </div>
         <div class="card">
@@ -1157,6 +1198,15 @@
             <tr><td>Password reset link validity</td><td class="num">30 minutes</td></tr>
             <tr><td>Renewal warning before expiry</td><td class="num">14 days</td></tr>
             <tr><td>School logo</td><td class="num">Square, 128–2048px</td></tr>
+            <tr><td>Files attached to a request</td><td class="num">Up to 5; PDF, JPEG or PNG; 10 MB each</td></tr>
+            <tr><td>Lesson material</td><td class="num">PDF, up to 25 MB</td></tr>
+            <tr><td>Lesson video or live-class recording</td><td class="num">MP4, up to 1.5 GB (record at 720p)</td></tr>
+            <tr><td>Job applicant&rsquo;s CV</td><td class="num">PDF, up to 5 MB</td></tr>
+            <tr><td>Approval attachments kept after the decision</td><td class="num">6 years</td></tr>
+            <tr><td>Unsuccessful applicant&rsquo;s CV kept after they were turned down</td><td class="num">6 months</td></tr>
+            <tr><td>Declined admission documents kept after the decision</td><td class="num">90 days</td></tr>
+            <tr><td>Unfinished uploads removed after</td><td class="num">24 hours</td></tr>
+            <tr><td>Documents move to archive storage after</td><td class="num">1 year</td></tr>
           </tbody>
         </table>
       </div>
@@ -1175,6 +1225,11 @@
             <tr><td>Upload your logo</td><td>Admin → Branding</td></tr>
             <tr><td>Require staff 2FA</td><td>Admin → Roles</td></tr>
             <tr><td>Approve anything</td><td>Approvals</td></tr>
+            <tr><td>Approve lessons and materials</td><td>Approvals (head teacher, then principal)</td></tr>
+            <tr><td>Attach evidence to a request</td><td>The request, while a draft or sent back</td></tr>
+            <tr><td>Schedule a live class, attach its recording</td><td>Live classes</td></tr>
+            <tr><td>Recruit and see applicants&rsquo; CVs</td><td>HR &rarr; Recruitment</td></tr>
+            <tr><td>See what your school stores</td><td>Billing &rarr; Storage used</td></tr>
             <tr><td>Collection and ageing</td><td>Fees → Reports</td></tr>
             <tr><td>Card disputes</td><td>Fees → Disputes</td></tr>
             <tr><td>Your plan and renewal</td><td>Billing</td></tr>
@@ -1209,6 +1264,8 @@
             <tr><td>Recertification</td><td>Periodic review of who still needs the access they hold.</td></tr>
             <tr><td>Settlement</td><td>Fees paid by card reaching your school's bank account.</td></tr>
             <tr><td>Dunning</td><td>Reminders sent when a subscription payment is overdue.</td></tr>
+            <tr><td>Published</td><td>Learning content or results that have passed every approval stage and can be seen by pupils and their guardians.</td></tr>
+            <tr><td>Retention</td><td>How long a kind of file is kept before it is removed automatically. See <em>How long files are kept</em>.</td></tr>
           </tbody>
         </table>
       </div>

@@ -20476,3 +20476,36 @@ audit rows), each mutation-checked (converted / Vault-held not excluded, the
 LATER moment counted); API test:db 6,789; web 571; live 10/10 on the stack
 (public application with a PDF -> reject -> "kept until" -> sweep -> file gone,
 410, "CV removed", audited).
+
+### The help page and the manual brought up to date — and two things the manual had wrong
+
+The last three weeks changed what teachers, approvers, HR, finance and the
+platform operator actually do: the two-stage content approval, who sees
+published lessons and who is told, uploaded videos and their limits, recording
+Replace/Remove, the results-published alert and the CBT-before-publish order,
+evidence attached to approval requests and the privacy of sick notes, the
+retention rule for each kind of file, the storage report, and CV retention.
+Both documents now say all of it, role by role, with every figure taken from
+the code: `/help` steps for teachers, approvers, content reviewers, HR, finance,
+students, parents and the operator; manual sections *Evidence attached to a
+decision*, *How long files are kept*, *Lessons, materials and videos*, *Live
+classes and their recordings*, *What your school stores*, plus the limits, the
+places and the terms in the quick reference.
+// GOTCHA: two sentences in the manual were wrong before this, not merely
+// missing. The two-person table said results were approved by "Principal or
+// administrator" — the engine has always run head teacher, then principal. And
+// "essential notices such as receipts and invoices always get through" is the
+// exact claim `/help` was corrected for long ago: a channel switched off is off
+// for everything; only the in-app inbox keeps every notice.
+// GOTCHA in my own first draft: "a short-lived link that cannot be turned into
+// a download" (anything a browser plays can be captured — the code says so);
+// "the link lasts a few hours" (3 h through the CDN, 15 min without one); and
+// "they open in the page" (a new tab). Each was read back against the code and
+// corrected before it shipped.
+Gate: `the-guides-state-the-file-rules.spec.ts` checks every figure in BOTH
+documents against the constant or source line that enforces it (attachment
+count/size/retention, recording size, material and CV limits, CV and declined-
+document retention, unfinished uploads, the two approval chains) —
+mutation-checked by moving `CV_RETENTION_MONTHS` and by restoring the wrong
+approvals row. Rendered per role on the stack: each sees its own new steps and a
+pupil sees no staff guide.
