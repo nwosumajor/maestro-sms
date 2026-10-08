@@ -7,6 +7,7 @@
 // the API then verifies that JWT on every request.
 // =============================================================================
 
+import { claimsRefreshSeconds, makeBurstMemo } from "./claims-refresh";
 import NextAuth from "next-auth";
 import { forwardedFor } from "./forwarded";
 import type { JWT } from "next-auth/jwt";
@@ -34,7 +35,8 @@ const AUTH_SECRETS = [process.env.AUTH_SECRET, process.env.AUTH_SECRET_PREVIOUS]
 // CLAIMS_REFRESH_MS of activity: explicit 401/403 ⇒ the session is killed
 // (revocation lands within minutes); network/5xx ⇒ keep existing claims and
 // retry after CLAIMS_RETRY_MS (an API blip can never log users out).
-const CLAIMS_REFRESH_MS = Number(process.env.SESSION_CLAIMS_REFRESH_SEC ?? 600) * 1000;
+const CLAIMS_REFRESH_MS = claimsRefreshSeconds(process.env.SESSION_CLAIMS_REFRESH_SEC) * 1000;
+
 const CLAIMS_RETRY_MS = 60_000;
 
 interface RefreshedClaims {
@@ -89,28 +91,9 @@ interface RefreshInput {
 //
 // The TTL costs at most BURST_MS of extra revocation latency on a 600s interval.
 const BURST_MS = 3_000;
-const burst = new Map<string, { at: number; p: Promise<RefreshedClaims | "revoked" | null> }>();
-
-/** Drop expired entries so a long-lived server doesn't accumulate one per
- *  session that ever signed in. O(size), and size is the users active within
- *  the last few seconds. */
-function sweepBurst(now: number) {
-  for (const [k, v] of burst) if (now - v.at >= BURST_MS) burst.delete(k);
-}
-
-const refreshClaimsOnce = (key: string): Promise<RefreshedClaims | "revoked" | null> => {
-  const now = Date.now();
-  const hit = burst.get(key);
-  if (hit && now - hit.at < BURST_MS) return hit.p;
-  sweepBurst(now);
-  const p = doRefresh(key);
-  burst.set(key, { at: now, p });
-  // A rejected promise must not be served to the next caller for BURST_MS.
-  // (doRefresh never rejects — it returns null on failure — but the memo must
-  //  not be the reason that stays true.)
-  void p.catch(() => burst.delete(key));
-  return p;
-};
+const burst = makeBurstMemo<RefreshedClaims | "revoked" | null>(BURST_MS, (key) => doRefresh(key));
+// `notBefore` is the token's claimsAt — see makeBurstMemo for why it matters.
+const refreshClaimsOnce = (key: string, notBefore = 0) => burst.call(key, notBefore);
 
 const doRefresh = async (key: string): Promise<RefreshedClaims | "revoked" | null> => {
     const input = JSON.parse(key) as RefreshInput;
@@ -156,7 +139,7 @@ async function fetchRefreshedClaims(token: JWT): Promise<RefreshedClaims | "revo
     ...(typeof token.passwordChangedAtMs === "number" ? { pwdAt: token.passwordChangedAtMs } : {}),
     ...(token.impersonatedBy ? { impersonatedBy: token.impersonatedBy as string } : {}),
   };
-  return refreshClaimsOnce(JSON.stringify(input));
+  return refreshClaimsOnce(JSON.stringify(input), typeof token.claimsAt === "number" ? token.claimsAt : 0);
 }
 
 /** Claims the API stamps into an impersonation token (POST /operator/impersonate). */
