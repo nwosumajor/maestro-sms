@@ -147,3 +147,26 @@ resource "aws_kms_key_policy" "documents" {
     ]
   })
 }
+
+# --- Clearing a deliberately removed recording from the edge -----------------
+# The API calls CreateInvalidation when a teacher removes or replaces a
+# recording (cdn-purge.ts): without it the edge keeps a copy for up to the cache
+# TTL, reachable by a signed link issued before the removal (3 hours at most).
+# Scoped to THIS distribution and to creating invalidations only — the API can
+# neither read nor change the distribution's configuration. Retention purges do
+# not call it (a routine expiry is not worth an invalidation).
+data "aws_iam_policy_document" "api_cdn_purge" {
+  count = local.recordings_cdn
+  statement {
+    sid       = "PurgeRemovedRecordings"
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = [aws_cloudfront_distribution.recordings[0].arn]
+  }
+}
+
+resource "aws_iam_role_policy" "api_cdn_purge" {
+  count  = local.recordings_cdn
+  name   = "recordings-cdn-purge"
+  role   = aws_iam_role.api_task.id
+  policy = data.aws_iam_policy_document.api_cdn_purge[0].json
+}

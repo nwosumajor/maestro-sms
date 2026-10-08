@@ -76,6 +76,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { isRecordingUploadType, sniffUploadType } from "../documents/sniff-upload";
 import { verifyLargeUpload } from "../documents/verify-upload";
+import { purgeFromCdn, type CdnPurgeOutcome } from "../documents/cdn-purge";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { classIdsTaughtBy } from "../common/teaches";
 import { dateWindow } from "../common/status-filter";
@@ -2609,10 +2610,15 @@ export class LmsContentService {
     });
     const bytes = { length: verified.sizeBytes };
 
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    let previousKey: string | null = null;
+    const dto = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await tx.lmsLiveSession.findFirst({ where: { id: sessionId } });
       if (!row) throw new NotFoundException("Session not found");
       await this.assertTeacherOfClass(tx, p, row.classId);
+      // A REPLACEMENT is a deliberate removal of the old file — the wrong video,
+      // usually. It was left in the bucket for ever (nothing referenced it, so
+      // not even retention reached it) and on the edge for a day.
+      previousKey = row.recordingKey && row.recordingKey !== key ? row.recordingKey : null;
       const updated = await tx.lmsLiveSession.update({
         where: { id: sessionId },
         data: {
@@ -2626,9 +2632,13 @@ export class LmsContentService {
           recordingRemovedAt: null,
         },
       });
-      await this.log(tx, p, "lms.live.recording.confirm", sessionId, { sizeBytes: bytes.length });
+      await this.log(tx, p, "lms.live.recording.confirm", sessionId, { sizeBytes: bytes.length, replaced: previousKey !== null });
       return this.toLiveDto(updated, await this.nameOf(tx, updated.hostId), 0);
     });
+    // AFTER the commit: the new recording is live before the old one goes, so a
+    // failure here can only leave an orphan, never a session with nothing.
+    if (previousKey) await this.removeRecordingFile(previousKey);
+    return dto;
   }
 
   /**
@@ -2681,6 +2691,20 @@ export class LmsContentService {
     return this.storage.presignDownload({ key: file.key, inline: "video/mp4" });
   }
 
+  /** Delete a recording's bytes and clear the CDN's copy — both best-effort,
+   *  both reported. Used by every DELIBERATE removal: the teacher's Remove and
+   *  a replacement upload. */
+  private async removeRecordingFile(key: string): Promise<{ fileDeleted: boolean; cdnPurge: CdnPurgeOutcome }> {
+    const fileDeleted = await this.storage.delete(key).then(
+      () => true,
+      (e: unknown) => {
+        this.logger.error(`Recording ${key} could not be deleted from storage: ${(e as Error).message}`);
+        return false;
+      },
+    );
+    return { fileDeleted, cdnPurge: await purgeFromCdn([key]) };
+  }
+
   /** Remove a recording early — the teacher's own undo, before retention. */
   async deleteRecording(p: Principal, sessionId: string): Promise<LmsLiveSessionDto> {
     const key = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
@@ -2689,7 +2713,11 @@ export class LmsContentService {
       await this.assertTeacherOfClass(tx, p, row.classId);
       return row.recordingKey;
     });
-    if (key) await this.storage.delete(key).catch(() => undefined);
+    // A DELIBERATE removal, so the edge copy is cleared too (cdn-purge.ts says
+    // why a retention purge is not). Neither step can fail the removal, and the
+    // audit row records what actually happened to each — it used to swallow a
+    // failed delete and say nothing.
+    const removal = key ? await this.removeRecordingFile(key) : null;
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const updated = await tx.lmsLiveSession.update({
         where: { id: sessionId },
@@ -2701,7 +2729,7 @@ export class LmsContentService {
           recordingRemovedAt: new Date(),
         },
       });
-      await this.log(tx, p, "lms.live.recording.delete", sessionId);
+      await this.log(tx, p, "lms.live.recording.delete", sessionId, removal ?? undefined);
       return this.toLiveDto(updated, await this.nameOf(tx, updated.hostId), 0);
     });
   }

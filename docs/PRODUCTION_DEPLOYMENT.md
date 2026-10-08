@@ -245,8 +245,14 @@ paystack_secret_key = ""   # set LIVE key here or rotate in later via console
 # recordings_cdn_private_key_pem = file("cdn.pem")   # -> Secrets Manager, API only
 ```
 The API refuses to START if only part of the recordings CDN is configured
-(`CDN_RECORDINGS_DOMAIN` / `CDN_KEY_PAIR_ID` / `CDN_PRIVATE_KEY`) — set both
-key variables or neither. Keep `cdn.pem` out of the repo like every other secret.
+(`CDN_RECORDINGS_DOMAIN` / `CDN_KEY_PAIR_ID` / `CDN_PRIVATE_KEY` /
+`CDN_DISTRIBUTION_ID`) — set both key variables or neither; Terraform supplies
+the rest. When a teacher REMOVES or REPLACES a recording the API clears that
+file from the edge caches (`cloudfront:CreateInvalidation`, granted to the API
+task role on this distribution only); the outcome (`done`/`failed`) is on the
+`lms.live.recording.delete` audit row. Retention expiries do not invalidate —
+the edge copy is reachable only by a signed link issued before the delete, which
+lasts 3 hours. Invalidations are free for the first 1,000 paths a month. Keep `cdn.pem` out of the repo like every other secret.
 Never commit `terraform.tfvars` or `backend.tf` (already gitignored).
 
 ### Step 3 — Apply (~25 min; CloudFront is the slow part)

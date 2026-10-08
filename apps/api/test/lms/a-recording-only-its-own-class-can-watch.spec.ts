@@ -19,7 +19,8 @@
 import { LmsContentService } from "../../src/lms/lms-content.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 import { generateKeyPairSync } from "node:crypto";
-import { resetCdnConfigForTests } from "../../src/documents/cdn-signer";
+import { cdnConfig, resetCdnConfigForTests, signCdnUrl } from "../../src/documents/cdn-signer";
+import { setCdnPurgeSenderForTests } from "../../src/documents/cdn-purge";
 
 const CLASS = "c-biology";
 const OTHER_CLASS = "c-history";
@@ -44,6 +45,7 @@ type SessionRow = Record<string, unknown>;
 
 function harness(session: SessionRow, opts: { bytes?: Buffer } = {}) {
   const audit: string[] = [];
+  const auditRows: Array<{ action: string; metadata?: unknown }> = [];
   const deleted: string[] = [];
   let stored: SessionRow = { ...session };
 
@@ -108,13 +110,13 @@ function harness(session: SessionRow, opts: { bytes?: Buffer } = {}) {
     // `record(entry, tx)` — the ENTRY is the first argument. A double shaped to
     // the wrong argument silently records nothing and the assertion fails as
     // though the service never audited.
-    { record: jest.fn(async (e: { action: string }) => { audit.push(e.action); }) } as never,
+    { record: jest.fn(async (e: { action: string; metadata?: unknown }) => { audit.push(e.action); auditRows.push(e); }) } as never,
     {} as never,
     { enqueue: jest.fn(), enqueueMany: jest.fn() } as never,
     storage as never,
     {} as never,
   );
-  return { svc, storage, audit, deleted, current: () => stored };
+  return { svc, storage, audit, auditRows, deleted, current: () => stored };
 }
 
 /** An MP4 the sniffer will accept. */
@@ -172,7 +174,7 @@ describe("who may watch a recording", () => {
 });
 
 describe("from the edge when the recordings CDN is configured", () => {
-  const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY"];
+  const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY", "CDN_DISTRIBUTION_ID"];
   afterEach(() => {
     for (const k of VARS) delete process.env[k];
     resetCdnConfigForTests();
@@ -182,6 +184,7 @@ describe("from the edge when the recordings CDN is configured", () => {
     const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     process.env.CDN_RECORDINGS_DOMAIN = "d1.cloudfront.net";
     process.env.CDN_KEY_PAIR_ID = "K2ABC";
+    process.env.CDN_DISTRIBUTION_ID = "E1DIST";
     process.env.CDN_PRIVATE_KEY = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
     resetCdnConfigForTests();
     const { svc, storage } = harness(recorded());
@@ -272,5 +275,82 @@ describe("confirming an upload", () => {
     // A re-upload must clear the removal, or the screen offers Playback while
     // telling the pupil there is nothing to watch.
     expect(current().recordingRemovedAt).toBeNull();
+  });
+});
+
+describe("a DELIBERATE removal also clears the CDN's copy", () => {
+  // The edge keeps a deleted file for up to a day, reachable by a signed link
+  // issued before the removal (3 hours). A teacher removing or replacing a
+  // recording is a deliberate act — the wrong video, a child who should not be
+  // shown — so those paths clear it; a retention expiry does not.
+  const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY", "CDN_DISTRIBUTION_ID"];
+  const purged: string[][] = [];
+  let failNext = false;
+  beforeEach(() => {
+    purged.length = 0;
+    failNext = false;
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    Object.assign(process.env, {
+      CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net",
+      CDN_KEY_PAIR_ID: "K2ABC",
+      CDN_DISTRIBUTION_ID: "E1DIST",
+      CDN_PRIVATE_KEY: privateKey.export({ type: "pkcs1", format: "pem" }).toString(),
+    });
+    resetCdnConfigForTests();
+    setCdnPurgeSenderForTests(async (dist, paths) => {
+      if (failNext) throw new Error("throttled");
+      expect(dist).toBe("E1DIST");
+      purged.push(paths);
+    });
+  });
+  afterEach(() => {
+    for (const k of VARS) delete process.env[k];
+    resetCdnConfigForTests();
+    setCdnPurgeSenderForTests(null);
+  });
+
+  const metaOf = (rows: Array<{ action: string; metadata?: unknown }>, action: string) =>
+    rows.find((r) => r.action === action)?.metadata as Record<string, unknown> | undefined;
+
+  it("Remove deletes the file, clears the SAME path viewers were signed for, and audits both", async () => {
+    const { svc, deleted, auditRows } = harness(recorded());
+    await svc.deleteRecording(TEACHER, SESSION);
+    expect(deleted).toEqual([KEY]);
+    expect(purged).toEqual([[new URL(signCdnUrl(cdnConfig()!, KEY, 60)).pathname]]);
+    expect(metaOf(auditRows, "lms.live.recording.delete")).toEqual({ fileDeleted: true, cdnPurge: "done" });
+  });
+
+  it("a failed purge never fails the removal — and the audit row SAYS it failed", async () => {
+    failNext = true;
+    const { svc, current, auditRows } = harness(recorded());
+    await svc.deleteRecording(TEACHER, SESSION);
+    expect(current().recordingKey).toBeNull();
+    expect(metaOf(auditRows, "lms.live.recording.delete")).toEqual({ fileDeleted: true, cdnPurge: "failed" });
+  });
+
+  it("REPLACING a recording deletes and clears the OLD file, after the new one is live", async () => {
+    const NEW = `lms/${SCHOOL}/live-${SESSION}/1800000000_fixed.mp4`;
+    const { svc, deleted, current, auditRows } = harness(recorded(), { bytes: MP4 });
+    await svc.confirmRecording(TEACHER, SESSION, NEW);
+    expect(current().recordingKey).toBe(NEW);
+    expect(deleted).toEqual([KEY]);
+    expect(purged).toEqual([[new URL(signCdnUrl(cdnConfig()!, KEY, 60)).pathname]]);
+    expect(metaOf(auditRows, "lms.live.recording.confirm")).toMatchObject({ replaced: true });
+  });
+
+  it("a FIRST upload removes nothing", async () => {
+    const { svc, deleted } = harness(recorded({ recordingKey: null }), { bytes: MP4 });
+    await svc.confirmRecording(TEACHER, SESSION, KEY);
+    expect(deleted).toEqual([]);
+    expect(purged).toEqual([]);
+  });
+
+  it("with no CDN configured, the removal still happens and says the purge was off", async () => {
+    for (const k of VARS) delete process.env[k];
+    resetCdnConfigForTests();
+    const { svc, deleted, auditRows } = harness(recorded());
+    await svc.deleteRecording(TEACHER, SESSION);
+    expect(deleted).toEqual([KEY]);
+    expect(metaOf(auditRows, "lms.live.recording.delete")).toEqual({ fileDeleted: true, cdnPurge: "off" });
   });
 });

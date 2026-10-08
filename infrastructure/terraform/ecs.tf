@@ -93,6 +93,9 @@ resource "aws_ecs_task_definition" "api" {
       # Recordings CDN (empty = off; see cdn-recordings.tf).
       { name = "CDN_RECORDINGS_DOMAIN", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].domain_name : "" },
       { name = "CDN_KEY_PAIR_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_public_key.recordings[0].id : "" },
+      # What a deliberate recording removal clears the edge cache with
+      # (apps/api/src/documents/cdn-purge.ts); part of the all-or-none set.
+      { name = "CDN_DISTRIBUTION_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].id : "" },
       { name = "LOG_LEVEL", value = var.log_level },
       # Empty values are treated as unset by the app (feature disabled) — safe
       # to wire unconditionally.
