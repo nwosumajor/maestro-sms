@@ -2233,6 +2233,10 @@
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     },
+    "POST /documents/cvs/retention/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
+    },
     "POST /documents/promote": {
       "kind": "system",
       "note": "moves an accepted application's documents onto a pupil. Now called from admissions convert as well as being reachable on its own for a pupil enrolled before that existed"

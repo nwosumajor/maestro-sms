@@ -20441,3 +20441,38 @@ infinite, leavers counted, a second hand-written join); API test:db 6,769, web
 scale: the pupils-only count runs inside the 10-minute cached computation, beside
 the full headcount's documented 2.1 s at 5,000 schools, which pays a DISTINCT
 staff count this one does not.
+
+### An unsuccessful candidate's CV was kept for ever — now six months after they were turned down
+
+Found by the storage report's retention notes: nothing removed an applicant's
+CV, so every candidate a school did not hire left a stranger's personal data in
+the bucket indefinitely. `CV_RETENTION_MONTHS` (6) after a candidate is TURNED
+DOWN — rejected, or the vacancy closed or was filled without them, whichever
+came first (`turnedDownAt`) — the nightly `hr.cvRetention` sweep removes the
+file, clears `cvKey` and stamps `cvRemovedAt`; the applicant row stays so the
+recruitment record still reads. A hired or converted candidate's CV is never
+touched (conversion files it into their employment record), and a CV whose
+object a Vault document holds is skipped by any route.
+Nothing recorded WHEN either moment happened, so migration `20270505000000`
+adds `applicant.decidedAt` and `job_requisition.closedAt` (backfilled from
+`updatedAt`, which can only start the clock LATER — a CV kept a little longer,
+never removed early). A reconsidered candidate (moved back into the pipeline)
+or a reopened vacancy clears its stamp; CLOSED then FILLED keeps the first.
+The HR screen states "kept until …" and "CV removed …"; a download after removal
+is a 410 saying when and why, not a 404.
+// GOTCHA: **a date the screen states must be the date the SQL keeps.** The
+// sweep adds months in Postgres (`+ make_interval`), which CLAMPS at a month's
+// end (31 Aug + 6 months = 28 Feb); JS `setUTCMonth` ROLLS OVER (3 Mar). A
+// screen built on JS would have promised three days the sweep does not keep.
+// `addMonthsClamped` does it Postgres's way, and the real-DB test checks the
+// two agree on 31 August.
+// GOTCHA: `make_interval(months => $1)` with a bound JS number is
+// `make_interval(months => bigint)`, which does not exist (42883) — only the
+// real database showed it; `::int` it.
+Verified: 9 unit cases (the rule, the month-end clamp, the stamps), a real-DB
+sweep test (every candidate state, the day before and the day of a month-end
+due date, Vault-held skipped, a refusing store counted and retried, SYSTEM
+audit rows), each mutation-checked (converted / Vault-held not excluded, the
+LATER moment counted); API test:db 6,789; web 571; live 10/10 on the stack
+(public application with a PDF -> reject -> "kept until" -> sweep -> file gone,
+410, "CV removed", audited).

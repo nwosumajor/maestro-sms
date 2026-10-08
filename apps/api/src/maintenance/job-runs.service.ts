@@ -262,6 +262,20 @@ export const SCHEDULED_JOBS = [
     },
   },
   {
+    key: "hr.cvRetention",
+    label: "Applicants' CVs past retention",
+    // NIGHTLY. A candidate who was not hired gave their CV for one decision;
+    // six months after they were turned down nothing needs it, and a sweep that
+    // stops is a stranger's personal data kept with no purpose.
+    everyMinutes: 1440,
+    manual: {
+      path: "documents/cvs/retention/run",
+      permission: "platform.operate",
+      // PLATFORM: one pass over every school's applicants.
+      scope: "PLATFORM",
+    },
+  },
+  {
     key: "documents.abandonedUploads",
     label: "Abandoned uploads",
     // NIGHTLY. An upload link that was issued and never confirmed leaves bytes

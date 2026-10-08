@@ -184,7 +184,7 @@ describe("what the operator's storage figures mean", () => {
     expect(page.school.heavy).toBe(true);
     expect(page.typicalBytesPerStudent).toBe(GB);
     expect(page.retention.map((r) => r.key).sort()).toEqual(page.school.categories.map((c) => c.key).sort());
-    expect(page.retention.find((r) => r.key === "cvs")!.rule).toMatch(/NO rule removes/);
+    expect(page.retention.find((r) => r.key === "cvs")!.rule).toMatch(/removed 6 months after being turned down/);
   });
 
   it("a school that is not a customer school is a 404", async () => {

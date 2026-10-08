@@ -23,6 +23,7 @@ import { JobRunsService } from "../maintenance/job-runs.service";
 import { SubmissionRetentionService, type SubmissionRetentionResult } from "./submission-retention.service";
 import { AbandonedUploadService, type AbandonedUploadResult } from "./abandoned-upload.service";
 import { AttachmentRetentionService, type AttachmentRetentionResult } from "./attachment-retention.service";
+import { CvRetentionService, type CvRetentionResult } from "./cv-retention.service";
 import { RequirePermission } from "../auth/require-permission.decorator";
 
 const requirementCreateSchema = z.object({
@@ -99,6 +100,7 @@ export class SuppliedDocumentsController {
     private readonly retention: SubmissionRetentionService,
     private readonly abandoned: AbandonedUploadService,
     private readonly attachmentRetention: AttachmentRetentionService,
+    private readonly cvRetention: CvRetentionService,
     private readonly jobRuns: JobRunsService,
   ) {}
 
@@ -178,6 +180,14 @@ export class SuppliedDocumentsController {
   @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
   runAttachmentRetention(): Promise<AttachmentRetentionResult> {
     return this.jobRuns.record("workflow.attachmentRetention", "MANUAL", () => this.attachmentRetention.sweep("MANUAL"));
+  }
+
+  /** Remove the CVs of candidates turned down more than six months ago, now.
+   *  PLATFORM only — one pass over every school's applicants. */
+  @Post("cvs/retention/run")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
+  runCvRetention(): Promise<CvRetentionResult> {
+    return this.jobRuns.record("hr.cvRetention", "MANUAL", () => this.cvRetention.sweep("MANUAL"));
   }
 
   /**

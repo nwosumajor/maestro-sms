@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **939 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **940 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -415,6 +415,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **939 routes across 91
 | POST | `/documents/:id/upload-bytes` | 🔑 `document.write` · 📦 `documents` | Upload the file bytes through the API (base64) and mark the doc UPLOADED. |
 | POST | `/documents/attachments/retention/run` | 🔑 `platform.operate` · 📦 `documents` | Remove approval attachments past their 6-year retention now. |
 | GET | `/documents/checklist` | 📦 `documents` | Checklist |
+| POST | `/documents/cvs/retention/run` | 🔑 `platform.operate` · 📦 `documents` | Remove the CVs of candidates turned down more than six months ago, now. |
 | POST | `/documents/promote` | 📦 `documents` | An accepted applicant has become a pupil — move their family's documents on to them. |
 | GET | `/documents/requirements` | 📦 `documents` | List Requirements |
 | POST | `/documents/requirements` | 📦 `documents` | Create Requirement |

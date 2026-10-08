@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useFormat } from "@/components/shell/RegionProvider";
+import { CV_RETENTION_MONTHS } from "@sms/types";
 
 type Req = Serialized<JobRequisitionDto>;
 type Applicant = Serialized<ApplicantDto>;
@@ -18,6 +20,7 @@ const STAGES = ["APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED
 
 export function RecruitmentManager({ requisitions, applicants }: { requisitions: Req[]; applicants: Applicant[] }) {
   const router = useRouter();
+  const fmt = useFormat();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState("");
@@ -80,10 +83,26 @@ export function RecruitmentManager({ requisitions, applicants }: { requisitions:
                     <tr key={a.id} className="border-b border-border last:border-0">
                       <td className="py-2">
                         {a.name} <span className="text-muted-foreground">{a.email}</span>
-                        {a.cvName && (
-                          <a className="ml-2 text-primary underline" href={`/api/sms/hr/recruitment/applicants/${a.id}/cv`} target="_blank" rel="noopener noreferrer">
-                            CV
-                          </a>
+                        {/* The CV's retention, SAID: a candidate turned down has it
+                            removed CV_RETENTION_MONTHS later, and a link that would
+                            only 410 is not offered once it has gone. */}
+                        {a.cvRemovedAt ? (
+                          <span className="ml-2 text-xs text-muted-foreground" title={`Removed ${CV_RETENTION_MONTHS} months after the candidate was turned down.`}>
+                            CV removed {fmt.shortDate(a.cvRemovedAt)}
+                          </span>
+                        ) : (
+                          a.cvName && (
+                            <>
+                              <a className="ml-2 text-primary underline" href={`/api/sms/hr/recruitment/applicants/${a.id}/cv`} target="_blank" rel="noopener noreferrer">
+                                CV
+                              </a>
+                              {a.cvRetainUntil && (
+                                <span className="ml-1 text-xs text-muted-foreground" title={`A candidate who is not hired has their CV removed ${CV_RETENTION_MONTHS} months after being turned down.`}>
+                                  · kept until {fmt.shortDate(a.cvRetainUntil)}
+                                </span>
+                              )}
+                            </>
+                          )
                         )}
                       </td>
                       <td className="py-2">

@@ -18,6 +18,10 @@ import { StorageUsageController } from "./storage-usage.controller";
 import { AttachmentRetentionProcessor } from "./attachment-retention.processor";
 import { AttachmentRetentionScheduler } from "./attachment-retention.scheduler";
 import { ATTACHMENT_RETENTION_QUEUE } from "./attachment-retention.constants";
+import { CvRetentionService } from "./cv-retention.service";
+import { CvRetentionProcessor } from "./cv-retention.processor";
+import { CvRetentionScheduler } from "./cv-retention.scheduler";
+import { CV_RETENTION_QUEUE } from "./cv-retention.constants";
 import { MaintenanceModule } from "../maintenance/maintenance.module";
 import { PrivilegedDatabaseModule } from "../common/privileged-database.module";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
@@ -34,7 +38,7 @@ import { usingS3 } from "./storage-provider.config";
 // student document is uploaded. Storage backend is selected by env: STORAGE_PROVIDER=s3
 // binds the real S3/R2 presigner (cloud); anything else keeps the local stub.
 @Module({
-  imports: [NotificationModule, MaintenanceModule, PrivilegedDatabaseModule, BullModule.registerQueue({ name: SUBMISSION_RETENTION_QUEUE }), BullModule.registerQueue({ name: ABANDONED_UPLOAD_QUEUE }), BullModule.registerQueue({ name: ATTACHMENT_RETENTION_QUEUE })],
+  imports: [NotificationModule, MaintenanceModule, PrivilegedDatabaseModule, BullModule.registerQueue({ name: SUBMISSION_RETENTION_QUEUE }), BullModule.registerQueue({ name: ABANDONED_UPLOAD_QUEUE }), BullModule.registerQueue({ name: ATTACHMENT_RETENTION_QUEUE }), BullModule.registerQueue({ name: CV_RETENTION_QUEUE })],
   // ORDER MATTERS. DocumentsController serves `GET /documents/:id`, which
   // matches any single segment — including the literal `requirements` and
   // `checklist` this module also owns. Nest matches in REGISTRATION order, so
@@ -70,6 +74,9 @@ import { usingS3 } from "./storage-provider.config";
     AttachmentRetentionService,
     AttachmentRetentionProcessor,
     AttachmentRetentionScheduler,
+    CvRetentionService,
+    CvRetentionProcessor,
+    CvRetentionScheduler,
     StorageUsageService,
     {
       provide: STORAGE_PROVIDER,
