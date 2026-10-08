@@ -22,6 +22,7 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import {
+  CV_RETENTION_MONTHS,
   REJECTED_SUBMISSION_RETENTION_DAYS,
   STORAGE_LIST_PRICE_USD_PER_GB_MONTH,
   WORKFLOW_ATTACHMENT_RETENTION_YEARS,
@@ -74,8 +75,7 @@ export const STORAGE_RETENTION_RULES: Record<StorageCategoryKey, string> = {
   materials: "Kept while the lesson exists; no rule removes them. Rarely watched files tier down automatically.",
   assessments: "Kept with the pupil's work. Moves to archive storage after a year.",
   tasks: "Kept. Moves to archive storage after a year.",
-  // SAID, not softened: nothing removes an unsuccessful applicant's CV.
-  cvs: "Kept — NO rule removes an applicant's CV yet, including candidates who were not hired. Moves to archive storage after a year.",
+  cvs: `A candidate who was not hired has their CV removed ${CV_RETENTION_MONTHS} months after being turned down (rejected, or the vacancy closed); a hired candidate's moves into their employment record.`,
 };
 const PAGE_SIZE = 50;
 /**

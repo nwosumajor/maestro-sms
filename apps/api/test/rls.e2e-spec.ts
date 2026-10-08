@@ -2193,6 +2193,10 @@ const documentSubmissionA = randomUUID();
       // approval attachments past their 6-year retention, which the app role
       // deliberately has no UPDATE for.
       "documents/attachment-retention.service.ts",
+      // Runs on the privileged retention client across every school: it clears
+      // an expired applicant's CV and writes the SYSTEM audit row in that
+      // school, which no tenant GUC could cover in one pass.
+      "documents/cv-retention.service.ts",
     ];
 
     const SRC = join(__dirname, "../src");

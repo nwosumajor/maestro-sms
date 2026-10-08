@@ -7,11 +7,11 @@
 // needed, unlike cross-tenant onboarding). Every mutation is audit-logged.
 // =============================================================================
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, GoneException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@sms/db";
-import type { ApplicantDto, JobRequisitionDto } from "@sms/types";
+import { CV_RETENTION_MONTHS, cvRetainUntil, type ApplicantDto, type JobRequisitionDto } from "@sms/types";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import {
@@ -70,7 +70,12 @@ export class RecruitmentService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const r = await tx.jobRequisition.findFirst({ where: { id } });
       if (!r) throw new NotFoundException("Requisition not found");
-      const updated = await tx.jobRequisition.update({ where: { id }, data: { status } });
+      // closedAt is the moment every candidate not hired was turned down — it
+      // starts their CV's retention. Kept from the FIRST close (CLOSED then
+      // FILLED is one ending, not two), cleared if the vacancy is reopened.
+      const closing = status === "CLOSED" || status === "FILLED";
+      const closedAt = closing ? (r.closedAt ?? new Date()) : null;
+      const updated = await tx.jobRequisition.update({ where: { id }, data: { status, closedAt } });
       await this.audit.record(
         { actorId: p.userId, action: "hr.recruit.requisition.status", entity: "job_requisition", entityId: id, schoolId: p.schoolId, metadata: { status } },
         tx,
@@ -111,14 +116,20 @@ export class RecruitmentService {
         { actorId: p.userId, action: "hr.recruit.applicant.add", entity: "applicant", entityId: a.id, schoolId: p.schoolId },
         tx,
       );
-      return this.applicantDto(a);
+      return this.applicantDto(a, req.closedAt);
     });
   }
 
   async listApplicants(p: Principal, requisitionId?: string): Promise<ApplicantDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const rows = await tx.applicant.findMany({ where: requisitionId ? { requisitionId } : {}, orderBy: { createdAt: "desc" } });
-      return rows.map((a) => this.applicantDto(a));
+      // One read for every vacancy on the page, not one per applicant.
+      const reqs = await tx.jobRequisition.findMany({
+        where: { id: { in: [...new Set(rows.map((a) => a.requisitionId))] } },
+        select: { id: true, closedAt: true },
+      });
+      const closedAt = new Map(reqs.map((r) => [r.id, r.closedAt]));
+      return rows.map((a) => this.applicantDto(a, closedAt.get(a.requisitionId) ?? null));
     });
   }
 
@@ -127,12 +138,18 @@ export class RecruitmentService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const a = await tx.applicant.findFirst({ where: { id: applicantId } });
       if (!a) throw new NotFoundException("Applicant not found");
-      const updated = await tx.applicant.update({ where: { id: applicantId }, data: { stage } });
+      // decidedAt: a REJECTION starts the CV's retention clock (HIRED is a
+      // decision too, and keeps the CV). Moving back into the pipeline clears
+      // it — a candidate reconsidered is not turned down.
+      const decided = stage === "REJECTED" || stage === "HIRED";
+      const decidedAt = decided ? (a.stage === stage && a.decidedAt ? a.decidedAt : new Date()) : null;
+      const updated = await tx.applicant.update({ where: { id: applicantId }, data: { stage, decidedAt } });
+      const req = await tx.jobRequisition.findFirst({ where: { id: updated.requisitionId }, select: { closedAt: true } });
       await this.audit.record(
         { actorId: p.userId, action: "hr.recruit.applicant.stage", entity: "applicant", entityId: applicantId, schoolId: p.schoolId, metadata: { stage } },
         tx,
       );
-      return this.applicantDto(updated);
+      return this.applicantDto(updated, req?.closedAt ?? null);
     });
   }
 
@@ -168,7 +185,7 @@ export class RecruitmentService {
       await tx.employee.create({
         data: { schoolId: p.schoolId, userId: user.id, jobTitle: input.jobTitle ?? req?.title ?? "Staff", startDate: new Date(), status: "ACTIVE" },
       });
-      await tx.applicant.update({ where: { id: applicantId }, data: { stage: "HIRED", convertedUserId: user.id } });
+      await tx.applicant.update({ where: { id: applicantId }, data: { stage: "HIRED", convertedUserId: user.id, decidedAt: new Date() } });
 
       // THE PAPERWORK FOLLOWS THEM, in this same transaction — hiring somebody
       // is one decision, so the account, the employment record, their documents
@@ -347,8 +364,14 @@ export class RecruitmentService {
   /** Download an applicant's CV (hr.recruit.manage; audited — it's PII). */
   async downloadCv(p: Principal, applicantId: string): Promise<{ buffer: Buffer; filename: string }> {
     const meta = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const a = await tx.applicant.findFirst({ where: { id: applicantId }, select: { id: true, cvKey: true, cvName: true } });
-      if (!a || !a.cvKey) throw new NotFoundException("No CV on this application");
+      const a = await tx.applicant.findFirst({ where: { id: applicantId }, select: { id: true, cvKey: true, cvName: true, cvRemovedAt: true } });
+      if (!a) throw new NotFoundException("No CV on this application");
+      if (a.cvRemovedAt) {
+        throw new GoneException(
+          `This CV was removed on ${a.cvRemovedAt.toISOString().slice(0, 10)}, ${CV_RETENTION_MONTHS} months after the candidate was turned down — the retention rule for applicants who were not hired.`,
+        );
+      }
+      if (!a.cvKey) throw new NotFoundException("No CV on this application");
       await this.audit.record(
         { actorId: p.userId, action: "hr.recruit.cv.download", entity: "applicant", entityId: a.id, schoolId: p.schoolId },
         tx,
@@ -369,8 +392,21 @@ export class RecruitmentService {
   }
 
   private applicantDto(
-    a: { id: string; requisitionId: string; name: string; email: string; phone: string | null; stage: string; notes: string | null; convertedUserId: string | null; cvName?: string | null; createdAt: Date },
+    a: {
+      id: string; requisitionId: string; name: string; email: string; phone: string | null; stage: string; notes: string | null;
+      convertedUserId: string | null; cvName?: string | null; cvKey?: string | null; decidedAt?: Date | null; cvRemovedAt?: Date | null; createdAt: Date;
+    },
+    requisitionClosedAt: Date | null,
   ): ApplicantDto {
-    return { id: a.id, requisitionId: a.requisitionId, name: a.name, email: a.email, phone: a.phone, stage: a.stage, notes: a.notes, convertedUserId: a.convertedUserId, cvName: a.cvName ?? null, createdAt: a.createdAt };
+    // A date only where there IS a CV to remove — "kept until" on an
+    // application with no CV, or one already removed, says nothing true.
+    const retainUntil = a.cvKey
+      ? cvRetainUntil({ stage: a.stage, decidedAt: a.decidedAt ?? null, convertedUserId: a.convertedUserId, requisitionClosedAt })
+      : null;
+    return {
+      id: a.id, requisitionId: a.requisitionId, name: a.name, email: a.email, phone: a.phone, stage: a.stage, notes: a.notes,
+      convertedUserId: a.convertedUserId, cvName: a.cvName ?? null, cvRetainUntil: retainUntil, cvRemovedAt: a.cvRemovedAt ?? null,
+      createdAt: a.createdAt,
+    };
   }
 }

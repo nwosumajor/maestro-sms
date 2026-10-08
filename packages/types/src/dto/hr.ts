@@ -231,6 +231,11 @@ export interface ApplicantDto {
   convertedUserId: string | null;
   /** Original filename of the uploaded CV (PDF), or null. */
   cvName: string | null;
+  /** When the CV will be removed (`CV_RETENTION_MONTHS` after the candidate
+   *  was turned down), or null while no rule removes it (hired / in pipeline). */
+  cvRetainUntil: Date | null;
+  /** Set once retention has removed the CV; `cvName` stays as the record. */
+  cvRemovedAt: Date | null;
   createdAt: Date;
 }
 

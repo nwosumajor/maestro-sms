@@ -73,7 +73,7 @@ describe("RecruitmentService", () => {
     const res = await service.convert(p(), "ap1", {});
     expect(userCreate).toHaveBeenCalled();
     expect(employeeCreate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ userId: "newuser", jobTitle: "Teacher" }) }));
-    expect(applicantUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { stage: "HIRED", convertedUserId: "newuser" } }));
+    expect(applicantUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { stage: "HIRED", convertedUserId: "newuser", decidedAt: expect.any(Date) } }));
     expect(res.tempPassword).toBeTruthy();
   });
 

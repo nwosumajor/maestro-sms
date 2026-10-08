@@ -488,6 +488,9 @@ model JobRequisition {
   description String?
   /// DRAFT | OPEN | CLOSED | FILLED.
   status      String   @default("DRAFT")
+  /// When it was CLOSED or FILLED (cleared if reopened) — the moment every
+  /// candidate not hired was turned down, which starts their CV's retention.
+  closedAt    DateTime?
   openings    Int      @default(1)
   createdById String   @db.Uuid
   createdAt   DateTime @default(now())
@@ -510,6 +513,9 @@ model Applicant {
   phone           String?
   /// APPLIED | SCREENING | INTERVIEW | OFFER | HIRED | REJECTED.
   stage           String   @default("APPLIED")
+  /// When the stage last became REJECTED or HIRED (cleared if moved back into
+  /// the pipeline). A rejection starts the CV's retention clock.
+  decidedAt       DateTime?
   notes           String?
   /// Set when converted to a staff account.
   convertedUserId String?  @db.Uuid
@@ -517,6 +523,10 @@ model Applicant {
   /// S3/R2 (or the local stub), never in Postgres.
   cvKey           String?
   cvName          String?
+  /// Set when retention removed the CV (`CV_RETENTION_MONTHS` after the
+  /// candidate was turned down). `cvKey` is cleared; the name stays so the
+  /// record still says a CV was received.
+  cvRemovedAt     DateTime?
   createdById     String   @db.Uuid
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
