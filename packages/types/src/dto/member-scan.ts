@@ -22,5 +22,10 @@ export interface ScanRecordResultDto {
   /** For CHECK_IN of a student: the class they were marked present in, or a
    *  reason it could not be marked (e.g. not enrolled). Null for other purposes. */
   attendanceMarkedClass: string | null;
+  /** What the scan WROTE on the register — PRESENT, or LATE when the pupil
+   *  arrived after the resumption time + grace. Null when it wrote nothing
+   *  (not a pupil, no class, no school today, or already marked). The desk must
+   *  not say "present" of a pupil it just marked late. */
+  attendanceStatus: "PRESENT" | "LATE" | null;
   attendanceNote: string | null;
 }

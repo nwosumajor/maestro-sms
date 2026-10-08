@@ -20552,3 +20552,29 @@ the close missed, scope 404/403), 3 gate-scan, 4 setting cases and the school
 filter — each mutation-checked; API test:db 6,838; web 571; route smoke all
 roles; live 12/12 (set, refuse, teacher 403, scan LATE at 19:51 Lagos time,
 calendars per role, kiosk reports the school's own time), settings restored.
+
+### What a UI audit of the attendance calendar found — by rendering it and looking
+
+Asked whether every screen was covered, the routes all had callers — and three
+defects were visible only on the screens themselves:
+- **The scan desk contradicted itself.** For a pupil the gate marked LATE it
+  said "Marked present in History 101." directly above "Marked LATE — arrived
+  08:00", in the green it uses for success. The result now carries what it
+  WROTE (`attendanceStatus: PRESENT | LATE | null`) and the desk shows "Marked
+  LATE in …" in amber, with the arrival time as the note.
+- **The register hid why a pupil was late.** A teacher opening today's register
+  after gate scans saw LATE with no reason — the likeliest response is to
+  "correct" it. The saved register already carried `arrivedAt`; the form now
+  shows "scanned in 08:12" beside the pupil. (Saving the register updates only
+  status and note, so the time survives.)
+- **Two numbers named the same thing disagreed on one screen.** The calendar's
+  grey count ("not recorded 5") and the record table's "not recorded —" count
+  different things: every school day with no mark, versus only registers that
+  were STARTED without this pupil. The calendar now says "no mark on 5" and
+  explains why the table's figure can be smaller. Two legend swatches (no
+  school, not on the roll) were invisible on the dark theme; both are outlined.
+// GOTCHA in my own walkthroughs: deleting the scan's MARK left the register the
+// scan had OPENED, which the record table then counted as a register taken
+// without the pupil. Clean up the session a probe creates, not only its rows.
+Screenshots via headless Chrome over the DevTools protocol (a session cookie
+set with `Network.setCookie`), desktop and 390px wide.

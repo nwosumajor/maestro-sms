@@ -87,6 +87,7 @@ export class MemberScanService {
       });
 
       let attendanceMarkedClass: string | null = null;
+      let attendanceStatus: "PRESENT" | "LATE" | null = null;
       let attendanceNote: string | null = null;
 
       // CHECK_IN of a STUDENT marks them present for the day. A central scan desk
@@ -175,7 +176,8 @@ export class MemberScanService {
             `;
               if (inserted > 0) {
                 attendanceMarkedClass = enrolment.class?.name ?? null;
-                if (late) attendanceNote = `Marked LATE — arrived ${minutesToHhmm(localMinutes)}, after the ${day?.pupilResumptionTime} resumption.`;
+                attendanceStatus = status;
+                if (late) attendanceNote = `Arrived ${minutesToHhmm(localMinutes)}, after the ${day?.pupilResumptionTime} resumption.`;
               } else {
                 const existing = (await tx.attendanceRecord.findFirst({
                   where: { sessionId: session.id, studentId: member.userId, date: today },
@@ -203,6 +205,7 @@ export class MemberScanService {
             uniqueId: member.uniqueId,
             purpose,
             attendanceMarkedClass,
+            attendanceStatus,
           },
         },
         tx,
@@ -213,6 +216,7 @@ export class MemberScanService {
         purpose,
         recorded: true as const,
         attendanceMarkedClass,
+        attendanceStatus,
         attendanceNote,
       };
     });

@@ -168,16 +168,18 @@ describe("a late arrival at the gate", () => {
     const w = written(execRaw.mock.calls[0]);
     expect(w.status).toBe("LATE");
     expect((w.arrivedAt as Date).toISOString()).toBe("2026-06-15T07:00:00.000Z");
-    expect(res.attendanceNote).toMatch(/LATE — arrived 08:00, after the 07:45 resumption/);
+    expect(res.attendanceStatus).toBe("LATE");
+    expect(res.attendanceNote).toBe("Arrived 08:00, after the 07:45 resumption.");
   });
 
   it("inside the grace is on time — and the arrival time is still kept", async () => {
     scanAt("2026-06-15T06:55:00Z"); // 07:55 in Lagos: exactly resumption + grace
     const { service, execRaw } = makeService({ schoolDay: { pupilResumptionTime: "07:45", lateGraceMinutes: 10 } });
-    await service.record(P, "ABC00001", "CHECK_IN", null);
+    const res = await service.record(P, "ABC00001", "CHECK_IN", null);
     const w = written(execRaw.mock.calls[0]);
     expect(w.status).toBe("PRESENT");
     expect(w.arrivedAt).toBeInstanceOf(Date);
+    expect(res.attendanceStatus).toBe("PRESENT");
   });
 
   it("no resumption time set: never late, however late the scan", async () => {

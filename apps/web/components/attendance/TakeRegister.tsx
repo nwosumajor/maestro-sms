@@ -21,7 +21,7 @@ type Session = {
   date: string;
   takenBy?: { id: string; name: string } | null;
   updatedAt?: string;
-  records: { studentId: string; status: Status; note?: string | null }[];
+  records: { studentId: string; status: Status; note?: string | null; arrivedAt?: string | null }[];
 } | null;
 
 /** A row in the "recent registers" browser. */
@@ -83,7 +83,7 @@ export function TakeRegister({
     if (initialClassId && classes.some((c) => c.id === initialClassId)) setClassId(initialClassId);
   }, [initialClassId]);
 
-  const { region, shortDate } = useFormat();
+  const { region, shortDate, timeOfDay } = useFormat();
   // ONE value for "today", so the default, the max and the Today button cannot
   // disagree with each other or with the server.
   const schoolToday = React.useMemo(() => todayIn(region.timezone), [region.timezone]);
@@ -91,6 +91,11 @@ export function TakeRegister({
   const [roster, setRoster] = React.useState<Student[] | null>(null);
   const [marks, setMarks] = React.useState<Record<string, Status>>({});
   const [savedSession, setSavedSession] = React.useState<Session>(null);
+  // When each pupil was seen at the gate today, from the saved register.
+  const arrivals = React.useMemo(
+    () => new Map((savedSession?.records ?? []).filter((r) => r.arrivedAt).map((r) => [r.studentId, r.arrivedAt as string])),
+    [savedSession],
+  );
   const [history, setHistory] = React.useState<SessionSummary[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -278,7 +283,15 @@ export function TakeRegister({
                 key={s.id}
                 className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
               >
-                <span className="text-sm font-medium">{s.name}</span>
+                <span className="text-sm font-medium">
+                  {s.name}
+                  {/* SEEN AT THE GATE. A pupil the scan marked late carries
+                      the time they arrived — shown, so a teacher reading the
+                      register knows why they are late rather than "fixing" it. */}
+                  {arrivals.get(s.id) && (
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">scanned in {timeOfDay(arrivals.get(s.id))}</span>
+                  )}
+                </span>
                 <div className="flex gap-1">
                   {STATUSES.map((st) => (
                     <button

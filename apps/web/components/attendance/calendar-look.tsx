@@ -14,8 +14,10 @@ export const STATE_CLASS: Record<AttendanceDayState, string> = {
   ON_LEAVE: "bg-sky-500/80 text-white",
   NOT_RECORDED: "bg-slate-400/60 text-slate-900 dark:text-slate-100",
   PENDING: "border border-dashed border-muted-foreground/60 text-muted-foreground",
-  NO_SCHOOL: "bg-muted/50 text-muted-foreground/60",
-  NOT_ON_ROLL: "text-muted-foreground/40",
+  // Outlined, so both still show on the dark theme (a muted fill alone is all
+  // but the card's own colour, and no fill at all drew an empty legend swatch).
+  NO_SCHOOL: "bg-muted/50 text-muted-foreground/60 ring-1 ring-inset ring-border/60",
+  NOT_ON_ROLL: "text-muted-foreground/40 border border-dashed border-border/60",
   FUTURE: "text-muted-foreground/60",
 };
 
@@ -25,7 +27,7 @@ export const STATE_LABEL: Record<AttendanceDayState, string> = {
   ABSENT: "Absent",
   EXCUSED: "Excused",
   ON_LEAVE: "On leave",
-  NOT_RECORDED: "Not recorded — no register was taken",
+  NOT_RECORDED: "No mark — usually no register was taken",
   PENDING: "Today — not marked yet",
   NO_SCHOOL: "No school",
   NOT_ON_ROLL: "Not on the roll",

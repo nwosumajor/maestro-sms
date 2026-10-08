@@ -92,14 +92,15 @@ export function PersonMonthCalendar({
         <p className="text-sm">
           <span className="font-medium">{t.schoolDays}</span> school days so far · present {t.present} · late {t.late} · absent {t.absent}
           {staff ? ` · on leave ${t.onLeave}` : ` · excused ${t.excused}`}
-          {t.notRecorded > 0 && <> · <span className="font-medium">not recorded {t.notRecorded}</span></>}
+          {t.notRecorded > 0 && <> · <span className="font-medium">no mark on {t.notRecorded}</span></>}
           {t.attendancePct !== null && <> · attendance <span className="font-medium">{t.attendancePct}%</span></>}
           {t.punctualityPct !== null && <> · on time <span className="font-medium">{t.punctualityPct}%</span></>}
         </p>
         {t.notRecorded > 0 && !staff && (
           <p className="text-xs text-muted-foreground">
-            A grey day is one the school recorded nothing for — no register was taken. It is not counted as an absence, and it is
-            not counted in the attendance figure.
+            A grey day is a school day with no mark for {data.subject.name} — usually because no register was taken for the class
+            that day. It is not counted as an absence, and it is not counted in the attendance figure. (The record below counts only
+            registers that were taken without them, so its &ldquo;not recorded&rdquo; can be smaller.)
           </p>
         )}
       </CardContent>
