@@ -90,6 +90,9 @@ resource "aws_ecs_task_definition" "api" {
       { name = "DOCUMENTS_BUCKET", value = aws_s3_bucket.documents.bucket },
       { name = "AWS_REGION", value = var.region },
       { name = "STORAGE_PROVIDER", value = "s3" },
+      # Recordings CDN (empty = off; see cdn-recordings.tf).
+      { name = "CDN_RECORDINGS_DOMAIN", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].domain_name : "" },
+      { name = "CDN_KEY_PAIR_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_public_key.recordings[0].id : "" },
       { name = "LOG_LEVEL", value = var.log_level },
       # Empty values are treated as unset by the app (feature disabled) — safe
       # to wire unconditionally.
@@ -116,6 +119,8 @@ resource "aws_ecs_task_definition" "api" {
       { name = "METRICS_TOKEN", valueFrom = local.secret_arns["metrics-token"] },
       ], var.redis_transit_encryption ? [
       { name = "REDIS_PASSWORD", valueFrom = local.secret_arns["redis-auth-token"] },
+      ] : [], var.recordings_cdn_private_key_pem != "" ? [
+      { name = "CDN_PRIVATE_KEY", valueFrom = local.secret_arns["cdn-private-key"] },
       ] : [], var.db_read_replica_count > 0 ? [
       # ONLY with a real replica — see db_replica_url in secrets.tf.
       { name = "DATABASE_REPLICA_URL", valueFrom = local.secret_arns["db-replica-url"] },

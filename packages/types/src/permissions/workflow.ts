@@ -275,6 +275,25 @@ export const STAGED_WORKFLOW_TYPES: ReadonlySet<WorkflowType> = new Set<Workflow
 export const MAX_WORKFLOW_ATTACHMENTS = 5;
 
 /**
+ * How long an approval request's files are kept after the request is DECIDED
+ * (approved or rejected): six years, then the retention sweep removes the
+ * bytes. The attachment row and its SHA-256 stay, so the decision record still
+ * names the document it was made on. Six years covers the common statutory
+ * window for employment and financial records; drafts and requests still under
+ * review are never touched.
+ */
+export const WORKFLOW_ATTACHMENT_RETENTION_YEARS = 6;
+
+/** The date a decided request's files are due for removal — ONE definition,
+ *  shared by the sweep and every screen that states it. Null while undecided. */
+export function attachmentRetainUntil(state: string, decidedAt: Date): Date | null {
+  if (state !== "APPROVED" && state !== "REJECTED") return null;
+  const d = new Date(decidedAt);
+  d.setUTCFullYear(d.getUTCFullYear() + WORKFLOW_ATTACHMENT_RETENTION_YEARS);
+  return d;
+}
+
+/**
  * Request types whose files are personal data of a special kind — a LEAVE
  * request's attachment is a sick note, i.e. health data. Their files are
  * readable only by the applicant, whoever is deciding the CURRENT stage, anyone

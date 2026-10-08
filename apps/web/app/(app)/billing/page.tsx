@@ -18,6 +18,8 @@ import { TrueUpCard } from "@/components/billing/TrueUpCard";
 import { AddonShop } from "@/components/billing/AddonShop";
 import { MessageCreditsCard } from "@/components/billing/MessageCreditsCard";
 import { PageHeader } from "@/components/shell/PageHeader";
+import type { SchoolStorageDto } from "@sms/types";
+import { StorageBreakdown } from "@/components/storage/StorageBreakdown";
 
 export const dynamic = "force-dynamic";
 
@@ -67,13 +69,15 @@ export default async function BillingPage({
   // place a payment's id — and so its receipt — appears is this list.
   const paymentsPage = Math.max(1, Number(searchParams?.paymentsPage ?? 1) || 1);
 
-  const [data, addonOffers, referral, credits] = await Promise.all([
+  const [data, addonOffers, referral, credits, storage] = await Promise.all([
     apiGet<Overview>(`/billing${paymentsPage > 1 ? `?paymentsPage=${paymentsPage}` : ""}`),
     // The add-on shop. Falls back to empty independently: a failure here must
     // not blank the subscription overview beside it.
     apiGet<Serialized<AddonOfferDto>[]>("/billing/addons").then((r) => r ?? []),
     apiGet<Serialized<ReferralInfoDto>>("/billing/referral"),
     apiGet<{ balance: number; bundles: { id: string; credits: number; priceMinor: number }[] }>("/billing/credits"),
+    // Its own fallback: a storage read that fails must not take the bill with it.
+    apiGet<Serialized<SchoolStorageDto>>("/billing/storage").catch(() => null),
   ]);
   const canManage = hasPermission(user.permissions, "billing.manage");
 
@@ -190,6 +194,23 @@ export default async function BillingPage({
             {/* Below the plan comparison on purpose: a school should see what a
                 tier costs before it starts assembling one out of parts. */}
             <AddonShop offers={addonOffers} canBuy={canManage} />
+
+            {/* WHAT THE SCHOOL STORES. Files are kept on the platform's storage
+                and paid for by it; a school should be able to see its own share. */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Storage used</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {storage ? (
+                  <StorageBreakdown usage={storage} />
+                ) : (
+                  <p className="text-sm text-destructive">
+                    Storage use could not be loaded. This is not a report that nothing is stored — reload to try again.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
 
             <BillingCheckout
               quotes={data.quotes}

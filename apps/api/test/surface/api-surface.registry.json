@@ -357,6 +357,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /billing/storage": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/billing/page.tsx \u2014 the Storage used card"
+    },
     "GET /cbt/authoring-options": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -1256,6 +1260,10 @@
     "GET /operator/schools/:p/profile": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /operator/storage": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/operator/storage/page.tsx"
     },
     "GET /operator/tenant-names": {
       "kind": "ui",
@@ -2212,6 +2220,10 @@
     "POST /documents/:p/upload-bytes": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "POST /documents/attachments/retention/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     },
     "POST /documents/promote": {
       "kind": "system",

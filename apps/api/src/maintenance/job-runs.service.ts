@@ -249,6 +249,19 @@ export const SCHEDULED_JOBS = [
     },
   },
   {
+    key: "workflow.attachmentRetention",
+    label: "Approval attachments past retention",
+    // NIGHTLY. Six years after a request is decided its files go (sick notes
+    // included); a sweep that stops is health data kept past its purpose.
+    everyMinutes: 1440,
+    manual: {
+      path: "documents/attachments/retention/run",
+      permission: "platform.operate",
+      // PLATFORM: one pass over every school's decided requests.
+      scope: "PLATFORM",
+    },
+  },
+  {
     key: "documents.abandonedUploads",
     label: "Abandoned uploads",
     // NIGHTLY. An upload link that was issued and never confirmed leaves bytes

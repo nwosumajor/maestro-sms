@@ -65,6 +65,8 @@ const ALWAYS_ON: Record<string, string> = {
   ExamController: "Exam logistics (sittings, seats, invigilators) — likewise no module key of its own.",
   ApprovalsController:
     "Already a recorded decision in the file itself: approvals span modules a school may or may not have, so gating the queue on any one of them would hide requests raised by another.",
+  StorageUsageController:
+    "What a school stores is a fact about its subscription, read beside the bill (and by the operator across schools) — it belongs to no product module.",
   BillingController:
     "A school must be able to reach its own billing to pay — gating that on a subscription is the loop that cannot close.",
   BrandingController: "School branding, read by the login page before anyone has a session at all.",

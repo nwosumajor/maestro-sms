@@ -541,7 +541,9 @@ export class DisciplineService {
     const verified = await verifyUploadedFile(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
-      await tx.disciplineEvidence.create({ data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: input.key, fileName: input.fileName } });
+      await tx.disciplineEvidence.create({
+        data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: input.key, fileName: input.fileName, sizeBytes: verified.sizeBytes },
+      });
       await clearPendingUpload(tx, input.key);
       await this.log(tx, p, "discipline.evidence", complaintId, {
         fileName: input.fileName,

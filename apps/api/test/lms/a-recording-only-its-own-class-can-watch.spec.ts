@@ -18,6 +18,8 @@
 
 import { LmsContentService } from "../../src/lms/lms-content.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { generateKeyPairSync } from "node:crypto";
+import { resetCdnConfigForTests } from "../../src/documents/cdn-signer";
 
 const CLASS = "c-biology";
 const OTHER_CLASS = "c-history";
@@ -163,6 +165,28 @@ describe("who may watch a recording", () => {
     const { svc, audit } = harness(recorded());
     await svc.playRecording(PUPIL, SESSION);
     expect(audit).toContain("lms.live.recording.play");
+  });
+});
+
+describe("from the edge when the recordings CDN is configured", () => {
+  const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY"];
+  afterEach(() => {
+    for (const k of VARS) delete process.env[k];
+    resetCdnConfigForTests();
+  });
+
+  it("a permitted pupil gets a SIGNED CloudFront URL, not a presigned S3 one — after the same check", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+    process.env.CDN_RECORDINGS_DOMAIN = "d1.cloudfront.net";
+    process.env.CDN_KEY_PAIR_ID = "K2ABC";
+    process.env.CDN_PRIVATE_KEY = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
+    resetCdnConfigForTests();
+    const { svc, storage } = harness(recorded());
+    const out = await svc.playRecording(PUPIL, SESSION);
+    expect(out.url).toMatch(/^https:\/\/d1\.cloudfront\.net\/.+\?Expires=\d+&Signature=[^&]+&Key-Pair-Id=K2ABC$/);
+    expect(storage.presignDownload).not.toHaveBeenCalled();
+    // The access rule is unchanged: a guardian is still refused.
+    await expect(svc.playRecording(GUARDIAN, SESSION)).rejects.toThrow();
   });
 });
 

@@ -61,3 +61,8 @@ output "migrate_task_definition" {
   description = "Run this one-off before each release to migrate/seed the DB."
   value       = aws_ecs_task_definition.migrate.family
 }
+
+output "recordings_cdn_domain" {
+  description = "CloudFront domain serving lesson recordings (empty when the recordings CDN is off)."
+  value       = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].domain_name : ""
+}

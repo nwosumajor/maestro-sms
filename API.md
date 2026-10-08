@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **934 routes across 90 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **937 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -404,6 +404,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **934 routes across 90
 
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
+| GET | `/billing/storage` | 🔑 `billing.read` | The caller's own school — leadership who already read the bill. |
 | GET | `/documents` | 🔑 `document.read` · 📦 `documents` | List — documents |
 | POST | `/documents` | 🔑 `document.write` · 📦 `documents` | Create metadata + get a presigned upload URL. |
 | GET | `/documents/:id` | 🔑 `document.read` · 📦 `documents` | Get — documents |
@@ -412,6 +413,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **934 routes across 90
 | GET | `/documents/:id/download` | 🔑 `document.read` · 📦 `documents` | Presigned download URL (access-checked + audited). |
 | GET | `/documents/:id/file` | 🔑 `document.read` · 📦 `documents` | Stream the file bytes back through the API (access-checked + audited). |
 | POST | `/documents/:id/upload-bytes` | 🔑 `document.write` · 📦 `documents` | Upload the file bytes through the API (base64) and mark the doc UPLOADED. |
+| POST | `/documents/attachments/retention/run` | 🔑 `platform.operate` · 📦 `documents` | Remove approval attachments past their 6-year retention now. |
 | GET | `/documents/checklist` | 📦 `documents` | Checklist |
 | POST | `/documents/promote` | 📦 `documents` | An accepted applicant has become a pupil — move their family's documents on to them. |
 | GET | `/documents/requirements` | 📦 `documents` | List Requirements |
@@ -427,6 +429,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **934 routes across 90
 | POST | `/documents/uploads/abandoned/run` | 🔑 `platform.operate` · 📦 `documents` | Remove abandoned uploads now rather than tonight. |
 | GET | `/local-storage/*` | 🌐 public | Get — * |
 | PUT | `/local-storage/*` | 🌐 public | Put — * |
+| GET | `/operator/storage` | 🔑 `platform.tenants.read` | Every school, largest first. |
 | POST | `/public/documents/:id/confirm` | 🌐 public | Confirm |
 | GET | `/public/documents/checklist` | 🌐 public | Checklist |
 | POST | `/public/documents/upload-url` | 🌐 public | Start Upload |

@@ -4,6 +4,7 @@ import type { Server as HttpServer } from "node:http";
 import * as Sentry from "@sentry/node";
 import { sentryOptions } from "./observability/sentry-options";
 import { assertStorageProviderConfigured } from "./documents/storage-provider.config";
+import { assertCdnConfigured } from "./documents/cdn-signer";
 import { assertFieldCryptoConfigured } from "./foundation/field-crypto";
 import { assertAuthSecretUsable } from "./auth/secrets";
 import { assertPublicWebUrlConfigured } from "./common/public-url";
@@ -45,6 +46,9 @@ async function bootstrap() {
   // reason as its four siblings: the symptom is that other people stop
   // receiving things, which nothing on this side can see.
   assertEmailSenderConfigured();
+  // And that the recordings CDN is either fully configured or not at all: half
+  // of it signs URLs CloudFront rejects, so every recording breaks in silence.
+  assertCdnConfigured();
 
   const app = await NestFactory.create(AppModule, { rawBody: true, bufferLogs: true });
   const logger = app.get(PinoLogger);

@@ -272,6 +272,27 @@ describe("removing and opening a file", () => {
   });
 });
 
+describe("six years after the decision", () => {
+  it("a decided request states when its files will be removed", async () => {
+    const h = harness({ state: "APPROVED" });
+    (h.req as Row & { updatedAt?: Date }).updatedAt = new Date("2026-10-01T09:00:00Z");
+    const d = await h.svc.getRequest(P("maker"), REQ);
+    expect(new Date(d.attachmentsRetainUntil!).toISOString()).toBe("2032-10-01T09:00:00.000Z");
+  });
+
+  it("an undecided one states none", async () => {
+    const h = harness({ state: "PENDING_REVIEW" });
+    expect((await h.svc.getRequest(P("maker"), REQ)).attachmentsRetainUntil).toBeNull();
+  });
+
+  it("opening a file the retention sweep removed is GONE, and says when and why", async () => {
+    const h = harness({ files: { [key("old.pdf")]: PDF } });
+    const a = await h.svc.confirmAttachment(P("maker"), REQ, { key: key("old.pdf"), fileName: "old.pdf" });
+    (h.atts[0] as Att & { bytesRemovedAt?: Date }).bytesRemovedAt = new Date("2032-10-02T00:00:00Z");
+    await expect(h.svc.attachmentUrl(P("maker"), REQ, a.id)).rejects.toThrow(/removed on 2032-10-02, 6 years after the request was decided/);
+  });
+});
+
 describe("a decision records the files it was made on", () => {
   it("the stage approval carries every attachment's hash", async () => {
     const h = harness({ files: { [key("a.pdf")]: PDF } });

@@ -2187,7 +2187,13 @@ const documentSubmissionA = randomUUID();
     // Files that legitimately hold a PRIVILEGED, RLS-bypassing client and name
     // its transaction `tx` — the retention sweep deletes telemetry the app role
     // deliberately cannot touch. Every other file's `tx` is the tenant client.
-    const PRIVILEGED_TX = ["integrity/retention/integrity-retention.service.ts"];
+    const PRIVILEGED_TX = [
+      "integrity/retention/integrity-retention.service.ts",
+      // Runs on the privileged retention client: it stamps `bytesRemovedAt` on
+      // approval attachments past their 6-year retention, which the app role
+      // deliberately has no UPDATE for.
+      "documents/attachment-retention.service.ts",
+    ];
 
     const SRC = join(__dirname, "../src");
     const walk = (dir: string): string[] =>
