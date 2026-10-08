@@ -11,7 +11,7 @@ import { assertCdnConfigured, cdnConfig, resetCdnConfigForTests, signCdnUrl } fr
 
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs1", format: "pem" }).toString();
-const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY"];
+const VARS = ["CDN_RECORDINGS_DOMAIN", "CDN_KEY_PAIR_ID", "CDN_PRIVATE_KEY", "CDN_DISTRIBUTION_ID"];
 
 function setEnv(v: Partial<Record<(typeof VARS)[number], string>>) {
   for (const k of VARS) delete process.env[k];
@@ -29,18 +29,21 @@ describe("recordings from the edge", () => {
   });
 
   it("refuses to boot HALF-configured, naming what is missing", () => {
-    setEnv({ CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net", CDN_KEY_PAIR_ID: "K123" });
+    setEnv({ CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net", CDN_KEY_PAIR_ID: "K123", CDN_DISTRIBUTION_ID: "E1" });
     expect(() => assertCdnConfigured()).toThrow(/CDN_PRIVATE_KEY/);
+    // …and without the distribution a removal could not clear the edge.
+    setEnv({ CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net", CDN_KEY_PAIR_ID: "K123", CDN_PRIVATE_KEY: PEM });
+    expect(() => assertCdnConfigured()).toThrow(/CDN_DISTRIBUTION_ID/);
   });
 
   it("refuses a private key it cannot use", () => {
-    setEnv({ CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net", CDN_KEY_PAIR_ID: "K123", CDN_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\nnope\n-----END RSA PRIVATE KEY-----" });
+    setEnv({ CDN_RECORDINGS_DOMAIN: "d1.cloudfront.net", CDN_KEY_PAIR_ID: "K123", CDN_DISTRIBUTION_ID: "E1", CDN_PRIVATE_KEY: "-----BEGIN RSA PRIVATE KEY-----\nnope\n-----END RSA PRIVATE KEY-----" });
     expect(() => assertCdnConfigured()).toThrow(/not a usable private key/);
   });
 
   it("signs a URL CloudFront's public key verifies, with the expiry and key id", () => {
     // Env-var PEMs often arrive with literal \n — accepted.
-    setEnv({ CDN_RECORDINGS_DOMAIN: "https://d1.cloudfront.net/", CDN_KEY_PAIR_ID: "K2ABC", CDN_PRIVATE_KEY: PEM.replace(/\n/g, "\\n") });
+    setEnv({ CDN_RECORDINGS_DOMAIN: "https://d1.cloudfront.net/", CDN_KEY_PAIR_ID: "K2ABC", CDN_DISTRIBUTION_ID: "E1", CDN_PRIVATE_KEY: PEM.replace(/\n/g, "\\n") });
     const cfg = cdnConfig()!;
     const now = Date.UTC(2026, 9, 7, 12, 0, 0);
     const key = "lms/school-1/live-abc/1700000000_Maths lesson.mp4";

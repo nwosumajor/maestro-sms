@@ -123,15 +123,21 @@ export function RecordingControl({
       {hasRecording ? (
         <>
           {!stacked && <span className="text-muted-foreground">· recorded</span>}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="h-7 text-destructive"
-            disabled={!!busy}
-            onClick={() => void remove()}
-          >
-            {busy ?? "Remove recording"}
-          </Button>
+          {/* REPLACE, not remove-then-attach: the current recording stays
+              playable until the new one has arrived and been checked, and the
+              server then deletes the old file and clears it from the CDN. */}
+          {busy ? (
+            <span className="text-xs text-muted-foreground">{busy}</span>
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" className="h-7" onClick={() => fileRef.current?.click()}>
+                Replace
+              </Button>
+              <Button size="sm" variant="ghost" className="h-7 text-destructive" onClick={() => void remove()}>
+                Remove recording
+              </Button>
+            </>
+          )}
         </>
       ) : (
         <>

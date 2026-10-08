@@ -20349,3 +20349,33 @@ fails a named case. Walkthrough 53/53, web 571, route smoke all roles.
 // GOTCHA while debugging: piping a stack script into `head` kills it when head
 // exits, so its `finally` cleanup never runs — the demo school was left with a
 // module switched on and a walkthrough group behind. Write to a file instead.
+
+### A removed recording left on the edge — clear it on DELIBERATE removal only
+
+Deleting a recording from S3 left CloudFront's edge copy for up to the cache
+TTL (about a day). That copy is reachable only with a signed URL issued BEFORE
+the deletion (the API stops signing; a URL lives 3 hours), so the exposure is
+three hours, to someone who already had access. Proportionate remedy: clear the
+edge on a DELIBERATE removal — a teacher's Remove, and a replacement upload —
+and not on a retention expiry, where nobody is watching and a large sweep could
+run past the free invalidation tier. `purgeFromCdn` (documents/cdn-purge.ts)
+never fails the removal and returns `done`/`failed`/`off`, which the audit row
+now records alongside `fileDeleted` — the removal used to swallow a failed
+storage delete and say nothing. The path purged is built by the SAME `cdnPath`
+the signer uses, so a purge cannot name a different path from the one viewers
+were sent. `CDN_DISTRIBUTION_ID` joined the all-or-none CDN set (a CDN without
+it would delete and silently leave the edge copy); Terraform passes it and
+grants the API task role `cloudfront:CreateInvalidation` on this distribution
+only.
+// GOTCHA found on the way: REPLACING a recording never deleted the old file.
+// `confirmRecording` overwrote `recordingKey`, so nothing referenced the old
+// object any more — not even the retention sweep, which reads the column — and
+// the wrong video a teacher replaced sat in the bucket for ever. It is now
+// deleted and purged AFTER the new one commits, so a failure can only orphan a
+// file, never leave a session with no recording. The screen had no Replace at
+// all (Remove, then Attach, with a gap in between); it does now.
+Verified: 5 new unit cases + mutation checks (no purge on removal, old file
+kept on replacement, failure reported as done — each fails a named case); API
+test:db 6,758, web 571; live 9/9 on the stack (replace deletes the old file,
+audit says `replaced`, Remove deletes and records `{fileDeleted, cdnPurge}`).
+NOT exercised against a real CloudFront distribution — none exists yet.
