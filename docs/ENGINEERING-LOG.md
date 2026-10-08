@@ -20282,3 +20282,18 @@ the principal and the operator, 403 for a school user.
 // Production is S3; locally, re-upload after a rebuild.
 // GOTCHA: `a-credit-spent-by-two-jobs` failed once in a full run and passed four
 // times alone — an intermittent race test in notifications, untouched here.
+
+### Every recording refused by the page, in production only
+
+Reviewing the recordings CDN found a defect older than it: the page's Content
+Security Policy had no `media-src`, so a `<video>` fell back to
+`default-src 'self'` and the browser refused any recording served from another
+origin — which in production is EVERY recording (a presigned S3 URL today, a
+signed CloudFront URL with the CDN). Locally the stub storage serves video from
+the same origin, so no screen and no test ever showed it. `media-src 'self'
+blob: https:` now, matching `img-src`'s posture (the signed, short-lived URL is
+the control). The policy moved to `lib/content-security-policy.ts` so tests drive
+the REAL function; the theme-hash test that read `middleware.ts` source now does
+too. Mutation-checked.
+// GOTCHA: a CSP is only exercised by the origins a deployment actually uses —
+// a same-origin local stack can never fail a cross-origin rule.

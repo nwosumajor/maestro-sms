@@ -114,10 +114,14 @@ describe("pages that are PRERENDERED, and why they cannot be", () => {
 
 describe("the page policy", () => {
   const mw = stripComments(WEB("middleware.ts"));
+  // The policy STRING moved to its own module so tests can drive the real
+  // function; the middleware still mints the nonce and sets the headers.
+  const policySrc = stripComments(WEB("lib/content-security-policy.ts"));
 
   it("carries a per-request nonce, not a static allowance", () => {
-    expect(mw).toMatch(/nonce-\$\{nonce\}/);
+    expect(policySrc).toMatch(/nonce-\$\{nonce\}/);
     expect(mw).toMatch(/crypto\.randomUUID\(\)/);
+    expect(mw).toMatch(/policy\(nonce\)/);
   });
 
   it("sets the policy on the REQUEST as well as the response", () => {
@@ -134,8 +138,10 @@ describe("the page policy", () => {
   });
 
   it("never allows inline script wholesale", () => {
-    expect(mw).not.toMatch(/'unsafe-inline'[^;]*script/);
-    expect(mw).not.toMatch(/script-src[^`]*'unsafe-inline'/);
+    for (const src of [mw, policySrc]) {
+      expect(src).not.toMatch(/'unsafe-inline'[^;]*script/);
+      expect(src).not.toMatch(/script-src[^`]*'unsafe-inline'/);
+    }
   });
 
   it("still applies the auth rules to every prefix it used to", () => {
