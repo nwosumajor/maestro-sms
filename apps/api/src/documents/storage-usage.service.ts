@@ -45,8 +45,24 @@ export const STORAGE_CATEGORY_LABELS: Record<StorageCategoryKey, string> = {
 };
 const ORDER = Object.keys(STORAGE_CATEGORY_LABELS) as StorageCategoryKey[];
 const PAGE_SIZE = 50;
+/**
+ * HOW LONG ONE PLATFORM AGGREGATE IS REUSED. The operator view sums every file
+ * row on the platform — measured 800 ms at 2,000 schools / 2.3M rows, and it
+ * grows with the platform's whole lifetime of files — and it ran on EVERY page
+ * load, including each click to the next page of the same ranking. Storage
+ * changes slowly and the reader is one operator, so the ranking is computed once
+ * and reused (per API task), concurrent readers share the one in flight, and
+ * the screen states the time. A school's own view stays live: it reads its own
+ * rows through the school index (~10 ms at the same volume).
+ */
+export const PLATFORM_STORAGE_TTL_MS = 10 * 60_000;
 
 type Row = { schoolId: string; cat: StorageCategoryKey; files: number; bytes: number; unsized: number };
+type PlatformRanking = {
+  ranked: Array<Omit<SchoolStorageDto, "schoolName">>;
+  platform: Omit<SchoolStorageDto, "schoolId" | "schoolName">;
+  computedAt: Date;
+};
 
 /** Every object-bearing table, one row per (school, category). `onlySchool`
  *  narrows it for the tenant reader. */
@@ -128,16 +144,38 @@ export class StorageUsageService {
     });
   }
 
+  private platformCache: { at: number; value: Promise<PlatformRanking> } | null = null;
+
+  /** The whole-platform aggregate, ranked — computed at most once per TTL, the
+   *  in-flight promise shared, and a FAILED computation never cached. */
+  private platformRanking(client: NonNullable<PrivilegedDatabaseService["client"]>, now = Date.now()): Promise<PlatformRanking> {
+    const hit = this.platformCache;
+    if (hit && now - hit.at < PLATFORM_STORAGE_TTL_MS) return hit.value;
+    const value = (async () => {
+      const rows = (await client.$queryRaw(usageSql(null))) as Row[];
+      const bySchool = new Map<string, Row[]>();
+      for (const r of rows) {
+        const list = bySchool.get(r.schoolId);
+        if (list) list.push(r);
+        else bySchool.set(r.schoolId, [r]);
+      }
+      const ranked = [...bySchool.entries()]
+        .map(([schoolId, rs]) => ({ schoolId, ...summarise(rs) }))
+        .sort((a, b) => b.totalBytes - a.totalBytes || b.totalFiles - a.totalFiles || a.schoolId.localeCompare(b.schoolId));
+      return { ranked, platform: summarise(rows), computedAt: new Date(now) };
+    })();
+    this.platformCache = { at: now, value };
+    value.catch(() => {
+      if (this.platformCache?.value === value) this.platformCache = null;
+    });
+    return value;
+  }
+
   /** Every school, largest first — the operator's view. */
   async forPlatform(page = 1): Promise<StorageUsagePageDto> {
     const client = this.privileged.client;
     if (!client) throw new Error("No privileged database: the platform storage report needs DATABASE_MIGRATE_URL.");
-    const rows = (await client.$queryRaw(usageSql(null))) as Row[];
-    const bySchool = new Map<string, Row[]>();
-    for (const r of rows) bySchool.set(r.schoolId, [...(bySchool.get(r.schoolId) ?? []), r]);
-    const ranked = [...bySchool.entries()]
-      .map(([schoolId, rs]) => ({ schoolId, ...summarise(rs) }))
-      .sort((a, b) => b.totalBytes - a.totalBytes || b.totalFiles - a.totalFiles || a.schoolId.localeCompare(b.schoolId));
+    const { ranked, platform, computedAt } = await this.platformRanking(client);
     const p = Math.max(1, Math.floor(page));
     const slice = ranked.slice((p - 1) * PAGE_SIZE, p * PAGE_SIZE);
     const names = new Map(
@@ -153,7 +191,9 @@ export class StorageUsageService {
       total: ranked.length,
       page: p,
       pageSize: PAGE_SIZE,
-      platform: summarise(rows),
+      platform,
+      computedAt,
+      refreshSeconds: PLATFORM_STORAGE_TTL_MS / 1000,
     };
   }
 }
