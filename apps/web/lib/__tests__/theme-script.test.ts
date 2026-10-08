@@ -24,13 +24,13 @@ describe("the theme script's CSP hash", () => {
   });
 
   it("is what the middleware admits", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const mw = readFileSync(join(__dirname, "../../middleware.ts"), "utf8");
-    expect(mw).toContain("THEME_SCRIPT_CSP_HASH");
-    // Belt and braces: the policy must carry a nonce AND the hash, or one of
-    // the two things that need to run will not.
-    expect(mw).toMatch(/script-src 'self' 'nonce-\$\{nonce\}' '\$\{THEME_SCRIPT_CSP_HASH\}'/);
+    // The REAL policy the middleware sends (now its own module), not its source
+    // text: it must carry a nonce AND this exact hash, or one of the two things
+    // that need to run will not.
+    const { policy } = await import("@/lib/content-security-policy");
+    const { THEME_SCRIPT_CSP_HASH } = await import("@/lib/theme-script");
+    const csp = policy("n0nce");
+    expect(csp).toContain(`script-src 'self' 'nonce-n0nce' '${THEME_SCRIPT_CSP_HASH}'`);
   });
 
   it("still does the job it exists for", () => {

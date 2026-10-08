@@ -20,51 +20,14 @@ import { NextResponse } from "next/server";
 import { isSafeRedirect } from "@/lib/safe-redirect";
 import { needsSession } from "@/lib/public-routes";
 import { auth } from "@/lib/auth";
-import { THEME_SCRIPT_CSP_HASH } from "@/lib/theme-script";
+import { policy } from "@/lib/content-security-policy";
 
 /** The signed-in app. Everything not listed here is public by design. */
 // The public allowlist and the default-deny rule live in `lib/public-routes`,
 // so a test can drive the REAL function rather than a copy of its logic.
 const isProtected = needsSession;
 
-/**
- * The page policy.
- *
- * `strict-dynamic` with a per-request nonce is what makes this worth having:
- * Next injects an inline bootstrap that then loads the rest, so the bootstrap
- * carries the nonce and the chunks it pulls in are trusted transitively. Without
- * a nonce the only way to keep the app working would be 'unsafe-inline', which
- * permits precisely what script-src exists to stop.
- *
- * The rest is what the app genuinely needs, and no more:
- *   style-src 'unsafe-inline'  — Next and next/font emit inline styles; there is
- *                                no nonce path for them in this version.
- *   img-src https: data: blob: — school logos are served from object storage on
- *                                a presigned URL, and the platform mark is a data URI.
- *   frame-src https:           — lesson VIDEO embeds, already host-allowlisted
- *                                server-side (youtube-nocookie / vimeo).
- *   connect-src ws: wss:       — the live game/watch socket, which in local dev
- *                                is a different origin (NEXT_PUBLIC_WS_URL).
- */
-function policy(nonce: string): string {
-  return [
-    "default-src 'self'",
-    // The theme bootstrap is inline, blocking and must run before paint, so it
-    // is admitted by HASH — 'self' does not cover inline code and nothing has
-    // injected it. Hashes still apply under 'strict-dynamic'; host allowlists
-    // do not, which is the point of it.
-    `script-src 'self' 'nonce-${nonce}' '${THEME_SCRIPT_CSP_HASH}' 'strict-dynamic'`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob: https:",
-    "font-src 'self' data:",
-    "connect-src 'self' ws: wss:",
-    "frame-src 'self' https:",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'self'",
-  ].join("; ");
-}
+
 
 export const middleware = auth((req) => {
   const { pathname } = req.nextUrl;
