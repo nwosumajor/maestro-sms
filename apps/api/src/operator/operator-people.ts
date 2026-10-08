@@ -64,6 +64,33 @@ type Queryable = { $queryRaw<T = unknown>(q: TemplateStringsArray | Prisma.Sql, 
  * prepared statement, the form the app actually runs. Split, it is 2.1 s, with
  * the same answer for every one of 5,003 schools.
  */
+/** ON-ROLL role rows (`ur`, `r`, `u` aliases) within a scope — the ONE SQL
+ *  spelling of `ON_ROLL_STUDENT_ROLE_ROW`, shared by every fleet headcount. */
+function onRollRoleRows(scope: SchoolScope): Prisma.Sql {
+  return Prisma.sql`
+    FROM user_role ur
+    JOIN role r ON r.id = ur."roleId"
+    JOIN "user" u ON u.id = ur."userId" AND u.status = 'ACTIVE'
+    WHERE ${inSchoolScope(Prisma.sql`ur."schoolId"`, scope)}`;
+}
+
+/**
+ * Pupils on roll per school, and nothing else. The full headcount's cost is its
+ * DISTINCT staff count (see above); a caller that only needs pupils — the
+ * storage report's per-pupil figures — should not pay it. Same on-roll rule,
+ * same fragment.
+ */
+export async function studentsOnRollBySchool(client: Queryable, scope: SchoolScope): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (isEmptyScope(scope)) return out;
+  const rows = await client.$queryRaw<Array<{ schoolId: string; students: number }>>(Prisma.sql`
+    SELECT ur."schoolId", count(*)::int AS students
+    ${onRollRoleRows(scope)} AND r.name = 'student'
+    GROUP BY ur."schoolId"`);
+  for (const r of rows) out.set(r.schoolId, Number(r.students));
+  return out;
+}
+
 export async function headcountBySchool(
   client: Queryable,
   scope: SchoolScope,
@@ -81,11 +108,7 @@ export async function headcountBySchool(
   // callers at all. Applied to staff and parents too: a departed teacher is not
   // headcount either, and three figures on one screen must answer the same
   // question.
-  const onRoll = Prisma.sql`
-    FROM user_role ur
-    JOIN role r ON r.id = ur."roleId"
-    JOIN "user" u ON u.id = ur."userId" AND u.status = 'ACTIVE'
-    WHERE ${inSchoolScope(Prisma.sql`ur."schoolId"`, scope)}`;
+  const onRoll = onRollRoleRows(scope);
 
   const rows = await client.$queryRaw<
     Array<{ schoolId: string; students: number; staff: number; parents: number }>

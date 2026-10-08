@@ -140,3 +140,4 @@ export * from "./dto/cbt";
 export * from "./demographics";
 export * from "./sis-limits";
 export * from "./dto/student-import-template";
+export * from "./storage-economics";

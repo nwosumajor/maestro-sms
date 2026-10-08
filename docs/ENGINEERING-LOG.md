@@ -20403,3 +20403,41 @@ hot file tables (write amplification on every upload to speed up a rare read).
 Verified: 4 unit cases (page 2 reuses page 1's aggregate, concurrent loads share
 one query, a failure is retried, recount after the TTL) — each mutation-checked;
 API test:db 6,762, web 571. The volume fixture was removed afterwards.
+
+### Operator storage analytics — per pupil, against the price only where it can be, and what removes each kind
+
+The operator could rank schools by bytes at /operator/storage and nowhere else:
+a school's operator page said nothing about storage, the operator dashboard had
+no storage card, and nothing set a school's storage against its size or its
+price. Bytes alone rank the biggest schools first, which is no news. Added:
+- **Per pupil, against the platform's typical** (`@sms/types/storage-economics`):
+  bytes per pupil ON ROLL over the platform's MEDIAN, flagged heavy at 3x typical
+  AND at least 1 GB, so a small school filming every lesson stands out and a
+  tiny school with one recording does not. Nobody on roll is "no figure", never
+  an infinite ratio. /operator/storage sorts by it (`?sort=perStudent`,
+  validated) over the SAME cached ranking.
+- **Cost against price ONLY in the same currency.** I proposed "storage cost as
+  a share of revenue"; the storage estimate is USD and most schools pay in their
+  own currency, and the platform holds no exchange rate. So it is computed for a
+  USD subscription and REFUSED otherwise with the reason on screen — "Billed in
+  NGN … not compared" — never a ratio built on a guessed rate.
+- **What removes each kind of file**, on the school's operator page
+  (`STORAGE_RETENTION_RULES`, numbers read from the sweeps' own constants), so a
+  large figure reads as "will fall away" or "will only grow".
+  // GOTCHA it surfaced: NOTHING removes a job applicant's CV — including every
+  // candidate who was not hired. Stated on the screen rather than softened; not
+  // fixed here (it is a retention-policy decision, not a report change).
+- A **dashboard card** reading two orders of the one cached ranking, and a
+  pupils-only fleet count (`studentsOnRollBySchool`) that shares the headcount's
+  ON-ROLL fragment, now extracted into ONE function — the headcount gate checked
+  a source spelling, and now asserts the join is written exactly once.
+// GOTCHA: `href={`/operator/storage${qs(p)}`}` read to the dead-link gate as a
+// page called `/operator/storagex`; a literal `?` before the expression is what
+// lets it see the route.
+Verified: 6 new unit cases + a real-DB case (two pupils and a LEAVER: counts 2),
+each mutation-checked (cross-currency compare, mean for median, no-pupils as
+infinite, leavers counted, a second hand-written join); API test:db 6,769, web
+571, route smoke all roles, 7/7 screen checks on the stack. NOT measured at fleet
+scale: the pupils-only count runs inside the 10-minute cached computation, beside
+the full headcount's documented 2.1 s at 5,000 schools, which pays a DISTINCT
+staff count this one does not.

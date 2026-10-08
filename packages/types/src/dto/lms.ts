@@ -396,18 +396,56 @@ export interface SchoolStorageDto {
   estimatedMonthlyUsd: number;
 }
 
+/** The OPERATOR's view of one school's storage — what the school sees, plus
+ *  the figures that make it comparable across the platform. A school's own
+ *  report (/billing) stays `SchoolStorageDto`: these are platform judgements. */
+export interface OperatorSchoolStorageDto extends SchoolStorageDto {
+  /** Pupils on roll (ON_ROLL_STUDENT — the billing seat definition). */
+  students: number;
+  /** Null when nobody is on roll. */
+  bytesPerStudent: number | null;
+  /** Times the platform's typical (median) bytes per pupil; null when unknown. */
+  timesTypical: number | null;
+  /** At least STORAGE_HEAVY_MULTIPLE × typical AND at least STORAGE_HEAVY_MIN_BYTES. */
+  heavy: boolean;
+  /** Storage cost against the subscription price — ONLY in the same currency. */
+  costVsPrice:
+    | { comparable: true; currency: "USD"; monthlyPriceUsd: number; share: number }
+    | { comparable: false; reason: string };
+}
+
+export type StorageSort = "size" | "perStudent";
+
 export interface StorageUsagePageDto {
-  /** Schools on this page, largest first. */
-  items: SchoolStorageDto[];
+  /** Schools on this page, in `sort` order. */
+  items: OperatorSchoolStorageDto[];
+  sort: StorageSort;
   /** Every school with any stored file. */
   total: number;
   page: number;
   pageSize: number;
   /** The whole platform, by category — never narrowed by the page. */
   platform: Omit<SchoolStorageDto, "schoolId" | "schoolName">;
+  /** The platform's typical bytes per pupil (median over schools with pupils). */
+  typicalBytesPerStudent: number | null;
+  /** How many schools are heavy users — over the WHOLE platform, not the page. */
+  heavyCount: number;
   /** When these figures were computed. The platform view is ONE aggregate over
    *  every file row, reused for a few minutes (`refreshSeconds`) — say so, so a
    *  file added a minute ago is not taken as missing. */
   computedAt: Date;
   refreshSeconds: number;
+}
+
+/** One school's storage on the operator's school page — computed LIVE for the
+ *  school (its own rows, index-backed), compared with the platform's cached
+ *  typical figure, and with what each retention rule will remove. */
+export interface OperatorSchoolStoragePageDto {
+  school: OperatorSchoolStorageDto;
+  typicalBytesPerStudent: number | null;
+  /** When the platform's typical figure was computed (it is cached). */
+  typicalComputedAt: Date;
+  /** The removal rule for each kind of file, in words — so a large figure can
+   *  be read as "will fall away" or "will only grow". */
+  retention: Array<{ key: StorageCategoryKey; rule: string }>;
 }
