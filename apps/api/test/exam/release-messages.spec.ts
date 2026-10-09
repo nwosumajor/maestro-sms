@@ -62,7 +62,7 @@ function makeService(opts: {
     { enqueueMany: jest.fn(), enqueue: jest.fn() } as never,
     { createRequest: jest.fn() } as never,
     { todayInTx: async () => today } as never,
-    { onFinalized: jest.fn() } as never,
+    { onFinalized: jest.fn(), onCommitted: jest.fn() } as never,
   );
   return { service, tx };
 }

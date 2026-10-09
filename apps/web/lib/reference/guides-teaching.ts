@@ -279,7 +279,7 @@ export const TEACHING_GUIDES: ModuleGuide[] = [
         title: "On the day",
         steps: [
           { who: "Invigilator / exams officer", text: "Record who sat, print the attendance sheet.", routes: ["GET /exams/:id/attendance", "POST /exams/:id/attendance", "GET /exams/:id/attendance.pdf"] },
-          { who: "Pupil / guardian / teacher", text: "Own hall, time and seat; own invigilation duties.", routes: ["GET /exams/mine", "GET /exams/invigilations/mine"] },
+          { who: "Pupil / guardian / teacher", text: "Own hall, time and seat — only once the schedule is approved (a sitting in no schedule: once seated); pupils and guardians are notified on approval. Invigilators see their duties at once.", routes: ["GET /exams/mine", "GET /exams/invigilations/mine"] },
         ],
       },
     ],

@@ -18,6 +18,12 @@ export interface ExamSittingDto {
   invigilators: number;
   /** Grouping into an approvable schedule (null for a standalone sitting). */
   scheduleId: string | null;
+  /** That schedule's status (DRAFT | PENDING_REVIEW | APPROVED) — null with no schedule. */
+  scheduleStatus: string | null;
+  /** Whether pupils and their guardians can see this sitting once seated: a
+   *  scheduled sitting only once its schedule is APPROVED, an unscheduled one
+   *  as soon as it is seated. Computed by the server's one rule. */
+  visibleToFamilies: boolean;
   /** The online CBT exam backing this sitting, if any. */
   cbtExamId: string | null;
   /** The backing CBT exam's status (DRAFT|PENDING_APPROVAL|PUBLISHED|CLOSED) — null for a paper sitting. */

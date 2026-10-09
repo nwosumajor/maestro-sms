@@ -20612,3 +20612,39 @@ claiming 634. So `/reference` is two halves with different owners:
 Staff only (a pupil or parent is sent to Help — nothing is secret, it is the
 wrong document for them); linked from Help. Rendered and looked at: admin,
 parent, a jumped-to row, 390px wide; route smoke all roles.
+
+### An exam timetable families could read before anybody approved it
+
+`EXAM_SCHEDULE_CHAIN` says a term's exam schedule "goes live only after the
+head teacher AND then the principal approve". Approval gated the CBT PAPERS and
+nothing else: `/exams/mine` read SEATS, so a pupil and their guardians saw the
+hall, time and seat of a DRAFT schedule the moment the pupil was seated — a
+timetable the approvers had not seen and might send back, and which then
+vanished or moved under the family's feet. Found while writing the manual's
+exam chapter, by reading the one query the promise depended on.
+- **One door, counted.** Every exam route but `GET /exams/mine` needs
+  `exam.manage` or `exam.release`; seating notifies nobody; invigilator notices
+  go to staff. So one predicate, `FAMILY_VISIBLE_SITTING`, in the pupil query —
+  and its boolean twin `familiesCanSee`, beside it, feeds the planner's new
+  `visibleToFamilies`, so the screen and the query cannot disagree.
+- **A sitting in NO schedule stays visible once seated.** It has no approval to
+  wait for; hiding it would make an ad-hoc paper or a resit visible to nobody,
+  ever. The planner's "No schedule" option now says so where the choice is made.
+- **Invigilations are deliberately NOT narrowed** — staff need notice of a duty
+  before the timetable is public.
+- **Approval is now ANNOUNCED** (`onCommitted`, never in-tx): one `EXAM` notice
+  per seated pupil and per guardian, counted by who was told. A rejection tells
+  nobody — families were never shown the draft. The release notice moved from
+  `GENERIC` to the same new `EXAM` type, so a family can find and mute exam
+  notices as one category.
+// GOTCHA, the screen's half: the planner said "Seated — the class can now see
+// this exam" and "not seated — no student can see this exam" — both promises
+// about visibility made from SEATS alone. The first became untrue for every
+// scheduled sitting; it follows `visibleToFamilies` now, and a seated-but-hidden
+// row carries its own badge.
+// GOTCHA: the hook doubles in three exam specs modelled only `onFinalized`; the
+// real service has `onCommitted` too, and adding a guardian to the e2e fixture
+// changed the release test's expected recipients from 2 to 3 — correctly, since
+// release always told guardians and the old fixture had none.
+Mutation-checked on the real DB: dropping the predicate fails the hidden and
+rejected cases; dropping the announcement fails exactly the notice case.
