@@ -1,0 +1,140 @@
+import type { ModuleGuide } from "./guide-types";
+
+// Money — school fees and the payment rails that collect them, the school's own
+// subscription to the platform, and platform-sponsored scholarships.
+
+export const MONEY_GUIDES: ModuleGuide[] = [
+  {
+    key: "fees",
+    title: "Fees, invoices & payments",
+    group: "Money",
+    modules: ["fees"],
+    roles: [
+      { role: "Bursar / accountant (fee.manage)", does: "Fee items, invoices, payments, plans, adjustments, settlement, reports, disputes." },
+      { role: "Approver (fee.approve)", does: "The second signature on large payments, every refund and every discount or waiver." },
+      { role: "Guardian / pupil", does: "Sees and pays their own invoices — card, bank transfer to a dedicated account, or mobile money; prepays credit." },
+    ],
+    summary:
+      "Integer minor-unit money in the invoice's own currency; DRAFT → ISSUED → PARTIALLY_PAID → PAID; one posting path for every rail (card, dedicated account, mobile money, reconciliation) that refuses a currency mismatch; maker-checker on large payments, refunds and adjustments; disputes; the platform's convenience fee shown before paying.",
+    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account"],
+    flows: [
+      {
+        title: "Bill",
+        steps: [
+          { who: "Bursar", text: "Maintain the fee catalogue.", routes: ["GET /fees/items", "POST /fees/items", "PATCH /fees/items/:id"] },
+          { who: "Bursar", text: "Raise invoices (in the school's own currency) as DRAFT, issue them one by one or in bulk — families are notified on issue; cancel one raised in error.", routes: ["GET /invoices", "POST /invoices", "GET /invoices/:id", "POST /invoices/:id/issue", "POST /invoices/issue-bulk", "POST /invoices/:id/cancel", "GET /invoices/summary"] },
+          { who: "Bursar", text: "A payment plan: instalments that must sum exactly to the total; their states follow the payments actually posted.", routes: ["GET /invoices/:id/plan", "PUT /invoices/:id/plan"] },
+          { who: "Bursar → approver", text: "Request a discount or waiver; a DIFFERENT person decides it, and approval posts a negative line capped at what is outstanding.", routes: ["GET /invoices/:id/adjustments", "POST /invoices/:id/adjustments", "POST /fees/adjustments/:id/decide"] },
+        ],
+      },
+      {
+        title: "Get paid online",
+        steps: [
+          { who: "Guardian", text: "See which ways to pay are available for this invoice, then pay by card (hosted checkout; USD invoices go to Stripe), and come back to a verified receipt.", routes: ["GET /invoices/:id/pay/availability", "POST /invoices/:id/pay/init", "POST /invoices/:id/pay/confirm"] },
+          { who: "Guardian", text: "Mobile money (M-Pesa, MTN MoMo, Airtel) where the school's country has it: choose a provider, approve the prompt on the phone, and the page follows the status.", routes: ["GET /payments/mobile-money/options", "POST /payments/mobile-money/charge", "GET /payments/mobile-money/status"] },
+          { who: "Gateway", text: "Signed webhooks and mobile-money callbacks post the payment through the one settlement path — idempotent on the gateway reference; a callback is a doorbell, the amount comes from the school's own record.", routes: ["POST /payments/webhook", "POST /payments/mobile-money/callback/:provider", "PUT /payments/mobile-money/callback/:provider"] },
+          { who: "Bursar", text: "A dedicated bank account per pupil — transfers credit the oldest unpaid invoice automatically.", routes: ["GET /students/:id/virtual-account", "POST /students/:id/virtual-account"] },
+          { who: "Guardian / bursar", text: "Credit: prepay online, apply credit to an invoice, move an overpayment to credit.", routes: ["GET /students/:id/credit", "POST /students/:id/prepay/init", "POST /invoices/:id/apply-credit", "POST /invoices/:id/overpayment-to-credit"] },
+        ],
+      },
+      {
+        title: "Record and approve payments",
+        steps: [
+          { who: "Bursar", text: "Record a cash, transfer or cheque payment — at or above the school's threshold, and every refund, it waits for a second signature and does not move the balance yet.", routes: ["GET /invoices/:id/payments", "POST /invoices/:id/payments"] },
+          { who: "Approver", text: "Work the queue oldest first; approve or reject (the person who recorded it cannot).", routes: ["GET /fees/payments/pending", "POST /payments/:id/approve", "POST /payments/:id/reject"] },
+          { who: "Anyone who can see it", text: "A numbered receipt PDF for every posted payment.", routes: ["GET /payments/:id/receipt.pdf"] },
+        ],
+      },
+      {
+        title: "Settlement, reconciliation and disputes",
+        steps: [
+          { who: "Bursar", text: "Register the settlement bank (resolved by the gateway) and choose who bears the convenience fee.", routes: ["GET /fees/settlement", "PUT /fees/settlement", "GET /fees/settlement/banks", "POST /fees/settlement/resolve", "PUT /fees/settlement/fee-bearer"] },
+          { who: "System", text: "Reconcile the gateway's settled charges against the ledger daily and post any webhook that was lost; recover stranded mobile-money payments hourly.", routes: ["POST /fees/reconciliation/run", "POST /payments/mobile-money/recovery/run"] },
+          { who: "Bursar", text: "Card disputes: see each with its evidence deadline, respond.", routes: ["GET /fees/disputes", "GET /fees/disputes/:id", "POST /fees/disputes/:id/respond"] },
+        ],
+      },
+      {
+        title: "Reports and fee operations",
+        steps: [
+          { who: "Leadership", text: "Receivables ageing and collection; revenue by source; the journal export.", routes: ["GET /fees/reports", "GET /fees/revenue-by-source", "GET /fees/export/journal.csv"] },
+          { who: "Bursar", text: "The late-fee policy (applied once per overdue invoice by a daily sweep) and the overdue reminder run.", routes: ["GET /fees/late-fee-config", "PUT /fees/late-fee-config", "POST /fees/reminders/run"] },
+        ],
+      },
+    ],
+    rules: [
+      "Money is stored in the currency's minor units and scaled by the currency, never by 100 — eleven catalogued currencies have no decimal subdivision.",
+      "There is no exchange rate in the platform: a payment in another currency is refused, never converted.",
+      "An unset approval threshold means EVERY payment is reviewed; an unset late fee or library fine means zero.",
+    ],
+  },
+  {
+    key: "billing",
+    title: "Your subscription",
+    group: "Money",
+    modules: [],
+    roles: [
+      { role: "Principal / school administrator (billing.manage)", does: "Chooses the plan and billing cycle, pays, buys add-ons and message credits, turns on auto-renew." },
+      { role: "Board / accountant (billing.read)", does: "Sees status, payments, receipts and storage." },
+    ],
+    summary:
+      "The school's own plan: per active pupil, by term or by session (15% less than term by term), add-on modules priced per seat and prorated, message credits for SMS and WhatsApp, referrals, grace and dunning. Lapsing never deletes anything — paying restores the plan at once.",
+    paths: ["/billing", "/legal", "/notifications/credits"],
+    flows: [
+      {
+        title: "Choose and pay",
+        steps: [
+          { who: "Principal", text: "See the plan, status, quotes and currencies; accept the terms; check out (password re-confirmed); return to a verified payment.", routes: ["GET /billing", "GET /billing/status", "GET /legal/acceptance/status", "POST /legal/acceptance", "POST /billing/checkout/init", "POST /billing/payments/verify"] },
+          { who: "Principal", text: "Settle the seat top-up for pupils added mid-period; turn auto-renew on or off.", routes: ["POST /billing/true-up/init", "PUT /billing/auto-renew"] },
+          { who: "Accountant", text: "Download a receipt for any subscription payment.", routes: ["GET /billing/payments/:id/receipt.pdf"] },
+        ],
+      },
+      {
+        title: "Add-ons, credits and referrals",
+        steps: [
+          { who: "Principal", text: "Buy one module without changing plan (prorated to the time left), or cancel it.", routes: ["GET /billing/addons", "POST /billing/addons/:module/init", "POST /billing/addons/:module/cancel"] },
+          { who: "Principal", text: "Buy message credits for SMS/WhatsApp; see the credit ledger; verify a credit purchase.", routes: ["GET /billing/credits", "POST /billing/credits/checkout", "GET /notifications/credits/ledger", "POST /notifications/credits/verify"] },
+          { who: "Principal", text: "Generate a referral code — both schools get a free term at the referred school's first payment.", routes: ["GET /billing/referral", "POST /billing/referral/code"] },
+        ],
+      },
+      {
+        title: "Renewal and lapse",
+        steps: [
+          { who: "System", text: "Daily dunning: lapsed subscriptions move to PAST_DUE after grace and the school runs on the Standard core until paid; auto-renew charges the saved card just before the period ends.", routes: ["POST /billing/dunning/run"] },
+          { who: "Gateway", text: "Stripe and Paystack webhooks apply subscription payments; message-credit deliveries are confirmed and reconciled.", routes: ["POST /billing/stripe/webhook", "POST /notifications/credits/delivery-status", "POST /notifications/credits/reconcile/run"] },
+        ],
+      },
+    ],
+  },
+  {
+    key: "scholarships",
+    title: "Scholarships",
+    group: "Money",
+    modules: [],
+    roles: [
+      { role: "Pupil / guardian / teacher", does: "Request or apply on a pupil's behalf; the guardian's approval is their consent." },
+      { role: "Class supervisor → guardian → principal", does: "The school's three approval stages." },
+      { role: "Platform owner", does: "Runs programmes, the qualifying exam, results and awards." },
+    ],
+    summary:
+      "Platform-sponsored scholarships open to every school: a school-side approval chain with guardian consent, verified signals (grades, attendance, fees, discipline) for a human to judge, a qualifying exam, and awards credited against the pupil's fee invoice in the matching currency.",
+    paths: ["/scholarships"],
+    flows: [
+      {
+        title: "Apply",
+        steps: [
+          { who: "Pupil / teacher / guardian", text: "Open the portal, start an application, edit it, submit it.", routes: ["GET /scholarships/portal", "POST /scholarships/applications", "PUT /scholarships/applications/:id", "POST /scholarships/applications/:id/submit"] },
+          { who: "Supervisor → guardian → principal", text: "Each stage decides; the guardian's approval is their consent to share the record; the principal forwards it to the sponsor.", routes: ["POST /scholarships/applications/:id/consent", "POST /scholarships/applications/:id/decision", "GET /scholarships/school-applications"] },
+        ],
+      },
+      {
+        title: "Run a programme (platform owner)",
+        steps: [
+          { who: "Owner", text: "Create programmes, question banks and questions; copy questions into a programme.", routes: ["GET /scholarships/programs", "POST /scholarships/programs", "PUT /scholarships/programs/:id", "GET /scholarships/subjects", "GET /scholarships/banks", "POST /scholarships/banks", "GET /scholarships/banks/:id", "PUT /scholarships/banks/:id", "DELETE /scholarships/banks/:id", "POST /scholarships/banks/:id/save", "POST /scholarships/banks/:id/reopen", "GET /scholarships/questions", "POST /scholarships/questions", "PUT /scholarships/questions/:id", "DELETE /scholarships/questions/:id", "GET /scholarships/programs/:id/questions", "POST /scholarships/programs/:id/questions/copy"] },
+          { who: "Owner", text: "Review the cross-school queue; shortlist, reject or decide in bulk.", routes: ["GET /scholarships/applications", "POST /scholarships/applications/:id/review", "POST /scholarships/applications/decide-bulk", "GET /scholarships/programs/:id/school-spread"] },
+          { who: "Owner → candidates", text: "Announce the exam; qualified candidates sit it online.", routes: ["POST /scholarships/programs/:id/announce-exam", "GET /scholarships/programs/:id/paper.pdf", "GET /scholarships/programs/:id/answer-key.pdf", "GET /scholarships/exams/:programId/papers", "POST /scholarships/exams/:programId/start", "GET /scholarships/sittings/:id", "POST /scholarships/sittings/:id/answer", "POST /scholarships/sittings/:id/answer-theory", "POST /scholarships/sittings/:id/integrity", "POST /scholarships/sittings/:id/submit"] },
+          { who: "Owner", text: "Collect and record scores, publish (or unpublish) results; award the best three — credited against the pupil's fee invoice when the currencies match — or revoke.", routes: ["POST /scholarships/programs/:id/collect-results", "POST /scholarships/programs/:id/scores", "POST /scholarships/programs/:id/publish-results", "POST /scholarships/programs/:id/unpublish-results", "POST /scholarships/applications/:id/award", "POST /scholarships/applications/:id/revoke", "GET /scholarships/results"] },
+        ],
+      },
+    ],
+  },
+];

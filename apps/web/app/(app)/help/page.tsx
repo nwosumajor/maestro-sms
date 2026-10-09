@@ -93,6 +93,30 @@ export default async function HelpPage() {
           </Card>
         )}
 
+        {/* Staff: the Module & API reference — each module's processes step by
+            step, mapped to the routes behind them. Families are not sent there;
+            everything they do is on this page. */}
+        {!isStudent && !isParent && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Module &amp; API reference</CardTitle>
+              <CardDescription>
+                For administrators, IT staff and anyone supporting the school: every module&apos;s roles and processes step by
+                step, each step linked to the API routes it uses, with the permission each route needs and whether it asks for
+                your password again. Generated from the system itself, so it is complete and current.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <a
+                href="/reference"
+                className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted"
+              >
+                Open the reference
+              </a>
+            </CardContent>
+          </Card>
+        )}
+
         <Guide
           title="The basics (everyone)"
           description="How the portal works, whatever your role."
