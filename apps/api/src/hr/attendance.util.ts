@@ -7,7 +7,7 @@
 // consistent with the platform's signals-not-verdicts rule.
 // =============================================================================
 
-import { schoolMinutesOfDay } from "@sms/types";
+import { isLateArrival, schoolMinutesOfDay } from "@sms/types";
 
 /** Minutes since midnight for an "HH:MM" string; NaN if malformed. */
 export function hhmmToMinutes(v: string): number {
@@ -51,11 +51,10 @@ export function inClockInWindow(windowStart: string, windowEnd: string, now: Dat
  * whole working morning falls on the previous UTC day. The setting silently did
  * nothing for every school not sitting on the server's zone.
  */
-export function deriveClockInStatus(lateAfter: string, now: Date, timezone: string): "PRESENT" | "LATE" {
-  const boundary = hhmmToMinutes(lateAfter);
-  if (Number.isNaN(boundary)) return "PRESENT";
-  const cur = schoolMinutesOfDay(timezone, now);
-  return cur <= boundary ? "PRESENT" : "LATE";
+export function deriveClockInStatus(lateAfter: string, now: Date, timezone: string, graceMinutes?: number | null): "PRESENT" | "LATE" {
+  // THE SAME RULE AS A PUPIL'S GATE SCAN (`isLateArrival`): late only after
+  // resumption + grace, on the school's clock; an unparseable time fails OPEN.
+  return isLateArrival(schoolMinutesOfDay(timezone, now), lateAfter, graceMinutes) ? "LATE" : "PRESENT";
 }
 
 /** Does `ip` match the comma-separated allowlist (exact or prefix like

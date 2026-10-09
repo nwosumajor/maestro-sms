@@ -321,6 +321,14 @@
       "kind": "ui",
       "note": "the reminder-hour control on /attendance's register board"
     },
+    "GET /attendance/school-day": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/attendance/page.tsx \u2014 The school day card (SchoolDaySettings)"
+    },
+    "GET /attendance/school-month": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/attendance/page.tsx \u2014 every class's registers for the month (SchoolMonthBoard)"
+    },
     "GET /attendance/term-lock": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -448,6 +456,10 @@
     "GET /classes/:p/attendance": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /classes/:p/attendance/month": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/attendance/page.tsx \u2014 the class month grid (ClassMonthGrid)"
     },
     "GET /classes/:p/attendance/roll": {
       "kind": "ui",
@@ -813,6 +825,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /hr/attendance/me/calendar": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/leave/page.tsx \u2014 My attendance by day"
+    },
     "GET /hr/attendance/register/:p": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -820,6 +836,10 @@
     "GET /hr/attendance/staff/:p": {
       "kind": "ui",
       "note": "reviewed: reached from components/hr/StaffAttendanceHistory.tsx on the staff detail page"
+    },
+    "GET /hr/attendance/staff/:p/calendar": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/hr/staff/[userId]/page.tsx \u2014 the staff member's month"
     },
     "GET /hr/attendance/summary": {
       "kind": "ui",
@@ -1516,6 +1536,10 @@
     "GET /students/:p/attendance": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /students/:p/attendance/calendar": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/attendance/page.tsx \u2014 the pupil's month (PersonMonthCalendar)"
     },
     "GET /students/:p/attendance/compiled": {
       "kind": "ui",
@@ -3480,6 +3504,10 @@
     "PUT /attendance/reminder-hour": {
       "kind": "ui",
       "note": "the reminder-hour control on /attendance's register board \u2014 rbac.manage + step-up, privileged write to the school registry"
+    },
+    "PUT /attendance/school-day": {
+      "kind": "ui",
+      "note": "reviewed: components/attendance/SchoolDaySettings.tsx \u2014 Save"
     },
     "PUT /billing/auto-renew": {
       "kind": "ui",

@@ -25,7 +25,7 @@ import type {
   ScanRecordResultDto,
   ScanDayDto,
 } from "@sms/types";
-import { SCAN_PURPOSES, isScanPurpose, schoolToday } from "@sms/types";
+import { SCAN_PURPOSES, isLateArrival, isScanPurpose, minutesToHhmm, schoolMinutesOfDay, schoolToday } from "@sms/types";
 
 /** A movement log is read to answer a question, not to be scrolled. Bounded on
  *  the largest table the platform stores. */
@@ -87,6 +87,7 @@ export class MemberScanService {
       });
 
       let attendanceMarkedClass: string | null = null;
+      let attendanceStatus: "PRESENT" | "LATE" | null = null;
       let attendanceNote: string | null = null;
 
       // CHECK_IN of a STUDENT marks them present for the day. A central scan desk
@@ -150,13 +151,33 @@ export class MemberScanService {
               // entirely, and nothing said so. The register is the teacher's
               // attestation of the room; the scan only fills a blank, and the
               // scan_event above keeps the movement whatever happens here.
+              //
+              // LATE OR ON TIME — decided HERE, at the one moment an arrival
+              // time is actually known, against the school's resumption time +
+              // grace on the SCHOOL's clock. No resumption time set: never late
+              // (a rule the school has not stated is not enforced for it). The
+              // arrival time is kept either way, so the calendar can show it.
+              const arrivedAt = new Date();
+              const region = await this.region.inTx(tx, p.schoolId);
+              const day = await tx.school.findFirst({
+                where: { id: p.schoolId },
+                select: { pupilResumptionTime: true, lateGraceMinutes: true },
+              });
+              const localMinutes = schoolMinutesOfDay(region.timezone, arrivedAt);
+              const late = isLateArrival(localMinutes, day?.pupilResumptionTime, day?.lateGraceMinutes);
+              const status = late ? "LATE" : "PRESENT";
+              const note = late
+                ? `scan check-in at ${minutesToHhmm(localMinutes)}, after the ${day?.pupilResumptionTime} resumption`
+                : "scan check-in";
               const inserted = await tx.$executeRaw`
-              INSERT INTO "attendance_record" ("id","schoolId","sessionId","studentId","status","note","date","createdAt","updatedAt")
-              VALUES (${randomUUID()}::uuid, ${p.schoolId}::uuid, ${session.id}::uuid, ${member.userId}::uuid, 'PRESENT'::"AttendanceStatus", 'scan check-in', ${today}::date, now(), now())
+              INSERT INTO "attendance_record" ("id","schoolId","sessionId","studentId","status","note","arrivedAt","date","createdAt","updatedAt")
+              VALUES (${randomUUID()}::uuid, ${p.schoolId}::uuid, ${session.id}::uuid, ${member.userId}::uuid, ${status}::"AttendanceStatus", ${note}, ${arrivedAt}, ${today}::date, now(), now())
               ON CONFLICT ("sessionId","studentId","date") DO NOTHING
             `;
               if (inserted > 0) {
                 attendanceMarkedClass = enrolment.class?.name ?? null;
+                attendanceStatus = status;
+                if (late) attendanceNote = `Arrived ${minutesToHhmm(localMinutes)}, after the ${day?.pupilResumptionTime} resumption.`;
               } else {
                 const existing = (await tx.attendanceRecord.findFirst({
                   where: { sessionId: session.id, studentId: member.userId, date: today },
@@ -184,6 +205,7 @@ export class MemberScanService {
             uniqueId: member.uniqueId,
             purpose,
             attendanceMarkedClass,
+            attendanceStatus,
           },
         },
         tx,
@@ -194,6 +216,7 @@ export class MemberScanService {
         purpose,
         recorded: true as const,
         attendanceMarkedClass,
+        attendanceStatus,
         attendanceNote,
       };
     });

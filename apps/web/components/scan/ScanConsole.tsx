@@ -232,12 +232,29 @@ export function ScanConsole() {
                   </div>
                 )}
                 {record ? (
-                  <div className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                  // A LATE arrival is recorded successfully and is still not
+                  // good news: amber, and it says LATE — the desk once said
+                  // "Marked present" above "Marked LATE" for the same pupil.
+                  <div
+                    className={
+                      record.attendanceStatus === "LATE"
+                        ? "rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+                        : "rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    }
+                  >
                     <span className="font-medium">
                       Recorded: {SCAN_PURPOSE_LABELS[record.purpose as keyof typeof SCAN_PURPOSE_LABELS] ?? record.purpose}
                     </span>
-                    {record.attendanceMarkedClass && <div>Marked present in {record.attendanceMarkedClass}.</div>}
-                    {record.attendanceNote && <div className="text-emerald-700/80 dark:text-emerald-300/80">{record.attendanceNote}</div>}
+                    {record.attendanceMarkedClass && (
+                      <div>
+                        {record.attendanceStatus === "LATE" ? (
+                          <span className="font-semibold">Marked LATE in {record.attendanceMarkedClass}.</span>
+                        ) : (
+                          <>Marked present in {record.attendanceMarkedClass}.</>
+                        )}
+                      </div>
+                    )}
+                    {record.attendanceNote && <div className="opacity-80">{record.attendanceNote}</div>}
                   </div>
                 ) : (
                   // Say it explicitly. An identify that looks like a record is

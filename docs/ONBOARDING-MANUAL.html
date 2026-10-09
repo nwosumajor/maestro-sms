@@ -1003,6 +1003,40 @@
       <p><strong>Registers are not freely rewritable, by design.</strong> A teacher may correct their own register for seven days. After that, within the current term, the correction becomes a request that a head teacher or administrator approves. Once a term has <em>ended</em>, its registers are closed permanently — no one can amend them, with or without approval. A register records who physically looked at the room, and an attendance figure that can be edited months later is not evidence of anything.</p>
       <p>&ldquo;Today&rdquo; means today at <em>your</em> school, not on the server, so a register taken in the evening still files against the correct local date.</p>
 
+      <h3>Attendance at a glance &mdash; the month calendar</h3>
+      <p>Every attendance record can be read as a calendar of the month, one square per day, in the same colours everywhere:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Colour</th><th>Letter</th><th>Means</th></tr></thead>
+          <tbody>
+            <tr><td>Green</td><td>P</td><td>Present</td></tr>
+            <tr><td>Yellow</td><td>L</td><td>Late &mdash; marked by the teacher, or arrived after the resumption time plus the grace</td></tr>
+            <tr><td>Red</td><td>A</td><td>Absent</td></tr>
+            <tr><td>Blue</td><td>E / V</td><td>Excused (a pupil), or on approved leave (a member of staff)</td></tr>
+            <tr><td>Grey</td><td>&ndash;</td><td>A school day <strong>nobody recorded</strong> &mdash; no register was taken</td></tr>
+            <tr><td>Plain</td><td></td><td>Weekend, holiday, outside term, before the pupil joined or after they left, or still to come</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The letters mean a calendar still reads in black and white and to anyone who cannot tell the colours apart, and each square shows its details on hover: the time a pupil was scanned in, or a member of staff clocked in and out, and who recorded it. Which days count as school days follows your country&rsquo;s school week, your term dates and your holidays &mdash; the same rules that decide when a missing register is chased &mdash; so the calendars can never disagree about whether the school was open.</p>
+      <p><strong>A grey day is a statement about the school, never about the child.</strong> It is counted beside the attendance figure and never inside it: a pupil whose register nobody took has not been absent. The attendance figure is days attended (present or late) over days actually recorded, and a separate &ldquo;on time&rdquo; figure shows how many of the attended days were not late.</p>
+      <p>There are four views of it:</p>
+      <ul>
+        <li><strong>A pupil&rsquo;s month</strong> &mdash; under Attendance, for the pupil, their guardians, their teachers and leadership.</li>
+        <li><strong>A class&rsquo;s month</strong> &mdash; the register sheet: pupils down the side, days across, with each pupil&rsquo;s figures at the end of the row and a grey column for every school day the register was not taken.</li>
+        <li><strong>The whole school&rsquo;s month</strong> &mdash; for leadership: every class against every school day, green where the register was taken and grey where it was missed, the classes that missed the most first. It answers the question an average hides: whose registers are not being taken.</li>
+        <li><strong>A member of staff&rsquo;s month</strong> &mdash; under Leave for the person themselves, and on their HR record for HR.</li>
+      </ul>
+
+      <h3>The school day &mdash; when pupils and staff are expected</h3>
+      <p><strong>Attendance &rarr; The school day</strong> holds three settings: when pupils resume, when staff resume, and a grace period in minutes (10 unless you change it). All three are read on <em>your school&rsquo;s own clock</em> &mdash; the card shows the timezone &mdash; so 07:45 means 07:45 where your school is, whatever the time on the platform&rsquo;s servers, and the change of clocks for daylight saving is handled for you.</p>
+      <ul>
+        <li>A member of staff who clocks in after the staff resumption time plus the grace is marked late.</li>
+        <li>A pupil scanned in at the gate after the pupil resumption time plus the grace is marked late, and the time they arrived is kept. A scan never overwrites a mark the teacher has already made.</li>
+        <li>A teacher can still mark a pupil late on the register, as before &mdash; that mark carries no time, and the system does not invent one. With no pupil resumption time set, only a teacher marks a pupil late.</li>
+      </ul>
+      <p>Changing the school day is a school-wide decision: it takes the role-management permission and your password again. It applies from the next arrival; a mark already made is never rewritten by a later change of time.</p>
+
       <h3>Keeping records complete</h3>
       <p>Each student profile carries a completion figure showing what is still missing — contacts, medical information, a linked guardian. A daily reminder goes out until the profile is submitted, after which it passes through a short review chain on the pupil's own record: the family or your office <strong>submits</strong> it, the class supervisor <strong>checks</strong> it, and an administrator <strong>approves</strong> it. The panel shows where it has got to &mdash; not submitted, waiting for review, changes requested, or approved &mdash; and a reviewer asking for changes writes a note saying what is wrong, so it comes back corrected rather than merely returned. It is the least interesting screen in the system and the one that decides whether you can reach a parent in an emergency.</p>
       <p>When a term ends, roll the school on to the next one from Classes. It moves the <em>current</em> pointer only: past terms, their registers and their results are untouched. If you forget, a daily sweep does it for you.</p>
@@ -1207,6 +1241,8 @@
             <tr><td>Declined admission documents kept after the decision</td><td class="num">90 days</td></tr>
             <tr><td>Unfinished uploads removed after</td><td class="num">24 hours</td></tr>
             <tr><td>Documents move to archive storage after</td><td class="num">1 year</td></tr>
+            <tr><td>Grace after resumption before an arrival is late (default)</td><td class="num">10 minutes (0&ndash;120)</td></tr>
+            <tr><td>Staff resumption when none is set</td><td class="num">08:00, school time</td></tr>
           </tbody>
         </table>
       </div>
@@ -1230,6 +1266,10 @@
             <tr><td>Schedule a live class, attach its recording</td><td>Live classes</td></tr>
             <tr><td>Recruit and see applicants&rsquo; CVs</td><td>HR &rarr; Recruitment</td></tr>
             <tr><td>See what your school stores</td><td>Billing &rarr; Storage used</td></tr>
+            <tr><td>Set resumption times and grace</td><td>Attendance &rarr; The school day</td></tr>
+            <tr><td>See whose registers are not being taken</td><td>Attendance &rarr; the month board</td></tr>
+            <tr><td>A pupil&rsquo;s or a class&rsquo;s month, day by day</td><td>Attendance</td></tr>
+            <tr><td>A member of staff&rsquo;s month</td><td>Leave (your own) &middot; HR &rarr; the person</td></tr>
             <tr><td>Collection and ageing</td><td>Fees → Reports</td></tr>
             <tr><td>Card disputes</td><td>Fees → Disputes</td></tr>
             <tr><td>Your plan and renewal</td><td>Billing</td></tr>

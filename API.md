@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **940 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -271,12 +271,17 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **940 routes across 91
 | GET | `/attendance/reminder-hour` | 🔑 `attendance.read` · 📦 `attendance` | The school's own reminder hour. |
 | PUT | `/attendance/reminder-hour` | 🔑 `rbac.manage` · 📦 `attendance` · ⬆️ step-up | Set Reminder Hour |
 | POST | `/attendance/rollup/refresh` | 🔑 `attendance.write` · 📦 `attendance` | Roll up every ENDED term that has no rollup yet. |
+| GET | `/attendance/school-day` | 🔑 `attendance.read` · 📦 `attendance` | The school day: resumption times and grace. |
+| PUT | `/attendance/school-day` | 🔑 `rbac.manage` · 📦 `attendance` · ⬆️ step-up | Change the school day — school-wide configuration, the same bar as the reminder hour: rbac.manage + step-up. |
+| GET | `/attendance/school-month` | 🔑 `attendance.read` · 📦 `attendance` | Every class's registers for the month — whole-school staff only. |
 | GET | `/attendance/term-lock` | 🔑 `attendance.read` · 📦 `attendance` | A class register for ?date=YYYY-MM-DD, or recent sessions if omitted. |
 | GET | `/attendance/terms` | 🔑 `attendance.read` · 📦 `attendance` | The school's terms, newest first, flagged with whether each is rolled up. |
 | GET | `/classes/:classId/attendance` | 🔑 `attendance.read` · 📦 `attendance` | Class register history |
 | POST | `/classes/:classId/attendance` | 🔑 `attendance.write` · 📦 `attendance` | Take the daily register (auto-notifies guardians on absence) |
+| GET | `/classes/:classId/attendance/month` | 🔑 `attendance.read` · 📦 `attendance` | A class's month — pupils down the side, days across. |
 | GET | `/classes/:classId/attendance/roll` | 🔑 `attendance.read` · 📦 `attendance` | Who was on the class's roll on ?date=YYYY-MM-DD — the pupils a register for that day must cover. |
 | GET | `/students/:studentId/attendance` | 🔑 `attendance.read` · 📦 `attendance` | A student's attendance |
+| GET | `/students/:studentId/attendance/calendar` | 🔑 `attendance.read` · 📦 `attendance` | One pupil's month, one cell per day. |
 | GET | `/students/:studentId/attendance/compiled` | 🔑 `attendance.read` · 📦 `attendance` | A pupil's attendance COMPILED — per month, per term or per session. `attendance.read` and the SAME `assertCanAccessStudent` the day list uses, so the rule is inherited rather than restated: school-wide roles see every… |
 | GET | `/students/:studentId/attendance/summary` | 🔑 `attendance.read` · 📦 `attendance` | Student Summary |
 
@@ -697,8 +702,10 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **940 routes across 91
 | GET | `/hr/attendance/kiosk/code` | 🔑 `hr.kiosk.display` · 📦 `hr` | The rotating gate-display code — on its OWN narrow permission. |
 | POST | `/hr/attendance/mark` | 🔑 `hr.attendance.amend` · 📦 `hr` | Mark |
 | GET | `/hr/attendance/me` | 🔑 `hr.self` · 📦 `hr` | My History |
+| GET | `/hr/attendance/me/calendar` | 🔑 `hr.self` · 📦 `hr` | The caller's own month, one cell per day — same gate as their history. |
 | GET | `/hr/attendance/register/:date` | 🔑 `hr.attendance.read` · 📦 `hr` | Register |
 | GET | `/hr/attendance/staff/:userId` | 🔑 `hr.attendance.read` · 📦 `hr` | ONE member of staff's record, compiled per month. `hr.attendance.read` — the same gate as the register, because this is the same data about the same people, narrowed to one of them. |
+| GET | `/hr/attendance/staff/:userId/calendar` | 🔑 `hr.attendance.read` · 📦 `hr` | Anybody's month — same gate as the per-person staff record. |
 | GET | `/hr/attendance/summary` | 🔑 `hr.attendance.read` · 📦 `hr` | Both optional — omitted means the school's current month. |
 | DELETE | `/hr/components/:id` | 🔑 `hr.write` · 📦 `hr` | Remove Component |
 | GET | `/hr/disciplinary` | 🔑 `hr.disciplinary.manage` · 📦 `hr` | Disciplinary cases |

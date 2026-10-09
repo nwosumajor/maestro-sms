@@ -199,6 +199,23 @@ export class AttendanceService {
   private ctx(p: Principal): TenantContext {
     return { schoolId: p.schoolId, userId: p.userId };
   }
+
+  // --- the same scope rules, for the calendar views ---------------------------
+  // PUBLIC WRAPPERS, not copies: the attendance calendar asks exactly "may this
+  // caller see this pupil / this class's register / every register" — the
+  // questions these private checks already answer for the register screens.
+  /** 404 unless the caller may see this pupil's attendance. */
+  assertStudentInScope(tx: TenantTx, p: Principal, studentId: string): Promise<void> {
+    return this.assertCanAccessStudent(tx, p, studentId);
+  }
+  /** 404 unless the caller may VIEW this class's registers. */
+  assertClassInScope(tx: TenantTx, p: Principal, classId: string): Promise<void> {
+    return this.assertTeacherOfClass(tx, p, classId);
+  }
+  /** Whole-school staff, who see every register. */
+  seesWholeSchool(p: Principal): boolean {
+    return this.isSchoolWide(p);
+  }
   private isSchoolWide(p: Principal): boolean {
     return p.roles.some((r) => SCHOOL_WIDE_ROLES.has(r));
   }

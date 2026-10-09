@@ -8,6 +8,8 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest,
 import type { Request } from "express";
 import { z } from "zod";
 import { pageNumber } from "../common/status-filter";
+import { StaffCalendarService } from "./staff-calendar.service";
+import type { AttendanceCalendarDto } from "@sms/types";
 import { HR_PERMISSIONS, MODULES } from "@sms/types";
 import type {
   AttendanceRegisterDto,
@@ -39,7 +41,8 @@ const kioskSchema = z.object({
   allowedIps: z.string().max(500).nullish(),
   windowStart: hhmm.optional(),
   windowEnd: hhmm.optional(),
-  lateAfter: hhmm.optional(),
+  // lateAfter is NOT here any more: staff resumption is the school day's
+  // (PUT /attendance/school-day), one setting for pupils and staff.
   rotateSecret: z.boolean().optional(),
 });
 const clockInSchema = z.object({ code: z.string().min(4).max(10) });
@@ -64,7 +67,26 @@ export class StaffAttendanceController {
     private readonly attendance: StaffAttendanceService,
     private readonly dayCloseService: StaffDayCloseService,
     private readonly jobRuns: JobRunsService,
+    private readonly calendar: StaffCalendarService,
   ) {}
+
+  /** The caller's own month, one cell per day — same gate as their history. */
+  @Get("me/calendar")
+  @RequirePermission(HR_PERMISSIONS.HR_SELF)
+  myCalendar(@CurrentPrincipal() p: Principal, @Query("month") month?: string): Promise<AttendanceCalendarDto> {
+    return this.calendar.myMonth(p, month);
+  }
+
+  /** Anybody's month — same gate as the per-person staff record. */
+  @Get("staff/:userId/calendar")
+  @RequirePermission(HR_PERMISSIONS.HR_ATTENDANCE_READ)
+  staffCalendar(
+    @CurrentPrincipal() p: Principal,
+    @Param("userId") userId: string,
+    @Query("month") month?: string,
+  ): Promise<AttendanceCalendarDto> {
+    return this.calendar.staffMonth(p, userId, month);
+  }
 
   // --- register (Mode A) -------------------------------------------------------
   @Post("mark")

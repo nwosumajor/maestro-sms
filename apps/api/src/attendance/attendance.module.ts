@@ -2,6 +2,8 @@ import { Module } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { AttendanceController } from "./attendance.controller";
 import { AttendanceService } from "./attendance.service";
+import { AttendanceCalendarService } from "./attendance-calendar.service";
+import { SchoolDayService } from "./school-day.service";
 import { AttendanceRollupService } from "./attendance-rollup.service";
 import { NotificationModule } from "../notifications/notification.module";
 import { WorkflowModule } from "../workflow/workflow.module";
@@ -21,6 +23,8 @@ import { RegisterReminderProcessor } from "./register-reminder.processor";
   controllers: [AttendanceController],
   providers: [
     AttendanceService,
+    AttendanceCalendarService,
+    SchoolDayService,
     AttendanceRollupService,
     AttendanceRollupScheduler,
     AttendanceRollupProcessor,

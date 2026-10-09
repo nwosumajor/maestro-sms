@@ -10,6 +10,9 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import {
   CV_RETENTION_MONTHS,
+  DEFAULT_LATE_GRACE_MINUTES,
+  DEFAULT_STAFF_RESUMPTION,
+  MAX_LATE_GRACE_MINUTES,
   LMS_CONTENT_PUBLISH_CHAIN,
   GRADE_PUBLISH_CHAIN,
   MAX_RECORDING_BYTES,
@@ -88,5 +91,17 @@ describe("the guides state the file rules the code enforces", () => {
     expect(MANUAL).toMatch(/Publishing lessons, materials and videos A teacher Head teacher \(or head of administration\), then the principal/);
     expect(MANUAL).not.toMatch(/Publishing grades A teacher Principal or administrator/);
     expect(HELP).toMatch(/goes to a head teacher \(or head of administration\), then to the principal/);
+  });
+
+  it("the school day's figures match the constants: default grace, its range, the staff default", () => {
+    expect(HELP).toMatch(new RegExp(`grace in minutes \\(${DEFAULT_LATE_GRACE_MINUTES} unless you change it\\)`));
+    expect(MANUAL).toMatch(new RegExp(`grace period in minutes \\(${DEFAULT_LATE_GRACE_MINUTES} unless you change it\\)`));
+    expect(MANUAL).toMatch(new RegExp(`${DEFAULT_LATE_GRACE_MINUTES} minutes \\(0 ${MAX_LATE_GRACE_MINUTES}\\)`));
+    expect(MANUAL).toMatch(new RegExp(`${DEFAULT_STAFF_RESUMPTION}, school time`));
+  });
+
+  it("both guides say a grey day is not counted as an absence", () => {
+    expect(HELP).toMatch(/A grey day is not an absence/);
+    expect(MANUAL).toMatch(/A grey day is a statement about the school, never about the child/);
   });
 });

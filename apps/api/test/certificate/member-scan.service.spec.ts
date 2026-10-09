@@ -16,6 +16,8 @@ function makeService(over: {
     user: { findFirst: jest.fn().mockResolvedValue(over.user ?? null) },
     enrollment: { findFirst: jest.fn().mockResolvedValue(over.enrolment ?? null) },
     scanEvent: { create: scanEventCreate },
+    // The school day: no pupil resumption time set, so a scan is never late here.
+    school: { findFirst: jest.fn(async () => ({ pupilResumptionTime: null, lateGraceMinutes: null })) },
     attendanceSession: { upsert: sessionUpsert },
     // A REAL TenantTx ALWAYS HAS THESE. The scan desk now asks whether today is
     // a day a register may be taken at all (holiday / closed term), the same
@@ -27,7 +29,7 @@ function makeService(over: {
     $executeRaw: execRaw,
   } as unknown as TenantTx;
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
-    const region = { todayInTx: jest.fn(async () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")) };
+    const region = { todayInTx: jest.fn(async () => new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z")), inTx: jest.fn(async () => ({ timezone: "Africa/Lagos", schoolDays: [1, 2, 3, 4, 5] })) };
   return { service: new MemberScanService(db as never, audit as never, region as never), audit, tx, scanEventCreate, sessionUpsert, execRaw };
 }
 

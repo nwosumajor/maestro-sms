@@ -37,6 +37,8 @@ function makeService(over: {
   term?: { startDate: Date } | null;
   /** The pupil ALREADY has a mark on today's register (the insert conflicts). */
   existing?: { status: string } | null;
+  /** The school day; default: no pupil resumption time set. */
+  schoolDay?: { pupilResumptionTime: string | null; lateGraceMinutes: number | null };
 }) {
   // A conflict inserts NOTHING: `ON CONFLICT DO NOTHING` reports 0 rows.
   const execRaw = jest.fn().mockResolvedValue(over.existing ? 0 : 1);
@@ -49,6 +51,8 @@ function makeService(over: {
         .mockResolvedValue(over.enrolment ?? { classId: "cls-1", class: { name: "JSS1" } }),
     },
     scanEvent: { create: scanEventCreate },
+    // The school day: no pupil resumption time set, so a scan is never late here.
+    school: { findFirst: jest.fn(async () => over.schoolDay ?? { pupilResumptionTime: null, lateGraceMinutes: null }) },
     attendanceSession: { upsert: jest.fn().mockResolvedValue({ id: "sess-1" }) },
     schoolHoliday: { findFirst: jest.fn().mockResolvedValue(over.holiday ?? null) },
     term: { findFirst: jest.fn().mockResolvedValue(over.term ?? null) },
@@ -57,7 +61,7 @@ function makeService(over: {
   };
   const db = { runAsTenant: (_c: unknown, fn: (t: unknown) => unknown) => fn(tx) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const region = { todayInTx: jest.fn().mockResolvedValue(new Date("2026-06-15T00:00:00.000Z")) };
+  const region = { todayInTx: jest.fn().mockResolvedValue(new Date("2026-06-15T00:00:00.000Z")), inTx: jest.fn(async () => ({ timezone: "Africa/Lagos", schoolDays: [1, 2, 3, 4, 5] })) };
   return {
     service: new MemberScanService(db as never, audit as never, region as never),
     execRaw,
@@ -141,5 +145,47 @@ describe("a scan that recorded nothing", () => {
     expect(res.attendanceMarkedClass).toBeNull();
     expect(res.attendanceNote).toMatch(/already marked excused/i);
     expect(res.attendanceNote).toMatch(/did not change it/);
+  });
+});
+
+describe("a late arrival at the gate", () => {
+  // Lagos is UTC+1 all year: 07:50 UTC is 08:50 at the school.
+  const scanAt = (utc: string) => jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate", "setTimeout", "setInterval"] }).setSystemTime(new Date(utc));
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+  /** The status and arrival time the INSERT wrote (values of the tagged template). */
+  const written = (call: unknown[]) => {
+    const values = call.slice(1) as unknown[];
+    return { status: values.find((v) => v === "LATE" || v === "PRESENT"), arrivedAt: values.find((v) => v instanceof Date && !Number.isNaN((v as Date).getTime()) && (v as Date).getUTCHours() !== 0) };
+  };
+
+  it("after resumption + grace, on the SCHOOL's clock: LATE, with the time seen, and the desk is told", async () => {
+    scanAt("2026-06-15T07:00:00Z"); // 08:00 in Lagos; resumption 07:45 + 10 = 07:55
+    const { service, execRaw } = makeService({ schoolDay: { pupilResumptionTime: "07:45", lateGraceMinutes: 10 } });
+    const res = await service.record(P, "ABC00001", "CHECK_IN", null);
+    const w = written(execRaw.mock.calls[0]);
+    expect(w.status).toBe("LATE");
+    expect((w.arrivedAt as Date).toISOString()).toBe("2026-06-15T07:00:00.000Z");
+    expect(res.attendanceStatus).toBe("LATE");
+    expect(res.attendanceNote).toBe("Arrived 08:00, after the 07:45 resumption.");
+  });
+
+  it("inside the grace is on time — and the arrival time is still kept", async () => {
+    scanAt("2026-06-15T06:55:00Z"); // 07:55 in Lagos: exactly resumption + grace
+    const { service, execRaw } = makeService({ schoolDay: { pupilResumptionTime: "07:45", lateGraceMinutes: 10 } });
+    const res = await service.record(P, "ABC00001", "CHECK_IN", null);
+    const w = written(execRaw.mock.calls[0]);
+    expect(w.status).toBe("PRESENT");
+    expect(w.arrivedAt).toBeInstanceOf(Date);
+    expect(res.attendanceStatus).toBe("PRESENT");
+  });
+
+  it("no resumption time set: never late, however late the scan", async () => {
+    scanAt("2026-06-15T10:00:00Z"); // 11:00 in Lagos
+    const { service, execRaw } = makeService({});
+    await service.record(P, "ABC00001", "CHECK_IN", null);
+    expect(written(execRaw.mock.calls[0]).status).toBe("PRESENT");
   });
 });

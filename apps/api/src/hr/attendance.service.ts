@@ -29,7 +29,7 @@ import { isHhmm, normaliseHhmm } from "../common/time-of-day";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { Prisma } from "@sms/db";
-import { schoolToday, STAFF_ATTENDANCE_AMENDMENT_CHAIN, STAFF_ATTENDANCE_AMEND_WINDOW_DAYS } from "@sms/types";
+import { DEFAULT_STAFF_RESUMPTION, schoolToday, STAFF_ATTENDANCE_AMENDMENT_CHAIN, STAFF_ATTENDANCE_AMEND_WINDOW_DAYS } from "@sms/types";
 import type {
   AttendanceRegisterDto,
   AttendanceSummaryDto,
@@ -499,15 +499,30 @@ export class StaffAttendanceService {
         allowedIps: k?.allowedIps ?? null,
         windowStart: k?.windowStart ?? "06:00",
         windowEnd: k?.windowEnd ?? "10:00",
-        lateAfter: k?.lateAfter ?? "08:00",
+        lateAfter: await this.staffResumption(tx, p.schoolId),
       };
     });
+  }
+
+  /** The staff resumption time clock-ins are judged against — the school
+   *  day's (Attendance → School day), carried over from this kiosk's old
+   *  `lateAfter` by migration. One setting for pupils and staff. */
+  private async staffResumption(tx: TenantTx, schoolId: string): Promise<string> {
+    return (await this.staffLateRule(tx, schoolId)).time;
+  }
+  // SECURITY: `school` is a GLOBAL table — no row security confines it to the
+  // tenant — so a read of it must NAME the school. Without the `where` this
+  // returned whichever school came first and judged every school's staff by
+  // that one's resumption time (caught by the live check, not by a test).
+  private async staffLateRule(tx: TenantTx, schoolId: string): Promise<{ time: string; grace: number | null }> {
+    const s = await tx.school.findFirst({ where: { id: schoolId }, select: { staffResumptionTime: true, lateGraceMinutes: true } });
+    return { time: s?.staffResumptionTime ?? DEFAULT_STAFF_RESUMPTION, grace: s?.lateGraceMinutes ?? null };
   }
 
   /** Create/update the kiosk. `rotateSecret` invalidates all outstanding codes. */
   async updateKiosk(
     p: Principal,
-    input: { enabled?: boolean; allowedIps?: string | null; windowStart?: string; windowEnd?: string; lateAfter?: string; rotateSecret?: boolean },
+    input: { enabled?: boolean; allowedIps?: string | null; windowStart?: string; windowEnd?: string; rotateSecret?: boolean },
   ): Promise<KioskConfigDto> {
     // THE SERVICE RE-CHECKS, and with the SAME rule as the boundary. Both
     // copies used to accept `25:99`, and the readers then disagreed about what
@@ -515,7 +530,7 @@ export class StaffAttendanceService {
     // nobody is ever late) and `inClockInWindow` fails CLOSED (nobody can clock
     // in). A value that should never have been stored is what makes two
     // sensible fail-safes point in opposite directions.
-    for (const f of ["windowStart", "windowEnd", "lateAfter"] as const) {
+    for (const f of ["windowStart", "windowEnd"] as const) {
       const v = input[f];
       if (v !== undefined && !isHhmm(v)) {
         throw new BadRequestException(`${f} must be a time of day as HH:MM (00:00–23:59)`);
@@ -528,7 +543,6 @@ export class StaffAttendanceService {
         ...(input.allowedIps !== undefined ? { allowedIps: (input.allowedIps ?? "").trim() || null } : {}),
         ...(input.windowStart !== undefined ? { windowStart: normaliseHhmm(input.windowStart) } : {}),
         ...(input.windowEnd !== undefined ? { windowEnd: normaliseHhmm(input.windowEnd) } : {}),
-        ...(input.lateAfter !== undefined ? { lateAfter: normaliseHhmm(input.lateAfter) } : {}),
         updatedById: p.userId,
       };
       if (!existing) {
@@ -545,7 +559,7 @@ export class StaffAttendanceService {
         { actorId: p.userId, action: "hr.attendance.kiosk.update", entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { rotated: !!input.rotateSecret, enabled: input.enabled } },
         tx,
       );
-      return this.kioskConfigFromTx(tx);
+      return this.kioskConfigFromTx(tx, p.schoolId);
     });
   }
 
@@ -596,6 +610,7 @@ export class StaffAttendanceService {
       const existing = await tx.staffAttendance.findFirst({ where: { userId: p.userId, date } });
       if (existing) return this.toDto(existing, null); // already clocked in today
       const flagged = !ipMatchesAllowlist(ip, k.allowedIps);
+      const late = await this.staffLateRule(tx, p.schoolId);
       const span = await this.recordEvent(tx, {
         schoolId: p.schoolId,
         userId: p.userId,
@@ -610,7 +625,7 @@ export class StaffAttendanceService {
           schoolId: p.schoolId,
           userId: p.userId,
           date,
-          status: deriveClockInStatus(k.lateAfter, now, timezone),
+          status: deriveClockInStatus(late.time, now, timezone, late.grace),
           source: "SELF_KIOSK",
           markedById: p.userId,
           clockInAt: span.clockInAt,
@@ -797,8 +812,7 @@ export class StaffAttendanceService {
       if (!isFreshTimestamp(body.timestamp)) {
         throw new ConflictException("Stale batch timestamp (replay guard) — sync the device clock");
       }
-      const kiosk = await tx.attendanceKiosk.findFirst({});
-      const lateAfter = kiosk?.lateAfter ?? "08:00";
+      const late = await this.staffLateRule(tx, school.id);
       const { timezone } = await this.region.inTx(tx, school.id);
       const codes = [...new Set(body.events.map((e) => e.deviceUserId))];
       const maps = await tx.biometricEnrollment.findMany({ where: { deviceUserId: { in: codes } } });
@@ -860,7 +874,7 @@ export class StaffAttendanceService {
               schoolId: school.id,
               userId,
               date,
-              status: deriveClockInStatus(lateAfter, at, timezone),
+              status: deriveClockInStatus(late.time, at, timezone, late.grace),
               source: "BIOMETRIC",
               markedById: ZERO,
               clockInAt: span.clockInAt,
@@ -922,14 +936,14 @@ export class StaffAttendanceService {
     });
   }
 
-  private async kioskConfigFromTx(tx: TenantTx): Promise<KioskConfigDto> {
+  private async kioskConfigFromTx(tx: TenantTx, schoolId: string): Promise<KioskConfigDto> {
     const k = await tx.attendanceKiosk.findFirst({});
     return {
       enabled: k?.enabled ?? false,
       allowedIps: k?.allowedIps ?? null,
       windowStart: k?.windowStart ?? "06:00",
       windowEnd: k?.windowEnd ?? "10:00",
-      lateAfter: k?.lateAfter ?? "08:00",
+      lateAfter: await this.staffResumption(tx, schoolId),
     };
   }
 

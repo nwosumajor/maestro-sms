@@ -232,3 +232,98 @@ export interface AttendanceCompiledDto {
    */
   outsideAnyBucket: number;
 }
+
+// --- The attendance calendar (attendance-calendar.ts holds the rules) --------
+
+/** One day in a person's month. */
+export interface AttendanceCalendarDayDto {
+  /** "YYYY-MM-DD" in the school's calendar. */
+  date: string;
+  state: import("../attendance-calendar").AttendanceDayState;
+  /** Why there was no school (weekend, a named holiday, outside term). */
+  noSchoolReason: string | null;
+  /** When they were seen arriving (a gate scan or a clock-in) — absent for a
+   *  teacher's register mark, which records no time. */
+  arrivedAt: Date | null;
+  /** Staff only: when they clocked out. */
+  leftAt: Date | null;
+  /** Who recorded the mark, where known. */
+  markedBy: string | null;
+  note: string | null;
+}
+
+export interface AttendanceCalendarDto {
+  /** "YYYY-MM". */
+  month: string;
+  /** Whose calendar. */
+  subject: { id: string; name: string; kind: "PUPIL" | "STAFF" };
+  days: AttendanceCalendarDayDto[];
+  totals: import("../attendance-calendar").AttendanceMonthTotals;
+  /** The school's "today", so the screen marks it without asking the browser's clock. */
+  today: string;
+  /** The school has dated no term: every open weekday is treated as a school day. */
+  noTermDates: boolean;
+  /** The resumption time and grace the LATE marks were judged against (now). */
+  resumption: { time: string | null; graceMinutes: number };
+}
+
+/** A class's month: pupils down the side, days across. */
+export interface ClassAttendanceMonthDto {
+  month: string;
+  classId: string;
+  className: string;
+  /** Per day: whether the register was taken, and its totals. */
+  columns: Array<{
+    date: string;
+    kind: import("../attendance-calendar").DayKind | "FUTURE" | "TODAY";
+    noSchoolReason: string | null;
+    /** A register exists with at least one mark. */
+    taken: boolean;
+    takenBy: string | null;
+    present: number;
+    late: number;
+    absent: number;
+    excused: number;
+    notRecorded: number;
+  }>;
+  rows: Array<{
+    studentId: string;
+    name: string;
+    states: import("../attendance-calendar").AttendanceDayState[];
+    totals: import("../attendance-calendar").AttendanceMonthTotals;
+  }>;
+  today: string;
+  noTermDates: boolean;
+}
+
+/** The whole school's month: classes down the side, registers across. */
+export interface SchoolAttendanceMonthDto {
+  month: string;
+  days: Array<{ date: string; kind: import("../attendance-calendar").DayKind | "FUTURE" | "TODAY"; noSchoolReason: string | null }>;
+  rows: Array<{
+    classId: string;
+    className: string;
+    teacher: string | null;
+    /** Per day: TAKEN, MISSED (a school day with pupils on roll and no marks),
+     *  PENDING (today), or NONE (no school / nobody on roll / future). */
+    registers: Array<"TAKEN" | "MISSED" | "PENDING" | "NONE">;
+    missed: number;
+    taken: number;
+  }>;
+  /** Registers missed this month across the school. */
+  missed: number;
+  today: string;
+  noTermDates: boolean;
+}
+
+/** The school day: when pupils and staff are expected, and the grace. */
+export interface SchoolDaySettingsDto {
+  pupilResumptionTime: string | null;
+  staffResumptionTime: string | null;
+  /** Null = the platform default. */
+  lateGraceMinutes: number | null;
+  /** What actually applies. */
+  effective: { staffResumptionTime: string; graceMinutes: number };
+  /** The school's timezone — the clock these times are read on. */
+  timezone: string;
+}
