@@ -71,7 +71,7 @@ export function ExamPlanner({
    * of the roll gets no seat, so a class of 30 in a hall of 5 reported one
    * sitting seated, nothing skipped, and five children with seats.
    */
-  const seatAll = async (scheduleId: string) => {
+  const seatAll = async (scheduleId: string, scheduleStatus: string) => {
     setBusy(true);
     setMsg(null);
     const res = await postSms<{
@@ -99,6 +99,11 @@ export function ExamPlanner({
     }
     if (d.skippedReasons.emptyClass > 0) parts.push(`${d.skippedReasons.emptyClass} skipped: the class has no enrolled pupils.`);
     if (d.skippedReasons.alreadySeated > 0) parts.push(`${d.skippedReasons.alreadySeated} already seated (left untouched).`);
+    // A seat in an unapproved schedule is invisible to families (the server's
+    // FAMILY_VISIBLE_SITTING) — so "seated" must not read as "they can see it".
+    if (scheduleStatus !== "APPROVED" && d.seatedStudents > 0) {
+      parts.push("Pupils and parents will see their seats once this schedule is approved.");
+    }
     setMsg(parts.join(" "));
     router.refresh();
   };
@@ -358,7 +363,7 @@ function ScheduleBar({
   busy: boolean;
   run: (fn: () => Promise<{ ok: boolean; error?: string | null }>, ok: string) => Promise<boolean>;
   /** Reports the seating outcome rather than announcing a fixed success. */
-  seatAll: (scheduleId: string) => Promise<void>;
+  seatAll: (scheduleId: string, scheduleStatus: string) => Promise<void>;
 }) {
   const [title, setTitle] = React.useState("");
   return (
@@ -393,7 +398,7 @@ function ScheduleBar({
                 size="sm"
                 variant="outline"
                 disabled={busy || sc.sittingCount === 0}
-                onClick={() => void seatAll(sc.id)}
+                onClick={() => void seatAll(sc.id, sc.status)}
               >
                 Seat all
               </Button>
@@ -470,7 +475,9 @@ function NewSittingForm({
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <select aria-label="Schedule" className={input} value={f.scheduleId} onChange={(e) => set("scheduleId", e.target.value)}>
-          <option value="">No schedule</option>
+          {/* A one-off sitting skips approval entirely — say so where the choice
+              is made, since the alternative is a schedule the approvers see first. */}
+          <option value="">No schedule — no approval; families see it once seated</option>
           {schedules.filter((sc) => sc.status === "DRAFT").map((sc) => <option key={sc.id} value={sc.id}>{sc.title}</option>)}
         </select>
         <select aria-label="CBT exam" className={input} value={f.cbtExamId} onChange={(e) => set("cbtExamId", e.target.value)}>
@@ -599,6 +606,13 @@ function SittingRow({
                 {s.classId ? "not seated — no student can see this exam" : "not seated — no class attached"}
               </Badge>
             )}
+            {/* SEATED IS NOT SEEN. A sitting in a schedule reaches pupils and
+                parents only once that schedule is approved; the row says so,
+                from the server's own rule, rather than leaving "seated" to
+                read as "they know". */}
+            {s.seated > 0 && !s.visibleToFamilies && (
+              <Badge variant="secondary">hidden from families until the schedule is approved</Badge>
+            )}
             {s.cbtExamId &&
               (s.released ? (
                 <Badge variant="default">Released · {s.submitted}/{s.started} submitted</Badge>
@@ -633,7 +647,9 @@ function SittingRow({
                   // the same correction the schedule-wide seater already carries.
                   if (res.ok && res.data && !res.data.seated) return { ok: false, error: res.data.reason ?? "Nothing to seat." };
                   return res;
-                }, "Seated — the class can now see this exam, with their seat numbers.")
+                }, s.visibleToFamilies
+                  ? "Seated — the class can now see this exam, with their seat numbers."
+                  : "Seated — pupils and parents will see it, with their seat numbers, once the schedule is approved.")
               }
             >
               Seat class

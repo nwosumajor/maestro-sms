@@ -31,6 +31,7 @@ d("ExamService (real Postgres)", () => {
   const TEACHER = randomUUID();
   const S1 = randomUUID();
   const S2 = randomUUID();
+  const PARENT = randomUUID();
   const classId = randomUUID();
   const teacherRoleId = randomUUID();
   const studentRoleId = randomUUID();
@@ -38,18 +39,21 @@ d("ExamService (real Postgres)", () => {
   const staff = (): Principal => ({ userId: ADMIN, schoolId: SA, roles: ["school_admin"], permissions: ["exam.manage", "timetable.read"] });
   const student = (): Principal => ({ userId: S1, schoolId: SA, roles: ["student"], permissions: ["timetable.read"] });
   const teacher = (): Principal => ({ userId: TEACHER, schoolId: SA, roles: ["teacher"], permissions: ["timetable.read"] });
+  const parent = (): Principal => ({ userId: PARENT, schoolId: SA, roles: ["parent"], permissions: ["timetable.read"] });
 
   const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
   const today = new Date().toISOString().slice(0, 10);
   const releaser = (): Principal => ({ userId: ADMIN, schoolId: SA, roles: ["principal"], permissions: ["exam.manage", "exam.release", "timetable.read"] });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason: reactor signature is the engine's private FinalizedHandler
   let reactor: (tx: any, req: any) => Promise<void>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- reason: the engine's private CommittedHandler
+  let committed: (req: any) => Promise<void>;
   const tenantSvc = () => new PrismaTenantService();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     await admin.query(`INSERT INTO school (id,name,slug,"updatedAt") VALUES ($1,'EX',$2,now())`, [SA, "ex-" + SA]);
-    for (const [u, name] of [[ADMIN, "Admin"], [TEACHER, "Teacher"], [S1, "Student One"], [S2, "Student Two"]] as const) {
+    for (const [u, name] of [[ADMIN, "Admin"], [TEACHER, "Teacher"], [S1, "Student One"], [S2, "Student Two"], [PARENT, "Parent One"]] as const) {
       await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,$3,$4,'x',now())`, [u, SA, u + "@ex", name]);
     }
     const te = await admin.query(`SELECT id FROM role WHERE name='teacher'`);
@@ -61,13 +65,17 @@ d("ExamService (real Postgres)", () => {
     await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), SA, TEACHER, tid]);
     for (const s of [S1, S2]) await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), SA, s, sid]);
     await admin.query(`INSERT INTO class (id,"schoolId",name,"updatedAt") VALUES ($1,$2,'JSS3',now())`, [classId, SA]);
+    await admin.query(`INSERT INTO parent_child (id,"schoolId","parentId","studentId") VALUES ($1,$2,$3,$4)`, [randomUUID(), SA, PARENT, S1]);
     for (const s of [S1, S2]) await admin.query(`INSERT INTO enrollment (id,"schoolId","classId","studentId") VALUES ($1,$2,$3,$4)`, [randomUUID(), SA, classId, s]);
 
     const tenant = new PrismaTenantService() as never;
     const audit = new AuditLogService();
     const queue = { add: jest.fn().mockResolvedValue(undefined) };
     // Capture the maker-checker reactor so the test can fire it like the engine.
-    const hooks = { onFinalized: (h: never) => { reactor = h as never; } };
+    const hooks = {
+      onFinalized: (h: never) => { reactor = h as never; },
+      onCommitted: (h: never) => { committed = h as never; },
+    };
     const workflow = { createRequest: jest.fn().mockResolvedValue({ id: "wf-1" }), submit: jest.fn().mockResolvedValue({}) };
     svc = new ExamService(tenant, audit, new NotificationService(tenant, audit, queue as never), workflow as never, new SchoolRegionService(tenant), hooks as never);
   });
@@ -78,7 +86,7 @@ d("ExamService (real Postgres)", () => {
     // Every tenant table now FKs to school, so a missed child fails the teardown
     // loudly instead of leaving an unreachable orphan row — which is exactly how
     // this line came to be needed.
-    for (const t of ["exam_attendance", "exam_invigilator", "exam_seat", "exam_sitting", "exam_schedule", "cbt_sitting", "cbt_exam", "cbt_question", "cbt_question_bank", "subject", "room", "enrollment", "class", "user_role", "notification_delivery", "notification", "audit_log"]) {
+    for (const t of ["exam_attendance", "exam_invigilator", "exam_seat", "exam_sitting", "exam_schedule", "cbt_sitting", "cbt_exam", "cbt_question", "cbt_question_bank", "subject", "room", "enrollment", "parent_child", "class", "user_role", "notification_delivery", "notification", "audit_log"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM role WHERE id = ANY($1)`, [[teacherRoleId, studentRoleId]]);
@@ -175,7 +183,8 @@ d("ExamService (real Postgres)", () => {
     e = await admin.query(`SELECT "releasedAt" FROM cbt_exam WHERE id = $1`, [examId]);
     expect((e.rows[0] as { releasedAt: Date | null }).releasedAt).not.toBeNull();
     const notif = await admin.query(`SELECT "recipientId" FROM notification WHERE title = $1`, [`Exam open: Maths`]);
-    expect(notif.rowCount).toBe(2); // S1 + S2 (no guardians linked in this fixture)
+    // S1 + S2, and PARENT as S1's guardian — each once.
+    expect((notif.rows as Array<{ recipientId: string }>).map((r) => r.recipientId).sort()).toEqual([S1, S2, PARENT].sort());
 
     // Releasing again SUCCEEDS, and says it was already open. This assertion
     // used to expect a 409, and that was a deliberate change: the old code could
@@ -189,7 +198,7 @@ d("ExamService (real Postgres)", () => {
 
     // And it does NOT notify the hall a second time.
     const notifAgain = await admin.query(`SELECT "recipientId" FROM notification WHERE title = $1`, [`Exam open: Maths`]);
-    expect(notifAgain.rowCount).toBe(2);
+    expect(notifAgain.rowCount).toBe(3); // unchanged: S1, S2 and PARENT, still once each
   });
 
   it("refuses to release a paper (non-CBT) sitting", async () => {
@@ -465,6 +474,80 @@ d("ExamService (real Postgres)", () => {
     // compression setting rather than on whether the mark was rendered.
     expect(filed.buffer.equals(blank.buffer)).toBe(false);
     expect(filed.buffer.length).not.toBe(blank.buffer.length);
+  });
+
+  // ---------------------------------------------------------------------------
+  // WHO SEES A SEAT, AND WHEN. A term's schedule goes live only after the head
+  // teacher and principal approve it; `/exams/mine` read seats, so a pupil and
+  // their parent saw a DRAFT schedule's hall, time and seat the moment the pupil
+  // was seated — before the approvers had seen it.
+  // ---------------------------------------------------------------------------
+  const titlesFor = async (who: Principal) => (await svc.myExams(who)).map((m) => m.title);
+
+  it("hides a seat in an UNAPPROVED schedule from the pupil and their parent — never from the invigilator", async () => {
+    const sched = await svc.createSchedule(staff(), { title: "Visibility Exams" });
+    const sit = await svc.createSitting(staff(), { title: "Draft Physics", date: soon, startsAt: "15:00", endsAt: "16:00", hall: "Hall V", classId, scheduleId: sched.id });
+    await svc.seatClass(staff(), sit.id, classId);
+    await svc.assignInvigilator(staff(), sit.id, TEACHER, false);
+
+    expect(await titlesFor(student())).not.toContain("Draft Physics");
+    expect(await titlesFor(parent())).not.toContain("Draft Physics");
+    // Staff need notice of a duty before the timetable is public.
+    expect((await svc.myInvigilations(teacher())).map((m) => m.title)).toContain("Draft Physics");
+    // The planner says so, from the same rule.
+    const row = (await svc.listSittings(staff(), { scheduleId: sched.id })).items.find((i) => i.id === sit.id);
+    expect(row).toMatchObject({ scheduleStatus: "DRAFT", visibleToFamilies: false, seated: 2 });
+
+    // Still hidden while it is WAITING for a decision.
+    await svc.requestScheduleApproval(staff(), sched.id);
+    expect(await titlesFor(student())).not.toContain("Draft Physics");
+
+    // Approval reveals it — to the pupil and to their parent.
+    await tenantSvc().runAsTenant({ schoolId: SA, userId: ADMIN }, (tx) =>
+      reactor(tx, { id: "wf-vis", schoolId: SA, type: "EXAM_SCHEDULE_APPROVAL", state: "APPROVED", payload: { scheduleId: sched.id }, initiatorId: ADMIN }),
+    );
+    expect(await titlesFor(student())).toContain("Draft Physics");
+    expect(await titlesFor(parent())).toContain("Draft Physics");
+    const after = (await svc.listSittings(staff(), { scheduleId: sched.id })).items.find((i) => i.id === sit.id);
+    expect(after).toMatchObject({ scheduleStatus: "APPROVED", visibleToFamilies: true });
+  });
+
+  it("tells each seated pupil and each of their guardians ONCE, after the approval commits", async () => {
+    const sched = (await admin.query(`SELECT id FROM exam_schedule WHERE "schoolId" = $1 AND title = 'Visibility Exams'`, [SA])).rows[0] as { id: string };
+    await committed({ id: "wf-vis", schoolId: SA, type: "EXAM_SCHEDULE_APPROVAL", state: "APPROVED", payload: { scheduleId: sched.id }, initiatorId: ADMIN });
+    const told = await admin.query(
+      `SELECT "recipientId", type FROM notification WHERE "schoolId" = $1 AND title = 'Exam timetable published: Visibility Exams'`,
+      [SA],
+    );
+    const rows = told.rows as Array<{ recipientId: string; type: string }>;
+    // S1 and S2 are seated; PARENT is S1's guardian. Nobody twice, nobody else.
+    expect(rows.map((r) => r.recipientId).sort()).toEqual([S1, S2, PARENT].sort());
+    expect(new Set(rows.map((r) => r.type))).toEqual(new Set(["EXAM"]));
+    // The invigilator is staff, told of the DUTY separately — not a family notice.
+    expect(rows.map((r) => r.recipientId)).not.toContain(TEACHER);
+  });
+
+  it("a REJECTED schedule shows families nothing and tells them nothing", async () => {
+    const sched = await svc.createSchedule(staff(), { title: "Sent Back Exams" });
+    const sit = await svc.createSitting(staff(), { title: "Sent Back Chemistry", date: soon, startsAt: "17:00", endsAt: "18:00", hall: "Hall W", classId, scheduleId: sched.id });
+    await svc.seatClass(staff(), sit.id, classId);
+    await svc.requestScheduleApproval(staff(), sched.id);
+    const req = { id: "wf-rej", schoolId: SA, type: "EXAM_SCHEDULE_APPROVAL", state: "REJECTED", payload: { scheduleId: sched.id }, initiatorId: ADMIN };
+    await tenantSvc().runAsTenant({ schoolId: SA, userId: ADMIN }, (tx) => reactor(tx, req));
+    await committed(req);
+
+    const s = await admin.query(`SELECT status FROM exam_schedule WHERE id = $1`, [sched.id]);
+    expect((s.rows[0] as { status: string }).status).toBe("DRAFT");
+    expect(await titlesFor(student())).not.toContain("Sent Back Chemistry");
+    const told = await admin.query(`SELECT id FROM notification WHERE "schoolId" = $1 AND title = 'Exam timetable published: Sent Back Exams'`, [SA]);
+    expect(told.rowCount).toBe(0);
+  });
+
+  it("a sitting in NO schedule has nothing to wait for — visible once seated", async () => {
+    const sit = await svc.createSitting(staff(), { title: "One-off Resit", date: soon, startsAt: "18:00", endsAt: "19:00", hall: "Hall X", classId });
+    expect(sit).toMatchObject({ scheduleId: null, scheduleStatus: null, visibleToFamilies: true });
+    await svc.seatClass(staff(), sit.id, classId);
+    expect(await titlesFor(parent())).toContain("One-off Resit");
   });
 
   it("rejects a sitting whose end time is not after its start", async () => {

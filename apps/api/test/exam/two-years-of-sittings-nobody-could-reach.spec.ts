@@ -111,6 +111,14 @@ function makeService(rows = SITTINGS) {
     cbtExam: { findMany: jest.fn(async () => []) },
     cbtSitting: { groupBy: jest.fn(async () => []) },
     class: { findMany: jest.fn(async () => []) },
+    // Each schedule's status decides whether families see a row. The double
+    // honours the `id IN (…)` it is asked for — one ignoring the `where` would
+    // pass against a service that stopped filtering.
+    examSchedule: {
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({ id, status: "APPROVED" })),
+      ),
+    },
   } as unknown as TenantTx;
 
   const svc = new ExamService(
@@ -124,7 +132,7 @@ function makeService(rows = SITTINGS) {
     { createRequest: jest.fn(), submit: jest.fn() } as never,
     // The hooks service registers an onFinalized reactor in the constructor —
     // a double must model that or the service cannot even be built.
-    { onFinalized: jest.fn() } as never,
+    { onFinalized: jest.fn(), onCommitted: jest.fn() } as never,
   );
   return { svc, tx };
 }

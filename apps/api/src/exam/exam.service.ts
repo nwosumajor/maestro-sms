@@ -7,7 +7,7 @@
 // re-seating replaces the plan. Notifications go to invigilators on assignment.
 // =============================================================================
 
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type {
   ClashCandidate,
   ExamAttendanceDto,
@@ -59,8 +59,29 @@ const MY_EXAMS_HORIZON = (): Date => new Date(Date.now() + MY_EXAMS_HORIZON_DAYS
 /** Sittings per page of the planner. */
 const SITTING_PAGE = 200;
 
+/**
+ * WHEN A FAMILY MAY SEE A SITTING — the one rule, in its two shapes.
+ *
+ * A term's schedule goes live only once the head teacher and then the principal
+ * approve it (EXAM_SCHEDULE_CHAIN). That approval gated the CBT PAPERS and
+ * nothing else: `/exams/mine` read seats, so a pupil and their guardians saw a
+ * hall, time and seat the moment the pupil was seated into a DRAFT schedule —
+ * a timetable the approvers had not seen, and which they might send back.
+ *
+ * A sitting in a schedule is visible only once that schedule is APPROVED; a
+ * rejected schedule returns to DRAFT and its seats disappear again. A sitting in
+ * NO schedule has no approval to wait for (an ad-hoc paper, a resit), so it is
+ * visible once seated — hiding it would make it visible to nobody, ever. The
+ * planner says so on the row (`visibleToFamilies`), from the same rule.
+ */
+export const FAMILY_VISIBLE_SITTING = { OR: [{ scheduleId: null }, { schedule: { status: "APPROVED" } }] };
+export function familiesCanSee(scheduleId: string | null, scheduleStatus: string | null): boolean {
+  return scheduleId === null || scheduleStatus === "APPROVED";
+}
+
 @Injectable()
 export class ExamService {
+  private readonly logger = new Logger(ExamService.name);
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
@@ -73,6 +94,18 @@ export class ExamService {
     // every linked CBT exam (APPROVED) or return them to draft (REJECTED). Runs
     // in the workflow transition's tenant tx; idempotent via status-guarded
     // updateMany, so a replay or a board veto re-firing is a no-op.
+    // TELL THE FAMILIES, once the approval has COMMITTED. Approval is the moment
+    // a seat becomes visible to a pupil (FAMILY_VISIBLE_SITTING), and nothing
+    // said so — a family found their exam timetable only by happening to look.
+    // Outside the transaction, so a notice can never announce a schedule whose
+    // approval rolled back. A rejection tells nobody: families were never shown
+    // the draft.
+    hooks.onCommitted(async (req) => {
+      if (req.type !== "EXAM_SCHEDULE_APPROVAL" || req.state !== "APPROVED") return;
+      const scheduleId = (req.payload as { scheduleId?: string } | null)?.scheduleId;
+      if (!scheduleId) return;
+      await this.notifySchedulePublished(req.schoolId, req.initiatorId, scheduleId);
+    });
     hooks.onFinalized(async (tx, req) => {
       if (req.type !== "EXAM_SCHEDULE_APPROVAL") return;
       const scheduleId = (req.payload as { scheduleId?: string } | null)?.scheduleId;
@@ -116,6 +149,48 @@ export class ExamService {
         tx,
       );
     });
+  }
+
+  /**
+   * One notice per pupil seated in the approved schedule's upcoming sittings,
+   * and per guardian of each — counted by who was TOLD, not by seats walked.
+   * Read under the school's own GUC after the approval committed, so the seats
+   * include those the approval itself auto-filled.
+   */
+  async notifySchedulePublished(
+    schoolId: string,
+    actorId: string,
+    scheduleId: string,
+  ): Promise<{ told: number; failed: number }> {
+    const ctx = { schoolId, userId: actorId };
+    const { recipients, title } = await this.db.runAsTenantReadOnly(ctx, async (tx) => {
+      const schedule = (await tx.examSchedule.findFirst({
+        where: { id: scheduleId, status: "APPROVED" },
+        select: { title: true },
+      })) as { title: string } | null;
+      // Not approved (any more) — nothing has become visible, so say nothing.
+      if (!schedule) return { recipients: [] as string[], title: "" };
+      const today = await this.region.todayInTx(tx, schoolId);
+      const seats = (await tx.examSeat.findMany({
+        where: { sitting: { scheduleId, date: { gte: today } } },
+        select: { studentId: true },
+        distinct: ["studentId"],
+      })) as Array<{ studentId: string }>;
+      const studentIds = seats.map((s) => s.studentId);
+      const links = studentIds.length
+        ? ((await tx.parentChild.findMany({ where: { studentId: { in: studentIds } }, select: { parentId: true } })) as Array<{ parentId: string }>)
+        : [];
+      return { recipients: [...new Set([...studentIds, ...links.map((l) => l.parentId)])], title: schedule.title };
+    });
+    if (recipients.length === 0) return { told: 0, failed: 0 };
+    const { created, failed } = await this.notifications.enqueueMany(ctx, recipients, {
+      type: "EXAM",
+      title: `Exam timetable published: ${title}`,
+      body: "Your exam halls, times and seat numbers are now on the Exams page.",
+      data: { scheduleId },
+    });
+    if (failed > 0) this.logger.warn(`exam timetable notice: ${failed} of ${recipients.length} not queued for schedule ${scheduleId}`);
+    return { told: created, failed };
   }
 
   private ctx(p: Principal): TenantContext {
@@ -278,7 +353,7 @@ export class ExamService {
         { actorId: p.userId, action: "exam.sitting.create", entity: "exam_sitting", entityId: row.id, schoolId: p.schoolId },
         tx,
       );
-      return this.toSittingDto(row, 0, 0, { status: cbtStatus, released: false, started: 0, submitted: 0 }, className);
+      return this.toSittingDto(row, 0, 0, { status: cbtStatus, released: false, started: 0, submitted: 0 }, className, row.scheduleId ? "DRAFT" : null);
     }),
     );
   }
@@ -428,6 +503,9 @@ export class ExamService {
         invigilators,
         { status: exam?.status ?? null, released: !!exam?.releasedAt, started: 0, submitted: 0 },
         cls?.name ?? null,
+        row.scheduleId
+          ? (((await tx.examSchedule.findFirst({ where: { id: row.scheduleId }, select: { status: true } })) as { status: string } | null)?.status ?? null)
+          : null,
       );
     });
   }
@@ -506,6 +584,13 @@ export class ExamService {
         ? ((await tx.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } })) as Array<{ id: string; name: string }>)
         : [];
       const classById = new Map(classes.map((c) => [c.id, c.name]));
+      // Each schedule's status, in ONE query over the distinct schedules on the
+      // page — it decides whether families can see the row.
+      const scheduleIds = [...new Set(rows.map((r) => r.scheduleId).filter((x): x is string => !!x))];
+      const schedules = scheduleIds.length
+        ? ((await tx.examSchedule.findMany({ where: { id: { in: scheduleIds } }, select: { id: true, status: true } })) as Array<{ id: string; status: string }>)
+        : [];
+      const scheduleStatusById = new Map(schedules.map((sc) => [sc.id, sc.status]));
       const items = rows.map((r) => {
         const e = r.cbtExamId ? examById.get(r.cbtExamId) : undefined;
         return this.toSittingDto(
@@ -519,6 +604,7 @@ export class ExamService {
             submitted: r.cbtExamId ? submitted.get(r.cbtExamId) ?? 0 : 0,
           },
           r.classId ? classById.get(r.classId) ?? null : null,
+          r.scheduleId ? scheduleStatusById.get(r.scheduleId) ?? null : null,
         );
       });
       return { items, total, pageSize: SITTING_PAGE };
@@ -784,7 +870,7 @@ export class ExamService {
     // must be reported as done.
     try {
       await this.notifications.enqueueMany(this.ctx(p), recipients, {
-        type: "GENERIC",
+        type: "EXAM",
         title: `Exam open: ${title}`,
         body: `The ${title} exam is now open. Sign in and click to start — you have until the timer ends or you submit.`,
         channels: ["EMAIL"],
@@ -1563,7 +1649,13 @@ export class ExamService {
           // three children pulled every seat ever scheduled into the future; the
           // horizon below covers a term, which is as far ahead as a schedule is
           // ever published.
-          sitting: { date: { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() } },
+          sitting: {
+            date: { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() },
+            // Only what the approvers have released to families — see
+            // FAMILY_VISIBLE_SITTING. Invigilations (below) are NOT narrowed:
+            // staff need notice of a duty before the timetable goes public.
+            ...FAMILY_VISIBLE_SITTING,
+          },
         },
         include: { sitting: { select: { title: true, subject: true, date: true, startsAt: true, endsAt: true, hall: true } } },
         orderBy: { sitting: { date: "asc" } },
@@ -1639,6 +1731,7 @@ export class ExamService {
     invigilators: number,
     cbt: { status: string | null; released: boolean; started: number; submitted: number },
     className: string | null,
+    scheduleStatus: string | null,
   ): ExamSittingDto {
     return {
       id: s.id,
@@ -1656,6 +1749,8 @@ export class ExamService {
       seated,
       invigilators,
       scheduleId: s.scheduleId,
+      scheduleStatus: s.scheduleId ? scheduleStatus : null,
+      visibleToFamilies: familiesCanSee(s.scheduleId, scheduleStatus),
       cbtExamId: s.cbtExamId,
       cbtStatus: cbt.status,
       released: cbt.released,
