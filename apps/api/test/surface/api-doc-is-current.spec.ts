@@ -95,3 +95,38 @@ describe("API.md is current", () => {
     expect(markdown).toMatch(/GENERATED/);
   });
 });
+
+/**
+ * The web's Module & API reference (/reference) is built from a SECOND
+ * generated file, `apps/web/lib/reference/reference-data.ts`, written by the
+ * same command. Regenerating API.md and committing only that would leave the
+ * reference page a version behind — so the same two directions are asserted of
+ * it, plus the two flags a reader acts on (password re-confirmation, public).
+ */
+describe("the web reference's route data is current", () => {
+  const REFERENCE = path.resolve(__dirname, "..", "..", "..", "web", "lib", "reference", "reference-data.ts");
+  const src = fs.readFileSync(REFERENCE, "utf8");
+  const json = src.slice(src.indexOf("= [") + 2, src.lastIndexOf("]") + 1);
+  const rows = JSON.parse(json) as Array<{ method: string; path: string; stepUp: boolean; isPublic: boolean }>;
+  const routes = apiRoutes();
+
+  it("read a believable number of rows", () => {
+    expect(rows.length).toBeGreaterThan(500);
+  });
+
+  it("lists exactly the routes the API declares, with the same flags", () => {
+    const want = routes.map((r) => `${r.method} ${r.path} stepUp=${r.stepUp} public=${r.isPublic}`).sort();
+    const have = rows.map((r) => `${r.method} ${r.path} stepUp=${r.stepUp} public=${r.isPublic}`).sort();
+    const missing = want.filter((k) => !have.includes(k));
+    const stale = have.filter((k) => !want.includes(k));
+    expect(
+      missing.length + stale.length === 0
+        ? []
+        : [`reference-data.ts is stale — run \`${REGENERATE}\``, ...missing.slice(0, 15).map((k) => `missing: ${k}`), ...stale.slice(0, 15).map((k) => `stale: ${k}`)],
+    ).toEqual([]);
+  });
+
+  it("is marked as generated", () => {
+    expect(src).toContain(REGENERATE);
+  });
+});

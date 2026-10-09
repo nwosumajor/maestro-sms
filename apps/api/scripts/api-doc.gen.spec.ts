@@ -27,6 +27,21 @@ function resolvePermission(identifier: string): string {
   return identifier;
 }
 
+/**
+ * `...REQUEST_READ` -> the identifiers of `const REQUEST_READ = [A, B] as const`
+ * declared in the same controller file. The shared extractor returns decorator
+ * arguments as written (other gates compare that text), so a spread of a
+ * file-local list reached the reference as the literal "...REQUEST_READ".
+ */
+function expandSpread(arg: string, file: string): string[] {
+  if (!arg.startsWith("...")) return [arg];
+  const name = arg.slice(3);
+  const src = fs.readFileSync(file, "utf8");
+  const decl = new RegExp(`const\\s+${name}\\s*(?::[^=]+)?=\\s*\\[([^\\]]*)\\]`).exec(src);
+  if (!decl) return [arg];
+  return decl[1].split(",").map((a) => a.trim()).filter(Boolean);
+}
+
 /** The first sentence of the handler's doc comment, if it carries one. */
 function docSentence(block: string): string | null {
   const comments = [...block.matchAll(/\/\*\*([\s\S]*?)\*\//g)];
@@ -68,7 +83,7 @@ it("writes the route inventory the API reference is generated from", () => {
       path: r.path,
       dir: r.file.split(`${path.sep}src${path.sep}`)[1].split(path.sep)[0],
       file: r.file.split(`${path.sep}src${path.sep}`)[1],
-      permissions: r.permissions.map(resolvePermission),
+      permissions: r.permissions.flatMap((p) => expandSpread(p, r.file)).map(resolvePermission),
       stepUp: r.stepUp,
       isPublic: r.isPublic,
       module: ownValue ?? moduleOf.get(r.file) ?? null,

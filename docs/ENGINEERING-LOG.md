@@ -20578,3 +20578,37 @@ defects were visible only on the screens themselves:
 // without the pupil. Clean up the session a probe creates, not only its rows.
 Screenshots via headless Chrome over the DevTools protocol (a session cookie
 set with `Network.setCookie`), desktop and 390px wide.
+
+### A Module & API reference whose prose cannot name a route that does not exist
+
+Asked for documentation capturing "all API and process flow in each module",
+the obvious build — a long hand-written page — is the thing this log keeps
+recording as rotting: API.md once listed 351 of 901 routes under a headline
+claiming 634. So `/reference` is two halves with different owners:
+- **The route tables are GENERATED.** `build:api-doc` now writes
+  `apps/web/lib/reference/reference-data.ts` from the same inventory as API.md,
+  and `api-doc-is-current` checks it in both directions plus the step-up and
+  public flags. Mutation-checked: flipping one route's flag fails naming the
+  route and the command.
+- **The guides are WRITTEN** — roles, a summary, each process as numbered steps,
+  every step naming its "METHOD /path" — and `module-reference-is-complete`
+  fails if a step names a route the API does not declare, if a route belongs to
+  no guide, or if a plan module has none. It found four invented game routes on
+  its first run (`GET /games`, `GET /rings`, …), which is the point: written from
+  memory, a quarter of one guide was plausible and wrong.
+- **One table per route.** Prefixes overlap (`/classes` vs
+  `/classes/:classId/attendance`), so a route belongs to the MOST SPECIFIC
+  matching prefix, and a trailing `$` means exactly that path (`/students$` is
+  the pupil list, not every route about a pupil). The gate asserts the tables
+  sum to the inventory.
+// GOTCHA in the generator: the shared route extractor returns decorator
+// arguments AS WRITTEN, so `@RequirePermission(...REQUEST_READ)` reached API.md
+// as the literal "...REQUEST_READ" on five workflow routes. Expanded in the doc
+// generator only — other gates compare that text, and changing the shared
+// extractor would change what they compare.
+// GOTCHA: a route chip jumps to a row inside a COLLAPSED <details>. Chrome opens
+// it; not every browser does, so a small island opens it on hash navigation —
+// and must not scroll any other target, or a section anchor lands mid-card.
+Staff only (a pupil or parent is sent to Help — nothing is secret, it is the
+wrong document for them); linked from Help. Rendered and looked at: admin,
+parent, a jumped-to row, 390px wide; route smoke all roles.
