@@ -362,6 +362,7 @@
       <li><a href="#international">If your school is outside Nigeria</a></li>
       <li><a href="#academic">The academic core</a></li>
       <li><a href="#people">Staff, parents &amp; communication</a></li>
+      <li><a href="#modules">Module by module</a></li>
       <li><a href="#rhythm">Your operating rhythm</a></li>
       <li><a href="#troubleshooting">When something goes wrong</a></li>
       <li><a href="#reference">Quick reference</a></li>
@@ -1117,6 +1118,258 @@
       <p><strong>When something does not arrive.</strong> An email can bounce, a phone number can be rejected by the network, and a message can be skipped because the school has run out of credits. Every one of those is listed for your staff on the Notifications page, with the reason and the person it was meant for &mdash; so you find out that a fee notice never reached a family from your own screen rather than from the family. Everyone listed still has the message in their in-app inbox; it is the email, SMS or WhatsApp copy that failed. The panel stays hidden when there is nothing wrong, so seeing it at all means something needs attention.</p>
 
       <p>Separately, the system re-attempts anything that was queued but never sent &mdash; a message whose delivery was interrupted is picked up automatically within the hour. Where a message was handed to the provider and the outcome was lost, it is closed and reported rather than sent a second time: a duplicate fee notice costs a family's trust, and it cannot be known whether the first one arrived.</p>
+    </section>
+
+    <!-- ================================================================= -->
+    <section id="modules">
+      <div class="sec-label">Operations</div>
+      <h2 class="sec-title">Module by module &mdash; every process, step by step</h2>
+      <p class="lede">The chapters above explain the rules. This one walks each remaining module from first set-up to everyday use, in the order the work is actually done, with the page each step lives on. A module your plan does not include is simply absent from the menu; it can be added under <strong>Billing</strong>, on its own or with a higher plan.</p>
+      <p>For the technical view &mdash; every process mapped to the system routes behind it and the permission each one needs &mdash; staff can open <strong>Help &rarr; Module &amp; API reference</strong>. It is generated from the system itself, so it is always complete.</p>
+
+      <h3>Building the timetable</h3>
+      <ol class="steps">
+        <li>
+          <h4>Define the day: periods and rooms</h4>
+          <span class="where">Timetable</span>
+          <p>Create the periods of a school day (or generate a day of them at a fixed length) and the rooms you teach in. A room can be given to a class as its base room, and a subject can be tied to the room it must use &mdash; a laboratory, say.</p>
+        </li>
+        <li>
+          <h4>Say how often each subject is taught</h4>
+          <span class="where">Classes &rarr; a class &rarr; subjects</span>
+          <p>Each subject a class takes has a teacher and a number of lessons a week. Those numbers are what the generator fills; a subject with no teacher is listed as unstaffed rather than silently left out.</p>
+        </li>
+        <li>
+          <h4>Record when teachers cannot teach</h4>
+          <span class="where">Timetable &rarr; availability</span>
+          <p>Mark the periods each teacher is unavailable &mdash; part-time days, duties elsewhere. The generator never places a lesson in them.</p>
+        </li>
+        <li>
+          <h4>Generate, or place lessons by hand</h4>
+          <span class="where">Timetable</span>
+          <p><strong>Generate</strong> fills the week from the quotas while keeping every lesson already placed, and reports three lists: what it placed, what was already on the grid, and what it could <em>not</em> place with the reason (a teacher over-booked, no free period for that class, the only suitable room taken). Placing a lesson by hand refuses a clash &mdash; the same teacher, room or class twice in one period. A large secondary school can take a minute or two to generate; let it finish rather than pressing again.</p>
+        </li>
+        <li>
+          <h4>Publish it to everyone</h4>
+          <span class="where">Timetable</span>
+          <p>There is no separate publish step: teachers see their own week, pupils their class&rsquo;s, parents their children&rsquo;s, and leadership the whole grid by class, teacher or room, with a printable and a spreadsheet copy. Cover for absent teachers is described in <em>The academic core</em>.</p>
+        </li>
+      </ol>
+
+      <h3>Running an examination season</h3>
+      <ol class="steps">
+        <li>
+          <h4>Create the term&rsquo;s schedule and its sittings</h4>
+          <span class="where">Exams</span>
+          <p>Whoever runs examinations (the exams permission, held by the principal, administrators and the junior administrator) creates a schedule for the term and adds each sitting: subject, class, hall, date and time. Clashes are shown before you commit, and editing a sitting is never destructive.</p>
+        </li>
+        <li>
+          <h4>Seat the candidates and roster invigilators</h4>
+          <span class="where">Exams &rarr; a sitting</span>
+          <p>Seat a whole class in one action, numbered 1 to N, or the whole schedule at once. A hall&rsquo;s capacity is enforced &mdash; an over-full hall is refused rather than double-seated. Add invigilators from your staff (a pupil cannot be one); each is told of the duty.</p>
+        </li>
+        <li>
+          <h4>Submit the schedule for approval</h4>
+          <span class="where">Exams</span>
+          <p>The schedule goes to the head teacher and then the principal, neither of whom may be the person who submitted it. Approval publishes every CBT paper in the schedule and seats each CBT sitting from its class list automatically; until it is approved, none of those papers can be sat. Each pupil and their guardians see only that pupil&rsquo;s own hall, time and seat, from the moment the pupil is seated.</p>
+        </li>
+        <li>
+          <h4>On the day</h4>
+          <span class="where">Exams &rarr; a sitting</span>
+          <p>Print the hall pack &mdash; the seating plan and an attendance sheet &mdash; and record who sat. Invigilators find their duties on the same page. A CBT sitting is opened on the exam day itself by the principal, a head teacher or a school administrator (<strong>Release</strong>); it cannot be opened before its date.</p>
+        </li>
+      </ol>
+
+      <h3>A CBT examination, from question bank to report card</h3>
+      <ol class="steps">
+        <li>
+          <h4>Build a question bank</h4>
+          <span class="where">CBT exams</span>
+          <p>A teacher creates a bank under a subject they teach and adds objective questions (one correct option) and theory questions (marked by hand). The subject decides who may edit the bank and which subject the marks are recorded under; a bank can be renamed or moved later.</p>
+        </li>
+        <li>
+          <h4>Set the exam and have it approved</h4>
+          <span class="where">CBT exams</span>
+          <p>Create a timed exam from the bank and request publication. A reviewer who is not the author approves it; only then can pupils see it.</p>
+        </li>
+        <li>
+          <h4>The sitting</h4>
+          <span class="where">CBT exams &rarr; Start</span>
+          <p>The clock belongs to the server: refreshing the page, changing device or turning the computer&rsquo;s clock back changes nothing, and a sitting still open when time runs out is closed and scored as it stands. Answers save as they are given. Leaving the exam window is recorded as a signal for the teacher, never as a penalty.</p>
+        </li>
+        <li>
+          <h4>Mark the theory, then release the answers</h4>
+          <span class="where">CBT exams &rarr; Marking</span>
+          <p>Theory answers are marked without the marker seeing whose script it is. Objective questions are scored automatically and shown to staff as figures to check. The correct answers stay hidden from pupils until the teacher asks and the principal approves their release.</p>
+        </li>
+        <li>
+          <h4>Record the scores &mdash; before the term is published</h4>
+          <span class="where">CBT exams &rarr; Record grades</span>
+          <p>Recording writes each pupil&rsquo;s score into the exam column of the gradebook, scaled to your school&rsquo;s exam weighting. Do it before the term&rsquo;s results are published; afterwards the subject returns to draft until it is approved again.</p>
+        </li>
+      </ol>
+
+      <h3>Admissions</h3>
+      <ol class="steps">
+        <li>
+          <h4>Decide your form fee, and what you will ask families to send</h4>
+          <span class="where">Admin &rarr; Admissions</span>
+          <p>Set an admission-form fee if you charge one (leave it unset and the form is free), and list the documents an applicant must supply &mdash; a birth certificate, a previous report.</p>
+        </li>
+        <li>
+          <h4>Families apply on your public page</h4>
+          <span class="where">Your school&rsquo;s public enrol page</span>
+          <p>The application is held apart from your pupils&rsquo; records until a decision is made. Where there is a fee, the family pays it online as part of applying, and the application shows whether it has been paid. They upload the documents you asked for; each file is checked when it arrives.</p>
+        </li>
+        <li>
+          <h4>Review, examine, decide</h4>
+          <span class="where">Admin &rarr; Admissions</span>
+          <p>A school administrator reviews first and the principal decides finally &mdash; two different people. An entrance examination can be scheduled from the application. An application waiting on a stage whose holder has left says so, rather than sitting silently.</p>
+        </li>
+        <li>
+          <h4>Convert the accepted applicant</h4>
+          <span class="where">Admin &rarr; Admissions</span>
+          <p>Conversion creates the pupil&rsquo;s account, enrols them (the class&rsquo;s capacity is checked), and moves the documents they supplied onto their record. A declined applicant&rsquo;s documents are deleted 90 days after the decision.</p>
+        </li>
+      </ol>
+
+      <h3>Documents, certificates and ID cards</h3>
+      <ul>
+        <li><strong>The Document Vault</strong> (<strong>Documents</strong>) keeps report cards, receipts, certificates and anything staff upload against a pupil or member of staff. A family sees only their own children&rsquo;s documents, and every download is recorded. Guardians are told of a new shareable document only once the file has actually arrived.</li>
+        <li><strong>Required documents.</strong> The school lists what it requires (<strong>Admin &rarr; Admissions</strong>). Applicants upload against that checklist as part of applying, and a member of staff&rsquo;s documents are kept on their HR record. Staff accept or reject each submission with a reason, or waive a requirement that does not apply; on conversion, an applicant&rsquo;s documents move onto the new pupil&rsquo;s record.</li>
+        <li><strong>Certificates</strong> are issued to one person or a whole class. Every certificate has a unique serial number, and anyone can check one under <strong>Certificates &rarr; Check a certificate</strong>; a serial from another school is reported as not found, in exactly the same words as one that does not exist. A reprint reproduces the original &mdash; the same serial, words and issue date &mdash; rather than minting a second certificate.</li>
+        <li><strong>ID cards</strong> carry a QR code. At <strong>Scan ID</strong>, staff scan a card to identify the holder (name, role, class and status &mdash; never medical or contact details) and record a check-in, check-out, library or exam scan. A pupil checked in at the gate is marked present in that day&rsquo;s register, or late if they arrive after the resumption time plus the grace &mdash; and a scan never overwrites a mark the teacher has already made.</li>
+      </ul>
+
+      <h3>Discipline</h3>
+      <ol class="steps">
+        <li>
+          <h4>A complaint is filed</h4>
+          <span class="where">Discipline</span>
+          <p>Pupils and staff can file a complaint about someone they are able to name &mdash; a pupil names classmates and their own teachers, not the whole school. Nobody can file against themselves. The people who review cases are told one is waiting; the person it is about is not told by the system, and neither is the person who filed it.</p>
+        </li>
+        <li>
+          <h4>It is investigated</h4>
+          <span class="where">Discipline &rarr; a case</span>
+          <p>A reviewer assigns investigators, records what was found, and attaches evidence (PDF, JPEG or PNG, up to 10&nbsp;MB each, checked on arrival). The person the case is about cannot read it, add to it or close it.</p>
+        </li>
+        <li>
+          <h4>It is resolved</h4>
+          <span class="where">Discipline &rarr; a case</span>
+          <p>The case is upheld or dismissed with an outcome. The person concerned &mdash; and, for a pupil, their guardians &mdash; are told it has been concluded and invited to contact the school office; the details are not put in a message. Nothing in this module ever changes a grade or a record by itself.</p>
+        </li>
+      </ol>
+
+      <h3>Boarding</h3>
+      <ol class="steps">
+        <li>
+          <h4>Hostels, rooms and allocations</h4>
+          <span class="where">Hostel</span>
+          <p>The head warden creates hostels and rooms; a warden runs their own hostel, the head warden all of them. Allocating a boarder checks the room&rsquo;s capacity at the moment of writing, so two wardens cannot fill the last bed twice. Boarders can be transferred or moved out; a room with history cannot be deleted.</p>
+        </li>
+        <li>
+          <h4>The roll-call and incidents</h4>
+          <span class="where">Hostel</span>
+          <p>Wardens take the hostel roll-call and log incidents, which are kept with the boarder&rsquo;s record.</p>
+        </li>
+        <li>
+          <h4>Exeats</h4>
+          <span class="where">Hostel</span>
+          <p>An exeat is requested, and the wardens are told one is waiting. It must be decided by a <em>different</em> person from whoever requested it. Guardians are told when it is approved, when their child leaves, and when they are back. Boarders who are overdue back trigger an alert to their own family.</p>
+        </li>
+        <li>
+          <h4>Boarding fees</h4>
+          <span class="where">Hostel</span>
+          <p>A warden&rsquo;s fee run becomes an approval for a different senior and posts invoices only once approved; an administrator&rsquo;s posts directly.</p>
+        </li>
+      </ol>
+
+      <h3>Transport</h3>
+      <ol class="steps">
+        <li>
+          <h4>Vehicles, routes and stops</h4>
+          <span class="where">Transport</span>
+          <p>The head driver or transport manager records vehicles, routes and their stops in order. A route can be retired rather than deleted, so past journeys stay readable.</p>
+        </li>
+        <li>
+          <h4>Assign pupils</h4>
+          <span class="where">Transport</span>
+          <p>Assign a pupil to a route; moving them to another route tells their family.</p>
+        </li>
+        <li>
+          <h4>On the road</h4>
+          <span class="where">Transport</span>
+          <p>The driver records each boarding. When a pupil boards for <strong>pickup</strong>, their guardians are told at once. If that turns out to be a mistake and is corrected, the family receives a correction saying the child is recorded as not on the bus. Vehicle locations are kept for seven days.</p>
+        </li>
+        <li>
+          <h4>Maintenance and fees</h4>
+          <span class="where">Transport</span>
+          <p>Keep each vehicle&rsquo;s maintenance log. Transport fee runs follow the same approval rule as boarding fees.</p>
+        </li>
+      </ol>
+
+      <h3>The library</h3>
+      <ol class="steps">
+        <li>
+          <h4>The catalogue</h4>
+          <span class="where">Library</span>
+          <p>The librarian adds titles and copies, and can export the catalogue. A title that has been lent cannot be deleted, because its history is the record.</p>
+        </li>
+        <li>
+          <h4>Lending</h4>
+          <span class="where">Library</span>
+          <p>Issuing a loan claims a copy at the moment of writing, so the last copy cannot be lent twice. Loans are renewed and returned on the same page; overdue loans are listed oldest first.</p>
+        </li>
+        <li>
+          <h4>Fines</h4>
+          <span class="where">Fees &rarr; Reports (the daily rate); Library (the fine)</span>
+          <p>The daily fine is a figure your school sets in its own currency. <strong>Until you set it, no fine is charged</strong> &mdash; the system will not guess a charge to a family. A fine is billed on an issued invoice with a receipt, so it appears in the family&rsquo;s fees and in your receivables.</p>
+        </li>
+      </ol>
+
+      <h3>Meetings with parents</h3>
+      <ul>
+        <li><strong>Slots.</strong> A teacher or head opens appointment slots for an audience (a class, say). Parents book for their own child only; a full slot is refused and drops out of the list. Both sides are told of every booking and cancellation.</li>
+        <li><strong>Requests.</strong> A parent can instead ask for a meeting; the host reviews it and accepts or declines with a note, which the parent is sent.</li>
+      </ul>
+
+      <h3>Tasks, polls, forms and discussion</h3>
+      <ul>
+        <li><strong>Tasks</strong> &mdash; assign work to staff or pupils with a deadline; each assignee updates their own progress, comments and attaches a file.</li>
+        <li><strong>Polls</strong> &mdash; a question with options, open until closed; each person votes once.</li>
+        <li><strong>Forms</strong> &mdash; a survey with your own questions. An anonymous form is genuinely anonymous: the record of who responded is not linked to what they answered.</li>
+        <li><strong>Discussion</strong> &mdash; topic groups with posts and comments; anyone can report a post, and moderators can remove posts and comments.</li>
+      </ul>
+
+      <h3>Games</h3>
+      <p>The games are for practice and enjoyment and award points, never marks: nothing in them reaches a grade or a record. Teachers host <strong>Live Quiz</strong>, <strong>Typing Race</strong> and <strong>Hangman</strong> for a class; pupils play <strong>Dead &amp; Wounded</strong> duels, elimination rings and class races, and <strong>chess</strong> and <strong>checkers</strong> against each other; leagues and knockouts run over weeks. A school administrator configures what is switched on. The cross-school <strong>Ultimate</strong> arena needs both your school&rsquo;s enrolment and each pupil&rsquo;s guardian&rsquo;s consent, and only a chosen handle and your school&rsquo;s name are ever shown to other schools.</p>
+
+      <h3>Analytics and reports</h3>
+      <p><strong>Analytics</strong> shows attendance, grades and fee collection for the term you choose &mdash; every figure on the page follows the same term &mdash; school-wide for staff and family-scoped for parents and pupils, with a spreadsheet export. Finance has its own reports under <strong>Fees &rarr; Reports</strong>; HR under <strong>HR &rarr; Analytics</strong>.</p>
+
+      <h3>Privacy and compliance</h3>
+      <ol class="steps">
+        <li>
+          <h4>A family asks for their data</h4>
+          <span class="where">Students &rarr; the pupil</span>
+          <p>Export a pupil&rsquo;s complete record as a download; the export itself is recorded.</p>
+        </li>
+        <li>
+          <h4>Someone asks to be erased</h4>
+          <span class="where">Admin &rarr; Privacy</span>
+          <p>The request is reviewed rather than carried out automatically, because some records must legally be kept &mdash; financial records, and for staff the statutory employment and payroll record. What may be removed is removed, and what must be kept is kept.</p>
+        </li>
+        <li>
+          <h4>A breach is discovered</h4>
+          <span class="where">Admin &rarr; Compliance</span>
+          <p>Record it with the time the school became aware. Under GDPR the 72-hour clock runs from that moment, and it cannot be edited afterwards. Deciding not to notify is lawful only as a recorded decision, so silence past 72 hours shows as overdue.</p>
+        </li>
+        <li>
+          <h4>Archive each term and session</h4>
+          <span class="where">Admin &rarr; Archives</span>
+          <p>See <em>The safety rails</em> for why the session or term must be chosen from the list.</p>
+        </li>
+      </ol>
     </section>
 
     <!-- ================================================================= -->

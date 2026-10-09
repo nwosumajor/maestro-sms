@@ -495,6 +495,172 @@ export default async function HelpPage() {
           />
         )}
 
+        {/* Module task guides — each gated on the permission that does the work
+            (and the plan module, where there is one), so a reader sees only the
+            tasks they can actually carry out. The same flows, mapped to their
+            routes, are in /reference; the manual's "Module by module" chapter
+            is the leader's version. Keep the three in step. */}
+        {can("timetable.write") && mod("timetable") && (
+          <Guide
+            title="Timetable — building the week"
+            description="From periods and rooms to a generated grid."
+            steps={[
+              { title: "Periods and rooms", body: "Timetable: create the periods of the day (or generate a day of them at a fixed length) and the rooms. A class can have a base room, and a subject can be tied to the room it must use." },
+              { title: "Lessons a week", body: "Each subject a class takes needs a teacher and a number of lessons a week (Classes → a class → subjects). Those quotas are what the generator fills; a subject with no teacher is listed as unstaffed." },
+              { title: "Availability", body: "Mark the periods each teacher cannot teach. The generator never places a lesson there." },
+              { title: "Generate or place by hand", body: "Generate fills the week and keeps every lesson already placed, then lists what it placed, what was already there, and what it could not place with the reason. A hand-placed lesson that clashes (same teacher, room or class in one period) is refused. A large school can take a minute or two — let it finish rather than pressing again." },
+            ]}
+          />
+        )}
+
+        {can("exam.manage") && (
+          <Guide
+            title="Exams — running an examination season"
+            description="Halls, seats, invigilators and the approval that publishes CBT papers."
+            steps={[
+              { title: "Schedule and sittings", body: "Exams: create the term's schedule and add each sitting — subject, class, hall, date and time. Clashes are shown before you commit." },
+              { title: "Seats and invigilators", body: "Seat a class 1 to N in one action, or the whole schedule. A hall's capacity is enforced. Invigilators must be staff, and each is told of the duty." },
+              { title: "Approval", body: "Submit the schedule: the head teacher, then the principal, approve — neither may be you. Approval publishes the schedule's CBT papers and seats each CBT sitting from its class list." },
+              { title: "On the day", body: "Print the hall pack (seating plan and attendance sheet) and record who sat. A CBT sitting is released on its own date by the principal, a head teacher or a school administrator." },
+            ]}
+          />
+        )}
+
+        {can("cbt.manage") && mod("cbt") && (
+          <Guide
+            title="CBT exams — from question bank to gradebook"
+            description="For teachers setting computer-based tests."
+            steps={[
+              { title: "Question bank", body: "CBT exams: create a bank under a subject you teach and add objective questions (one correct option) and theory questions (marked by hand). The subject decides who may edit it and where the marks are recorded." },
+              { title: "Exam and approval", body: "Create a timed exam from the bank and request publication. A reviewer who is not you approves it before pupils can see it." },
+              { title: "The sitting", body: "The clock is the server's. A sitting still open when time runs out is closed and scored as it stands. Leaving the exam window is recorded as a signal for you, never a penalty." },
+              { title: "Marking and answers", body: "Mark theory answers without seeing whose script it is. Objective scores are figures for you to check. Correct answers stay hidden until you ask and the principal approves their release." },
+              { title: "Record grades — before the term is published", body: "Record grades writes the scores into the gradebook's exam column, scaled to your school's weighting. After the term is published it sends that subject back to draft until it is approved again." },
+            ]}
+          />
+        )}
+
+        {can("admission.review") && mod("admissions") && (
+          <Guide
+            title="Admissions — from application to pupil"
+            description="Two people decide; the documents follow the child."
+            steps={[
+              { title: "Form fee and required documents", body: "Admin → Admissions: set the form fee (unset means free) and the documents an applicant must send." },
+              { title: "Review", body: "Applications arrive from your public enrol page, held apart from pupil records. A school administrator reviews first and the principal decides finally — two different people. You can schedule an entrance exam from the application." },
+              { title: "Documents", body: "Accept or reject each document the family uploaded, with a reason, or waive one that does not apply." },
+              { title: "Convert", body: "Conversion creates the pupil's account, enrols them (capacity is checked) and moves their documents onto their record. A declined applicant's documents are deleted 90 days after the decision." },
+            ]}
+          />
+        )}
+
+        {(can("certificate.issue") || can("member.scan")) && (
+          <Guide
+            title="Certificates, ID cards and the scan desk"
+            description="Issue, reprint, verify — and scan cards at the gate."
+            steps={[
+              ...(can("certificate.issue") && mod("certificate")
+                ? [
+                    { title: "Issue", body: "Certificates: issue a certificate or ID card to one person or a whole class. Each certificate has a unique serial." },
+                    { title: "Reprint", body: "A reprint reproduces the original — same serial, words and issue date. If a person holds several of one kind, choose which from their history." },
+                    { title: "Verify", body: "Certificates → Check a certificate: enter a serial. Another school's serial is reported as not found, in the same words as one that does not exist." },
+                  ]
+                : []),
+              ...(can("member.scan")
+                ? [
+                    { title: "Scan a card", body: "Scan ID: scan the QR to see the holder's name, role, class and status — never medical or contact details — and record a check-in, check-out, library or exam scan. Every scan is recorded." },
+                    { title: "Gate check-in fills the register", body: "Checking a pupil in marks them present in today's register, or late (with the time) after the resumption time plus the grace. It never overwrites a mark a teacher has already made." },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+
+        {(can("discipline.file") || can("discipline.manage")) && mod("discipline") && (
+          <Guide
+            title="Discipline"
+            description="A complaint, reviewed by people — never decided by the system."
+            steps={[
+              { title: "File", body: "Discipline: name the person from the list — pupils can name classmates and their own teachers. You cannot file against yourself. Reviewers are told a case is waiting; the person it is about is not." },
+              ...(can("discipline.manage")
+                ? [
+                    { title: "Investigate", body: "Assign investigators, record findings and attach evidence (PDF, JPEG or PNG, up to 10 MB). The person a case is about cannot read, add to or close it." },
+                    { title: "Resolve", body: "Uphold or dismiss with an outcome. The person — and for a pupil, their guardians — are told it has concluded and to contact the office; the details are not put in a message. Nothing here changes a grade or a record by itself." },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+
+        {(can("meeting.host") || can("meeting.book")) && (
+          <Guide
+            title="Meetings with parents"
+            description="Slots parents book themselves, and meeting requests."
+            steps={[
+              ...(can("meeting.host")
+                ? [
+                    { title: "Open slots", body: "Meetings: open appointment slots for an audience such as a class. A full slot is refused and drops out of the list." },
+                    { title: "Answer requests", body: "Parents can also ask for a meeting; accept or decline with a note, which the parent is sent." },
+                  ]
+                : []),
+              ...(can("meeting.book")
+                ? [{ title: "Book", body: "Meetings: book an open slot for your own child, or ask for a meeting. Both sides are told of every booking and cancellation." }]
+                : []),
+            ]}
+          />
+        )}
+
+        {(can("task.assign") || can("poll.manage") || can("form.manage") || can("discussion.moderate")) && (
+          <Guide
+            title="Tasks, polls, forms and discussion"
+            description="The engagement tools, for the staff who run them."
+            steps={[
+              ...(can("task.assign") && mod("task") ? [{ title: "Tasks", body: "Assign work with an optional deadline; each assignee updates their own progress, comments and can attach a file." }] : []),
+              ...(can("poll.manage") && mod("poll") ? [{ title: "Polls", body: "One vote per person. Once anyone has voted, the question and options are fixed — close the poll and post a corrected one instead." }] : []),
+              ...(can("form.manage") && mod("form") ? [{ title: "Forms", body: "Build a survey and read the responses. An anonymous form is genuinely anonymous: who responded is not linked to what they answered." }] : []),
+              ...(can("discussion.moderate") && mod("discussion") ? [{ title: "Discussion", body: "Create topic groups. Anyone can report a post; you can remove posts and comments." }] : []),
+            ]}
+          />
+        )}
+
+        {(can("privacy.erasure.review") || can("privacy.compliance.manage") || can("privacy.archive.manage")) && (
+          <Guide
+            title="Privacy and compliance"
+            description="Data requests, breaches and archives."
+            steps={[
+              ...(can("privacy.erasure.review")
+                ? [
+                    { title: "Export a record", body: "Students → the pupil: export their complete record when a family asks for it. The export is recorded." },
+                    { title: "Review an erasure", body: "Admin → Privacy: erasure is reviewed, not automatic: financial records, and for staff the statutory employment and payroll record, are kept because the law requires it." },
+                  ]
+                : []),
+              ...(can("privacy.compliance.manage")
+                ? [{ title: "Record a breach", body: "Admin → Compliance: record when the school became aware — the GDPR 72-hour clock runs from then and cannot be edited. Not notifying is lawful only as a recorded decision; silence past 72 hours shows as overdue." }]
+                : []),
+              ...(can("privacy.archive.manage")
+                ? [{ title: "Archive", body: "Admin → Archives: choose the term or session from the list — it is the choice, not the label, that bounds what the archive contains." }]
+                : []),
+            ]}
+          />
+        )}
+
+        {(can("security.elevation.request") || can("security.elevation.approve")) && (
+          <Guide
+            title="Temporary access"
+            description="Borrow a permission for a task instead of holding it permanently."
+            steps={[
+              ...(can("security.elevation.request")
+                ? [{ title: "Request", body: "Admin → Security: ask for a specific permission for a stated time. A different senior approves it, and it expires on its own." }]
+                : []),
+              ...(can("security.elevation.approve")
+                ? [
+                    { title: "Approve", body: "Decide requests from others — never your own." },
+                    { title: "Hand over a duty", body: "Lend a permission you hold to a colleague for cover, without being asked. It is active at once and can be revoked. The approving half of any two-person rule (fee approval, salary approval, role management) can never be lent." },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+
         {can("billing.read") && !isPlatform && (
           <Guide
             title="Billing & subscription"
