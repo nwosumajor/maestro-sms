@@ -28,6 +28,7 @@ import { StripeService } from "../payments/stripe.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { NotificationService } from "../notifications/notification.service";
 import { InvoiceSettlementService } from "./settlement.service";
+import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { BillingService } from "../billing/billing.service";
 import { MessageCreditsService } from "../notifications/message-credits.service";
 
@@ -57,6 +58,11 @@ export interface ReconcileResult {
    *  not throw, so the sweep reports success while money stays unrecovered —
    *  and `JobRunsService.failedCount` reads this field by name. */
   failed: number;
+  /** Paystack invoice charges whose metadata carried NO VALID SEAL — not opened
+   *  by this platform (finding F3), or opened before sealing existed. Never
+   *  posted; each is logged at ERROR by reference so a genuine one can be
+   *  recorded by hand. Not `failed`: there was no work this run could not do. */
+  unverified: number;
 }
 
 /** Gateway metadata, normalised across Paystack (numeric) and Stripe (string). */
@@ -67,6 +73,7 @@ interface CandidateMeta {
   payerId?: string;
   invoiceAmountMinor?: number | string;
   platformFeeMinor?: number | string;
+  seal?: string;
 }
 
 @Injectable()
@@ -111,7 +118,7 @@ export class PaymentReconciliationService {
   }
 
   async sweep(trigger: "SCHEDULED" | "MANUAL"): Promise<ReconcileResult> {
-    const zero: ReconcileResult = { scanned: 0, invoiceCharges: 0, subscriptionCharges: 0, subscriptionRecovered: 0, creditCharges: 0, creditRecovered: 0, missing: 0, posted: 0, failed: 0 };
+    const zero: ReconcileResult = { scanned: 0, invoiceCharges: 0, subscriptionCharges: 0, subscriptionRecovered: 0, creditCharges: 0, creditRecovered: 0, missing: 0, posted: 0, failed: 0, unverified: 0 };
     const client = this.privileged.client;
     if ((!this.paystack.isConfigured() && !this.stripe.isConfigured()) || !client) {
       if (trigger === "SCHEDULED") this.logger.log("reconcile skipped (no gateway or privileged client)");
@@ -124,12 +131,20 @@ export class PaymentReconciliationService {
     // KES/USD), so "Paystack means NGN" stopped being true the moment schools
     // outside Nigeria went live. Settlement checks it against the invoice and
     // refuses a mismatch rather than crediting the wrong number.
-    type Candidate = { reference: string; amountMinor: number; currency: string; note: string; meta: CandidateMeta };
+    type Candidate = {
+      gateway: "PAYSTACK" | "STRIPE";
+      reference: string;
+      amountMinor: number;
+      currency: string;
+      note: string;
+      meta: CandidateMeta;
+    };
     const candidates: Candidate[] = [];
     if (this.paystack.isConfigured()) {
       const txs = await this.paystack.listSuccessfulTransactions(from);
       for (const t of txs)
         candidates.push({
+          gateway: "PAYSTACK",
           reference: t.reference,
           amountMinor: t.amountMinor,
           currency: t.currency,
@@ -141,6 +156,7 @@ export class PaymentReconciliationService {
       const sessions = await this.stripe.listRecentPaidSessions(from);
       for (const s of sessions)
         candidates.push({
+          gateway: "STRIPE",
           reference: s.reference,
           amountMinor: s.amountMinor,
           currency: s.currency,
@@ -233,14 +249,34 @@ export class PaymentReconciliationService {
     for (const c of invoiceCands) {
       if (have.has(c.reference)) continue;
       result.missing++;
-      const rawAmt = c.meta.invoiceAmountMinor;
-      const declared = typeof rawAmt === "number" ? rawAmt : Number(rawAmt ?? 0);
-      const creditMinor = declared > 0 ? declared : c.amountMinor;
-      const rawFee = c.meta.platformFeeMinor;
-      const platformFeeMinor = typeof rawFee === "number" ? rawFee : Number(rawFee ?? 0);
+      let schoolId = c.meta.schoolId as string;
+      let invoiceId = c.meta.invoiceId as string;
+      let creditMinor: number;
+      let platformFeeMinor: number;
+      if (c.gateway === "PAYSTACK") {
+        // SECURITY (finding F3): a Paystack charge's metadata can be written by
+        // anybody holding the PUBLIC key. Only a valid seal makes it ours —
+        // the same rule as the webhook and verify-on-return, from the same
+        // function. Stripe metadata can only be set with the SECRET key.
+        const charge = verifiedInvoiceCharge(c.meta as Record<string, unknown>, c);
+        if (!charge) {
+          result.unverified++;
+          this.logger.error(`reconcile: paystack charge ${c.reference} has NO VALID SEAL — not posted`);
+          continue;
+        }
+        ({ schoolId, invoiceId } = charge);
+        creditMinor = charge.invoiceAmountMinor;
+        platformFeeMinor = charge.platformFeeMinor;
+      } else {
+        const rawAmt = c.meta.invoiceAmountMinor;
+        const declared = typeof rawAmt === "number" ? rawAmt : Number(rawAmt ?? 0);
+        creditMinor = declared > 0 ? declared : c.amountMinor;
+        const rawFee = c.meta.platformFeeMinor;
+        platformFeeMinor = typeof rawFee === "number" ? rawFee : Number(rawFee ?? 0);
+      }
       const outcome = await this.settlement.applyOnlinePayment({
-        schoolId: c.meta.schoolId as string,
-        invoiceId: c.meta.invoiceId as string,
+        schoolId,
+        invoiceId,
         creditMinor,
         chargedMinor: c.amountMinor,
         currency: c.currency,

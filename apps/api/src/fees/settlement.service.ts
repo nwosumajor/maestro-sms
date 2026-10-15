@@ -93,7 +93,34 @@ export type SettlementOutcome =
   | "invoice_missing"
   | "currency_mismatch"
   | "invoice_not_open"
-  | "school_disabled";
+  | "school_disabled"
+  | "amount_exceeds_charge";
+
+/**
+ * Is this a credit the charge can pay for? The ledger credit must be a positive
+ * whole number of minor units NO LARGER THAN what the payer was actually
+ * charged, and the recorded platform fee must fit inside the charge too.
+ *
+ * SECURITY (finding F3, Claude Security scan 2026-10-14, HIGH): the credit came
+ * from gateway METADATA, and a webhook's signature proves only that the GATEWAY
+ * sent the event — not that WE wrote its metadata. Paystack's public key opens
+ * a checkout from any browser with any metadata, so a NGN 100 charge declaring
+ * `invoiceAmountMinor: 5000000` was credited fifty thousand naira. Written as a
+ * positive comparison so NaN, a string or a fraction fails it too.
+ */
+export function creditFitsCharge(input: Pick<OnlinePaymentInput, "creditMinor" | "chargedMinor" | "platformFeeMinor">): boolean {
+  const { creditMinor, chargedMinor } = input;
+  const fee = input.platformFeeMinor ?? 0;
+  return (
+    Number.isSafeInteger(creditMinor) &&
+    Number.isSafeInteger(chargedMinor) &&
+    Number.isSafeInteger(fee) &&
+    creditMinor > 0 &&
+    creditMinor <= chargedMinor &&
+    fee >= 0 &&
+    fee <= chargedMinor
+  );
+}
 
 @Injectable()
 export class InvoiceSettlementService {
@@ -154,6 +181,21 @@ export class InvoiceSettlementService {
 
   async applyOnlinePayment(input: OnlinePaymentInput): Promise<SettlementOutcome> {
     const { schoolId, invoiceId } = input;
+    // NEVER CREDIT MORE THAN WAS CHARGED — for every rail at once, because this
+    // is the one posting path (the currency and school-status guards below
+    // argue the same way). Checked FIRST: it needs no database, and nothing
+    // about a forged amount should reach the ledger's lock. Refused, not
+    // clamped: a charge whose declared credit disagrees with what was taken is
+    // not a payment we understand, and finance must look at it.
+    if (!creditFitsCharge(input)) {
+      await this.refuse(
+        input,
+        `declared credit ${String(input.creditMinor)} (fee ${String(input.platformFeeMinor ?? 0)}) does not fit the ` +
+          `${String(input.chargedMinor)} ${input.currency} actually charged`,
+        "A payment could not be applied (its amount does not match the charge)",
+      );
+      return "amount_exceeds_charge";
+    }
     // A SWITCHED-OFF SCHOOL RECEIVES NOTHING.
     //
     // DISABLED means the school reaches nothing and nobody at it can sign in.
@@ -221,6 +263,20 @@ export class InvoiceSettlementService {
       // invoice OPEN and the payment unposted, which is recoverable — posting it
       // silently is not, because nothing downstream ever revisits a settled invoice.
       if (inv.currency !== input.currency) return "currency_mismatch" as const;
+      // IDEMPOTENCY — asked BEFORE "is it open": the charge we already posted
+      // is what CLOSED the invoice, so a retried webhook or a second return to
+      // the page found it PAID and was reported as a refusal ("not open")
+      // instead of the duplicate it is. Still AFTER the currency check, so a
+      // mismatch is never masked as a duplicate.
+      // The gateway RETRIES a webhook on any non-2xx / timeout
+      // (and can double-deliver), and verify-on-return / reconciliation can
+      // race the webhook. Without this guard each path would insert ANOTHER
+      // POSTED payment for the same charge and double-credit the invoice.
+      const already = await tx.payment.findFirst({
+        where: { invoiceId, reference: input.reference },
+        select: { id: true },
+      });
+      if (already) return "duplicate" as const;
       // AND THE INVOICE MUST STILL BE OPEN.
       //
       // Look at what this method does with `status` at the end: it computes one
@@ -243,16 +299,7 @@ export class InvoiceSettlementService {
       if (inv.status !== "ISSUED" && inv.status !== "PARTIALLY_PAID") {
         return { kind: "invoice_not_open" as const, status: inv.status };
       }
-      // IDEMPOTENCY: the gateway RETRIES a webhook on any non-2xx / timeout
-      // (and can double-deliver), and verify-on-return / reconciliation can
-      // race the webhook. Without this guard each path would insert ANOTHER
-      // POSTED payment for the same charge and double-credit the invoice.
-      const already = await tx.payment.findFirst({
-        where: { invoiceId, reference: input.reference },
-        select: { id: true },
-      });
-      if (already) return "duplicate" as const;
-      // AND THE RACE ANSWERS THE SAME WAY. The check above is read-then-write at
+      // AND THE RACE ANSWERS THE SAME WAY. The idempotency check above is read-then-write at
       // READ COMMITTED, which is not a guard: six simultaneous deliveries of one
       // signed webhook — the same reference on all six — each read nothing and
       // each inserted, posting 30,000,000 against a 5,000,000 invoice and

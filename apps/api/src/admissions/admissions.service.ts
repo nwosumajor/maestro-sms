@@ -57,6 +57,8 @@ import { PaymentChannelService } from "../payments/payment-channel.service";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { allocateLoginEmail, schoolSlugOf } from "../foundation/login-email";
+import { decideAccount, matchGuardianAccounts } from "../parent/guardian-reuse";
+import { admissionFormSealFields, checkoutSealValid, sealCheckout } from "../payments/checkout-seal";
 import { allocateAdmissionNumber, loadUsedAdmissionNumbers, schoolAdmissionYear } from "../foundation/admission-number";
 import { SuppliedDocumentsService } from "../documents/supplied-documents.service";
 import { mintDocumentUploadToken } from "../documents/document-upload-token";
@@ -241,7 +243,14 @@ export class AdmissionsService {
       amountMinor: feeMinor,
       currency,
       reference,
-      metadata: { kind: "admission_form", applicationId, schoolId },
+      // seal: see payments/checkout-seal.ts — without it a NGN 1 charge opened
+      // with the public key could declare this application and mark its fee paid.
+      metadata: {
+        kind: "admission_form",
+        applicationId,
+        schoolId,
+        seal: sealCheckout(admissionFormSealFields({ reference, applicationId, schoolId, chargedMinor: feeMinor, currency })),
+      },
       subaccount: subaccount ?? undefined,
       bearer: "subaccount",
       transactionChargeMinor: platformTake,
@@ -255,8 +264,29 @@ export class AdmissionsService {
    *  same posture as the public careers intake. */
   async applyFormFeePayment(event: PaystackEvent): Promise<{ ok: boolean }> {
     if (event.event !== "charge.success") return { ok: true };
-    const { applicationId, schoolId } = (event.data.metadata ?? {}) as { applicationId?: string; schoolId?: string };
+    const { applicationId, schoolId, seal } = (event.data.metadata ?? {}) as {
+      applicationId?: string;
+      schoolId?: string;
+      seal?: string;
+    };
     if (!applicationId || !schoolId) return { ok: true };
+    // SECURITY (finding F3 sibling): the signature proves Paystack sent this,
+    // not that we wrote the metadata. Only a seal over the event's OWN
+    // reference, amount and currency marks a fee paid.
+    const sealed = checkoutSealValid(
+      seal,
+      admissionFormSealFields({
+        reference: event.data.reference ?? "",
+        applicationId,
+        schoolId,
+        chargedMinor: event.data.amount,
+        currency: event.data.currency ?? "",
+      }),
+    );
+    if (!sealed) {
+      this.logger.error(`admission form-fee charge ${event.data.reference ?? "?"} has NO VALID SEAL — fee NOT marked paid`);
+      return { ok: true };
+    }
     await this.db.runAsTenant({ schoolId, userId: ZERO }, async (tx) => {
       // Idempotent: only the FIRST successful charge stamps the fee.
       await tx.admissionApplication.updateMany({
@@ -720,7 +750,7 @@ export class AdmissionsService {
     p: Principal,
     applicationId: string,
     input: { classId?: string; linkGuardian?: boolean },
-  ): Promise<{ studentId: string; alreadyConverted: boolean; credentials?: { name: string; email: string; tempPassword: string }; guardianCredentials?: { name: string; email: string; tempPassword: string } }> {
+  ): Promise<{ studentId: string; alreadyConverted: boolean; credentials?: { name: string; email: string; tempPassword: string }; guardianCredentials?: { name: string; email: string; tempPassword: string }; guardianSkipped?: string }> {
     // Read first, so an already-converted application costs no bcrypt at all.
     const existing = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) =>
       (await tx.admissionApplication.findFirst({
@@ -819,10 +849,25 @@ export class AdmissionsService {
       // reach them; without this they would be a name on a form with no way in,
       // and somebody would key them a second time.
       let guardianCredentials: { name: string; email: string; tempPassword: string } | undefined;
+      let guardianSkipped: string | undefined;
       if (input.linkGuardian !== false && parentRole) {
         const guardianEmail = existing.applicantEmail.trim().toLowerCase();
-        let guardian = await tx.user.findFirst({ where: { email: guardianEmail }, select: { id: true } });
-        if (!guardian) {
+        // SECURITY: the applicant's address came from a PUBLIC form — anybody
+        // can type a teacher's, or another family's. It used to link whatever
+        // account it matched, staff included, by login email only. It now takes
+        // the SAME decision as parent onboarding (`decideAccount`): reuse only an
+        // account that is already a parent and nothing else and is not the
+        // converter's own; refuse an ambiguous match; otherwise create. A
+        // refusal still enrols the child and SAYS the guardian was not linked.
+        const decision = decideAccount(
+          (await matchGuardianAccounts(tx, [guardianEmail])).get(guardianEmail),
+          p.userId,
+          null,
+        );
+        let guardian: { id: string } | null = decision.kind === "REUSE" ? { id: decision.account.id } : null;
+        if (decision.kind === "REFUSED") {
+          guardianSkipped = `The guardian was not linked: ${decision.reason}.`;
+        } else if (!guardian) {
           guardian = await tx.user.create({
             data: {
               schoolId: p.schoolId,
@@ -835,9 +880,11 @@ export class AdmissionsService {
           await tx.userRole.create({ data: { schoolId: p.schoolId, userId: guardian.id, roleId: parentRole.id } });
           guardianCredentials = { name: existing.applicantName, email: guardianEmail, tempPassword: guardianPassword };
         }
-        await tx.parentChild.create({
-          data: { schoolId: p.schoolId, parentId: guardian.id, studentId: pupil.id, relationship: "GUARDIAN" },
-        });
+        if (guardian) {
+          await tx.parentChild.create({
+            data: { schoolId: p.schoolId, parentId: guardian.id, studentId: pupil.id, relationship: "GUARDIAN" },
+          });
+        }
       }
 
       // The documents they sent follow them, in this same transaction.
@@ -859,7 +906,7 @@ export class AdmissionsService {
           entity: "admission_application",
           entityId: applicationId,
           schoolId: p.schoolId,
-          metadata: { studentId: pupil.id, admissionNumber, classId: input.classId ?? null },
+          metadata: { studentId: pupil.id, admissionNumber, classId: input.classId ?? null, guardianSkipped: guardianSkipped ?? null },
         },
         tx,
       );
@@ -871,6 +918,7 @@ export class AdmissionsService {
         // temporary password, and both accounts must change it at first sign-in.
         credentials: { name: existing.childName, email: pupilEmail, tempPassword: pupilPassword },
         guardianCredentials,
+        guardianSkipped,
       };
     });
   }

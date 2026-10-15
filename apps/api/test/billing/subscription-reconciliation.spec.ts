@@ -12,6 +12,8 @@
 // ENTERPRISE and gets demoted for it, with nothing connecting the two events.
 // =============================================================================
 
+process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-reconcile-seal-0123456789";
+import { invoiceSealFields, sealCheckout } from "../../src/payments/checkout-seal";
 import { PaymentReconciliationService } from "../../src/fees/reconciliation.service";
 
 const SCHOOL = "11111111-1111-1111-1111-111111111111";
@@ -20,7 +22,7 @@ function makeSweep(charges: Array<Record<string, unknown>>, recover = jest.fn().
   const svc = Object.create(PaymentReconciliationService.prototype) as PaymentReconciliationService;
   const listSettled = jest.fn().mockResolvedValue(charges);
   Object.assign(svc, {
-    logger: { log: jest.fn(), warn: jest.fn() },
+    logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
     paystack: { isConfigured: () => true, listSuccessfulTransactions: listSettled },
     stripe: { isConfigured: () => false, listRecentPaidSessions: jest.fn().mockResolvedValue([]) },
     privileged: { client: { payment: { findMany: jest.fn().mockResolvedValue([]) }, user: { findMany: jest.fn().mockResolvedValue([]) } } },
@@ -81,15 +83,31 @@ describe("subscription reconciliation", () => {
   });
 
   it("still recovers INVOICE charges — this is an addition, not a replacement", async () => {
+    // A charge WE opened carries a seal over its own facts (finding F3).
+    const facts = { reference: "PAY-xyz-789", invoiceId: "inv-1", schoolId: SCHOOL, payerId: null, invoiceAmountMinor: 50_000, platformFeeMinor: 0, chargedMinor: 50_000, currency: "NGN" };
     const invoiceCharge = {
       reference: "PAY-xyz-789",
       amountMinor: 50_000,
       currency: "NGN",
-      metadata: { kind: "invoice", invoiceId: "inv-1", schoolId: SCHOOL },
+      metadata: { kind: "invoice", invoiceId: "inv-1", schoolId: SCHOOL, invoiceAmountMinor: 50_000, platformFeeMinor: 0, seal: sealCheckout(invoiceSealFields(facts)) },
       note: "Online (Paystack)",
     };
     const { svc } = makeSweep([subCharge, invoiceCharge]);
     const r = await svc.sweep("SCHEDULED");
-    expect(r).toMatchObject({ subscriptionCharges: 1, invoiceCharges: 1, posted: 1 });
+    expect(r).toMatchObject({ subscriptionCharges: 1, invoiceCharges: 1, posted: 1, unverified: 0 });
+  });
+
+  it("posts NOTHING for an invoice charge with no valid seal, and counts it", async () => {
+    // Metadata anybody could have written with the public key.
+    const forged = {
+      reference: "PAY-forged-1",
+      amountMinor: 100,
+      currency: "NGN",
+      metadata: { kind: "invoice", invoiceId: "inv-1", schoolId: SCHOOL, invoiceAmountMinor: 5_000_000 },
+      note: "Online (Paystack)",
+    };
+    const { svc } = makeSweep([forged]);
+    const r = await svc.sweep("SCHEDULED");
+    expect(r).toMatchObject({ invoiceCharges: 1, posted: 0, unverified: 1 });
   });
 });
