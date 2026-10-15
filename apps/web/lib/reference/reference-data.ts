@@ -9744,7 +9744,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "sis",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Onboard ONE parent (or reuse an existing email) + link to students."
+  "purpose": "STAGE one parent (or the reuse of an existing parent) for approval."
  },
  {
   "method": "GET",
@@ -9752,7 +9752,8 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "parent",
   "section": "Parent & family",
   "permissions": [
-   "parent.import"
+   "parent.import",
+   "parent.import.approve"
   ],
   "module": "sis",
   "stepUp": false,
@@ -9778,7 +9779,8 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "parent",
   "section": "Parent & family",
   "permissions": [
-   "parent.import"
+   "parent.import",
+   "parent.import.approve"
   ],
   "module": "sis",
   "stepUp": false,
@@ -9791,12 +9793,12 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "parent",
   "section": "Parent & family",
   "permissions": [
-   "parent.import"
+   "parent.import.approve"
   ],
   "module": "sis",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Approve (SoD: different person) — creates accounts + links; credentials once."
+  "purpose": "Approve (SoD: different person) — creates accounts + links; credentials once, to the approver."
  },
  {
   "method": "POST",
@@ -9804,12 +9806,13 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "parent",
   "section": "Parent & family",
   "permissions": [
-   "parent.import"
+   "parent.import",
+   "parent.import.approve"
   ],
   "module": "sis",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Reject"
+  "purpose": "Reject (an approver) or withdraw (whoever staged it) — the service decides which."
  },
  {
   "method": "GET",

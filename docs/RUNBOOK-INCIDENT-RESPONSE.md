@@ -498,6 +498,8 @@ curl -X POST "$APP_URL/api/fees/reconciliation/run" -H "Authorization: Bearer <s
 | Subscription paid, modules off | Entitlement cache (**ten minutes**) or invalidation didn't fan out | A write through the app invalidates immediately; wait up to 10 min only if the plan was changed DIRECTLY in the database. If neither, check Redis pub/sub |
 | "… is coming soon" at checkout | That rail is switched OFF in the switchboard | Intentional unless it isn't — check the audit ↑ |
 | One school cannot pay at all, others fine | No enabled rail settles their currency | Enable a rail that covers them (mobile money for most non-Paystack currencies) |
+| Paystack paid, never posted; API log says `NO VALID SEAL` (sweep result `unverified > 0`) | The charge's metadata was not written by us — a forged checkout opened with the public key — OR the checkout was opened before sealing was deployed | Look the reference up on the Paystack dashboard. Genuine (our reference format, amount matches the bill, opened before the deploy): record it by hand from the invoice page. Otherwise it is an attempt to credit an invoice it did not pay for — refund it and treat as a §5.11 security incident |
+| Settlement refused, finance alerted "amount does not match the charge" | Declared credit larger than the money taken (`amount_exceeds_charge`) | Never post it as declared. Check what the gateway actually took; refund or record that figure by hand |
 
 **"Payment stuck pending" — the threshold is per school, and an unset one means
 EVERY payment.** `school.paymentApprovalThresholdMinor` is the figure. When it is
