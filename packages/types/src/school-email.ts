@@ -174,3 +174,53 @@ export function requiresContactEmail(roleName: string): boolean {
 export function autoSuffixLoginOnClash(roleName: string): boolean {
   return roleName === "student" || roleName === "parent";
 }
+
+/**
+ * The founding-admin sign-in identifiers the PLATFORM itself mints for a school
+ * at provisioning (`admin@<slug>.school`, `principal@<slug>.school` — see the
+ * operator's Provisioning form). Like the `<slug>.com` logins above, `.school`
+ * is a public TLD we do not own: these are strings to type at a login box.
+ * Accounts created that way predate the `loginEmailGenerated` flag being set on
+ * them, so they are recognised by EXACT match against what we minted — never by
+ * domain, because a school may genuinely own the domain its slug spells.
+ */
+export function foundingLoginIdentifiers(schoolSlug: string): string[] {
+  const slug = schoolSlug.trim().toLowerCase();
+  if (!slug) return [];
+  return [`admin@${slug}.school`, `principal@${slug}.school`];
+}
+
+/** Is `address` exactly a founding identifier the platform minted for this school? */
+export function isPlatformMintedLogin(address: string | null | undefined, schoolSlug: string): boolean {
+  const a = address?.trim().toLowerCase();
+  if (!a) return false;
+  return foundingLoginIdentifiers(schoolSlug).includes(a);
+}
+
+/**
+ * Where a PASSWORD RESET link for this user may be sent — or null for nowhere.
+ *
+ * SECURITY: a reset link IS the account. Mailing one to an identifier the
+ * platform minted on a domain it does not own hands every such account to
+ * whoever registers that domain. So, stricter than `deliverableEmail`:
+ *   1. a login that is a real mailbox (not flagged, not platform-minted) gets
+ *      the link at that login — exactly as before, and NOT redirected to a
+ *      `contactEmail`, because a reset must go where the account owner signs in;
+ *   2. a login that is NOT a mailbox may use `contactEmail` instead — unless
+ *      that is the same string, or is itself a minted identifier (the
+ *      `20260930000000_user_contact_email` backfill copied `email` into it);
+ *   3. otherwise nothing is sent. Never the string the requester typed.
+ */
+export function passwordResetAddress(
+  user: { email?: string | null; contactEmail?: string | null; loginEmailGenerated?: boolean | null },
+  schoolSlug: string,
+): string | null {
+  const login = user.email?.trim() ?? "";
+  const loginIsMailbox = Boolean(login) && !user.loginEmailGenerated && !isPlatformMintedLogin(login, schoolSlug);
+  if (loginIsMailbox) return login;
+  const contact = user.contactEmail?.trim();
+  if (!contact) return null;
+  if (contact.toLowerCase() === login.toLowerCase()) return null;
+  if (isPlatformMintedLogin(contact, schoolSlug)) return null;
+  return contact;
+}
