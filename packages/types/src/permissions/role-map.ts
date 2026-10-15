@@ -84,7 +84,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     // correctly; there was simply nobody left to be the approver. The same fix the
     // salary chain needed (`hr.salary.approve` on principal + school_admin): a
     // two-person rule needs a second person who actually exists.
-    "class.read", "class.write", "enrollment.read", "enrollment.write", "guardian.write", "subject.manage", "student.import", "parent.import", "class.promote", "class.promote.approve", "academic.manage",
+    "class.read", "class.write", "enrollment.read", "enrollment.write", "guardian.write", "subject.manage", "student.import", "parent.import", "parent.import.approve", "class.promote", "class.promote.approve", "academic.manage",
     "grade.read", "grade.write",
     "workflow.create", "workflow.read", "workflow.review", "workflow.review.principal",
     "notification.read", "notification.send",
@@ -112,7 +112,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     // Stage 1 of a pupil exit — raise it, or approve one a colleague raised.
     // NOT the approve half: ending a child's access takes two people.
     "student.exit.request",
-    "class.read", "class.write", "enrollment.read", "enrollment.write", "guardian.write", "subject.manage", "subject.selection.approve", "student.import", "parent.import", "class.promote", "academic.manage",
+    "class.read", "class.write", "enrollment.read", "enrollment.write", "guardian.write", "subject.manage", "subject.selection.approve", "student.import", "parent.import", "parent.import.approve", "class.promote", "academic.manage",
     "assessment.read", "integrity.report.read", "integrity.exemption.read", "integrity.exemption.write",
     "integrity.retention.run",
     "grade.read", "grade.write",

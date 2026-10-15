@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, Param, Post } from "@nestjs/common";
 import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge, MODULES, SIS_PERMISSIONS } from "@sms/types";
-import type { CreateParentResultDto, ParentImportBatchDto } from "@sms/types";
+import type { ParentImportBatchDto } from "@sms/types";
 import { z } from "zod";
 import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
@@ -34,22 +34,26 @@ const stageSchema = z
   });
 const rejectSchema = z.object({ note: z.string().max(1000).optional() });
 
-// Parent onboarding. Single create + bulk upload both gate on parent.import and
-// require step-up (they mint credentials). Bulk approval is maker-checker in the
-// service (a DIFFERENT person must approve).
+// Parent onboarding — ONE maker-checker process for a single parent and a CSV.
+// `parent.import` STAGES (creates nothing, mints nothing); `parent.import.approve`
+// (principal / school_admin, non-elevatable) APPROVES, and must be a DIFFERENT
+// person — enforced in the service. Approval creates the accounts + links and
+// returns the one-time passwords to the approver only. There is no step-up here
+// (an earlier comment said there was; there never was): the second signature is
+// the control, as it is for the student import.
 @RequireModule(MODULES.SIS)
 @Controller("admin/parents")
 export class ParentImportController {
   constructor(private readonly parents: ParentImportService) {}
 
-  /** Onboard ONE parent (or reuse an existing email) + link to students. */
+  /** STAGE one parent (or the reuse of an existing parent) for approval. */
   @Post()
   @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT)
   createSingle(
     @CurrentPrincipal() p: Principal,
     @Body(new ZodValidationPipe(createSchema))
     body: { name: string; email: string; phone?: string | null; studentIds?: string[]; relationship?: string | null },
-  ): Promise<CreateParentResultDto> {
+  ): Promise<ParentImportBatchDto> {
     return this.parents.createSingle(p, body);
   }
 
@@ -73,26 +77,27 @@ export class ParentImportController {
   }
 
   @Get("import")
-  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT)
+  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT, SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)
   list(@CurrentPrincipal() p: Principal): Promise<ParentImportBatchDto[]> {
     return this.parents.list(p);
   }
 
   @Get("import/:id")
-  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT)
+  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT, SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)
   getBatch(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<ParentImportBatchDto> {
     return this.parents.get(p, id);
   }
 
-  /** Approve (SoD: different person) — creates accounts + links; credentials once. */
+  /** Approve (SoD: different person) — creates accounts + links; credentials once, to the approver. */
   @Post("import/:id/approve")
-  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT)
+  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)
   approve(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<ParentImportBatchDto> {
     return this.parents.approve(p, id);
   }
 
+  /** Reject (an approver) or withdraw (whoever staged it) — the service decides which. */
   @Post("import/:id/reject")
-  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT)
+  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT, SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)
   reject(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,

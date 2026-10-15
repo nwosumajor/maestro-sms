@@ -250,6 +250,15 @@ describe("attaching a guardian to a pupil", () => {
     await expect(svc.linkGuardian(admin, "s-1", "s-1")).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it("refuses linking YOURSELF as a guardian, even holding the parent role (F2 sibling)", async () => {
+    // A member of staff who is a genuine parent holds the parent role — and
+    // must not be able to attach themselves to any pupil they choose.
+    const self = { ...admin, userId: "p-1" };
+    const { svc, created } = makeLinker({ users: [MUM, PUPIL], roles: ROLES });
+    await expect(svc.linkGuardian(self, "p-1", "s-1")).rejects.toThrow(/cannot link yourself/);
+    expect(created).toEqual([]);
+  });
+
   it("refuses an account that is not a guardian", async () => {
     // A teacher linked as a guardian gets parent-scoped reach into a child's
     // fees, grades and documents.

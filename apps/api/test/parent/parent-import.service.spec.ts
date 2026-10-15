@@ -15,6 +15,8 @@ jest.setTimeout(60_000);
 function makeService(over: {
   batch?: Record<string, unknown> | null;
   existingParent?: { id: string; name: string; email?: string } | null;
+  /** Accounts an address matches, with their ROLES — what `decideAccount` reads. */
+  existingAccounts?: Array<{ id: string; name: string; email: string; contactEmail?: string | null; roles: string[] }>;
   profiles?: { studentId: string; admissionNumber: string }[];
   studentsByEmail?: { id: string; email: string; contactEmail?: string | null }[];
   onUserCreate?: (data: Record<string, unknown>) => void;
@@ -58,9 +60,26 @@ function makeService(over: {
         },
       ),
       findMany: jest.fn().mockImplementation(
-        ({ where }: { where: { id?: { in: string[] }; email?: { in: string[] }; OR?: unknown[] } }) => {
+        ({ where, select }: { where: { id?: { in: string[] }; email?: { in: string[] }; OR?: unknown[] }; select?: Record<string, unknown> }) => {
+          // The GUARDIAN match selects `roles` — it must only ever return accounts
+          // whose address was asked for, as the real query does.
+          if (select?.roles) {
+            const asked = new Set(
+              ((where.OR ?? []) as Array<Record<string, { in: string[] }>>).flatMap((c) => Object.values(c)[0]?.in ?? []),
+            );
+            const accounts =
+              over.existingAccounts ??
+              (over.existingParent
+                ? [{ ...over.existingParent, email: over.existingParent.email ?? "grace@demo.com", contactEmail: "grace@x.com", roles: ["parent"] }]
+                : []);
+            return Promise.resolve(
+              accounts
+                .filter((a) => asked.has(a.email.toLowerCase()) || (a.contactEmail && asked.has(a.contactEmail.toLowerCase())))
+                .map((a) => ({ ...a, contactEmail: a.contactEmail ?? null, roles: a.roles.map((name) => ({ role: { name } })) })),
+            );
+          }
           // Child-by-email resolution uses OR:[{email},{contactEmail}]; student
-          // validation uses id:{in}.
+          // validation and name lookups use id:{in}.
           if (where.OR || where.email) return Promise.resolve(over.studentsByEmail ?? []);
           return Promise.resolve(over.studentsById ?? []);
         },
@@ -85,8 +104,12 @@ function makeService(over: {
     parentChild: {
       // `link()` reads the pupil's WHOLE guardian list now: it needs the count
       // for MAX_GUARDIANS_PER_STUDENT as well as the duplicate check.
-      findMany: jest.fn().mockImplementation(({ where }: { where: { studentId: string } }) =>
-        Promise.resolve(links.filter((l) => l.studentId === where.studentId)),
+      findMany: jest.fn().mockImplementation(({ where }: { where: { studentId?: string; parentId?: { in: string[] } } }) =>
+        Promise.resolve(
+          where.parentId
+            ? links.filter((l) => where.parentId!.in.includes(l.parentId)).map((l) => ({ ...l, student: { name: `pupil ${l.studentId}` } }))
+            : links.filter((l) => l.studentId === where.studentId),
+        ),
       ),
       create: jest.fn().mockImplementation(({ data }: { data: { parentId: string; studentId: string } }) => {
         links.push({ parentId: data.parentId, studentId: data.studentId });
@@ -103,50 +126,54 @@ function makeService(over: {
   } as unknown as TenantTx;
   const db = { runAsTenant: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  return { service: new ParentImportService(db as never, audit as never), tx, userCreate, parentChildCreate, batchUpdateMany, batchUpdate, audit };
+  return { service: new ParentImportService(db as never, audit as never), tx, userCreate, userRoleCreate, parentChildCreate, batchCreate, batchUpdateMany, batchUpdate, audit };
 }
 
-const p = (userId = "staff-1"): Principal => ({ schoolId: "A", userId, roles: ["school_admin"], permissions: ["parent.import"] });
+const p = (userId = "staff-1", permissions = ["parent.import", "parent.import.approve"]): Principal => ({
+  schoolId: "A",
+  userId,
+  roles: ["school_admin"],
+  permissions,
+});
 
-describe("ParentImportService — single onboarding", () => {
-  it("creates a NEW parent with a one-time password and links given students", async () => {
-    const { service, userCreate, parentChildCreate } = makeService({
+describe("ParentImportService — single onboarding is STAGED, never applied on the spot", () => {
+  it("creates no account, no link and no password — it writes a one-row PENDING batch", async () => {
+    const { service, userCreate, parentChildCreate, batchCreate } = makeService({
       existingParent: null,
       studentsById: [{ id: "stu1" }, { id: "stu2" }],
     });
     const res = await service.createSingle(p(), {
       name: "Grace", email: "grace@x.com", studentIds: ["stu1", "stu2"], relationship: "Mother",
     });
-    expect(res.created).toBe(true);
-    expect(res.tempPassword).toBeTruthy();
-    // Returns the GENERATED sign-in id (grace -> grace@demo.com), not the contact
-    // email the guardian was matched on — the slip must show what they log in with.
-    expect(res.email).toBe("grace@demo.com");
-    expect(res.linkedStudentIds).toEqual(["stu1", "stu2"]);
-    expect(userCreate).toHaveBeenCalled();
+    expect(res.status).toBe("PENDING");
+    expect(res.rowCount).toBe(1);
+    expect(res.credentials).toBeUndefined();
+    expect(userCreate).not.toHaveBeenCalled();
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    const rows = batchCreate.mock.calls[0][0].data.rows as Array<Record<string, unknown>>;
+    expect(rows).toEqual([expect.objectContaining({ contactEmail: "grace@x.com", studentIds: ["stu1", "stu2"], relationship: "Mother" })]);
+  });
+
+  it("an APPROVER then creates the account, links the chosen children, and is the one given the password", async () => {
+    const rows = [{ name: "Grace", contactEmail: "grace@x.com", studentIds: ["stu1", "stu2"], relationship: "Mother" }];
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "batch1", status: "PENDING", uploadedById: "office", rows },
+      existingParent: null,
+    });
+    const res = await service.approve(p("principal"), "batch1");
+    expect(res.summary?.created).toBe(1);
+    expect(res.summary?.linked).toBe(2);
+    // The GENERATED sign-in id, not the contact address.
+    expect(res.credentials).toEqual([expect.objectContaining({ email: "grace@demo.com", tempPassword: expect.any(String) })]);
     expect(parentChildCreate).toHaveBeenCalledTimes(2);
   });
 
-  it("reuses an EXISTING email (no new credential) and still links", async () => {
-    const { service, userCreate } = makeService({
-      existingParent: { id: "p-existing", name: "Grace", email: "grace@demo.com" },
-      studentsById: [{ id: "stu1" }],
-    });
-    const res = await service.createSingle(p(), { name: "Grace", email: "grace@x.com", studentIds: ["stu1"] });
-    expect(res.created).toBe(false);
-    expect(res.tempPassword).toBeNull();
-    expect(res.parentId).toBe("p-existing");
-    expect(userCreate).not.toHaveBeenCalled();
-  });
-
-  it("rejects when a referenced student is not in the school", async () => {
-    const { service } = makeService({
-      existingParent: null,
-      studentsById: [{ id: "stu1" }], // only one of the two requested resolves
-    });
+  it("refuses a chosen child who is not a pupil of this school, before staging", async () => {
+    const { service, batchCreate } = makeService({ existingParent: null, nonPupilIds: ["ghost"] });
     await expect(
       service.createSingle(p(), { name: "Grace", email: "grace@x.com", studentIds: ["stu1", "ghost"] }),
-    ).rejects.toThrow(/not found in this school/i);
+    ).rejects.toThrow(/not pupils of this school/i);
+    expect(batchCreate).not.toHaveBeenCalled();
   });
 });
 
@@ -322,28 +349,183 @@ describe("a guardian link is only ever to a pupil", () => {
   });
 
   it("refuses on the SINGLE path too, where the ids come straight from the body", async () => {
-    // That path validated only that each id EXISTS in the tenant ("Every
-    // provided student must exist in THIS tenant") -- the recorded
-    // relationship-writes-trust-body-ids class.
-    const { service, parentChildCreate } = makeService({
+    // That path validated only that each id EXISTS in the tenant -- the
+    // recorded relationship-writes-trust-body-ids class. Refused at STAGE now.
+    const { service, parentChildCreate, batchCreate } = makeService({
       existingParent: null,
-      studentsById: [{ id: "staff-1" }],
       nonPupilIds: ["staff-1"],
     });
     await expect(
       service.createSingle(p(), { name: "Grace", email: "grace@x.com", studentIds: ["staff-1"] }),
-    ).rejects.toMatchObject({ status: 409 });
+    ).rejects.toMatchObject({ status: 400 });
     expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(batchCreate).not.toHaveBeenCalled();
   });
 
-  it("names who it refused, so the office can find the bad column", async () => {
-    const { service } = makeService({
+  it("and at APPROVAL, naming who it refused, for an id that stopped being a pupil while it waited", async () => {
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [{ name: "Grace", contactEmail: "grace@x.com", studentIds: ["staff-1"] }] },
       existingParent: null,
-      studentsById: [{ id: "staff-1" }],
       nonPupilIds: ["staff-1"],
     });
-    await expect(
-      service.createSingle(p(), { name: "Grace", email: "grace@x.com", studentIds: ["staff-1"] }),
-    ).rejects.toThrow(/is not a student/);
+    const res = await service.approve(p("principal"), "b1");
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors).toEqual([expect.stringMatching(/is not a student/)]);
+  });
+});
+
+// =============================================================================
+// Finding F2 (Claude Security scan 2026-10-14, HIGH): one office account could
+// make ITSELF — or any account it chose — a guardian of any pupil.
+// =============================================================================
+// `parent_child` is an access grant to a child's records, medical included. The
+// single form created links on the spot and returned the password to whoever
+// typed the address; the reuse branch matched ANY account by address and ADDED
+// the parent role to it. The strict process: one maker-checker path for single
+// and bulk, an approver who sees each row, and reuse only of an account that is
+// already a parent and nothing else, never the stager's or the approver's own.
+// =============================================================================
+describe("F2 — parent onboarding is a strict maker-checker", () => {
+  const row = (contactEmail: string, extra: Record<string, unknown> = {}) => ({
+    name: "Grace",
+    contactEmail,
+    studentAdmissionNumbers: "ADM-001",
+    studentEmails: null,
+    relationship: null,
+    ...extra,
+  });
+  const profiles = [{ studentId: "stu1", admissionNumber: "ADM-001" }];
+
+  it("the single form refuses the stager's OWN address", async () => {
+    const { service, batchCreate } = makeService({
+      existingAccounts: [{ id: "office", name: "Office Clerk", email: "clerk@demo.com", contactEmail: "clerk@x.com", roles: ["junior_admin"] }],
+    });
+    await expect(service.createSingle(p("office"), { name: "Clerk", email: "clerk@x.com" })).rejects.toMatchObject({ status: 409 });
+    expect(batchCreate).not.toHaveBeenCalled();
+  });
+
+  it("the single form refuses a STAFF account's address rather than turning it into a guardian", async () => {
+    const { service } = makeService({
+      existingAccounts: [{ id: "t1", name: "A Teacher", email: "t1@demo.com", contactEmail: "teach@x.com", roles: ["teacher"] }],
+    });
+    await expect(service.createSingle(p("office"), { name: "A Teacher", email: "teach@x.com" })).rejects.toThrow(
+      /existing teacher account/,
+    );
+  });
+
+  it("approval never adds a role to an existing account, and never links a staff member", async () => {
+    const { service, userRoleCreate, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("teach@x.com")] },
+      existingAccounts: [{ id: "t1", name: "A Teacher", email: "t1@demo.com", contactEmail: "teach@x.com", roles: ["teacher"] }],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(userRoleCreate).not.toHaveBeenCalled();
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors).toEqual([expect.stringMatching(/existing teacher account/)]);
+    expect(res.summary?.errors).toBe(1);
+  });
+
+  it("a staff member who is ALSO a parent is not reused either — a senior grants that from Roles", async () => {
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("both@x.com")] },
+      existingAccounts: [{ id: "tp", name: "T P", email: "tp@demo.com", contactEmail: "both@x.com", roles: ["parent", "teacher"] }],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors?.[0]).toMatch(/grant the parent role from Roles/);
+  });
+
+  it("refuses at approval a row naming the STAGER's account, however it got into the file", async () => {
+    // e.g. the stager is themselves a parent at the school.
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("me@x.com")] },
+      existingAccounts: [{ id: "office", name: "Me", email: "me@demo.com", contactEmail: "me@x.com", roles: ["parent"] }],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors?.[0]).toMatch(/nobody may make themselves a guardian/);
+  });
+
+  it("refuses a row naming the APPROVER's own account", async () => {
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("head@x.com")] },
+      existingAccounts: [{ id: "principal", name: "Head", email: "head@demo.com", contactEmail: "head@x.com", roles: ["parent"] }],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors?.[0]).toMatch(/another approver must decide/);
+  });
+
+  it("reuses a parent-only account, adding no role and issuing no password", async () => {
+    const { service, userRoleCreate, parentChildCreate, userCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("grace@x.com")] },
+      existingAccounts: [{ id: "g1", name: "Grace", email: "grace@demo.com", contactEmail: "grace@x.com", roles: ["parent"] }],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(userCreate).not.toHaveBeenCalled();
+    expect(userRoleCreate).not.toHaveBeenCalled();
+    expect(parentChildCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ parentId: "g1", studentId: "stu1" }) });
+    expect(res.credentials).toEqual([]);
+    expect(res.summary?.reused).toBe(1);
+  });
+
+  it("refuses an address that matches SEVERAL accounts instead of picking one", async () => {
+    const { service, parentChildCreate } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("shared@x.com")] },
+      existingAccounts: [
+        { id: "g1", name: "Grace", email: "g1@demo.com", contactEmail: "shared@x.com", roles: ["parent"] },
+        { id: "g2", name: "Gina", email: "g2@demo.com", contactEmail: "shared@x.com", roles: ["parent"] },
+      ],
+      profiles,
+    });
+    const res = await service.approve(p("principal"), "b1");
+    expect(parentChildCreate).not.toHaveBeenCalled();
+    expect(res.rowErrors?.[0]).toMatch(/matches 2 accounts/);
+  });
+
+  it("approval needs parent.import.approve, not merely parent.import", async () => {
+    const { service, batchUpdateMany } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [row("grace@x.com")] },
+    });
+    await expect(service.approve(p("hr-clerk", ["parent.import"]), "b1")).rejects.toMatchObject({ status: 403 });
+    expect(batchUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("a CSV cannot smuggle children in by id", async () => {
+    const { service, batchCreate } = makeService({});
+    await service.stage(p("office"), [row("grace@x.com", { studentIds: ["any-pupil"] }) as never]);
+    const rows = batchCreate.mock.calls[0][0].data.rows as Array<Record<string, unknown>>;
+    expect(rows[0]).not.toHaveProperty("studentIds");
+  });
+
+  it("the approver SEES each row — new, reuse whom (and their children), refused why — before deciding", async () => {
+    const rows = [row("new@x.com"), row("grace@x.com"), row("teach@x.com")];
+    const { service } = makeService({
+      batch: { id: "b1", status: "PENDING", uploadedById: "office", rows, reviewedById: null, createdAt: new Date(), summary: null, reviewNote: null },
+      existingAccounts: [
+        { id: "g1", name: "Grace", email: "grace@demo.com", contactEmail: "grace@x.com", roles: ["parent"] },
+        { id: "t1", name: "A Teacher", email: "t1@demo.com", contactEmail: "teach@x.com", roles: ["teacher"] },
+      ],
+      existingLinks: [{ parentId: "g1", studentId: "stu9" }],
+      profiles,
+      studentsById: [{ id: "stu1", name: "Ada Pupil" } as never],
+    });
+    const res = await service.get(p("principal"), "b1");
+    expect(res.preview?.map((r) => r.account.kind)).toEqual(["NEW", "REUSE", "REFUSED"]);
+    expect(res.preview?.[1].account).toMatchObject({ name: "Grace", signInId: "grace@demo.com", currentChildren: ["pupil stu9"] });
+    expect(res.preview?.[2].account).toMatchObject({ reason: expect.stringMatching(/teacher/) });
+    expect(res.preview?.[0].children).toEqual([{ ref: "ADM-001", studentName: "Ada Pupil" }]);
+  });
+
+  it("whoever staged a batch may withdraw it, but not reject somebody else's", async () => {
+    const own = makeService({ batch: { id: "b1", status: "PENDING", uploadedById: "office", rows: [] } });
+    await expect(own.service.reject(p("office", ["parent.import"]), "b1")).resolves.toBeDefined();
+    const other = makeService({ batch: { id: "b1", status: "PENDING", uploadedById: "someone-else", rows: [] } });
+    await expect(other.service.reject(p("office", ["parent.import"]), "b1")).rejects.toMatchObject({ status: 403 });
   });
 });

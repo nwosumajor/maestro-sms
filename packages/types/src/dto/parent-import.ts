@@ -1,4 +1,9 @@
-// Parent onboarding — single create + bulk upload (maker-checker) DTOs.
+// Parent onboarding — single and bulk, BOTH maker-checker — DTOs.
+// SECURITY: a parent account is an access grant to a child's records (incl.
+// medical), so no single member of staff can mint one. Whoever onboards (one
+// parent or a CSV) only STAGES a batch; a DIFFERENT holder of
+// `parent.import.approve` (principal / school_admin) sees every row and
+// approves, and only the APPROVER receives the one-time passwords.
 // A parent gets a generated one-time password (forced reset at first login,
 // exactly like the SIS student import) and is linked to their children, who are
 // referenced by admission number and/or email (in-tenant).
@@ -25,6 +30,29 @@ export interface ParentImportRow {
   studentEmails?: string | null;
   /** Optional relationship label stamped on each link (e.g. "Mother"). */
   relationship?: string | null;
+  /**
+   * Children by user id — set ONLY by the single-parent form (picked from the
+   * school's own roster). Never accepted from a CSV: the bulk boundary schema
+   * does not declare it, so it is stripped there.
+   */
+  studentIds?: string[] | null;
+}
+
+/**
+ * What APPROVING one row would do — shown to the approver BEFORE they decide,
+ * computed with the same rule the approval enforces. A checker who sees only a
+ * count is not checking anything.
+ */
+export interface ParentImportRowPreview {
+  name: string;
+  contactEmail: string;
+  relationship: string | null;
+  account:
+    | { kind: "NEW" }
+    | { kind: "REUSE"; name: string; signInId: string; currentChildren: string[] }
+    | { kind: "REFUSED"; reason: string };
+  /** Each child reference and who it resolved to; `studentName: null` = no pupil matched. */
+  children: Array<{ ref: string; studentName: string | null }>;
 }
 
 export interface ParentImportSummary {
@@ -60,17 +88,12 @@ export interface ParentImportBatchDto {
   summary: ParentImportSummary | null;
   reviewNote: string | null;
   createdAt: Date;
+  /** Who staged it, by name — the approver must know whose request this is. */
+  uploadedByName?: string | null;
+  /** ONLY on `GET /admin/parents/import/:id` for a PENDING batch. */
+  preview?: ParentImportRowPreview[];
   /** ONLY on the approve response: each NEWLY created parent's temp password. */
   credentials?: ParentCredential[];
-}
-
-/** Single-parent onboarding result: the account + which children were linked. */
-export interface CreateParentResultDto {
-  parentId: string;
-  name: string;
-  email: string;
-  /** Present only when a NEW account was created (else the account existed). */
-  tempPassword: string | null;
-  created: boolean;
-  linkedStudentIds: string[];
+  /** ONLY on the approve response: each row that was NOT applied, and why. */
+  rowErrors?: string[];
 }

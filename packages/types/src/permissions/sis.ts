@@ -41,10 +41,16 @@ export const SIS_PERMISSIONS = {
    *  info only, never medical/PII. */
   MEMBER_SCAN: "member.scan",
 
-  /** Onboard PARENT/guardian accounts — single create or bulk upload (maker-
-   *  checker: a DIFFERENT person approves a bulk batch). Generated logins +
-   *  ParentChild links. principal, school_admin, hr_manager, hr_clerk. */
+  /** STAGE parent/guardian onboarding — one parent or a CSV. Creates nothing
+   *  by itself: every batch waits for `parent.import.approve`. principal,
+   *  school_admin, junior_admin, hr_manager, hr_clerk. */
   PARENT_IMPORT: "parent.import",
+  /** APPROVE a staged parent batch — the checker half. Creates the accounts and
+   *  ParentChild links (an access grant to a child's records, medical included)
+   *  and receives the one-time passwords. A DIFFERENT person from whoever
+   *  staged it. principal + school_admin ONLY, and NON-ELEVATABLE: lending the
+   *  approving half of a two-person rule removes the control. */
+  PARENT_IMPORT_APPROVE: "parent.import.approve",
 } as const;
 
 export type SisPermission = (typeof SIS_PERMISSIONS)[keyof typeof SIS_PERMISSIONS];

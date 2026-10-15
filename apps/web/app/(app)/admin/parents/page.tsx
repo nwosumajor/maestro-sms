@@ -14,7 +14,11 @@ export const dynamic = "force-dynamic";
 export default async function ParentsPage() {
   const session = await auth();
   const user = session!.user;
-  if (!hasPermission(user.permissions, "parent.import")) redirect("/dashboard");
+  // Two halves of one maker-checker: staff who STAGE (parent.import) and the
+  // seniors who APPROVE (parent.import.approve). Either may open the page.
+  const canStage = hasPermission(user.permissions, "parent.import");
+  const canApprove = hasPermission(user.permissions, "parent.import.approve");
+  if (!canStage && !canApprove) redirect("/dashboard");
   const [batches, students] = await Promise.all([
     apiGet<Serialized<ParentImportBatchDto>[]>("/admin/parents/import"),
     apiGet<Serialized<IdNameDto>[]>("/students"),
@@ -24,9 +28,9 @@ export default async function ParentsPage() {
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="admin" permissions={user.permissions}>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <PageHeader title={<>Parent onboarding</>} subtitle={<>Create guardian accounts one at a time or in bulk, generate their sign-in details, and link
-              them to their children. Bulk batches are reviewed by a second admin (maker-checker) before any
-              account is created.</>} />
+          <PageHeader title={<>Parent onboarding</>} subtitle={<>Onboard guardians one at a time or in bulk and link them to their children. Every request — one
+              parent or a whole file — is reviewed row by row by a principal or school admin other than the person who
+              sent it, and only then are accounts created and sign-in details issued (to the approver).</>} />
           <Link href="/admin" className="text-sm text-muted-foreground hover:underline">← Admin</Link>
         </div>
         {(batches === null || students === null) && (
@@ -38,7 +42,13 @@ export default async function ParentsPage() {
             </AlertDescription>
           </Alert>
         )}
-        <ParentOnboard batches={batches ?? []} students={students ?? []} currentUserId={user.id} />
+        <ParentOnboard
+          batches={batches ?? []}
+          students={students ?? []}
+          currentUserId={user.id}
+          canStage={canStage}
+          canApprove={canApprove}
+        />
       </div>
     </AppShell>
   );
