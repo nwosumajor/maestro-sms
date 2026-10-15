@@ -19,7 +19,7 @@
 
 process.env.AUTH_SECRET = "current-secret-for-seal-spec-0123456789abcdef";
 
-import { checkoutSealValid, invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../../src/payments/checkout-seal";
+import { admissionFormSealFields, checkoutSealValid, invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../../src/payments/checkout-seal";
 import { creditFitsCharge, InvoiceSettlementService } from "../../src/fees/settlement.service";
 import { PaymentGatewayService } from "../../src/fees/payment-gateway.service";
 import { AdmissionsService } from "../../src/admissions/admissions.service";
@@ -218,7 +218,6 @@ describe("sibling: the admission form fee", () => {
   });
 
   it("a sealed charge for the full fee does", async () => {
-    const { admissionFormSealFields } = await import("../../src/payments/checkout-seal");
     const seal = sealCheckout(admissionFormSealFields({ reference: "ADM-x", applicationId: "app-1", schoolId: SCHOOL, chargedMinor: 500_000, currency: "NGN" }));
     const { svc, updateMany } = admissions();
     await svc.applyFormFeePayment({
