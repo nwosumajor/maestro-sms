@@ -15,6 +15,8 @@
 // singleton) + TEST_ADMIN_URL (superuser, to seed). Skips otherwise.
 // =============================================================================
 
+process.env.AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-reconcile-e2e-0123456789";
+import { invoiceSealFields, sealCheckout } from "../../src/payments/checkout-seal";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -60,6 +62,20 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
     platformFeeMinor: 0,
     ...over,
   });
+  // A charge WE opened carries a seal over the facts the gateway will report
+  // (finding F3) — built by the same helpers the checkout uses.
+  const sealed = (reference: string, chargedMinor: number, currency: string, over: Record<string, unknown> = {}) => {
+    const m = meta(over) as Record<string, unknown> & { invoiceId: string; schoolId: string; payerId: string; invoiceAmountMinor: number; platformFeeMinor: number };
+    return {
+      ...m,
+      seal: sealCheckout(
+        invoiceSealFields({
+          reference, invoiceId: m.invoiceId, schoolId: m.schoolId, payerId: m.payerId,
+          invoiceAmountMinor: m.invoiceAmountMinor, platformFeeMinor: m.platformFeeMinor, chargedMinor, currency,
+        }),
+      ),
+    };
+  };
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
@@ -139,7 +155,7 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
   it("verify-on-return posts a gateway-confirmed charge the webhook missed; mismatched metadata is refused", async () => {
     const paystack = {
       isConfigured: () => true,
-      verifyTransaction: jest.fn().mockResolvedValue({ status: "success", amountMinor: 25_000, currency: "NGN", metadata: meta({ invoiceAmountMinor: 25_000 }) }),
+      verifyTransaction: jest.fn().mockResolvedValue({ status: "success", amountMinor: 25_000, currency: "NGN", metadata: sealed("REC-REF-2", 25_000, "NGN", { invoiceAmountMinor: 25_000 }) }),
     };
     const tenant = new PrismaTenantService() as never;
     const gateway = new PaymentGatewayService(
@@ -177,7 +193,8 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
       status: "success",
       amountMinor: 25_000,
       currency: "NGN",
-      metadata: meta({ schoolId: randomUUID() }),
+      // SEALED for that other school — a genuine charge, just not this invoice's.
+      metadata: sealed("REC-REF-EVIL", 25_000, "NGN", { schoolId: randomUUID(), invoiceAmountMinor: 25_000 }),
     });
     const refused = await gateway.confirmInvoicePayment(parent(), invoiceId, "REC-REF-EVIL");
     expect(refused.status).toBe("not_settled");
@@ -268,8 +285,8 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
       listSuccessfulTransactions: jest
         .fn()
         .mockResolvedValue([
-          { reference: "REC-REF-1", amountMinor: 15_000, currency: "NGN", metadata: meta() }, // already posted
-          { reference: "REC-REF-3", amountMinor: 5_000, currency: "NGN", metadata: meta({ invoiceId: sweepInvoice, invoiceAmountMinor: 5_000 }) }, // missed
+          { reference: "REC-REF-1", amountMinor: 15_000, currency: "NGN", metadata: sealed("REC-REF-1", 15_000, "NGN", { invoiceAmountMinor: 15_000 }) }, // already posted
+          { reference: "REC-REF-3", amountMinor: 5_000, currency: "NGN", metadata: sealed("REC-REF-3", 5_000, "NGN", { invoiceId: sweepInvoice, invoiceAmountMinor: 5_000 }) }, // missed
           { reference: "OTHER", amountMinor: 1_000, currency: "NGN", metadata: { kind: "subscription" } }, // not an invoice charge
         ]),
     };
@@ -382,7 +399,7 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
     const paystack = {
       isConfigured: () => true,
       listSuccessfulTransactions: jest.fn().mockResolvedValue([
-        { reference: "REC-WRONG-CCY", amountMinor: 5_000, currency: "GHS", metadata: meta({ invoiceAmountMinor: 5_000 }) },
+        { reference: "REC-WRONG-CCY", amountMinor: 5_000, currency: "GHS", metadata: sealed("REC-WRONG-CCY", 5_000, "GHS", { invoiceAmountMinor: 5_000 }) },
       ]),
     };
     const stripe = { isConfigured: () => false, listRecentPaidSessions: jest.fn().mockResolvedValue([]) };

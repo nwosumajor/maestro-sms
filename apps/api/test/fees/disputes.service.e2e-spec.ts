@@ -67,6 +67,29 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     },
   });
 
+  // The dispute's school comes from OUR ledger, by the gateway's reference
+  // (finding F3 sibling) — never from the payer-writable metadata. This is the
+  // privileged lookup, answered from the REAL payment table.
+  const ledger = () => {
+    const none = { findFirst: jest.fn().mockResolvedValue(null) };
+    return {
+      payment: {
+        findFirst: jest.fn(async ({ where }: { where: { reference: string } }) => {
+          const r = await admin.query(`SELECT "schoolId" FROM payment WHERE reference = $1 LIMIT 1`, [where.reference]);
+          return r.rows[0] ?? null;
+        }),
+      },
+      platformSubscriptionPayment: none,
+      studentCreditEntry: none,
+      messageCreditEntry: none,
+      admissionApplication: none,
+      // The rate escalation reads these; no platform owner exists here (the
+      // escalation case below supplies one).
+      school: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+  };
+
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     for (const [id, name] of [[SA, "Dispute A"], [SB, "Dispute B"]] as const) {
@@ -108,11 +131,11 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     const audit = new AuditLogService();
     const queue = { add: jest.fn().mockResolvedValue(undefined) };
     notifications = new NotificationService(tenant, audit, queue as never);
-    // Privileged client unset: the operator escalation is exercised separately
-    // with a stub below; everything else must work without it. Stripe stub:
-    // the Paystack path never calls getCharge.
+    // Privileged client: only the ledger lookup (real payment table, above);
+    // the operator escalation is exercised separately with a fuller stub below.
+    // Stripe stub: the Paystack path never calls getCharge.
     const stripeStub = { getCharge: jest.fn().mockResolvedValue(null) };
-    svc = new DisputesService(tenant, audit, notifications, { client: null } as never, stripeStub as never, regionStub as never);
+    svc = new DisputesService(tenant, audit, notifications, { client: ledger() } as never, stripeStub as never, regionStub as never);
   });
 
   afterAll(async () => {
@@ -162,6 +185,16 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     expect((await svc.list(staffA())).items).toHaveLength(1);
   });
 
+  it("a dispute naming a school in payer-written metadata, on a charge no ledger holds, files against NOBODY", async () => {
+    // Paystack metadata can be written with the public key (finding F3). The
+    // charge is unknown to every ledger and carries no seal, so it is dropped
+    // rather than filed — with its alerts — against whichever school it named.
+    const ev = disputeEvent({ event: "charge.dispute.create", disputeId: `D-forged-${randomUUID().slice(0, 6)}`, reference: "PAY-not-ours" });
+    (ev.data.transaction as { metadata: Record<string, unknown> }).metadata = { schoolId: SB };
+    await svc.applyDisputeEvent(ev);
+    expect((await svc.list(staffB())).items.filter((d) => d.transactionReference === "PAY-not-ours")).toHaveLength(0);
+  });
+
   it("cross-tenant: the other school's staff sees nothing and gets 404 by id", async () => {
     expect((await svc.list(staffB())).items).toHaveLength(0);
     const [mine] = (await svc.list(staffA())).items;
@@ -205,6 +238,7 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     // user row, so the notification FK holds).
     const privileged = {
       client: {
+        ...ledger(),
         school: { findFirst: jest.fn().mockResolvedValue({ name: "Dispute A" }) },
         user: { findMany: jest.fn().mockResolvedValue([{ id: STAFF, schoolId: SA }]) },
       },

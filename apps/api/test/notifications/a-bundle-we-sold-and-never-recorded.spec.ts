@@ -26,6 +26,7 @@ function makeService() {
   const create = jest.fn().mockResolvedValue({});
   const svc = Object.create(MessageCreditsService.prototype) as MessageCreditsService;
   Object.assign(svc, {
+    logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
     db: {
       runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) =>
         fn({ messageCreditEntry: { findFirst: jest.fn().mockResolvedValue(null), create } }),
@@ -72,8 +73,16 @@ describe("a message-credit purchase", () => {
     // Stripe reports currency lower-case and the adapters normalise; this path
     // takes whatever the event carries, so it normalises here too.
     const { svc, create } = makeService();
+    await svc.applyPurchase(event({ currency: "ngn" }));
+    expect(create.mock.calls[0][0].data.currency).toBe("NGN");
+  });
+
+  it("credits nothing for a charge in another currency — bundles are sold in NGN", async () => {
+    // The amount check compares minor units, which means nothing across
+    // currencies; a charge in anything else was not opened by this platform.
+    const { svc, create } = makeService();
     await svc.applyPurchase(event({ currency: "usd" }));
-    expect(create.mock.calls[0][0].data.currency).toBe("USD");
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("still refuses to credit a bundle that was underpaid", async () => {

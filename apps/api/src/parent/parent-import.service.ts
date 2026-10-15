@@ -1,14 +1,30 @@
 // =============================================================================
-// ParentImportService — parent onboarding: single create + bulk maker-checker
+// ParentImportService — parent onboarding, single AND bulk, both maker-checker
 // =============================================================================
 // Parents get REAL accounts here (they previously could only be linked, never
-// created). Both paths mint a UNIQUE one-time password (bcrypt-hashed; the
-// plaintext is returned ONCE and never stored) with passwordChangedAt=null so
-// the parent must set their own at first login — identical to the SIS student
-// import. Children are referenced by admission number and/or email and resolved
-// to ParentChild links in-tenant (RLS scopes the lookup; unmatched refs are
-// reported, not fatal). Bulk upload is maker-checker (a DIFFERENT person
-// approves). Every mutation audit-logged. Cross-tenant -> 404.
+// created). Approval mints a UNIQUE one-time password (bcrypt-hashed; the
+// plaintext is returned ONCE, to the APPROVER, and never stored) with
+// passwordChangedAt=null so the parent must set their own at first login —
+// identical to the SIS student import. Children are referenced by admission
+// number and/or email (or, from the single form, by id) and resolved to
+// ParentChild links in-tenant (RLS scopes the lookup; unmatched refs are
+// reported, not fatal). Every mutation audit-logged. Cross-tenant -> 404.
+//
+// SECURITY (finding F2, Claude Security scan 2026-10-14): a ParentChild row is
+// an ACCESS GRANT to a child's records, medical included. The single form used
+// to create one on the spot, for any address the operator typed, and hand them
+// the password — so one office account could mint itself a guardian of any
+// pupil. It also "reused" ANY matching account and added the parent role to
+// it, staff included, the operator's own among them. Now:
+//   1. ONE PROCESS. `createSingle` stages a one-row batch; nothing is created
+//      until a DIFFERENT person holding `parent.import.approve` (principal /
+//      school_admin, non-elevatable) approves, and only they get the password.
+//   2. THE CHECKER SEES THE ROWS. `get(id)` returns a per-row preview computed
+//      with the same rule the approval enforces (new / reuse whom / refused).
+//   3. REUSE IS NARROW. An existing account is reused only if it is ALREADY a
+//      parent and nothing else, and is neither the stager nor the approver
+//      (`decideAccount` in ./guardian-reuse). No role is ever added to an existing account — giving a
+//      member of staff the parent role is a decision for /admin/roles.
 // =============================================================================
 
 import {
@@ -21,16 +37,17 @@ import {
 } from "@nestjs/common";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge } from "@sms/types";
+import { BULK_IMPORT_MAX_ROWS, SIS_PERMISSIONS, bulkImportTooLarge } from "@sms/types";
 import { hashEachWithoutBlocking } from "../foundation/bulk-hash";
 import { allocateLoginEmail, schoolSlugOf } from "../foundation/login-email";
 import { IS_STUDENT_ROLE_ROW } from "../common/student-scope";
+import { decideAccount, matchGuardianAccounts } from "./guardian-reuse";
 import { Prisma } from "@sms/db";
 import type {
-  CreateParentResultDto,
   ParentCredential,
   ParentImportBatchDto,
   ParentImportRow,
+  ParentImportRowPreview,
   ParentImportSummary,
 } from "@sms/types";
 import { MAX_GUARDIANS_PER_STUDENT } from "@sms/types";
@@ -211,121 +228,44 @@ export class ParentImportService {
   }
 
   // ---------------------------------------------------------------------------
-  // Single-parent onboarding
+  // Single-parent onboarding — STAGED, exactly like a CSV of one row
   // ---------------------------------------------------------------------------
-  /** Create ONE parent account (or reuse an existing email) and link them to the
-   *  given students. Returns the one-time credential when a new account is made. */
+  /**
+   * Stage ONE parent for approval. Creates no account and no link, and returns
+   * no password: a DIFFERENT holder of `parent.import.approve` reviews the row
+   * and approves it, and the one-time password goes to them. See the header.
+   * Refuses early what the approval would refuse, so the office hears it now.
+   */
   async createSingle(
     p: Principal,
     input: { name: string; email: string; phone?: string | null; studentIds?: string[]; relationship?: string | null },
-  ): Promise<CreateParentResultDto> {
+  ): Promise<ParentImportBatchDto> {
     const email = input.email.trim().toLowerCase();
+    const name = input.name.trim();
     if (!email) throw new BadRequestException("email is required");
+    if (!name) throw new BadRequestException("name is required");
     const studentIds = [...new Set(input.studentIds ?? [])];
 
-    // Hash outside the tx (bcrypt is slow) — only used if we create a new user.
-    const tempPassword = this.newSecret();
-    const passwordHash = await bcrypt.hash(tempPassword, 10);
-
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const parentRole = await tx.role.findFirst({ where: { name: "parent" }, select: { id: true } });
-      if (!parentRole) throw new NotFoundException("parent role missing");
-
-      // Every provided student must exist in THIS tenant (RLS scopes the read).
-      let validStudentIds: string[] = [];
+      // Every chosen child must be a PUPIL of THIS school (RLS scopes the read,
+      // so another school's id is simply not found).
       if (studentIds.length > 0) {
-        const found = await tx.user.findMany({ where: { id: { in: studentIds } }, select: { id: true } });
-        validStudentIds = found.map((u) => u.id);
-        if (validStudentIds.length !== studentIds.length) {
-          throw new BadRequestException("One or more students were not found in this school");
+        const pupils = await this.studentIdsAmong(tx, studentIds);
+        if (pupils.size !== studentIds.length) {
+          throw new BadRequestException("One or more of the chosen children are not pupils of this school");
         }
       }
+      const decision = decideAccount((await matchGuardianAccounts(tx, [email])).get(email), p.userId, null);
+      if (decision.kind === "REFUSED") throw new ConflictException(`${name}: ${decision.reason}`);
 
-      let created = false;
-      // Match on the REAL address (contactEmail) — that is what identifies a
-      // guardian now that `email` is a generated, school-scoped login identifier.
-      // The legacy `email` match stays as a fallback so guardians created before
-      // this change are still found rather than duplicated.
-      let parent = await tx.user.findFirst({
-        where: { OR: [{ contactEmail: email }, { email }] },
-        select: { id: true, name: true, email: true },
-      });
-      if (!parent) {
-        // A guardian with children at ANOTHER school already has an account
-        // there; this school gets its own, with the same real address for mail.
-        // Generated identifier => the two can never collide across schools.
-        // Auto-suffix a same-name clash (adams.james2) like the bulk path — every
-        // parent path behaves the same.
-        const slug = await schoolSlugOf(tx, p.schoolId);
-        const loginEmail = await allocateLoginEmail(tx, input.name.trim(), slug, { autoSuffix: true });
-        try {
-          parent = await tx.user.create({
-            data: {
-              schoolId: p.schoolId,
-              email: loginEmail,
-              contactEmail: email,
-              loginEmailGenerated: true,
-              name: input.name.trim(),
-              passwordHash,
-              passwordChangedAt: null,
-            },
-            select: { id: true, name: true, email: true },
-          });
-        } catch (e) {
-        // P2002 = unique violation on the GLOBAL user.email index: the address
-        // belongs to a user in ANOTHER school, which the RLS-scoped check above
-        // cannot see. Surface a clean conflict, not a 500. Deliberately does NOT
-        // name the other school — that would leak cross-tenant existence.
-          // Most likely collision in the whole system: one parent with children at
-          // two different schools on the platform.
-          if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-            throw new ConflictException(
-              "That email already belongs to an account on the platform. A guardian can only hold one account; ask them to use a different address for this school.",
-            );
-          }
-          throw e;
-        }
-        await tx.userRole.create({ data: { schoolId: p.schoolId, userId: parent.id, roleId: parentRole.id } });
-        created = true;
-      } else {
-        // Existing account: ensure it carries the parent role (idempotent).
-        const hasRole = await tx.userRole.findFirst({
-          where: { userId: parent.id, roleId: parentRole.id },
-          select: { userId: true },
-        });
-        if (!hasRole) await tx.userRole.create({ data: { schoolId: p.schoolId, userId: parent.id, roleId: parentRole.id } });
-      }
-
-      const linkedStudentIds: string[] = [];
-      for (const sid of validStudentIds) {
-        if (await this.link(tx, p.schoolId, parent.id, sid, input.relationship ?? null)) {
-          linkedStudentIds.push(sid);
-        } else {
-          linkedStudentIds.push(sid); // already linked — still "their child"
-        }
-      }
-
-      await this.audit.record(
-        {
-          actorId: p.userId,
-          action: "parent.onboard.single",
-          entity: "user",
-          entityId: parent.id,
-          schoolId: p.schoolId,
-          metadata: { created, linked: linkedStudentIds.length },
-        },
-        tx,
-      );
-      return {
-        parentId: parent.id,
-        name: parent.name,
-        // The generated SIGN-IN identifier — what the guardian logs in with and
-        // what the slip shows. NOT `email` (their contact address, matched above).
-        email: parent.email,
-        tempPassword: created ? tempPassword : null,
-        created,
-        linkedStudentIds,
+      const row: ParentImportRow = {
+        name,
+        contactEmail: email,
+        phone: input.phone ?? null,
+        relationship: input.relationship ?? null,
+        studentIds,
       };
+      return this.createBatch(tx, p, [row], "parent.onboard.single.stage");
     });
   }
 
@@ -340,83 +280,176 @@ export class ParentImportService {
   async stage(p: Principal, rows: ParentImportRow[]): Promise<ParentImportBatchDto> {
     if (rows.length > BULK_IMPORT_MAX_ROWS) throw new BadRequestException(bulkImportTooLarge("parent", rows.length));
     if (!rows.length) throw new BadRequestException("No rows to import");
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const addresses = rows.map((r) => r.contactEmail.toLowerCase());
-      // A guardian already on the platform is matched by their REAL address —
-      // stored as contactEmail now, or as the legacy login email for accounts
-      // created before generated identifiers. Those rows REUSE the account.
-      const existing = await tx.user.findMany({
-        where: { OR: [{ contactEmail: { in: addresses } }, { email: { in: addresses } }] },
-        select: { email: true, contactEmail: true },
-      });
-      const known = new Set<string>();
-      for (const u of existing) {
-        if (u.contactEmail) known.add(u.contactEmail.toLowerCase());
-        known.add(u.email.toLowerCase());
-      }
-      // A "duplicate" here = a guardian who ALREADY exists (matched by their real
-      // address) OR the same address repeated within this file — both REUSE the
-      // one account rather than creating a second. Track within-file repeats too,
-      // or the preview over-counts "new".
-      const seen = new Set<string>();
-      let duplicateCount = 0;
-      for (const e of addresses) {
-        if (known.has(e) || seen.has(e)) duplicateCount++;
-        seen.add(e);
-      }
-      const summary: ParentImportSummary = {
-        total: rows.length,
-        newCount: rows.length - duplicateCount,
-        duplicateCount,
-      };
-      const batch = await tx.parentImportBatch.create({
-        data: {
-          schoolId: p.schoolId,
-          status: "PENDING",
-          uploadedById: p.userId,
-          rows: rows as unknown as Prisma.InputJsonValue,
-          summary: summary as unknown as Prisma.InputJsonValue,
-        },
-      });
-      await this.log(tx, p, "parent.import.stage", batch.id, { total: rows.length });
-      return this.toDto(batch as unknown as BatchRow);
+    // SECURITY: `studentIds` names children by id and is the single form's
+    // field, picked from the roster. A CSV references children by admission
+    // number or email only; the boundary schema already strips it, and this
+    // strips it again so no other caller can smuggle ids in.
+    const clean = rows.map(({ studentIds: _ids, ...r }) => r);
+    return this.db.runAsTenant(this.ctx(p), (tx) => this.createBatch(tx, p, clean, "parent.import.stage"));
+  }
+
+  /** Write a PENDING batch. Shared by the single form and the CSV upload. */
+  private async createBatch(
+    tx: TenantTx,
+    p: Principal,
+    rows: ParentImportRow[],
+    action: "parent.import.stage" | "parent.onboard.single.stage",
+  ): Promise<ParentImportBatchDto> {
+    const addresses = rows.map((r) => r.contactEmail.toLowerCase());
+    const matches = await matchGuardianAccounts(tx, addresses);
+    // A "duplicate" here = a guardian who ALREADY exists (matched by their real
+    // address) OR the same address repeated within this file — both REUSE the
+    // one account rather than creating a second. Track within-file repeats too,
+    // or the preview over-counts "new".
+    const seen = new Set<string>();
+    let duplicateCount = 0;
+    for (const e of addresses) {
+      if (matches.has(e) || seen.has(e)) duplicateCount++;
+      seen.add(e);
+    }
+    const summary: ParentImportSummary = {
+      total: rows.length,
+      newCount: rows.length - duplicateCount,
+      duplicateCount,
+    };
+    const batch = await tx.parentImportBatch.create({
+      data: {
+        schoolId: p.schoolId,
+        status: "PENDING",
+        uploadedById: p.userId,
+        rows: rows as unknown as Prisma.InputJsonValue,
+        summary: summary as unknown as Prisma.InputJsonValue,
+      },
     });
+    await this.log(tx, p, action, batch.id, { total: rows.length });
+    return { ...this.toDto(batch as unknown as BatchRow), uploadedByName: await this.nameOf(tx, p.userId) };
   }
 
   async list(p: Principal): Promise<ParentImportBatchDto[]> {
-    const rows = await this.db.runAsTenant(this.ctx(p), (tx) =>
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
       // Open ones in full, then recent history — see StudentImportService.list.
-      tx.parentImportBatch
-        .findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 500 })
-        .then(async (open) => [
-          ...open,
-          ...(await tx.parentImportBatch.findMany({
-            where: { status: { not: "PENDING" } },
-            orderBy: { createdAt: "desc" },
-            take: 100,
-          })),
-        ]),
-    );
-    return (rows as unknown as BatchRow[]).map((b) => this.toDto(b));
+      const open = await tx.parentImportBatch.findMany({ where: { status: "PENDING" }, orderBy: { createdAt: "asc" }, take: 500 });
+      const done = await tx.parentImportBatch.findMany({
+        where: { status: { not: "PENDING" } },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      });
+      const rows = [...open, ...done] as unknown as BatchRow[];
+      const names = await this.namesOf(tx, rows.map((b) => b.uploadedById));
+      return rows.map((b) => ({ ...this.toDto(b), uploadedByName: names.get(b.uploadedById) ?? null }));
+    });
   }
 
+  /**
+   * One batch. For a PENDING one this carries the per-row PREVIEW — the
+   * checker's view of exactly what approving would do, computed with the same
+   * `decideAccount` the approval runs. Read as the caller, so "your own
+   * account" is said to the person it would be.
+   */
   async get(p: Principal, id: string): Promise<ParentImportBatchDto> {
-    const b = await this.db.runAsTenant(this.ctx(p), (tx) => tx.parentImportBatch.findFirst({ where: { id } }));
-    if (!b) throw new NotFoundException("Import batch not found");
-    return this.toDto(b as unknown as BatchRow);
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const b = (await tx.parentImportBatch.findFirst({ where: { id } })) as BatchRow | null;
+      if (!b) throw new NotFoundException("Import batch not found");
+      const dto: ParentImportBatchDto = { ...this.toDto(b), uploadedByName: await this.nameOf(tx, b.uploadedById) };
+      if (b.status === "PENDING") {
+        dto.preview = await this.preview(tx, (b.rows as ParentImportRow[] | null) ?? [], b.uploadedById, p.userId);
+        await this.log(tx, p, "parent.import.preview", id, { rows: dto.preview.length });
+      }
+      return dto;
+    });
   }
 
-  /** Approve a PENDING batch (SoD: a DIFFERENT person), creating parents + links. */
+  /** The approver's per-row view. A bounded number of queries for any size of file. */
+  private async preview(
+    tx: TenantTx,
+    rows: ParentImportRow[],
+    stagerId: string,
+    viewerId: string,
+  ): Promise<ParentImportRowPreview[]> {
+    const matches = await matchGuardianAccounts(tx, rows.map((r) => r.contactEmail));
+    const decisions = rows.map((r) => decideAccount(matches.get(r.contactEmail.trim().toLowerCase()), stagerId, viewerId));
+
+    // Children an account being REUSED already has — the approver should see
+    // that this is an existing guardian gaining another child.
+    const reusedIds = [...new Set(decisions.flatMap((d) => (d.kind === "REUSE" ? [d.account.id] : [])))];
+    const existingLinks = reusedIds.length
+      ? await tx.parentChild.findMany({
+          where: { parentId: { in: reusedIds } },
+          select: { parentId: true, student: { select: { name: true } } },
+        })
+      : [];
+    const childrenOf = new Map<string, string[]>();
+    for (const l of existingLinks) childrenOf.set(l.parentId, [...(childrenOf.get(l.parentId) ?? []), l.student.name]);
+
+    // Resolve every child reference in three queries, PUPILS ONLY — the same
+    // rule `resolveChildren` and `link` apply on approval.
+    const adms = [...new Set(rows.flatMap((r) => tokens(r.studentAdmissionNumbers)))];
+    const emails = [...new Set(rows.flatMap((r) => tokens(r.studentEmails).map((e) => e.toLowerCase())))];
+    const ids = [...new Set(rows.flatMap((r) => r.studentIds ?? []))];
+    const profiles = adms.length
+      ? await tx.studentProfile.findMany({ where: { admissionNumber: { in: adms } }, select: { studentId: true, admissionNumber: true } })
+      : [];
+    const byEmailUsers = emails.length
+      ? await tx.user.findMany({
+          where: { OR: [{ email: { in: emails } }, { contactEmail: { in: emails } }] },
+          select: { id: true, email: true, contactEmail: true },
+        })
+      : [];
+    const candidateIds = [...new Set([...profiles.map((x) => x.studentId), ...byEmailUsers.map((u) => u.id), ...ids])];
+    const pupils = await this.studentIdsAmong(tx, candidateIds);
+    const named = candidateIds.length
+      ? await tx.user.findMany({ where: { id: { in: [...pupils] } }, select: { id: true, name: true } })
+      : [];
+    const nameById = new Map(named.map((u) => [u.id, u.name]));
+    const pupilName = (uid: string | undefined) => (uid && pupils.has(uid) ? nameById.get(uid) ?? null : null);
+    const byAdm = new Map(profiles.map((x) => [x.admissionNumber, x.studentId]));
+    const byEmail = new Map<string, string>();
+    for (const u of byEmailUsers) {
+      byEmail.set(u.email.toLowerCase(), u.id);
+      if (u.contactEmail) byEmail.set(u.contactEmail.toLowerCase(), u.id);
+    }
+
+    return rows.map((r, i) => {
+      const d = decisions[i];
+      const account: ParentImportRowPreview["account"] =
+        d.kind === "NEW"
+          ? { kind: "NEW" }
+          : d.kind === "REFUSED"
+            ? { kind: "REFUSED", reason: d.reason }
+            : {
+                kind: "REUSE",
+                name: d.account.name,
+                signInId: d.account.email,
+                currentChildren: childrenOf.get(d.account.id) ?? [],
+              };
+      const children = [
+        ...tokens(r.studentAdmissionNumbers).map((ref) => ({ ref, studentName: pupilName(byAdm.get(ref)) })),
+        ...tokens(r.studentEmails).map((ref) => ({ ref, studentName: pupilName(byEmail.get(ref.toLowerCase())) })),
+        ...(r.studentIds ?? []).map((sid) => ({ ref: "chosen on the form", studentName: pupilName(sid) })),
+      ];
+      return { name: r.name, contactEmail: r.contactEmail, relationship: r.relationship ?? null, account, children };
+    });
+  }
+
+  /**
+   * Approve a PENDING batch — the CHECKER half. Separation of duties: a
+   * DIFFERENT person from whoever staged it, holding `parent.import.approve`.
+   * Creates parents + links, and returns the one-time passwords to the approver.
+   */
   async approve(p: Principal, id: string): Promise<ParentImportBatchDto> {
+    // Defence in depth behind the route gate: this is the checker authority.
+    if (!p.permissions.includes(SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)) {
+      throw new ForbiddenException("Approving parent onboarding needs parent.import.approve (principal or school admin)");
+    }
     // PHASE 1 (read tx): validate batch + SoD, load rows.
-    const rows = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const { rows, stagerId } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const batch = (await tx.parentImportBatch.findFirst({ where: { id } })) as BatchRow | null;
       if (!batch) throw new NotFoundException("Import batch not found");
       if (batch.status !== "PENDING") throw new ConflictException("Batch already decided");
       if (batch.uploadedById === p.userId) {
         throw new ForbiddenException("A different person must approve the import you uploaded");
       }
-      return (batch.rows as ParentImportRow[] | null) ?? [];
+      return { rows: (batch.rows as ParentImportRow[] | null) ?? [], stagerId: batch.uploadedById };
     });
 
     // PHASE 2 (outside tx — bcrypt is slow): a UNIQUE password per row.
@@ -451,25 +484,30 @@ export class ParentImportService {
       for (const { row, tempPassword, passwordHash } of prepared) {
         try {
           const contactEmail = row.contactEmail.trim().toLowerCase();
-          // Match an existing guardian by their REAL address (contactEmail), with
-          // the legacy login email as a fallback for pre-model accounts.
-          let parent = await tx.user.findFirst({
-            where: { OR: [{ contactEmail }, { email: contactEmail }] },
-            select: { id: true },
-          });
-          if (!parent) {
+          // The SAME decision the approver was shown, re-taken inside the write
+          // (a preview is a snapshot, not a reservation). Read per row, so a
+          // guardian created by an EARLIER row of this file is found and reused.
+          const decision = decideAccount(
+            (await matchGuardianAccounts(tx, [contactEmail])).get(contactEmail),
+            stagerId,
+            p.userId,
+          );
+          if (decision.kind === "REFUSED") {
+            errors.push(`${row.name}: ${decision.reason}`);
+            continue;
+          }
+          let parentId: string;
+          if (decision.kind === "NEW") {
             // New guardian: GENERATED login identifier, real address in
             // contactEmail. AUTO-SUFFIX like bulk student import — two unrelated
             // families sharing a name (different contactEmail, so no match above)
             // is common on a roll, and refusing one row would force a re-upload.
-            // A guardian appearing twice with the SAME address was already matched
-            // and reused above, so this only ever suffixes genuinely different
-            // people. So a parent with children at two schools imports at both.
+            // So a parent with children at two schools imports at both.
             const loginEmail = await allocateLoginEmail(tx, row.name.trim(), slug, {
               taken: issued,
               autoSuffix: true,
             });
-            parent = await tx.user.create({
+            const parent = await tx.user.create({
               data: {
                 schoolId: p.schoolId,
                 email: loginEmail,
@@ -483,13 +521,12 @@ export class ParentImportService {
             });
             await tx.userRole.create({ data: { schoolId: p.schoolId, userId: parent.id, roleId: parentRole.id } });
             credentials.push({ name: row.name.trim(), email: loginEmail, tempPassword });
+            parentId = parent.id;
             created++;
           } else {
-            const hasRole = await tx.userRole.findFirst({
-              where: { userId: parent.id, roleId: parentRole.id },
-              select: { userId: true },
-            });
-            if (!hasRole) await tx.userRole.create({ data: { schoolId: p.schoolId, userId: parent.id, roleId: parentRole.id } });
+            // Already a parent and nothing else (decideAccount). NO role is
+            // added to an existing account, ever.
+            parentId = decision.account.id;
             reused++;
           }
 
@@ -499,8 +536,11 @@ export class ParentImportService {
             tokens(row.studentEmails),
           );
           unmatchedStudents += unmatched;
-          for (const sid of studentIds) {
-            if (await this.link(tx, p.schoolId, parent.id, sid, row.relationship ?? null)) linked++;
+          // Children picked on the single form, by id. `link` refuses anybody
+          // who is not a pupil of this school.
+          const all = [...new Set([...studentIds, ...(row.studentIds ?? [])])];
+          for (const sid of all) {
+            if (await this.link(tx, p.schoolId, parentId, sid, row.relationship ?? null)) linked++;
           }
         } catch (err) {
           // A same-name clash (ConflictException) or a cross-school address
@@ -530,21 +570,37 @@ export class ParentImportService {
         data: { status: "APPROVED", reviewedById: p.userId, summary: summary as unknown as Prisma.InputJsonValue },
       });
       await this.log(tx, p, "parent.import.approve", id, { created, reused, linked, unmatchedStudents, errors: errors.length });
-      return { ...this.toDto(updated as unknown as BatchRow), credentials };
+      return {
+        ...this.toDto(updated as unknown as BatchRow),
+        uploadedByName: await this.nameOf(tx, stagerId),
+        credentials,
+        // REPORT WHAT WAS NOT DONE — the count alone sent nobody to the row.
+        rowErrors: errors,
+      };
     });
   }
 
+  /**
+   * Reject a PENDING batch. An approver may reject anyone's; whoever staged it
+   * may WITHDRAW their own (a mistake should not wait for a senior to clear it).
+   */
   async reject(p: Principal, id: string, note?: string): Promise<ParentImportBatchDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const batch = (await tx.parentImportBatch.findFirst({ where: { id } })) as BatchRow | null;
       if (!batch) throw new NotFoundException("Import batch not found");
       if (batch.status !== "PENDING") throw new ConflictException("Batch already decided");
-      const updated = await tx.parentImportBatch.update({
-        where: { id },
+      const approver = p.permissions.includes(SIS_PERMISSIONS.PARENT_IMPORT_APPROVE);
+      if (!approver && batch.uploadedById !== p.userId) {
+        throw new ForbiddenException("Only an approver can reject somebody else's batch — you may withdraw your own");
+      }
+      const claimed = await tx.parentImportBatch.updateMany({
+        where: { id, status: "PENDING" },
         data: { status: "REJECTED", reviewedById: p.userId, reviewNote: note ?? null },
       });
-      await this.log(tx, p, "parent.import.reject", id, {});
-      return this.toDto(updated as unknown as BatchRow);
+      if (claimed.count === 0) throw new ConflictException("Batch already decided");
+      const updated = (await tx.parentImportBatch.findFirst({ where: { id } })) as BatchRow;
+      await this.log(tx, p, "parent.import.reject", id, { withdrawn: batch.uploadedById === p.userId });
+      return { ...this.toDto(updated), uploadedByName: await this.nameOf(tx, batch.uploadedById) };
     });
   }
 
@@ -561,6 +617,17 @@ export class ParentImportService {
       reviewNote: b.reviewNote,
       createdAt: b.createdAt,
     };
+  }
+
+  private async namesOf(tx: TenantTx, ids: string[]): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const users = await tx.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } });
+    return new Map(users.map((u) => [u.id, u.name]));
+  }
+
+  private async nameOf(tx: TenantTx, id: string): Promise<string | null> {
+    return (await this.namesOf(tx, [id])).get(id) ?? null;
   }
 
   private async log(tx: TenantTx, p: Principal, action: string, entityId: string, metadata: Record<string, unknown>) {

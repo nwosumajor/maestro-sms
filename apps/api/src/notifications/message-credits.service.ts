@@ -184,6 +184,13 @@ export class MessageCreditsService {
     if (!schoolId || !bundleId) return { ok: true };
     const bundle = MESSAGE_CREDIT_BUNDLES.find((b) => b.id === bundleId);
     if (!bundle || event.data.amount < bundle.priceMinor) return { ok: true }; // never under-paid credits
+    // AND IN THE BUNDLE'S CURRENCY. The comparison above is in minor units of
+    // whatever the charge was in, so it means nothing across currencies. Every
+    // checkout here is NGN; anything else was not opened by this platform.
+    if ((event.data.currency ?? "").toUpperCase() !== CURRENCIES.NGN) {
+      this.logger.error(`credit purchase ${event.data.reference ?? "?"} charged in ${event.data.currency ?? "?"}, not NGN — not credited`);
+      return { ok: true };
+    }
     await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
       const already = await tx.messageCreditEntry.findFirst({
         where: { reference: event.data.reference },

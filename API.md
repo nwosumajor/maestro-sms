@@ -982,12 +982,12 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
-| POST | `/admin/parents` | 🔑 `parent.import` · 📦 `sis` | Onboard ONE parent (or reuse an existing email) + link to students. |
-| GET | `/admin/parents/import` | 🔑 `parent.import` · 📦 `sis` | List — import |
+| POST | `/admin/parents` | 🔑 `parent.import` · 📦 `sis` | STAGE one parent (or the reuse of an existing parent) for approval. |
+| GET | `/admin/parents/import` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | List — import |
 | POST | `/admin/parents/import` | 🔑 `parent.import` · 📦 `sis` | Stage a PENDING batch (creates nothing yet). |
-| GET | `/admin/parents/import/:id` | 🔑 `parent.import` · 📦 `sis` | Get Batch |
-| POST | `/admin/parents/import/:id/approve` | 🔑 `parent.import` · 📦 `sis` | Approve (SoD: different person) — creates accounts + links; credentials once. |
-| POST | `/admin/parents/import/:id/reject` | 🔑 `parent.import` · 📦 `sis` | Reject |
+| GET | `/admin/parents/import/:id` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | Get Batch |
+| POST | `/admin/parents/import/:id/approve` | 🔑 `parent.import.approve` · 📦 `sis` | Approve (SoD: different person) — creates accounts + links; credentials once, to the approver. |
+| POST | `/admin/parents/import/:id/reject` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | Reject (an approver) or withdraw (whoever staged it) — the service decides which. |
 | GET | `/admin/parents/import/template` | 🔑 `parent.import` · 📦 `sis` | Blank CSV template (header + one example row). |
 | GET | `/family/overview` | 🔑 `family.read` · 📦 `sis` | Overview |
 

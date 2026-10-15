@@ -46,6 +46,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import type { PaystackEvent } from "../payments/paystack.service";
 import { StripeService, type StripeEvent } from "../payments/stripe.service";
+import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { SchoolRegionService } from "../foundation/school-region.service";
 
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
@@ -144,8 +145,11 @@ export class DisputesService {
     const disputeId = event.data.id != null ? String(event.data.id) : null;
     const reference = event.data.transaction?.reference ?? null;
     if (!disputeId || !reference) return { ok: true }; // malformed — nothing to anchor on
-    const meta = event.data.transaction?.metadata as { schoolId?: string; kind?: string } | null | undefined;
-    const schoolId = await this.resolvePaystackSchoolId(meta, reference);
+    const tx = event.data.transaction as
+      | { metadata?: Record<string, unknown> | null; amount?: number; currency?: string }
+      | undefined;
+    const resolved = await this.resolvePaystackSchoolId(tx?.metadata ?? null, reference, tx);
+    const schoolId = resolved?.schoolId ?? null;
     if (!schoolId) {
       this.logger.warn(`dispute ${disputeId}: could not resolve a school for reference ${reference} — dropped`);
       return { ok: true };
@@ -160,8 +164,9 @@ export class DisputesService {
       category: event.data.category ?? null,
       gatewayStatus: event.data.status ?? null,
       dueAt: event.data.due_at ? new Date(event.data.due_at) : null,
-      linkPayment: meta?.kind !== "subscription",
-      platformCharge: meta?.kind === "subscription",
+      // From OUR records, not the metadata: which ledger the reference is on.
+      linkPayment: resolved?.kind !== "subscription",
+      platformCharge: resolved?.kind === "subscription",
     };
     if (event.event === "charge.dispute.resolve") {
       // Paystack resolutions: "declined" = the bank REJECTED the dispute (we
@@ -172,18 +177,42 @@ export class DisputesService {
     return this.ingestOpenOrRefresh(n, { notify: true, remind: event.event === "charge.dispute.remind" });
   }
 
-  /** Our charges always stamp schoolId into the transaction metadata at init;
-   *  if the gateway omitted the transaction's metadata, fall back to a
-   *  privileged cross-tenant lookup of the payment by its unique reference. */
+  /**
+   * Which school a disputed Paystack charge belongs to — from OUR OWN RECORDS.
+   *
+   * SECURITY (finding F3 sibling): this read `metadata.schoolId` first, and a
+   * Paystack charge's metadata can be written by anybody holding the public
+   * key. A real charge opened that way and then disputed filed a dispute — and
+   * finance alerts, and the gateway-suspension escalation — against whichever
+   * school it named. The reference is the gateway's own, so it is looked up on
+   * every ledger a Paystack reference can land on (privileged, cross-tenant —
+   * the tenant is what we are trying to find). Metadata is used only when it
+   * carries a VALID SEAL (a charge we opened that never reached a ledger, e.g.
+   * one settlement refused). Anything else is dropped, loudly.
+   */
   private async resolvePaystackSchoolId(
-    meta: { schoolId?: string } | null | undefined,
+    meta: Record<string, unknown> | null,
     reference: string,
-  ): Promise<string | null> {
-    if (meta?.schoolId) return meta.schoolId;
+    charge?: { amount?: number; currency?: string },
+  ): Promise<{ schoolId: string; kind: "invoice" | "subscription" | "other" } | null> {
     const client = this.privileged.client;
-    if (!client) return null;
-    const pay = await client.payment.findFirst({ where: { reference }, select: { schoolId: true } });
-    return pay?.schoolId ?? null;
+    if (client) {
+      const pay = await client.payment.findFirst({ where: { reference }, select: { schoolId: true } });
+      if (pay) return { schoolId: pay.schoolId, kind: "invoice" };
+      const sub = await client.platformSubscriptionPayment.findFirst({ where: { reference }, select: { schoolId: true } });
+      if (sub) return { schoolId: sub.schoolId, kind: "subscription" };
+      const credit = await client.studentCreditEntry.findFirst({ where: { reference }, select: { schoolId: true } });
+      if (credit) return { schoolId: credit.schoolId, kind: "other" };
+      const msg = await client.messageCreditEntry.findFirst({ where: { reference }, select: { schoolId: true } });
+      if (msg) return { schoolId: msg.schoolId, kind: "other" };
+      const adm = await client.admissionApplication.findFirst({ where: { formFeeRef: reference }, select: { schoolId: true } });
+      if (adm) return { schoolId: adm.schoolId, kind: "other" };
+    }
+    const sealed =
+      charge && typeof charge.amount === "number"
+        ? verifiedInvoiceCharge(meta, { reference, amountMinor: charge.amount, currency: charge.currency })
+        : null;
+    return sealed ? { schoolId: sealed.schoolId, kind: "invoice" } : null;
   }
 
   // ---------------------------------------------------------------------------

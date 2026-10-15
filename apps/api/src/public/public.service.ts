@@ -16,6 +16,7 @@ import {
   PUBLIC_SCHOOL_PAGE_SIZE,
   isModuleKey,
   isPlan,
+  passwordResetAddress,
   type PublicSchoolDto,
   type PublicSchoolPageDto,
 } from "@sms/types";
@@ -312,7 +313,10 @@ export class PublicService {
       const user = rows[0];
       if (!user || user.status !== "ACTIVE") return;
       const detail = await this.db.runAsTenant({ schoolId: user.school_id, userId: user.id }, async (tx) => {
-        const u = await tx.user.findFirst({ where: { id: user.id }, select: { passwordChangedAt: true } });
+        const u = await tx.user.findFirst({
+          where: { id: user.id },
+          select: { passwordChangedAt: true, email: true, contactEmail: true, loginEmailGenerated: true },
+        });
         // Same for a password reset: a new password in a school nobody can sign
         // in to is a false promise, and the link is a route into a tenant the
         // platform has switched off.
@@ -330,14 +334,29 @@ export class PublicService {
         // the log. This is also the row that shows somebody probing an account:
         // a run of requests nobody completed is a story worth being able to read.
         await this.auditCredentialEvent(user.school_id, user.id, "auth.password.reset.requested", tx);
-        return { passwordChangedAt: u?.passwordChangedAt ?? null, slug: school?.slug ?? "" };
+        return {
+          passwordChangedAt: u?.passwordChangedAt ?? null,
+          slug: school?.slug ?? "",
+          // SECURITY: the link goes to the account's OWN mailbox, resolved from
+          // the stored row — never the typed string, and never a login
+          // identifier the platform minted on a domain it does not own (whoever
+          // registers that domain would receive every reset link for it).
+          to: u ? passwordResetAddress(u, school?.slug ?? "") : null,
+        };
       });
+      if (!detail.to) {
+        // Nowhere safe to send it. Logged by id only — the address is the thing
+        // that is not ours. The platform operator can reset it
+        // (POST /operator/tenants/:schoolId/users/:userId/reset-password).
+        this.logger.warn(`password-reset: user ${user.id} has no deliverable mailbox; nothing sent`);
+        return;
+      }
       const base = publicWebUrl();
       const link = `${base}/reset-password?token=${encodeURIComponent(
         mintPasswordResetToken(user.id, user.school_id, detail.passwordChangedAt),
       )}`;
       await this.email.send(
-        email,
+        detail.to,
         "Reset your SMS password",
         `Hello ${user.name},\n\nUse this link to set a new password (valid for 30 minutes, works once):\n\n` +
           `${link}\n\nIf you didn't request this, you can ignore this email — your password is unchanged.` +

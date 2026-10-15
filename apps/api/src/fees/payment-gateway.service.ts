@@ -12,7 +12,7 @@
 // disabled path and signature verification are testable.
 // =============================================================================
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional} from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
 import { PLATFORM_FEE_BEARERS, computePlatformFeeMinor, isPlatformFeeBearer,
   PAYMENT_CHANNELS,
   pickCardRail,
@@ -45,6 +45,7 @@ import { VirtualAccountsService, isDedicatedAccountCredit } from "./virtual-acco
 import { PaymentPlansService } from "./payment-plans.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 import { publicWebUrl } from "../common/public-url";
+import { invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../payments/checkout-seal";
 
 /** Compare account names forgivingly: banks return them upper-cased with
  *  inconsistent spacing and punctuation, and the school is confirming that they
@@ -55,6 +56,7 @@ function normaliseAccountName(name: string | null | undefined): string {
 
 @Injectable()
 export class PaymentGatewayService {
+  private readonly logger = new Logger("PaymentGateway");
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
@@ -271,6 +273,10 @@ export class PaymentGatewayService {
       // (plus the guardians and the student) when the webhook confirms.
       // invoiceAmountMinor/platformFeeMinor: the webhook credits the LEDGER with
       // the invoice amount only — the fee must never inflate the invoice credit.
+      // seal: OUR signature over these facts — see payments/checkout-seal.ts.
+      // The public key lets anybody open a checkout with any metadata; only a
+      // charge carrying a seal that verifies against the gateway's own
+      // reference, amount and currency is settled.
       metadata: {
         kind: "invoice",
         invoiceId,
@@ -279,6 +285,18 @@ export class PaymentGatewayService {
         invoiceAmountMinor: balance,
         platformFeeMinor: feeMinor,
         feeBearer: bearer,
+        seal: sealCheckout(
+          invoiceSealFields({
+            reference,
+            invoiceId,
+            schoolId: p.schoolId,
+            payerId: p.userId,
+            invoiceAmountMinor: balance,
+            platformFeeMinor: feeMinor,
+            chargedMinor,
+            currency,
+          }),
+        ),
       },
       // Split settlement: money lands in the SCHOOL's bank; the school bears the
       // gateway fee on its own collections. Unset → legacy platform settlement,
@@ -566,39 +584,48 @@ export class PaymentGatewayService {
     return this.handleInvoiceCharge(event);
   }
 
-  /** On charge.success for an invoice: extract the charge facts from OUR
-   *  metadata and delegate to the shared, idempotent settlement path. */
+  /** On charge.success for an invoice: verify the charge is one WE opened
+   *  (its seal), then delegate to the shared, idempotent settlement path. */
   private async handleInvoiceCharge(event: PaystackEvent): Promise<{ ok: boolean }> {
-    const { invoiceId, schoolId, payerId, invoiceAmountMinor, platformFeeMinor, feeBearer } = (event.data.metadata ??
-      {}) as {
-      invoiceId?: string;
-      schoolId?: string;
-      payerId?: string;
-      invoiceAmountMinor?: number;
-      platformFeeMinor?: number;
-      feeBearer?: string;
-    };
-    if (!invoiceId || !schoolId) return { ok: true };
+    const meta = (event.data.metadata ?? {}) as Record<string, unknown>;
+    if (meta.kind !== undefined && meta.kind !== "invoice") return { ok: true };
+    if (!meta.invoiceId || !meta.schoolId) return { ok: true };
+    // SECURITY (finding F3): the webhook signature proves PAYSTACK sent this,
+    // not that WE wrote the metadata — anybody holding the public key can open
+    // a checkout declaring any invoice, school and credit. Only a seal that
+    // verifies against the event's own reference, amount and currency is
+    // ours. Anything else posts NOTHING. Still a 2xx: a non-2xx makes the
+    // gateway retry, and retrying will not make the charge genuine. The event
+    // is already in gateway_event, so the evidence is kept.
+    const charge = verifiedInvoiceCharge(meta, {
+      reference: event.data.reference,
+      amountMinor: event.data.amount,
+      currency: event.data.currency,
+    });
+    if (!charge) {
+      this.logger.error(
+        `paystack invoice charge ${event.data.reference ?? "?"} has NO VALID SEAL — not posted. Either it was ` +
+          `opened outside this platform with forged metadata, or it predates sealing; if the latter is genuine, ` +
+          `record it by hand from the invoice page after checking the gateway.`,
+      );
+      return { ok: true };
+    }
+    const feeBearer = meta.feeBearer;
     // The LEDGER credit is the invoice amount, never the charged total: with a
     // parent-borne convenience fee the charge exceeds the invoice by the fee,
     // and crediting the full charge would silently overpay every invoice.
-    // Back-compat: charges initialized before the fee existed carry no
-    // invoiceAmountMinor — for those the charge IS the invoice amount.
-    const creditMinor =
-      typeof invoiceAmountMinor === "number" && invoiceAmountMinor > 0 ? invoiceAmountMinor : event.data.amount;
-    const feeMinor = typeof platformFeeMinor === "number" && platformFeeMinor > 0 ? platformFeeMinor : 0;
     await this.settlement.applyOnlinePayment({
-      schoolId,
-      invoiceId,
-      creditMinor,
+      schoolId: charge.schoolId,
+      invoiceId: charge.invoiceId,
+      creditMinor: charge.invoiceAmountMinor,
       chargedMinor: event.data.amount,
       // From the SIGNED event — what Paystack says it charged, not what we hoped.
       currency: (event.data.currency ?? "").toUpperCase(),
       reference: event.data.reference,
-      payerId,
-      platformFeeMinor: feeMinor,
+      payerId: charge.payerId,
+      platformFeeMinor: charge.platformFeeMinor,
       note:
-        feeMinor > 0
+        charge.platformFeeMinor > 0
           ? `Online (Paystack) · platform fee ${feeBearer === "SCHOOL" ? "school-borne" : "payer-borne"}`
           : "Online (Paystack)",
     });
@@ -650,7 +677,9 @@ export class PaymentGatewayService {
         payerId: meta.payerId ?? p.userId,
         note: "Online (Stripe, USD) · confirmed on return",
       });
-      return { status: outcome === "posted" ? "posted" : "already_recorded" };
+      // A REFUSAL is not "already recorded" — that told a payer their money was
+      // on the ledger when settlement had declined it.
+      return { status: outcome === "posted" ? "posted" : outcome === "duplicate" ? "already_recorded" : "not_settled" };
     }
 
     if (!this.paystack.isConfigured()) {
@@ -658,34 +687,29 @@ export class PaymentGatewayService {
     }
     const verified = await this.paystack.verifyTransaction(reference);
     if (!verified || verified.status !== "success") return { status: "not_settled" };
-    const meta = verified.metadata as {
-      kind?: string;
-      invoiceId?: string;
-      schoolId?: string;
-      payerId?: string;
-      invoiceAmountMinor?: number;
-      platformFeeMinor?: number;
-    };
-    // The gateway-confirmed charge must belong to THIS invoice in THIS school.
-    if (meta.kind !== "invoice" || meta.invoiceId !== invoiceId || meta.schoolId !== p.schoolId) {
+    // A charge WE opened (its seal verifies against the gateway's own figures —
+    // see handleInvoiceCharge), for THIS invoice in THIS school.
+    const charge = verifiedInvoiceCharge(verified.metadata, {
+      reference,
+      amountMinor: verified.amountMinor,
+      currency: verified.currency,
+    });
+    if (!charge || charge.invoiceId !== invoiceId || charge.schoolId !== p.schoolId) {
+      if (!charge) this.logger.error(`paystack confirm ${reference}: NO VALID SEAL — not posted`);
       return { status: "not_settled" };
     }
-    const creditMinor =
-      typeof meta.invoiceAmountMinor === "number" && meta.invoiceAmountMinor > 0
-        ? meta.invoiceAmountMinor
-        : verified.amountMinor;
     const outcome = await this.settlement.applyOnlinePayment({
       schoolId: p.schoolId,
       invoiceId,
-      creditMinor,
+      creditMinor: charge.invoiceAmountMinor,
       chargedMinor: verified.amountMinor,
       currency: verified.currency,
       reference,
-      payerId: meta.payerId ?? p.userId,
-      platformFeeMinor: typeof meta.platformFeeMinor === "number" ? meta.platformFeeMinor : 0,
+      payerId: charge.payerId ?? p.userId,
+      platformFeeMinor: charge.platformFeeMinor,
       note: "Online (Paystack) · confirmed on return",
     });
-    return { status: outcome === "posted" ? "posted" : "already_recorded" };
+    return { status: outcome === "posted" ? "posted" : outcome === "duplicate" ? "already_recorded" : "not_settled" };
   }
 
   private async canPay(tx: import("../integrity/integrity.foundation").TenantTx, p: Principal, studentId: string): Promise<boolean> {

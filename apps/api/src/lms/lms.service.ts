@@ -11,7 +11,7 @@
 // audit-logged. Not-visible -> 404 (never 403), no cross-tenant/owner leak.
 // =============================================================================
 
-import { BadRequestException, ConflictException, HttpException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { classIdsTaughtBy, studentIdsTaughtBy, teachesClass } from "../common/teaches";
 import { SchoolRegionService } from "../foundation/school-region.service";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
@@ -1241,6 +1241,13 @@ export class LmsService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (parentId === studentId) {
         throw new BadRequestException("A pupil cannot be their own guardian");
+      }
+      // SECURITY: a guardian link is an access grant to the child's records
+      // (medical included). Nobody grants one to THEMSELVES — the same rule
+      // parent onboarding applies (`reuseRefusal`). A member of staff who is a
+      // genuine guardian is linked by a colleague. (Finding F2 sibling.)
+      if (parentId === p.userId) {
+        throw new ForbiddenException("You cannot link yourself as a guardian — ask a colleague to make this link");
       }
       const [parent, student] = await Promise.all([
         tx.user.findFirst({ where: { id: parentId }, select: { id: true, name: true } }),

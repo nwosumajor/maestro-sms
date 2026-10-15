@@ -20648,3 +20648,119 @@ exam chapter, by reading the one query the promise depended on.
 // release always told guardians and the old fixture had none.
 Mutation-checked on the real DB: dropping the predicate fails the hidden and
 rejected cases; dropping the announcement fails exactly the notice case.
+
+### A password-reset link mailed to a domain the platform does not own
+
+Security finding F1 (Claude Security scan of `apps/api/src`, 2026-10-14, HIGH).
+The forgot-password worker mailed the link to the string the requester TYPED.
+For a generated login (`adams.james@<slug>.com`) that is a domain belonging to
+somebody else; for a founding admin minted at provisioning
+(`admin@<slug>.school`, `principal@<slug>.school`) it is a public TLD we do not
+own either. Whoever registers the domain receives a working reset link for every
+account on it — and a reset link IS the account.
+- **One rule, `passwordResetAddress` (`@sms/types/school-email.ts`)**: a login
+  that is a real mailbox gets the link THERE, exactly as before — not redirected
+  to a `contactEmail`, because a reset goes where the account owner signs in. A
+  login that is not a mailbox (flagged `loginEmailGenerated`, or EXACTLY a minted
+  founding id) may use `contactEmail` instead; otherwise nothing is sent and the
+  user id is logged. The address is read from the stored row, never the request.
+- **Exact match, never domain.** A first patch refused every address on the
+  school's own domains and was rejected: a school may genuinely own the domain
+  its slug spells, and `bursar@<slug>.school` is a real mailbox.
+// GOTCHA: `contactEmail` is not proof of a mailbox here. The
+// `20260930000000_user_contact_email` backfill COPIED `email` into it, so every
+// founding admin older than that carries `contactEmail = admin@<slug>.school`
+// and `deliverableEmail()` — which prefers the contact — returned the minted
+// string for notifications too. A contact equal to the login, or itself minted,
+// is refused; migration `20270507000000` flags those logins and clears the copy.
+- **Siblings, same commit**: provisioning (`provisionSchool`, `createAdmin`) now
+  stamps `loginEmailGenerated` on a minted founding login and no longer sends a
+  set-password INVITE to one (an invite link is a credential too).
+Gate: `test/public/a-reset-link-sent-to-a-domain-we-do-not-own.spec.ts` drives
+the real worker; restoring "send to the typed email" fails three cases.
+
+### One office account could make itself a guardian of any pupil
+
+Security finding F2 (same scan, HIGH). A `parent_child` row is an access grant to
+a child's records, medical included. `POST /admin/parents` (`parent.import` —
+junior_admin, hr_clerk, hr_manager, principal, school_admin) created the link ON
+THE SPOT and returned the one-time password to the caller, so one person could
+type an address they controlled, get the login, and read any child. Its "reuse"
+branch also matched ANY account by address and ADDED the parent role to it —
+staff included, the caller's own among them. The bulk path did the same on
+approval, and its approver saw only counts.
+- **One process for one parent and for a CSV.** The single form stages a
+  one-row batch; nothing is created until a DIFFERENT person approves. Approval
+  is a new permission, `parent.import.approve` — principal + school_admin only,
+  NON-ELEVATABLE (lending the approving half of a two-person rule removes the
+  control), checked in the service as well as the route. Only the approver gets
+  the passwords. Whoever staged a batch may WITHDRAW it.
+- **The checker sees the rows.** `GET /admin/parents/import/:id` returns a
+  per-row preview — new account / reuses whom (and their current children) /
+  refused why — computed by the same `decideAccount` the approval runs, and the
+  screen offers Approve only after Review rows. A checker shown a count is not
+  checking anything.
+- **Reuse is narrow** (`parent/guardian-reuse.ts`, one rule for every door): an
+  existing account is reused only if it is already a parent and NOTHING else,
+  and is neither the stager nor the approver; an address matching several
+  accounts is refused rather than picking one (`contactEmail` is not unique). No
+  role is ever added to an existing account — a staff member who is a genuine
+  guardian gets the parent role from Roles and is linked from the pupil's page.
+- **A CSV cannot name children by id**: `studentIds` is the single form's field;
+  the boundary schema strips it and `stage()` strips it again.
+- **Report what was not done**: approval returns `rowErrors`, which the old code
+  computed and threw away, keeping only a count.
+// GOTCHA, the patch the review rejected: requiring `rbac.manage` for the single
+// form closed the hole by stopping the office onboarding new parents at all.
+// The control is the SECOND SIGNATURE, not a higher bar for the first.
+- **Siblings, counted**: `POST /guardians` (`linkGuardian`) refuses linking
+  yourself; admissions conversion — whose address came off a PUBLIC form and
+  matched on login email only — now takes the same `decideAccount` decision,
+  enrols the child either way, and says `guardianSkipped` when it would not
+  link. The controller's comment claimed step-up; there never was any.
+Mutation-checked: each of the seven guards removed fails its own case.
+
+### A Paystack webhook's signature vouched for the gateway, not the metadata
+
+Security finding F3 (same scan, HIGH). Paystack's PUBLIC key opens a checkout
+from any browser with any metadata, and the resulting `charge.success` is
+genuinely signed. The invoice handler credited `metadata.invoiceAmountMinor` to
+`metadata.invoiceId` at `metadata.schoolId`, and `applyOnlinePayment` never
+compared the credit with the charge: NGN 100 declaring 5,000,000 was posted as
+fifty thousand naira and the invoice marked PAID.
+- **Layer 1, every rail**: `creditFitsCharge` — the credit must be a positive
+  whole number no larger than what was charged, and the fee must fit inside the
+  charge. Checked FIRST in the one posting path, before the invoice lock;
+  refused (`amount_exceeds_charge`) and finance told, never clamped.
+- **Layer 2, the seal** (`payments/checkout-seal.ts`): every Paystack invoice
+  checkout we open carries an HMAC over its own facts (reference, invoice,
+  school, payer, credit, fee, charge, currency), under an HKDF key from
+  AUTH_SECRET with its own label, honouring the rotation window. The webhook,
+  verify-on-return and the reconciliation sweep all call one
+  `verifiedInvoiceCharge` with the GATEWAY's reference, amount and currency; no
+  valid seal, nothing posts, logged at ERROR by reference. The sweep counts them
+  as `unverified` — not `failed`: there was no work it could not do.
+- **Stripe needs no seal**: its metadata can only be written with the secret key.
+// GOTCHA, operational: a checkout opened BEFORE this deploy and completed after
+// it carries no seal and will not post automatically. It is logged at ERROR
+// with its reference; check the gateway and record it by hand. The window is
+// the life of an open checkout page.
+- **Siblings found by asking every `metadata.kind` the same question**: the
+  admission form fee (a NGN 1 charge marked any application's fee paid) is
+  sealed the same way; message-credit purchases must be in NGN, since the
+  amount check compared minor units across currencies; and a dispute's school
+  now comes from OUR ledger by the gateway's reference (payment, subscription,
+  pupil credit, message credit, form fee), falling back to metadata only when it
+  carries a valid seal — it had filed disputes, alerts and the
+  gateway-suspension escalation against whichever school a payer wrote.
+- **Verify-on-return no longer says "already recorded" for a refusal** — that
+  told a payer their money was on the ledger when settlement had declined it.
+// GOTCHA, found by the real-DB e2e the moment that mapping was made honest:
+// settlement asked "is the invoice open?" BEFORE "did we already post this
+// reference?" — and the charge already posted is what CLOSED it. So every
+// retried webhook and every second return to the page on a now-PAID invoice was
+// classified a REFUSAL (`invoice_not_open`), and the old catch-all had been
+// hiding it by reporting refusals as "already recorded". Idempotency now runs
+// before the open check and still after the currency check.
+Mutation-checked: removing the comparison, the guard call, the seal check, the
+form-fee check or the ledger-first lookup each fails its case.

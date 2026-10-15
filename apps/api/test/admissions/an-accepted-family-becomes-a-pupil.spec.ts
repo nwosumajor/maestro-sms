@@ -33,7 +33,9 @@ jest.setTimeout(60_000);
 
 type Row = Record<string, unknown>;
 
-function make(over: { application?: Row | null; claimable?: boolean; guardianExists?: boolean } = {}) {
+function make(
+  over: { application?: Row | null; claimable?: boolean; guardianExists?: boolean; guardianRoles?: string[]; guardianId?: string } = {},
+) {
   const application: Row | null =
     over.application === undefined
       ? {
@@ -67,9 +69,21 @@ function make(over: { application?: Row | null; claimable?: boolean; guardianExi
       // candidate identifier is free. A stub that answers "taken" to everything
       // makes the allocator give up after 500 tries — which is a bug in the
       // stub, not in the allocator.
-      findFirst: jest.fn(async ({ where }: { where: { email?: string } }) =>
-        over.guardianExists && where?.email === "ngozi@example.test" ? { id: "existing-guardian" } : null,
-      ),
+      findFirst: jest.fn(async () => null),
+      // The guardian match (shared `matchGuardianAccounts`): only accounts whose
+      // address was asked for, with their ROLES — what the reuse rule reads.
+      findMany: jest.fn(async ({ where }: { where: { OR: Array<Record<string, { in: string[] }>> } }) => {
+        const asked = where.OR.flatMap((c) => Object.values(c)[0]?.in ?? []);
+        return over.guardianExists && asked.includes("ngozi@example.test")
+          ? [{
+              id: over.guardianId ?? "existing-guardian",
+              name: "Ngozi Okonkwo",
+              email: "ngozi@example.test",
+              contactEmail: null,
+              roles: (over.guardianRoles ?? ["parent"]).map((name) => ({ role: { name } })),
+            }]
+          : [];
+      }),
       create: jest.fn(async ({ data }: { data: Row }) => {
         const u = { ...data, id: `user-${++seq}` };
         created.user.push(u);
@@ -151,6 +165,25 @@ describe("enrolling an accepted applicant", () => {
     const out = await service.convertToPupil(p, "app-1", {});
     expect(created.parentChild[0]).toMatchObject({ parentId: "existing-guardian" });
     expect(out.guardianCredentials).toBeUndefined();
+  });
+
+  // Finding F2 sibling: the applicant's address comes off a PUBLIC form, and
+  // conversion linked whatever account it matched — staff included.
+  it("does NOT link a staff account the public form's address happened to match", async () => {
+    const { service, created } = make({ guardianExists: true, guardianRoles: ["teacher"] });
+    const out = await service.convertToPupil(p, "app-1", {});
+    expect(created.parentChild).toHaveLength(0);
+    expect(created.userRole.filter((r) => r.roleId === "role-parent")).toHaveLength(0);
+    // Still enrolled, and it SAYS the guardian was not linked and why.
+    expect(out.credentials).toBeDefined();
+    expect(out.guardianSkipped).toMatch(/not linked: .*teacher/);
+  });
+
+  it("does NOT link the registrar's own account as the guardian", async () => {
+    const { service, created } = make({ guardianExists: true, guardianId: "registrar-1" });
+    const out = await service.convertToPupil(p, "app-1", {});
+    expect(created.parentChild).toHaveLength(0);
+    expect(out.guardianSkipped).toMatch(/nobody may make themselves a guardian/);
   });
 
   it("takes the documents the family already sent, in the same transaction", async () => {

@@ -1,14 +1,20 @@
 "use client";
 
-// Parent onboarding — single create + bulk CSV upload (maker-checker). New
-// parent accounts get a one-time password (shown ONCE) and are linked to their
-// children, referenced by admission number / student email. Mirrors SisImport.
+// Parent onboarding — ONE maker-checker process for one parent or a CSV.
+// Staging creates nothing. A DIFFERENT person holding parent.import.approve
+// (principal / school admin) opens the batch, sees every row — new account,
+// which existing parent is reused (and their current children), or why a row
+// will be refused — and approves; only then are accounts and links made, and
+// the one-time passwords are shown to THEM, once. A guardian link is an access
+// grant to a child's records, so no single member of staff can make one here.
 
 import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge } from "@sms/types";
-import type { ParentImportBatchDto, IdNameDto, Serialized } from "@sms/types";
+import type { ParentImportBatchDto, ParentImportRowPreview, IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { sendSms } from "@/components/game/play-ui";
+import { readApiError } from "@/lib/api-error";
+import { readJson } from "@/lib/read-json";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -50,7 +56,30 @@ function download(name: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ParentOnboard({ batches, students, currentUserId }: { batches: Batch[]; students: Student[]; currentUserId: string }) {
+function AccountCell({ a }: { a: ParentImportRowPreview["account"] }) {
+  if (a.kind === "NEW") return <Badge variant="outline">new account</Badge>;
+  if (a.kind === "REFUSED") return <span className="text-rose-600 dark:text-rose-400">refused — {a.reason}</span>;
+  return (
+    <span>
+      reuses <strong>{a.name}</strong> ({a.signInId})
+      {a.currentChildren.length > 0 ? ` — already guardian of ${a.currentChildren.join(", ")}` : " — no children linked yet"}
+    </span>
+  );
+}
+
+export function ParentOnboard({
+  batches,
+  students,
+  currentUserId,
+  canStage,
+  canApprove,
+}: {
+  batches: Batch[];
+  students: Student[];
+  currentUserId: string;
+  canStage: boolean;
+  canApprove: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -72,11 +101,8 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
     });
     setBusy(false);
     if (res.ok) {
-      const r = res.data as { created: boolean; tempPassword: string | null; name: string; email: string; linkedStudentIds: string[] };
-      if (r.created && r.tempPassword) setCreds([{ name: r.name, email: r.email, tempPassword: r.tempPassword }]);
-      setMsg(r.created
-        ? `Created ${r.name} and linked ${r.linkedStudentIds.length} child(ren). Save the login below.`
-        : `${r.name} already had an account — linked ${r.linkedStudentIds.length} child(ren).`);
+      // STAGED, not created: nothing exists until a different person approves.
+      setMsg(`${single.name.trim()} is waiting for approval by a principal or school admin (not you). No account or link exists until then, and the sign-in slip is shown to whoever approves.`);
       setSingle({ name: "", email: "", phone: "", relationship: "" }); setPicked(new Set());
       router.refresh();
     } else setMsg(res.error ?? "Request failed.");
@@ -118,18 +144,31 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
       router.refresh();
     } else setMsg(res.error ?? `Failed to stage (${res.status}).`);
   };
-  const decide = async (id: string, action: "approve" | "reject") => {
+  // --- review (the checker must SEE the rows before deciding) ---
+  const [review, setReview] = React.useState<{ id: string; rows: ParentImportRowPreview[] } | null>(null);
+  const [rowErrors, setRowErrors] = React.useState<string[]>([]);
+  const openReview = async (id: string) => {
     setBusy(true); setMsg(null);
+    const res = await fetch(`/api/sms/admin/parents/import/${id}`);
+    setBusy(false);
+    if (!res.ok) { setMsg(await readApiError(res)); return; }
+    const b = await readJson<Batch>(res);
+    setReview({ id, rows: b?.preview ?? [] });
+  };
+  const decide = async (id: string, action: "approve" | "reject") => {
+    setBusy(true); setMsg(null); setRowErrors([]);
     const res = await sendSms("POST", `admin/parents/import/${id}/${action}`, {});
     setBusy(false);
     if (res.ok) {
       const b = res.data as Batch;
       if (action === "approve") {
         setCreds(b.credentials ?? null);
-        setMsg(`Approved — created ${b.summary?.created ?? 0}, reused ${b.summary?.reused ?? 0}, linked ${b.summary?.linked ?? 0}${b.summary?.unmatchedStudents ? `, ${b.summary.unmatchedStudents} child ref(s) unmatched` : ""}.`);
-      } else setMsg("Batch rejected.");
+        setRowErrors(b.rowErrors ?? []);
+        setMsg(`Approved — created ${b.summary?.created ?? 0}, reused ${b.summary?.reused ?? 0}, linked ${b.summary?.linked ?? 0}${b.summary?.unmatchedStudents ? `, ${b.summary.unmatchedStudents} child ref(s) unmatched` : ""}${b.summary?.errors ? `, ${b.summary.errors} row(s) NOT applied (listed below)` : ""}.`);
+      } else setMsg(b.uploadedById === currentUserId ? "Batch withdrawn." : "Batch rejected.");
+      setReview(null);
       router.refresh();
-    } else setMsg(res.status === 403 ? "A different admin (not the uploader) must approve." : res.error ?? "Request failed.");
+    } else setMsg(res.error ?? "Request failed.");
   };
 
   const pending = batches.filter((b) => b.status === "PENDING");
@@ -137,10 +176,15 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
   return (
     <div className="space-y-4">
       {/* Single */}
+      {canStage && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Add one parent</CardTitle>
-          <CardDescription>Creates a parent account with a one-time password and links them to their children.</CardDescription>
+          <CardDescription>
+            Sends one parent for <strong>approval</strong> by a principal or school admin other than you. Nothing is
+            created until then; the approver sees the row, and receives the sign-in slip. An address that belongs to a
+            member of staff, or to you, is refused.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={createSingle} className="space-y-3">
@@ -167,10 +211,11 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
                 </div>
               )}
             </div>
-            <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Create parent"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Sending…" : "Send for approval"}</Button>
           </form>
         </CardContent>
       </Card>
+      )}
 
       {/* One-time credentials */}
       {creds && creds.length > 0 && (
@@ -203,12 +248,13 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
       )}
 
       {/* Bulk */}
+      {canStage && (
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Bulk upload parents</CardTitle>
           <CardDescription>
             Download the template, list children by admission number (or email), semicolon-separated. Nothing is created
-            until a <strong>different</strong> admin approves (maker-checker).
+            until a principal or school admin <strong>other than you</strong> reviews each row and approves (maker-checker).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -226,12 +272,17 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
           </form>
         </CardContent>
       </Card>
+      )}
 
       {/* Batches */}
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Import batches ({pending.length} pending)</CardTitle>
-          <CardDescription>You can&apos;t approve a batch you uploaded yourself.</CardDescription>
+          <CardDescription>
+            {canApprove
+              ? "Review a batch to see every row before approving. You can't approve a batch you staged yourself."
+              : "A principal or school admin approves these. You may withdraw a batch you staged."}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {batches.length === 0 && <p className="text-sm text-muted-foreground">No batches yet.</p>}
@@ -243,20 +294,62 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
                   <p className="text-sm font-medium">
                     {b.rowCount} rows{" "}
                     <Badge variant={b.status === "APPROVED" ? "secondary" : b.status === "REJECTED" ? "destructive" : "outline"}>{b.status.toLowerCase()}</Badge>
-                    {mine && <span className="ml-2 text-xs text-muted-foreground">(uploaded by you)</span>}
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {mine ? "(staged by you)" : b.uploadedByName ? `staged by ${b.uploadedByName}` : ""}
+                    </span>
                   </p>
                   {b.summary && (
                     <p className="text-xs text-muted-foreground">
                       {b.status === "APPROVED"
-                        ? `created ${b.summary.created ?? 0}, reused ${b.summary.reused ?? 0}, linked ${b.summary.linked ?? 0}`
-                        : `${b.summary.newCount} new, ${b.summary.duplicateCount} existing`}
+                        ? `created ${b.summary.created ?? 0}, reused ${b.summary.reused ?? 0}, linked ${b.summary.linked ?? 0}${b.summary.errors ? `, ${b.summary.errors} not applied` : ""}`
+                        : `${b.summary.newCount} new, ${b.summary.duplicateCount} matching an existing address`}
                     </p>
                   )}
                 </div>
                 {b.status === "PENDING" && (
                   <div className="flex gap-1.5">
-                    <Button size="sm" variant="outline" className="h-7" disabled={busy || mine} onClick={() => decide(b.id, "approve")}>Approve</Button>
-                    <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => decide(b.id, "reject")}>Reject</Button>
+                    {canApprove && !mine && (
+                      <Button size="sm" variant="outline" className="h-7" disabled={busy} onClick={() => openReview(b.id)}>Review rows</Button>
+                    )}
+                    {canApprove && !mine && review?.id === b.id && (
+                      <Button size="sm" className="h-7" disabled={busy} onClick={() => decide(b.id, "approve")}>Approve</Button>
+                    )}
+                    {(canApprove || mine) && (
+                      <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => decide(b.id, "reject")}>
+                        {mine ? "Withdraw" : "Reject"}
+                      </Button>
+                    )}
+                  </div>
+                )}
+                {review?.id === b.id && (
+                  <div className="w-full overflow-x-auto rounded-md border border-border">
+                    <table className="w-full text-xs">
+                      <thead><tr className="border-b border-border text-left text-muted-foreground">
+                        <th className="px-2 py-1 font-medium">Guardian</th>
+                        <th className="px-2 py-1 font-medium">Contact email</th>
+                        <th className="px-2 py-1 font-medium">Account</th>
+                        <th className="px-2 py-1 font-medium">Children</th>
+                      </tr></thead>
+                      <tbody>
+                        {review.rows.map((r, i) => (
+                          <tr key={i} className="border-b border-border/50 align-top last:border-0">
+                            <td className="px-2 py-1">{r.name}{r.relationship ? ` (${r.relationship})` : ""}</td>
+                            <td className="px-2 py-1">{r.contactEmail}</td>
+                            <td className="px-2 py-1"><AccountCell a={r.account} /></td>
+                            <td className="px-2 py-1">
+                              {r.children.length === 0
+                                ? <span className="text-muted-foreground">none</span>
+                                : r.children.map((c, j) => (
+                                    <div key={j}>
+                                      {c.studentName ?? <span className="text-rose-600 dark:text-rose-400">no pupil matches</span>}
+                                      <span className="text-muted-foreground"> · {c.ref}</span>
+                                    </div>
+                                  ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>
@@ -264,6 +357,18 @@ export function ParentOnboard({ batches, students, currentUserId }: { batches: B
           })}
         </CardContent>
       </Card>
+
+      {rowErrors.length > 0 && (
+        <Card className="border-rose-500/40">
+          <CardHeader>
+            <CardTitle className="text-base">Rows NOT applied ({rowErrors.length})</CardTitle>
+            <CardDescription>Nothing was created or linked for these. Correct them and stage them again.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-1 pl-5 text-sm">{rowErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          </CardContent>
+        </Card>
+      )}
 
       {msg && <p className="rounded-md bg-muted px-3 py-2 text-sm">{msg}</p>}
     </div>

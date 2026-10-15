@@ -25,6 +25,7 @@ export const NON_ELEVATABLE_PERMISSIONS: ReadonlySet<string> = new Set<string>([
   "security.elevation.approve", // approve elevations → escalate
   "fee.approve", // maker-checker on money
   "hr.salary.approve", // maker-checker on salary
+  "parent.import.approve", // maker-checker on guardian access to a child
   "game.ultimate.admin", // super_admin cross-school arena
   "scholarship.admin", // super_admin cross-tenant program review + award
 ]);

@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Prisma, type PrismaClient } from "@sms/db";
 import type { MisplacedPlatformRoleDto, OnboardingRequestDto, PlatformStaffDutyDto, PlatformStaffInviteDto } from "@sms/types";
-import { MAX_SCHOOL_SLUG_LENGTH, countryCodeFor, defaultSessionFor, generateCalendar, pickOpeningTerm, countryProfile } from "@sms/types";
+import { MAX_SCHOOL_SLUG_LENGTH, countryCodeFor, defaultSessionFor, generateCalendar, pickOpeningTerm, countryProfile, isPlatformMintedLogin } from "@sms/types";
 import { allocateSchoolSlug } from "../foundation/login-email";
 import {
   PLATFORM_TIER_ROLES,
@@ -336,6 +336,9 @@ export class OperatorProvisioningService {
             passwordHash: a.passwordHash,
             passwordChangedAt: null,
             tempPasswordSetAt: new Date(),
+            // SECURITY: `admin@<slug>.school` is an identifier WE minted on a
+            // domain we do not own — mark it, so nothing is ever mailed to it.
+            loginEmailGenerated: isPlatformMintedLogin(a.email, slug),
           },
         });
         await tx.userRole.create({ data: { schoolId: school.id, userId: u.id, roleId: a.roleId } });
@@ -411,7 +414,9 @@ export class OperatorProvisioningService {
         // GENERATED identifiers (no real inbox) and the requester email above
         // already carries every set-password link — skip the per-account invite
         // so a real provider never bounces on a synthetic address.
-        if (!input.onboardingRequestId) {
+        // Nor to an identifier the platform minted (`admin@<slug>.school`):
+        // that domain is not ours, and the link IS the account.
+        if (!input.onboardingRequestId && !isPlatformMintedLogin(a.email, result.school.slug)) {
           await this.sendInviteEmail(a.id, a.email, result.school.id, result.school.name, result.school.slug);
         }
         await this.notifications.enqueue(
@@ -526,6 +531,7 @@ export class OperatorProvisioningService {
           passwordChangedAt: null,
           // Bounded like the invite link that accompanies it — see above.
           tempPasswordSetAt: new Date(),
+          loginEmailGenerated: isPlatformMintedLogin(input.email, school.slug),
         },
       });
       await tx.userRole.create({ data: { schoolId, userId: u.id, roleId: roleRow.id } });
@@ -537,7 +543,9 @@ export class OperatorProvisioningService {
       email: input.email,
       role,
     });
-    await this.sendInviteEmail(admin.id, input.email, schoolId, school.name, school.slug);
+    if (!isPlatformMintedLogin(input.email, school.slug)) {
+      await this.sendInviteEmail(admin.id, input.email, schoolId, school.name, school.slug);
+    }
     return { id: admin.id, email: input.email, role, tempPassword };
   }
 
