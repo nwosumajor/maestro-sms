@@ -76,6 +76,10 @@ export interface InvoiceDetailDto {
   overdue: boolean;
   dueDate: Date;
   notes: string | null;
+  /** When and why it was cancelled — null on an open invoice, and on one
+   *  cancelled before the reason was recorded. */
+  cancelledAt: Date | null;
+  cancellationReason: string | null;
   lineItems: InvoiceLineItemDto[];
   payments: InvoicePaymentDto[];
 }

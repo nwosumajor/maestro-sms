@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 type Entry = Serialized<PlatformAuditEntryDto>;
 type Tenant = { id: string; name: string };
 
-const ROLES = ["principal", "school_admin", "head_teacher", "head_admin", "hr_manager", "accountant", "teacher", "board", "student", "parent"];
+const ROLES = ["principal", "school_admin", "head_teacher", "head_admin", "hr_manager", "accountant", "bursar", "cashier", "auditor", "teacher", "board", "student", "parent"];
 
 const EMPTY = { schoolId: "", role: "", actorEmail: "", action: "", from: "", to: "" };
 

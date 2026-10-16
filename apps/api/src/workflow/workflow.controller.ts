@@ -9,7 +9,7 @@ import type {
   WorkflowDetailDto,
 } from "@sms/types";
 import { z } from "zod";
-import { canInitiateWorkflowType, HR_PERMISSIONS, WORKFLOW_PERMISSIONS, WORKFLOW_TYPES } from "@sms/types";
+import { canInitiateWorkflowType, FEES_PERMISSIONS, HR_PERMISSIONS, WORKFLOW_PERMISSIONS, WORKFLOW_TYPES } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -119,7 +119,11 @@ export class WorkflowController {
   }
 
   @Post(":id/review")
-  @RequirePermission(WORKFLOW_PERMISSIONS.REVIEW)
+  // A stage holder must be able to OPEN the door their stage names. The bursar
+  // holds `fee.approve` (the money-control chain's finance stage) and not
+  // `workflow.review`; the engine decides by the stage's own permission and
+  // refuses a single-stage decision to anyone without `workflow.review`.
+  @RequirePermission(WORKFLOW_PERMISSIONS.REVIEW, FEES_PERMISSIONS.FEE_APPROVE)
   review(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,

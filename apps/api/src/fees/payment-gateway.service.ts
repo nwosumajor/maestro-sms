@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { MoneyControlService } from "./money-control.service";
+import { inFinanceOffice } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
 import { PLATFORM_FEE_BEARERS, computePlatformFeeMinor, isPlatformFeeBearer,
   PAYMENT_CHANNELS,
@@ -709,6 +710,8 @@ export class PaymentGatewayService {
     if (p.userId === studentId) return true;
     const link = await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } });
     if (link) return true;
-    return p.roles.some((r) => ["accountant", "school_admin", "principal", "super_admin"].includes(r));
+    // The finance office may pay on a family's behalf; nobody else, and no
+    // standing super_admin scope.
+    return inFinanceOffice(p.roles);
   }
 }

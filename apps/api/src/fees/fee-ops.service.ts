@@ -23,6 +23,7 @@
 // =============================================================================
 
 import { MoneyControlService } from "./money-control.service";
+import { inFinanceReadScope } from "@sms/types";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Optional, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { csvCell } from "../common/csv";
@@ -775,7 +776,9 @@ export class FeeOpsService {
       });
       if (!pay) throw new NotFoundException("Payment not found");
       const studentId = pay.invoice.studentId;
-      const isStaff = p.roles.some((r) => ["accountant", "school_admin", "principal", "super_admin"].includes(r));
+      // The finance read scope — it left out board and junior_admin, who record
+      // payments, and listed super_admin, who holds no standing tenant scope.
+      const isStaff = inFinanceReadScope(p.roles);
       const isFamily =
         p.userId === studentId ||
         !!(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));

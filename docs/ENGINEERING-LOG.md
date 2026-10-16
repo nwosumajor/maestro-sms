@@ -21229,3 +21229,40 @@ Follow-on to F12/F13 (2026-10 security scan).
 - A task file downloaded as `download`, and was filed under the browser's own
   name; it is now filed as the name with the SNIFFED type's extension
   (`downloadFilename`, as F73) and offered under it.
+
+### The finance tier, ten copies of one role set, and an invoice cancelled with money on it
+
+Finance stage 1 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md`).
+- **A part-paid invoice could be cancelled** by one person, with no reason, and
+  the money paid stayed recorded against a CANCELLED bill — not credited, not
+  refunded, not flagged; the method's own comment conceded the open question.
+  Cancel now locks the invoice, refuses while the net paid or the pending
+  amount is non-zero (naming the way out: refund first, which a second person
+  approves), requires a reason, stores it with the time (`cancelledAt`,
+  `cancellationReason`), and refuses a second cancel outright. The cancel
+  control used to IGNORE a refusal entirely; it now asks why, explains why it is
+  disabled on a bill holding money, and shows the server's reason.
+- **Who sees all billing was written ten times, in two meanings.** The row
+  scope (whose invoices you see) and the finance office (who is told about
+  exceptions, who may pay for a family) had been copied into every finance
+  service and drifted: search omitted junior_admin (who records payments), the
+  receipt download omitted board and junior_admin, two notify lists omitted the
+  principal, and five inline copies still listed super_admin, which holds no
+  standing scope over a school's data — invisible to `no-standing-superadmin`,
+  which reads named constants. `FINANCE_READ_ROLES` / `FINANCE_OFFICE_ROLES`
+  are the one definition; a gate fails on a hand-written copy.
+- **Three roles:** bursar (accountant + `fee.approve`, so a school can
+  separate money approvals from the principal's other powers), cashier
+  (`fee.payment.record` only — every payment held for approval whatever its
+  size, no refunds) and auditor (reads finance and the audit log, mutates
+  nothing, and deliberately cannot request elevation).
+- **A stage holder who could not open the door.** The money-control chain
+  names `fee.approve` for its finance stage; the review ROUTE asked for
+  `workflow.review`, which a bursar deliberately does not hold (it would let
+  them decide any single-stage request, admin appointments included). The
+  route now admits either, and the ENGINE refuses a single-stage decision to
+  anyone without `workflow.review` — it used to rely on the route for that.
+  `a-stage-holder-can-open-its-own-door` found it on the first run.
+// GOTCHA: the board had the finance read scope and NO LINK to the finance
+// reports — the tiles were gated on `fee.manage`. A scope with no route to it
+// is a dead grant shaped like a missing feature.

@@ -3087,7 +3087,8 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
   "permissions": [
-   "fee.manage"
+   "fee.manage",
+   "fee.payment.record"
   ],
   "module": "fees",
   "stepUp": false,

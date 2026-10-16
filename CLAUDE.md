@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **452 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **453 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -111,10 +111,10 @@ evidence live beside it, and are worth opening rather than re-deriving:
   module), junior_admin (day-to-day operational tier under school_admin: records/
   attendance/timetable/documents + fee RECORDING + admissions review, but NO
   approval powers — no rbac.manage / fee.approve / workflow.review; split by risk
-  of escalation like platform manager_admin) — and the two PLATFORM roles,
-  super_admin (cross-tenant) and manager_admin (the platform-staff floor whose
-  real duties are LENT, see below). NINETEEN roles in all: 17 school-scoped plus
-  those two. `ROLE_PERMISSIONS` in `@sms/types` is the single source and the seed
+  of escalation like platform manager_admin), finance: bursar (accountant +
+  fee.approve), cashier (records only, always held for approval), auditor (reads
+  finance + audit, mutates nothing) — scopes `FINANCE_READ_ROLES`/`_OFFICE_ROLES`
+  — and the PLATFORM roles super_admin + manager_admin (duties LENT, see below). TWENTY-TWO roles in all: 20 school-scoped plus those two. `ROLE_PERMISSIONS` in `@sms/types` is the single source and the seed
   reads it; `claims-in-claude-md.spec.ts` fails if this paragraph and that map
   stop agreeing, because a count typed into prose rots the moment a role is added
   — this one said "18 school roles" and had never heard of manager_admin.
@@ -917,7 +917,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **452 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **453 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1402,7 +1402,7 @@ visitor-controlled target; gateway callbacks are built from `publicWebUrl()`.
   `admin@` / `principal@` / `board@` / `accountant@` / `hr@` (hr_clerk) /
   `junioradmin@` /
   `hrmanager@` / `headteacher@` / `headadmin@` / `warden@` / `driver@` /
-  `headwarden@` / `headdriver@` / `librarian@demo.school` (+ platform owner
+  `headwarden@` / `headdriver@` / `librarian@` / `bursar@` / `cashier@` / `auditor@demo.school` (+ platform owner
   `owner@sms.platform`).
 - Local stack: `cd infrastructure && cp .env.example .env && docker compose up
   --build` → app at http://localhost (nginx). Postgres/Redis are NOT host-exposed.

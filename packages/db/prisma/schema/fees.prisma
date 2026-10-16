@@ -97,6 +97,10 @@ model Invoice {
   /// sweep's predicate: ordering by due date alone chased the same capped page
   /// every week and the rest never at all.
   lastRemindedAt DateTime?
+  /// When and why it was cancelled (finding F-1). Null on invoices cancelled
+  /// before the reason was recorded.
+  cancelledAt        DateTime?
+  cancellationReason String?
   notes       String?
   /// Staff who created it (DB FK to user; audit field, no Prisma relation).
   createdById String        @db.Uuid

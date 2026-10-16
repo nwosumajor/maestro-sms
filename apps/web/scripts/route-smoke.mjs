@@ -43,6 +43,7 @@ const ALL_ROLES = [
   "hr@demo.school", "hrmanager@demo.school", "headteacher@demo.school", "headadmin@demo.school",
   "warden@demo.school", "driver@demo.school", "headwarden@demo.school", "headdriver@demo.school",
   "librarian@demo.school", "junioradmin@demo.school",
+  "bursar@demo.school", "cashier@demo.school", "auditor@demo.school",
 ];
 const ROLES = (process.env.SMOKE_ROLES?.split(",").map((s) => s.trim()).filter(Boolean)) ?? ALL_ROLES;
 

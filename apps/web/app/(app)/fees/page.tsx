@@ -10,7 +10,8 @@ import { PendingPayments, type PendingPage } from "@/components/fees/PendingPaym
 import { InvoiceBrowser } from "@/components/fees/InvoiceBrowser";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
-import { MODULES } from "@sms/types";
+import { MODULES, inFinanceReadScope } from "@sms/types";
+import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
@@ -50,9 +51,18 @@ export default async function FeesPage({
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="fees" permissions={user.permissions}>
       <div className="space-y-6">
-        <PageHeader title={<>Fees &amp; Billing</>} subtitle={<>{canManage
-              ? "All invoices in your school. Open one to record a payment."
-              : "Invoices for your family. Open one to see the balance and payment history."}</>} />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <PageHeader title={<>Fees &amp; Billing</>} subtitle={<>{inFinanceReadScope(user.roles)
+                ? "All invoices in your school. Open one to see or record a payment."
+                : "Invoices for your family. Open one to see the balance and payment history."}</>} />
+          {/* Every role that sees the whole school's billing sees its reports —
+              the board and the auditor had the scope and no route to them. */}
+          {inFinanceReadScope(user.roles) && (
+            <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
+              Finance reports →
+            </Link>
+          )}
+        </div>
 
         {canApprove && pending && pending.total > 0 && <PendingPayments page={pending} />}
 

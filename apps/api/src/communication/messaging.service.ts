@@ -48,7 +48,7 @@ import { decodeCursor, pageLimit, seekWhere, seekWhereOn, toPage, toPageOn } fro
 //   * everyone else            -> staff and teachers, as before.
 const SCHOOL_WIDE_SENDERS = new Set(["school_admin", "principal"]);
 /** Staff who deal with families' money school-wide, but never with pupils. */
-const GUARDIAN_WIDE_SENDERS = new Set(["accountant"]);
+const GUARDIAN_WIDE_SENDERS = new Set(["accountant", "bursar", "cashier"]);
 /** Staff whose reach over pupils comes from the classes they actually teach. */
 const CLASS_SCOPED_SENDERS = new Set(["teacher", "head_teacher"]);
 /**
@@ -83,6 +83,8 @@ const REACHABLE_BY_ANYONE = new Set([
   "head_admin",
   "junior_admin",
   "accountant",
+  "bursar",
+  "cashier",
   "hr_clerk",
   "board",
   "librarian",

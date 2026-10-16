@@ -51,7 +51,9 @@ describe("the sender tiers", () => {
   });
 
   it("finance reaches guardians — adults — and never pupils", () => {
-    expect(SRC).toMatch(/const GUARDIAN_WIDE_SENDERS = new Set\(\["accountant"\]\)/);
+    // The finance office that deals with families' money: accountant, bursar
+    // and the cashier who takes it at the desk — adults only.
+    expect(SRC).toMatch(/const GUARDIAN_WIDE_SENDERS = new Set\(\["accountant", "bursar", "cashier"\]\)/);
     // The finance branch adds guardians only. If a pupil clause ever appears
     // beside it, someone has given the bursar a private line to children.
     const financeBranch = SRC.slice(

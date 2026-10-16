@@ -20,6 +20,9 @@ const MANAGED_ROLES = [
   "hr_manager",
   "hr_clerk",
   "accountant",
+  "bursar",
+  "cashier",
+  "auditor",
   "teacher",
 ] as const;
 

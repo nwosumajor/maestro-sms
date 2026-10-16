@@ -10,6 +10,7 @@
 // =============================================================================
 
 import { Inject, Injectable } from "@nestjs/common";
+import { inFinanceReadScope } from "@sms/types";
 import { classIdsTaughtBy, studentIdsTaughtBy } from "../common/teaches";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 import type { SearchResultDto, SearchHitDto, SearchCategoryDto } from "@sms/types";
@@ -34,6 +35,10 @@ const ROSTER_WIDE = new Set([
   "principal",
   "board",
   "accountant",
+  // The rest of the finance tier, for the same invoice lookup as accountant.
+  "bursar",
+  "cashier",
+  "auditor",
   "hr_clerk",
   "hr_manager",
   "junior_admin",
@@ -212,7 +217,9 @@ export class SearchService {
 
       // --- invoices (fee.read; scoped to visible students for non-billing-wide) ---
       if (this.has(p, "fee.read")) {
-        const billingWide = p.roles.some((r) => ["accountant", "school_admin", "principal", "board", "super_admin"].includes(r));
+        // The finance read scope — junior_admin records payments and could not
+        // find the invoice to record one against.
+        const billingWide = inFinanceReadScope(p.roles);
         const scopedIds = billingWide ? null : await this.visibleStudentIds(tx, p);
         const where =
           scopedIds && scopedIds !== "all"

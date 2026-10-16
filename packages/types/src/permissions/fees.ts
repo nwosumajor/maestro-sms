@@ -35,7 +35,56 @@ export const FEES_PERMISSIONS = {
   /** Trigger the cross-tenant gateway reconciliation sweep (privileged,
    *  account-wide — super_admin only, like billing.dunning.run). */
   FEE_RECONCILE_RUN: "fee.reconcile.run",
+  /**
+   * RECORD a manual payment (cash, POS, a teller slip) — and nothing else.
+   *
+   * The cashier's permission. A payment recorded by somebody who holds ONLY
+   * this (not `fee.manage`) is ALWAYS held for a second person's approval,
+   * whatever its size: "manual payment entry does not immediately become final
+   * unless the user possesses explicit posting authority". It cannot record a
+   * refund, raise an invoice or approve anything.
+   */
+  FEE_PAYMENT_RECORD: "fee.payment.record",
 } as const;
+
+/**
+ * WHO SEES EVERY PUPIL'S BILLING — a ROW SCOPE, never an authority.
+ *
+ * This set was written TEN times across the finance services, in two meanings
+ * and with drift: search left out junior_admin (who records payments), the
+ * receipt download left out board and junior_admin, two "tell finance" lists
+ * left out the principal, and five inline copies still listed super_admin, who
+ * holds no standing scope over a school's data. Two named definitions now; a
+ * new finance role is a row here, not a sweep.
+ *
+ * Holding this scope grants SIGHT. What a holder may DO is still its
+ * permissions — an auditor sees every invoice and can change none.
+ */
+export const FINANCE_READ_ROLES = [
+  "accountant",
+  "bursar",
+  "school_admin",
+  "principal",
+  "board",
+  "junior_admin",
+  "cashier",
+  "auditor",
+] as const;
+
+/**
+ * WHO RUNS THE FINANCE OFFICE — told about exceptions (a dispute, an
+ * overpayment, a ledger mismatch, a transfer with no invoice), and may act for
+ * a family (pay online on their behalf). Narrower than the read scope on
+ * purpose: board, junior_admin, cashier and auditor are not paged about money.
+ */
+export const FINANCE_OFFICE_ROLES = ["accountant", "bursar", "school_admin", "principal"] as const;
+
+export function inFinanceReadScope(roles: readonly string[]): boolean {
+  return roles.some((r) => (FINANCE_READ_ROLES as readonly string[]).includes(r));
+}
+export function inFinanceOffice(roles: readonly string[]): boolean {
+  return roles.some((r) => (FINANCE_OFFICE_ROLES as readonly string[]).includes(r));
+}
 
 /**
  * The DEFAULT threshold, in the platform's HOME currency: ₦50,000 in kobo.
