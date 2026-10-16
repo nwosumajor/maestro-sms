@@ -41,8 +41,8 @@ export function CreateUserForm({ roles }: { roles: string[] }) {
       // role lands only after a different senior approves under Approvals.
       setResult(
         res.data.pendingApproval
-          ? `Created. Sign-in ID: ${res.data.email} — temporary password: ${res.data.tempPassword}. The ${res.data.role} role is AWAITING APPROVAL by a different senior (see Approvals); the account has no access until then.`
-          : `Created ${res.data.role}. Sign-in ID: ${res.data.email} — temporary password: ${res.data.tempPassword}.${
+          ? `Created. Sign-in ID: ${res.data.email} — one-time password: ${res.data.tempPassword} (shown once; changed at first sign-in; stops working if unused for 7 days). The ${res.data.role} role is AWAITING APPROVAL by a different senior (see Approvals); the account has no access until then.`
+          : `Created ${res.data.role}. Sign-in ID: ${res.data.email} — one-time password: ${res.data.tempPassword} (shown once; changed at first sign-in; stops working if unused for 7 days).${
               res.data.admissionNumber ? ` Admission no.: ${res.data.admissionNumber}.` : ""
             } This ID is for signing in only; it does not receive mail.`,
       );

@@ -58,10 +58,16 @@ export interface OperatorUserDto {
   mfaEnabled: boolean;
   /** Whether the platform owner mandates MFA enrolment for this user. */
   mfaRequired: boolean;
-  /** True when the account is locked after 3 failed logins (super_admin reactivates). */
+  /** True when the account is locked RIGHT NOW (an expired temporary lock is
+   *  not) — computed by the one lockout policy, apps/api/src/auth/lockout.ts. */
   locked: boolean;
-  /** When the account was locked (record only; the lock is permanent until cleared). */
+  /** When the current lock BEGAN (record only). */
   lockedUntil: Date | null;
+  /** When a temporary lock lifts by itself; null if not locked or permanent. */
+  lockReleasesAt: Date | null;
+  /** True for the lock at the 10th failure, which lasts until a password reset
+   *  or an operator unlock. */
+  lockPermanent: boolean;
 }
 
 /** A recent platform-subscription payment for the operator revenue feed. */
@@ -239,8 +245,12 @@ export interface PlatformStaffDto {
   /** Last SUCCESSFUL sign-in. Null means "not since sign-in tracking shipped",
    *  which is NOT the same as never — the console says which. */
   lastLoginAt: Date | null;
-  /** Locked out by failed logins; only the owner can reactivate. */
+  /** Locked RIGHT NOW (an expired temporary lock is not). */
   locked: boolean;
+  /** When a temporary lock lifts by itself; null if not locked or permanent. */
+  lockReleasesAt: Date | null;
+  /** Locked until a password reset or the owner unlocks it. */
+  lockPermanent: boolean;
   /** Duties currently LENT to this manager — the whole point of the console.
    *  Standing role permissions are the bare floor and are not listed here. */
   duties: PlatformStaffDutyDto[];

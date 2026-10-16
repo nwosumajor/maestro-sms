@@ -57,6 +57,23 @@ export function lockActive(u: LockFields, isSuperAdmin: boolean, now = Date.now(
   return now - u.lockedUntil.getTime() < duration;
 }
 
+/**
+ * What a person reading a console should be told about a lock: is it in force
+ * NOW, does it lift on its own (and when), or does somebody have to clear it.
+ * The raw `locked` flag says none of that — an expired temporary lock keeps it
+ * set until the next sign-in attempt.
+ */
+export function lockStatus(
+  u: LockFields,
+  isSuperAdmin: boolean,
+  now = Date.now(),
+): { locked: boolean; releasesAt: Date | null; permanent: boolean } {
+  if (!lockActive(u, isSuperAdmin, now)) return { locked: false, releasesAt: null, permanent: false };
+  const duration = lockDurationMs(u.failedLoginCount ?? 0, isSuperAdmin);
+  if (duration === null || !u.lockedUntil) return { locked: true, releasesAt: null, permanent: true };
+  return { locked: true, releasesAt: new Date(u.lockedUntil.getTime() + duration), permanent: false };
+}
+
 /** The state after one more failure. Pure, so every caller computes it identically. */
 export function afterFailure(
   u: LockFields,

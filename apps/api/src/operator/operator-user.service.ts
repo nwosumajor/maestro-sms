@@ -19,6 +19,7 @@
 // cross-operator tamper, no self-suspend) — they are the platform's root tier.
 // =============================================================================
 
+import { lockStatus } from "../auth/lockout";
 import {
   ConflictException,
   Inject,
@@ -108,6 +109,7 @@ export class OperatorUserService {
         mfaRequired: true,
         locked: true,
         lockedUntil: true,
+        failedLoginCount: true,
         roles: { select: { role: { select: { name: true } } } },
       },
     });
@@ -118,18 +120,26 @@ export class OperatorUserService {
       targetSchoolId: schoolId,
       count: users.length,
     });
-    return users.map((u) => ({
-      id: u.id,
-      uniqueId: u.uniqueId,
-      name: u.name,
-      email: u.email,
-      roles: u.roles.map((r) => r.role.name),
-      status: u.status,
-      mfaEnabled: u.mfaEnabled,
-      mfaRequired: u.mfaRequired,
-      locked: u.locked,
-      lockedUntil: u.lockedUntil,
-    }));
+    return users.map((u) => {
+      const roles = u.roles.map((r) => r.role.name);
+      // What the lock IS, by the one policy — the raw flag stays set on an
+      // expired temporary lock until the next sign-in attempt.
+      const lock = lockStatus(u, roles.includes("super_admin"));
+      return {
+        id: u.id,
+        uniqueId: u.uniqueId,
+        name: u.name,
+        email: u.email,
+        roles,
+        status: u.status,
+        mfaEnabled: u.mfaEnabled,
+        mfaRequired: u.mfaRequired,
+        locked: lock.locked,
+        lockedUntil: u.lockedUntil,
+        lockReleasesAt: lock.releasesAt,
+        lockPermanent: lock.permanent,
+      };
+    });
   }
 
   // --- mutations (all audited in the operator's own tenant) ------------------

@@ -51,6 +51,13 @@ import { NotificationService } from "../notifications/notification.service";
 import { EmailService } from "../notifications/email.service";
 import { mintInviteToken } from "../auth/invite";
 import { assertNotPublishedPassword } from "../auth/published-secrets";
+import { lockStatus, type LockFields } from "../auth/lockout";
+
+/** A platform manager's lock, as the staff console shows it. */
+function staffLock(u: LockFields): { locked: boolean; lockReleasesAt: Date | null; lockPermanent: boolean } {
+  const l = lockStatus(u, false);
+  return { locked: l.locked, lockReleasesAt: l.releasesAt, lockPermanent: l.permanent };
+}
 import { publicWebUrl } from "../common/public-url";
 
 // Roles a super_admin may seed into a school via provisioning (the admin tier).
@@ -676,7 +683,7 @@ export class OperatorProvisioningService {
       select: {
         id: true, email: true, name: true, status: true, mfaEnabled: true,
         passwordChangedAt: true, createdAt: true, disabledAt: true,
-        lastLoginAt: true, locked: true,
+        lastLoginAt: true, locked: true, lockedUntil: true, failedLoginCount: true,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -720,7 +727,9 @@ export class OperatorProvisioningService {
       createdAt: u.createdAt,
       disabledAt: u.disabledAt,
       lastLoginAt: u.lastLoginAt,
-      locked: u.locked,
+      // The one lockout policy decides what the lock IS (a manager is never a
+      // super_admin): in force now, until when, or until somebody clears it.
+      ...staffLock(u),
       duties: byUser.get(u.id) ?? [],
     }));
   }
@@ -864,6 +873,8 @@ export class OperatorProvisioningService {
         createdAt: staff.createdAt,
         lastLoginAt: null,
         locked: false,
+        lockReleasesAt: null,
+        lockPermanent: false,
         duties: [],
       },
       inviteLink: invite.link,
@@ -895,7 +906,7 @@ export class OperatorProvisioningService {
       where: { id: userId, schoolId: org.id, roles: { some: { role: { name: PLATFORM_STAFF_ROLE } } } },
       select: {
         id: true, email: true, name: true, status: true, mfaEnabled: true,
-        passwordChangedAt: true, createdAt: true, disabledAt: true, lastLoginAt: true, locked: true,
+        passwordChangedAt: true, createdAt: true, disabledAt: true, lastLoginAt: true, locked: true, lockedUntil: true, failedLoginCount: true,
       },
     });
     if (!target) throw new NotFoundException("Platform staff member not found");
@@ -950,6 +961,8 @@ export class OperatorProvisioningService {
         createdAt: target.createdAt,
         lastLoginAt: target.lastLoginAt,
         locked: false, // the re-issue cleared it
+        lockReleasesAt: null,
+        lockPermanent: false,
 
         duties: [],
       },
@@ -1021,7 +1034,7 @@ export class OperatorProvisioningService {
         : { status, disabledAt: null },
       select: {
         id: true, email: true, name: true, status: true, mfaEnabled: true,
-        passwordChangedAt: true, createdAt: true, disabledAt: true, lastLoginAt: true, locked: true,
+        passwordChangedAt: true, createdAt: true, disabledAt: true, lastLoginAt: true, locked: true, lockedUntil: true, failedLoginCount: true,
       },
     });
     await this.auditInOperatorTenant(p, "operator.platform.staff.status", "user", userId, {
@@ -1038,7 +1051,7 @@ export class OperatorProvisioningService {
       createdAt: updated.createdAt,
       disabledAt: updated.disabledAt,
       lastLoginAt: updated.lastLoginAt,
-      locked: updated.locked,
+      ...staffLock(updated),
       // Duties are listed by the console's own query; a status change never
       // implies anything about what is lent — revoking those is a SEPARATE,
       // deliberate act (revokeAllDuties).
