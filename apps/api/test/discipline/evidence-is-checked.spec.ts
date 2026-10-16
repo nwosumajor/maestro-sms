@@ -67,7 +67,7 @@ describe("a piece of evidence is checked before it is recorded", () => {
 
   it("refuses a type it does not take before anything is uploaded", async () => {
     const { service } = makeService(null);
-    await expect(service.presignEvidence(manager, "c-1", { fileName: "run.exe", contentType: "application/x-msdownload" })).rejects.toThrow(/Please choose a PDF/);
+    await expect(service.presignEvidence(manager, "c-1", { fileName: "run.exe", contentType: "application/x-msdownload", sizeBytes: 1_000 })).rejects.toThrow(/Please choose a PDF/);
     await expect(service.presignEvidence(manager, "c-1", { fileName: "huge.pdf", contentType: "application/pdf", sizeBytes: 50 * 1024 * 1024 })).rejects.toThrow(/limit is 10 MB/);
   });
 

@@ -22,6 +22,7 @@ import type {
   TypingCadenceSample,
 } from "@sms/types";
 import {
+  MAX_SUBMISSION_FILE_BYTES,
   IntegritySignalSeverity,
   IntegritySignalSource,
   IntegritySignalType,
@@ -167,7 +168,7 @@ export class IntegrityService {
   async presignSubmissionFile(
     ctx: TenantContext,
     submissionId: string,
-    input: { fileName: string; contentType: string },
+    input: { fileName: string; contentType: string; sizeBytes: number },
   ): Promise<{ url: string; expiresInSeconds: number }> {
     const presign = await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
@@ -183,7 +184,9 @@ export class IntegrityService {
       );
       return { key, contentType: input.contentType };
     });
-    return this.storage.presignUpload({ key: presign.key, contentType: presign.contentType });
+    // The size was validated against the ceiling at the boundary; the link now
+    // signs it, so storage refuses any other length.
+    return this.storage.presignUpload({ key: presign.key, contentType: presign.contentType, sizeBytes: input.sizeBytes });
   }
 
   /** Mark the student's file as uploaded (after the PUT to storage succeeds). */
@@ -191,6 +194,17 @@ export class IntegrityService {
     await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
       if (!submission.fileKey) throw new BadRequestException("No upload was started");
+      // AN UPLOAD IS A CLAIM UNTIL THE SERVER LOOKS. This set `fileUploaded` on
+      // the pupil's word: a PUT that failed still read "uploaded", and the
+      // teacher was refused by storage when they opened it. The stored size is
+      // read (a ranged head, never the whole file), so the answer is the
+      // bucket's, not the browser's. Types are fixed at presign; Word and text
+      // files have no magic bytes to sniff, so the type is not re-checked here.
+      const h = await this.storage.head(submission.fileKey, 1);
+      if (!h || h.size === 0) throw new BadRequestException("The file has not arrived yet. Please choose it again.");
+      if (h.size > MAX_SUBMISSION_FILE_BYTES) {
+        throw new BadRequestException(`That file is ${(h.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.`);
+      }
       await tx.submission.update({ where: { id: submissionId }, data: { fileUploaded: true } });
       await this.audit.record(
         { actorId: ctx.userId, action: "integrity.submission.file.confirm", entity: "submission", entityId: submissionId, schoolId: ctx.schoolId },

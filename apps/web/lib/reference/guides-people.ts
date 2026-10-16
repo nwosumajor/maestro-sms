@@ -169,7 +169,7 @@ export const PEOPLE_GUIDES: ModuleGuide[] = [
         title: "Tasks",
         steps: [
           { who: "Staff", text: "Assign a task and update its status.", routes: ["POST /tasks", "PUT /tasks/:id/status"] },
-          { who: "Assignee", text: "See tasks, update your own progress, comment, attach a file (presign → confirm).", routes: ["GET /tasks", "PUT /tasks/:id/me", "POST /tasks/:id/comments", "POST /tasks/:id/attachment/presign", "POST /tasks/:id/attachment/confirm", "GET /tasks/:id/assignments/:assignmentId/attachment"] },
+          { who: "Assignee", text: "See tasks, update your own progress, comment, attach a file (presign → confirm; PDF, JPEG or PNG, 10 MB, bytes checked on confirm; refused once the task is closed). The file opens for you and the task's creator only.", routes: ["GET /tasks", "PUT /tasks/:id/me", "POST /tasks/:id/comments", "POST /tasks/:id/attachment/presign", "POST /tasks/:id/attachment/confirm", "GET /tasks/:id/assignments/:assignmentId/attachment"] },
         ],
       },
       {

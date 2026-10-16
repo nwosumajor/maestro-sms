@@ -21184,3 +21184,48 @@ Finding F34 — the one the four batches missed.
 // GOTCHA: "not found here" read as "nothing to check" is the same shape as a
 // guard on one door — a lookup that silently passes on absence is a guard that
 // only works when the input is already valid.
+
+### An upload link that took any size, and two confirms that took the browser's word
+
+Follow-on to F12/F13 (2026-10 security scan).
+- A presigned PUT signed only `host`, so the read side was bounded (batch 4)
+  but the BUCKET still accepted — and billed — a file of any size up to 5 GB.
+  `presignUpload` now takes a REQUIRED `sizeBytes`, which S3 signs as
+  `content-length` (`X-Amz-SignedHeaders: content-length;host`). Measured
+  against a SigV4-validating S3 server (Versity gateway; MinIO's free images are
+  gone): a 100-byte grant accepted exactly 100 and answered 403 to 99, 101 and
+  50,000, where the old link took 50,000. Each caller checks the size against
+  its own ceiling first; the signature makes that check the truth. The local
+  stub signs the size into its HMAC and requires the write to be exactly it.
+  `S3_TEST_ENDPOINT` re-runs the live measurement.
+- Making the size required found nine callers and two that took none: the
+  task attachment (any type, any size) and a pupil's assignment file. Both
+  CONFIRMS also took the browser's word — `fileUploaded: true` with nothing
+  read. The submission confirm now reads the stored size; the task one runs
+  the shared `verifyUploadedFile` (PDF/JPEG/PNG, 10 MB, sniffed), refuses a
+  closed task, and records the sniffed type, size and hash.
+- **The task attachment had no screen.** Its three routes existed, the help
+  page, the manual and the `/reference` guide all promised "attach a file", and
+  no component called them. `TaskBoard` now offers attach/replace to the
+  assignee and an open link to the assignee and the task's creator.
+- The stub's non-recording ceiling was the 10 MB DOCUMENT figure, so a 15 MB
+  lesson PDF that presign and confirm both allowed was refused locally. The
+  25 MB figure is now one shared constant (`MAX_MATERIAL_BYTES`,
+  `MAX_SUBMISSION_FILE_BYTES`), replacing a copy in the service, one in the
+  screen and one a gate parsed out of the service's source; the submission
+  type list is shared the same way.
+// GOTCHA: a comment in the submission controller claimed "true byte
+// enforcement also lives at the storage policy for S3". Nothing did. A comment
+// asserting a control is not a control — it is now true, and says so.
+- **Driving the new attach control found the task board's other two buttons
+  had NEVER worked.** "Mark complete" and an assignee's own In progress /
+  Submitted / Done POSTed to routes declared PUT — 404 each time, read by the
+  person pressing as "not found". Every surface gate passed: they ask whether
+  a web call's PATH exists, and it did. `a-call-with-the-wrong-verb` resolves
+  each sender call against the declared routes by METHOD; across the whole web
+  app these two were the only ones. (Batch 3 re-gated "Mark complete" to the
+  creator and verified it RENDERED for the right person — rendering is not
+  working; pressing it would have shown this.)
+- A task file downloaded as `download`, and was filed under the browser's own
+  name; it is now filed as the name with the SNIFFED type's extension
+  (`downloadFilename`, as F73) and offered under it.

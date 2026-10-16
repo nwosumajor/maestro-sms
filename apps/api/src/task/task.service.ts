@@ -7,10 +7,12 @@
 // upload a document (via the pluggable StorageProvider), and comment. Audited.
 // =============================================================================
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { PageDto, TaskAttachmentPresignDto, TaskDto } from "@sms/types";
 import { decodeCursor, pageLimit, seekWhere, toPage } from "../common/keyset-cursor";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
+import { assertClaimedUpload, verifyUploadedFile } from "../documents/verify-upload";
+import { downloadFilename } from "../documents/safe-content-type";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -112,28 +114,67 @@ export class TaskService {
   }
 
   /** Presign an upload URL for the caller's own assignment attachment. */
-  async presignAttachment(p: Principal, taskId: string, input: { fileName: string; contentType: string }): Promise<TaskAttachmentPresignDto> {
+  async presignAttachment(
+    p: Principal,
+    taskId: string,
+    input: { fileName: string; contentType: string; sizeBytes: number },
+  ): Promise<TaskAttachmentPresignDto> {
+    // The SAME rule as approval attachments and discipline evidence (PDF, JPEG
+    // or PNG, 10 MB), refused before a link is minted. This accepted ANY type
+    // and any size, and the confirm below never looked at the bytes.
+    assertClaimedUpload(input);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const assignment = await tx.taskAssignment.findFirst({ where: { taskId, assigneeId: p.userId }, select: { id: true } });
       if (!assignment) throw new NotFoundException("Task not found");
+      await this.assertTaskOpen(tx, taskId);
       const safe = input.fileName.replace(/[^A-Za-z0-9._-]/g, "_");
       const key = `tasks/${p.schoolId}/${taskId}/${p.userId}/${Date.now()}_${safe}`;
-      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
+      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType, sizeBytes: input.sizeBytes });
       return { url, key };
     });
   }
 
   /** Confirm the upload finished — record the key + name on the assignment. */
   async confirmAttachment(p: Principal, taskId: string, input: { key: string; fileName: string }): Promise<TaskDto> {
+    const prefix = `tasks/${p.schoolId}/${taskId}/${p.userId}/`;
+    if (!input.key.startsWith(prefix) || input.key.includes("..")) throw new BadRequestException("key does not match this assignment");
+    // AN UPLOAD IS A CLAIM UNTIL THE SERVER LOOKS AT THE BYTES. This recorded
+    // the key on the caller's word — a failed PUT still read as attached. The
+    // shared verifier settles that the bytes arrived, fit, and are the type
+    // they claim, OUTSIDE the transaction (it reads up to 10 MB).
+    const assigned = await this.db.runAsTenant(this.ctx(p), (tx) =>
+      tx.taskAssignment.findFirst({ where: { taskId, assigneeId: p.userId }, select: { id: true } }),
+    );
+    if (!assigned) throw new NotFoundException("Task not found");
+    const verified = await verifyUploadedFile(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const assignment = await tx.taskAssignment.findFirst({ where: { taskId, assigneeId: p.userId } });
       if (!assignment) throw new NotFoundException("Task not found");
-      const prefix = `tasks/${p.schoolId}/${taskId}/${p.userId}/`;
-      if (!input.key.startsWith(prefix)) throw new BadRequestException("key does not match this assignment");
-      await tx.taskAssignment.update({ where: { id: assignment.id }, data: { attachmentKey: input.key, attachmentName: input.fileName } });
-      await this.log(tx, p, "task.attachment", assignment.id, { fileName: input.fileName });
+      await this.assertTaskOpen(tx, taskId);
+      // The NAME is the browser's; the extension is the sniffed type's (F73), so a
+      // PDF sent as `work.pdf.exe` is filed and offered as `work.pdf`.
+      const attachmentName = downloadFilename(input.fileName, verified.contentType);
+      await tx.taskAssignment.update({ where: { id: assignment.id }, data: { attachmentKey: input.key, attachmentName } });
+      // The trail names WHICH file — its sniffed type, size and fingerprint.
+      await this.log(tx, p, "task.attachment", assignment.id, {
+        fileName: attachmentName,
+        contentType: verified.contentType,
+        sizeBytes: verified.sizeBytes,
+        sha256: verified.sha256,
+      });
       return this.taskDto(tx, taskId, p.userId);
     });
+  }
+
+  /** A closed task's work is what was handed in: a file is not added to, or
+   *  swapped on, a task its creator has already completed or cancelled. The
+   *  board hides the control; this is the rule. */
+  private async assertTaskOpen(tx: TenantTx, taskId: string): Promise<void> {
+    const task = await tx.task.findFirst({ where: { id: taskId }, select: { status: true } });
+    if (!task) throw new NotFoundException("Task not found");
+    if (task.status === "COMPLETED" || task.status === "CANCELLED") {
+      throw new ConflictException("This task has been closed, so its files can no longer change.");
+    }
   }
 
   /** A signed download URL for an assignment's attachment (creator or the assignee). */
@@ -147,7 +188,12 @@ export class TaskService {
       // holder — every teacher — download anybody's uploaded document by id.
       const allowed = assignment.assigneeId === p.userId || task.createdById === p.userId;
       if (!allowed) throw new NotFoundException("Attachment not found");
-      const { url } = await this.storage.presignDownload({ key: assignment.attachmentKey });
+      // Offered under the name it was filed with, which already carries the
+      // extension of what the bytes are; it used to download as "download".
+      const { url } = await this.storage.presignDownload({
+        key: assignment.attachmentKey,
+        filename: assignment.attachmentName ?? undefined,
+      });
       return { url };
     });
   }

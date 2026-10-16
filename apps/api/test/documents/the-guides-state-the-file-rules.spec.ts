@@ -15,6 +15,7 @@ import {
   MAX_LATE_GRACE_MINUTES,
   LMS_CONTENT_PUBLISH_CHAIN,
   GRADE_PUBLISH_CHAIN,
+  MAX_MATERIAL_BYTES,
   MAX_RECORDING_BYTES,
   MAX_UPLOAD_BYTES,
   MAX_WORKFLOW_ATTACHMENTS,
@@ -71,7 +72,9 @@ describe("the guides state the file rules the code enforces", () => {
   });
 
   it("the material and CV limits match the lines that enforce them", () => {
-    const material = Number(/const MAX_MATERIAL_BYTES = (\d+) \* 1024 \* 1024/.exec(src("lms/lms-content.service.ts"))?.[1]);
+    // The material ceiling is the SHARED constant now (it was parsed out of the
+    // service's source, the third copy of one figure).
+    const material = MAX_MATERIAL_BYTES / 1024 / 1024;
     const cv = Number(/const MAX_CV_BYTES = (\d+) \* 1024 \* 1024/.exec(src("hr/recruitment.service.ts"))?.[1]);
     expect(material).toBeGreaterThan(0);
     expect(cv).toBeGreaterThan(0);

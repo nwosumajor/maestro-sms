@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **451 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **452 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -917,7 +917,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **451 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **452 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -2431,7 +2431,7 @@ word. Three facts are settled there and none earlier: the bytes ARRIVED (a
 failed PUT still said "Attached", and pupils got a refusal from storage), they
 fit (the presign's `sizeBytes` is a number the caller SENT), and they are the
 type claimed (`sniffUploadType`, magic bytes). A refusal leaves it unattached so
-the upload can simply be retried.
+the upload can simply be retried. **The link signs its SIZE** (`sizeBytes`: S3 `content-length`, stub HMAC).
 // **A DELETE ON A VERSIONED BUCKET DELETES NOTHING.** `DeleteObject` with no
 // VersionId writes a DELETE MARKER and keeps the bytes, and ten call sites rely
 // on a delete deleting — NDPR erasure, recording retention, the declined-

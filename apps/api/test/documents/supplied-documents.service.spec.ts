@@ -221,7 +221,7 @@ describe("handing out an upload ticket", () => {
   it("refuses a type nobody should be sending", async () => {
     const { svc } = build();
     await expect(
-      svc.startUpload(registrar, { subjectKind: "ADMISSION_APPLICATION", subjectId: "app-1", filename: "x.html", contentType: "text/html" }),
+      svc.startUpload(registrar, { subjectKind: "ADMISSION_APPLICATION", subjectId: "app-1", filename: "x.html", contentType: "text/html", sizeBytes: 1_000 }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -235,7 +235,7 @@ describe("handing out an upload ticket", () => {
       subjectId: "app-1",
       requirementId: "req-1",
       filename: "cert.pdf",
-      contentType: "application/pdf",
+      contentType: "application/pdf", sizeBytes: 1_000,
     });
     expect(ticket.uploadUrl).toContain("https://");
     expect(ticket.maxBytes).toBe(MAX_UPLOAD_BYTES);
@@ -248,7 +248,7 @@ describe("handing out an upload ticket", () => {
       requirements: [{ id: "req-staff", appliesTo: "STAFF_ONBOARDING", key: "cv", label: "CV", mandatory: true, needsExpiry: false, sequence: 0, active: true }],
     });
     await expect(
-      svc.startUpload(registrar, { subjectKind: "ADMISSION_APPLICATION", subjectId: "app-1", requirementId: "req-staff", filename: "a.pdf", contentType: "application/pdf" }),
+      svc.startUpload(registrar, { subjectKind: "ADMISSION_APPLICATION", subjectId: "app-1", requirementId: "req-staff", filename: "a.pdf", contentType: "application/pdf", sizeBytes: 1_000 }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

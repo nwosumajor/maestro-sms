@@ -80,9 +80,9 @@ describe("DocumentsService", () => {
       studentId: "stu-1",
       type: "REPORT_CARD",
       title: "Term 1 Report",
-      contentType: "application/pdf",
+      contentType: "application/pdf", sizeBytes: 1_000,
     });
-    expect(res.upload.url).toBe("https://up");
+    expect(res.upload!.url).toBe("https://up");
     expect(storage.presignUpload).toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "document.create" }),
@@ -151,9 +151,9 @@ describe("DocumentsService", () => {
     const res = await service.createDocument(principal(["junior_admin"]), {
       type: "OTHER",
       title: "Policy",
-      contentType: "application/pdf",
+      contentType: "application/pdf", sizeBytes: 1_000,
     });
-    expect(res.upload.url).toBe("https://up");
+    expect(res.upload!.url).toBe("https://up");
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: "document.create" }),
       expect.anything(),
@@ -166,9 +166,9 @@ describe("DocumentsService", () => {
       studentId: "stu-9",
       type: "REPORT_CARD",
       title: "Term 1 Report",
-      contentType: "application/pdf",
+      contentType: "application/pdf", sizeBytes: 1_000,
     });
-    expect(res.upload.url).toBe("https://up");
+    expect(res.upload!.url).toBe("https://up");
   });
 
   it("carries the catalogue KEY, so a francophone guardian reads French", async () => {

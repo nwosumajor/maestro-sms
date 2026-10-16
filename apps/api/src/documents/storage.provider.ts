@@ -13,6 +13,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { inlineOp, signStorageUrl, uploadOp, type InlineType, type StorageOp } from "./local-storage-signing";
 
+/** A size a presign can sign: a whole number of bytes, at least one. A caller
+ *  that reaches here without one has skipped its own ceiling check. */
+export function assertSignableSize(sizeBytes: number): void {
+  if (!Number.isInteger(sizeBytes) || sizeBytes < 1) {
+    throw new Error(`presignUpload needs the file's exact size in bytes (got ${String(sizeBytes)})`);
+  }
+}
+
 /** Injection token for the storage backend (default: StubStorageProvider). */
 export const STORAGE_PROVIDER = Symbol("STORAGE_PROVIDER");
 
@@ -22,8 +30,21 @@ export interface PresignResult {
 }
 
 export interface StorageProvider {
-  /** A presigned PUT URL the client uploads the file to. */
-  presignUpload(args: { key: string; contentType: string }): Promise<PresignResult>;
+  /**
+   * A presigned PUT URL the client uploads the file to — for EXACTLY
+   * `sizeBytes` bytes.
+   *
+   * THE SIZE IS SIGNED. A presigned PUT used to sign only `host`, so the object
+   * behind a key could be up to 5 GB whatever the presign had checked; the read
+   * side was bounded later (`download`'s cap) but the bucket still took and
+   * billed the bytes. With the size in the signature, storage itself refuses
+   * any other length — measured against a SigV4-validating server: 99, 101 and
+   * 50,000 bytes all 403 against a 100-byte grant. The caller must have checked
+   * `sizeBytes` against its feature's ceiling FIRST; the signature then makes
+   * that check the truth. A browser sets Content-Length from the File itself,
+   * so no client sends it by hand.
+   */
+  presignUpload(args: { key: string; contentType: string; sizeBytes: number }): Promise<PresignResult>;
   /**
    * A presigned GET URL the client downloads the file from.
    *
@@ -102,14 +123,15 @@ export class StubStorageProvider implements StorageProvider {
    * same origin. Behind the local nginx it is a same-origin path and needs no
    * setting at all.
    */
-  async presignUpload({ key, contentType }: { key: string; contentType: string }): Promise<PresignResult> {
-    this.logger.log(`[stub] presign PUT ${key}`);
+  async presignUpload({ key, contentType, sizeBytes }: { key: string; contentType: string; sizeBytes: number }): Promise<PresignResult> {
+    assertSignableSize(sizeBytes);
+    this.logger.log(`[stub] presign PUT ${key} (${sizeBytes} bytes)`);
     // THE CEILING RIDES THE SIGNATURE, like the inline type on the way back.
     // A lesson recording and a birth certificate are three orders of magnitude
     // apart, and the door that receives the bytes used to know about one of
     // them — so it refused every recording at the document cap. The op says
     // which ceiling was granted and cannot be edited into the other.
-    return { url: this.signedUrl(key, uploadOp(contentType)), expiresInSeconds: this.ttl };
+    return { url: this.signedUrl(key, uploadOp(contentType), sizeBytes), expiresInSeconds: this.ttl };
   }
 
   /**
@@ -160,10 +182,10 @@ export class StubStorageProvider implements StorageProvider {
     return { url: `${this.signedUrl(key, inline ? inlineOp(inline) : "get")}${name}`, expiresInSeconds: this.ttl };
   }
 
-  private signedUrl(key: string, op: StorageOp): string {
-    const { sig, exp } = signStorageUrl(key, op, this.ttl);
+  private signedUrl(key: string, op: StorageOp, size?: number): string {
+    const { sig, exp } = signStorageUrl(key, op, this.ttl, size);
     const base = process.env.LOCAL_STORAGE_BASE_URL ?? "";
-    return `${base}/local-storage/${key}?exp=${exp}&sig=${sig}`;
+    return `${base}/local-storage/${key}?exp=${exp}&sig=${sig}${size === undefined ? "" : `&size=${size}`}`;
   }
 
   // The stub is filesystem-backed under a temp dir so server-side upload/download

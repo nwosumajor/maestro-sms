@@ -51,6 +51,20 @@ import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { STORAGE_PROVIDER, type StorageProvider } from "./storage.provider";
 import { baseContentType, isAcceptedUploadType, sniffUploadType } from "./sniff-upload";
 import { sealUpload } from "./verify-upload";
+
+/**
+ * The size a ticket is issued for, refused here rather than after the upload.
+ * The link signs this exact figure, so a file of any other size is refused by
+ * storage itself — and one over the limit never gets a link at all, which on
+ * a phone saves the family the data of sending it.
+ */
+function assertWithinDocumentLimit(sizeBytes: number): void {
+  if (sizeBytes > MAX_UPLOAD_BYTES) {
+    throw new BadRequestException(
+      `That file is ${(sizeBytes / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — please send a smaller copy.`,
+    );
+  }
+}
 import { EVER_ENROLLED_STUDENT, NOT_A_STUDENT } from "../common/student-scope";
 
 /** Which half of the school a subject belongs to. */
@@ -380,13 +394,14 @@ export class SuppliedDocumentsService {
    */
   async startUpload(
     p: Principal,
-    input: { subjectKind: string; subjectId: string; requirementId?: string | null; filename: string; contentType: string },
+    input: { subjectKind: string; subjectId: string; requirementId?: string | null; filename: string; contentType: string; sizeBytes: number },
   ): Promise<UploadTicketDto> {
     this.assertSubject(input.subjectKind);
     this.assertMayManage(p, SCOPE_OF_SUBJECT[input.subjectKind]);
     if (!isAcceptedUploadType(input.contentType)) {
       throw new BadRequestException("Upload a PDF, JPEG or PNG");
     }
+    assertWithinDocumentLimit(input.sizeBytes);
     const contentType = baseContentType(input.contentType);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (input.requirementId) await this.requireRequirement(tx, input.requirementId, input.subjectKind as SubmissionSubject);
@@ -406,7 +421,7 @@ export class SuppliedDocumentsService {
           uploadedByUserId: p.userId,
         },
       });
-      const presigned = await this.storage.presignUpload({ key: storageKey, contentType });
+      const presigned = await this.storage.presignUpload({ key: storageKey, contentType, sizeBytes: input.sizeBytes });
       return {
         submissionId: id,
         uploadUrl: presigned.url,
@@ -854,11 +869,12 @@ export class SuppliedDocumentsService {
 
   async publicStartUpload(
     subject: { applicationId: string; schoolId: string },
-    input: { requirementId?: string | null; filename: string; contentType: string },
+    input: { requirementId?: string | null; filename: string; contentType: string; sizeBytes: number },
   ): Promise<UploadTicketDto> {
     if (!isAcceptedUploadType(input.contentType)) {
       throw new BadRequestException("Upload a PDF, JPEG or PNG");
     }
+    assertWithinDocumentLimit(input.sizeBytes);
     const contentType = baseContentType(input.contentType);
     return this.db.runAsTenant({ schoolId: subject.schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
       await this.requireOpenApplication(tx, subject.applicationId);
@@ -888,7 +904,7 @@ export class SuppliedDocumentsService {
           uploadedByUserId: null,
         },
       });
-      const presigned = await this.storage.presignUpload({ key: storageKey, contentType });
+      const presigned = await this.storage.presignUpload({ key: storageKey, contentType, sizeBytes: input.sizeBytes });
       return { submissionId: id, uploadUrl: presigned.url, expiresInSeconds: presigned.expiresInSeconds, maxBytes: MAX_UPLOAD_BYTES };
     });
   }

@@ -41,7 +41,10 @@ export async function uploadDocument(file: File, endpoints: Endpoints): Promise<
     const ticketRes = await fetch(endpoints.ticketUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...endpoints.body, filename: file.name, contentType: file.type }),
+      // The SIZE goes too: the upload link signs it, so storage accepts exactly
+      // this file and nothing larger — and one over the limit is refused here,
+      // before a byte of a phone's data is spent sending it.
+      body: JSON.stringify({ ...endpoints.body, filename: file.name, contentType: file.type, sizeBytes: file.size }),
     });
     if (!ticketRes.ok) return { ok: false, error: await messageFrom(ticketRes, "That file could not be accepted.") };
     const ticket = (await ticketRes.json()) as Ticket;

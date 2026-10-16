@@ -214,10 +214,17 @@ export class DocumentsService {
       return { document };
     });
 
-    const upload = await this.storage.presignUpload({
-      key: document.storageKey,
-      contentType: document.contentType,
-    });
+    // A presigned link only for a caller that said how big the file is — the
+    // link signs that exact size. Without one (the report card, which writes its
+    // bytes through the API) there is no link to hand out.
+    const upload =
+      input.sizeBytes !== undefined && input.sizeBytes > 0
+        ? await this.storage.presignUpload({
+            key: document.storageKey,
+            contentType: document.contentType,
+            sizeBytes: input.sizeBytes,
+          })
+        : null;
     return { document, upload };
   }
 

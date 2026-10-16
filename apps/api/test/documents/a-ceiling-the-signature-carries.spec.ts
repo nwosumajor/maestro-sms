@@ -15,7 +15,13 @@
 // ceiling is a row in one table rather than a fourth place to remember.
 // =============================================================================
 
-import { MAX_RECORDING_BYTES, MAX_UPLOAD_BYTES } from "@sms/types";
+import { MAX_MATERIAL_BYTES, MAX_RECORDING_BYTES, MAX_SUBMISSION_FILE_BYTES } from "@sms/types";
+
+// The non-recording op's OUTER bound is the largest non-recording ceiling any
+// feature grants (a lesson PDF, a pupil's file answer). It was the 10 MB
+// document figure, which refused a 15 MB lesson PDF locally that the presign and
+// confirm both allowed. The EXACT figure for any one upload is now its signed size.
+const NON_RECORDING_CEILING = Math.max(MAX_MATERIAL_BYTES, MAX_SUBMISSION_FILE_BYTES);
 import {
   UPLOAD_OPS,
   signStorage,
@@ -31,7 +37,7 @@ describe("which ceiling a presign grants", () => {
     expect(uploadOp("image/png")).toBe("put");
     // The defect, stated as the property it violated: these must not be equal.
     expect(uploadLimitOf("put-recording")).toBe(MAX_RECORDING_BYTES);
-    expect(uploadLimitOf("put")).toBe(MAX_UPLOAD_BYTES);
+    expect(uploadLimitOf("put")).toBe(NON_RECORDING_CEILING);
     expect(uploadLimitOf("put-recording")).toBeGreaterThan(uploadLimitOf("put"));
   });
 
@@ -39,7 +45,7 @@ describe("which ceiling a presign grants", () => {
     // Golden Rule #7 in the one place it decides something here: a type nobody
     // has thought about is not a licence to write a gigabyte.
     for (const t of ["application/octet-stream", "text/html", "", "video/quicktime"]) {
-      expect([t, uploadLimitOf(uploadOp(t))]).toEqual([t, MAX_UPLOAD_BYTES]);
+      expect([t, uploadLimitOf(uploadOp(t))]).toEqual([t, NON_RECORDING_CEILING]);
     }
   });
 
@@ -62,6 +68,13 @@ describe("the ceiling cannot be swapped by editing a URL", () => {
     process.env.AUTH_SECRET ??= "test-secret-for-storage-signing-0123456789";
   });
 
+  it("signs the exact SIZE too, so a grant for 100 bytes is not a grant for 101", () => {
+    expect(signStorage(KEY, "put", EXP, 100)).not.toEqual(signStorage(KEY, "put", EXP, 101));
+    // …and a write signed WITH a size is not one signed without (the URL's
+    // `size` cannot simply be dropped).
+    expect(signStorage(KEY, "put", EXP, 100)).not.toEqual(signStorage(KEY, "put", EXP));
+  });
+
   it("signs the OP, so a document grant is not a recording grant", () => {
     // The two signatures over the same key and expiry must differ, or the op is
     // decoration and the wider ceiling is one query-string edit away.
@@ -77,6 +90,6 @@ describe("the ceiling cannot be swapped by editing a URL", () => {
     const signedForDocument = signStorage(KEY, "put", EXP);
     const matched = UPLOAD_OPS.find((op: UploadOp) => signStorage(KEY, op, EXP) === signedForDocument);
     expect(matched).toBe("put");
-    expect(uploadLimitOf(matched!)).toBe(MAX_UPLOAD_BYTES);
+    expect(uploadLimitOf(matched!)).toBe(NON_RECORDING_CEILING);
   });
 });

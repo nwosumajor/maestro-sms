@@ -518,7 +518,7 @@ export class DisciplineService {
 
   // --- evidence -------------------------------------------------------------
 
-  async presignEvidence(p: Principal, complaintId: string, input: { fileName: string; contentType: string; sizeBytes?: number }): Promise<DisciplineEvidencePresignDto> {
+  async presignEvidence(p: Principal, complaintId: string, input: { fileName: string; contentType: string; sizeBytes: number }): Promise<DisciplineEvidencePresignDto> {
     this.requireManage(p);
     // The claim, refused before an upload rather than after one (PDF/JPEG/PNG,
     // 10 MB). It accepted ANY type, so an .exe or an .html file was a valid
@@ -528,7 +528,7 @@ export class DisciplineService {
       await this.requireVisible(tx, p, complaintId);
       const key = `discipline/${p.schoolId}/${complaintId}/${Date.now()}_${safeFileSegment(input.fileName)}`;
       await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "DISCIPLINE_EVIDENCE", createdById: p.userId });
-      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
+      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType, sizeBytes: input.sizeBytes });
       return { url, key };
     });
   }

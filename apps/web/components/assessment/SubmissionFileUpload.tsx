@@ -1,19 +1,13 @@
 "use client";
 
 import * as React from "react";
+import { MAX_SUBMISSION_FILE_BYTES, SUBMISSION_FILE_TYPES } from "@sms/types";
 import { Button } from "@/components/ui/button";
+import { readApiError } from "@/lib/api-error";
 
-const ALLOWED_TYPES = [
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "text/plain",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-];
-const MAX_BYTES = 25 * 1024 * 1024; // 25 MB — mirrors the server cap
+// The server's own list and ceiling — they were hand-copied here and could drift.
+const ALLOWED_TYPES: readonly string[] = SUBMISSION_FILE_TYPES;
+const MAX_BYTES = MAX_SUBMISSION_FILE_BYTES;
 
 /**
  * Student file-answer uploader (only rendered when the teacher enabled file
@@ -65,14 +59,17 @@ export function SubmissionFileUpload({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fileName: file.name, contentType: file.type, sizeBytes: file.size }),
       });
-      if (!pres.ok) throw new Error(pres.status === 400 ? "File upload is not enabled or the file was rejected." : `Presign failed (${pres.status}).`);
+      // The SERVER's reason: "not enabled for this assignment", "already
+      // submitted" and a refused type are different problems, and one guessed
+      // sentence for all of them sent pupils to the wrong person.
+      if (!pres.ok) throw new Error(await readApiError(pres, "The file could not be accepted."));
       const { url } = (await pres.json()) as { url: string };
       // 2. PUT bytes straight to storage
       const put = await fetch(url, { method: "PUT", body: file, headers: { "Content-Type": file.type || "application/octet-stream" } });
-      if (!put.ok) throw new Error(`Upload failed (${put.status}).`);
+      if (!put.ok) throw new Error(`The file did not reach storage (${put.status}). Please try again.`);
       // 3. confirm
       const conf = await fetch(`${base}/file/confirm`, { method: "POST" });
-      if (!conf.ok) throw new Error(`Confirm failed (${conf.status}).`);
+      if (!conf.ok) throw new Error(await readApiError(conf, "The file could not be confirmed. Please choose it again."));
       setFileName(file.name);
       setUploaded(true);
       setMsg("File attached.");
@@ -88,10 +85,10 @@ export function SubmissionFileUpload({
     <div className="rounded-md border border-border p-3">
       <p className="text-sm font-medium">Attach a file answer</p>
       <p className="text-xs text-muted-foreground">
-        {uploaded && fileName ? `Attached: ${fileName}` : "Upload your worked solution (PDF, image, doc)."}
+        {uploaded && fileName ? `Attached: ${fileName}` : `Upload your worked solution — PDF, image, text or Word, up to ${MAX_BYTES / 1024 / 1024} MB.`}
       </p>
       <div className="mt-2 flex items-center gap-2">
-        <input aria-label="Choose a file to submit" ref={inputRef} type="file" className="hidden" onChange={onPick} disabled={disabled || busy} />
+        <input aria-label="Choose a file to submit" ref={inputRef} type="file" accept={ALLOWED_TYPES.join(",")} className="hidden" onChange={onPick} disabled={disabled || busy} />
         <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={() => inputRef.current?.click()}>
           {busy ? "Uploading…" : uploaded ? "Replace file" : "Choose file"}
         </Button>

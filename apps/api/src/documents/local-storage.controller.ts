@@ -103,7 +103,7 @@ export class LocalStorageController {
 
   /** One answer for every failure — a wrong signature, an expired one and an
    *  unknown key are indistinguishable from outside. */
-  private check(key: string, op: StorageOp, exp: string | undefined, sig: string | undefined): void {
+  private check(key: string, op: StorageOp, exp: string | undefined, sig: string | undefined, size?: number): void {
     if (!(this.storage instanceof StubStorageProvider)) {
       // Belt and braces: the controller is only registered alongside the stub,
       // and refuses anyway if that ever stops being true.
@@ -113,7 +113,7 @@ export class LocalStorageController {
     if (!sig || !exp || !Number.isFinite(expNum)) throw new BadRequestException("Not available");
     if (expNum * 1000 < Date.now()) throw new BadRequestException("Not available");
     if (!KEY_SHAPE.test(key) || key.includes("..")) throw new BadRequestException("Not available");
-    const expected = signStorage(key, op, expNum);
+    const expected = signStorage(key, op, expNum, size);
     // Length-guard before timingSafeEqual, which THROWS on a mismatch — the
     // same trap the webhook signature checks document.
     const a = Buffer.from(sig);
@@ -147,7 +147,13 @@ export class LocalStorageController {
     @Req() req: Request,
     @Query("exp") exp?: string,
     @Query("sig") sig?: string,
+    @Query("size") sizeRaw?: string,
   ): Promise<{ ok: true }> {
+    // THE SIZE IS IN THE SIGNATURE, as a signed Content-Length is on S3: the
+    // write must be EXACTLY the length the server agreed to. A missing or
+    // edited `size` fails the HMAC like any other tampering.
+    const size = Number(sizeRaw);
+    if (!sizeRaw || !Number.isInteger(size) || size < 1) throw new BadRequestException("Not available");
     // WHICH WRITE WAS SIGNED FOR decides the ceiling. There are two — a 10 MB
     // document and a 1.5 GB lesson recording — and this door enforced the
     // document one on everything, so a recording was refused at 10 MB between a
@@ -157,7 +163,7 @@ export class LocalStorageController {
     // matched, which is inside the HMAC and cannot be edited.
     const op = UPLOAD_OPS.find((candidate) => {
       try {
-        this.check(key, candidate, exp, sig);
+        this.check(key, candidate, exp, sig, size);
         return true;
       } catch {
         return false;
@@ -171,9 +177,18 @@ export class LocalStorageController {
     // silently arrives as nothing. Reading the stream is what fixed that;
     // holding 1.5 GB of it in one Buffer to do so is how the fix for a document
     // becomes an OOM for a recording.
-    const written = await this.stub.uploadStream(key, req, uploadLimitOf(op));
+    // The op's own ceiling is the outer bound a signature may claim; the
+    // signed size is the exact figure.
+    if (size > uploadLimitOf(op)) throw new BadRequestException("Not available");
+    const written = await this.stub.uploadStream(key, req, size);
     if (written === null) throw new BadRequestException("Too large");
     if (written === 0) throw new BadRequestException("Empty upload");
+    if (written !== size) {
+      // Shorter than signed: S3 answers 403 to a mismatched Content-Length, so
+      // this stub must not keep a partial object either.
+      await this.stub.delete(key);
+      throw new BadRequestException("Size does not match the upload that was granted");
+    }
     return { ok: true };
   }
 

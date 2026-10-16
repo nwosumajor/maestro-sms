@@ -10,7 +10,7 @@ import { usePaged, type Paged } from "@/lib/paged";
 import { LoadMore } from "@/components/shell/LoadMore";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { postSms } from "@/components/game/play-ui";
+import { postSms, sendSms } from "@/components/game/play-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,6 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { personLabel } from "@/lib/people";
+import { FileAttach } from "@/components/ui/file-attach";
+import { readApiError } from "@/lib/api-error";
 
 type Task = Serialized<TaskDto>;
 type Person = { id: string; name: string; roles?: string[] };
@@ -95,6 +97,19 @@ export function TaskBoard({
     if (res.ok) { setMsg(ok); router.refresh(); } else setMsg(res.error ?? "Request failed.");
   };
 
+  // An attachment opens through a short-lived signed link the API mints for the
+  // two people it is for — the assignee and whoever set the task.
+  const openAttachment = async (taskId: string, assignmentId: string) => {
+    setMsg(null);
+    const res = await fetch(`/api/sms/tasks/${taskId}/assignments/${assignmentId}/attachment`, { cache: "no-store" });
+    if (!res.ok) {
+      setMsg(await readApiError(res, "That attachment could not be opened."));
+      return;
+    }
+    const { url } = (await res.json()) as { url: string };
+    window.open(url, "_blank", "noopener");
+  };
+
   const togglePick = (id: string) => setPicked((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   return (
@@ -159,9 +174,24 @@ export function TaskBoard({
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
               {t.assignees.map((a) => (
-                <Badge key={a.id} variant="outline" className="font-normal">
-                  {a.assigneeName}: {a.status}{a.hasAttachment ? " 📎" : ""}
-                </Badge>
+                <span key={a.id} className="inline-flex items-center gap-1">
+                  <Badge variant="outline" className="font-normal">
+                    {a.assigneeName}: {a.status}
+                  </Badge>
+                  {/* The file is for the person who set the task and the one who
+                      did it — the API's rule (F77) — so only they get the link. */}
+                  {a.hasAttachment && (t.createdById === currentUserId || a.assigneeId === currentUserId) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      aria-label={`Open ${a.assigneeName}'s attachment${a.attachmentName ? ` (${a.attachmentName})` : ""}`}
+                      onClick={() => void openAttachment(t.id, a.id)}
+                    >
+                      📎 {a.attachmentName ?? "attachment"}
+                    </Button>
+                  )}
+                </span>
               ))}
             </div>
 
@@ -170,15 +200,27 @@ export function TaskBoard({
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
                 <span className="text-xs text-muted-foreground">Your status:</span>
                 {["IN_PROGRESS", "SUBMITTED", "DONE"].map((s) => (
-                  <Button key={s} variant={t.myStatus === s ? "default" : "outline"} size="sm" disabled={busy} onClick={() => run(() => postSms(`tasks/${t.id}/me`, { status: s }), "Updated.")}>{s.replace("_", " ")}</Button>
+                  <Button key={s} variant={t.myStatus === s ? "default" : "outline"} size="sm" disabled={busy} onClick={() => run(() => sendSms("PUT", `tasks/${t.id}/me`, { status: s }), "Updated.")}>{s.replace("_", " ")}</Button>
                 ))}
+                {/* Attach the work itself. The API had this route and no screen
+                    called it, so "assignees attach a document" was a promise
+                    only the header comment kept. PDF, JPEG or PNG, 10 MB — the
+                    server checks the bytes on confirm. A new file replaces the
+                    old one. */}
+                <FileAttach
+                  presignPath={`tasks/${t.id}/attachment/presign`}
+                  confirmPath={`tasks/${t.id}/attachment/confirm`}
+                  label={t.assignees.some((a) => a.assigneeId === currentUserId && a.hasAttachment) ? "Replace file" : "Attach a file"}
+                  disabled={busy || t.status === "COMPLETED" || t.status === "CANCELLED"}
+                  onAttached={() => router.refresh()}
+                />
               </div>
             )}
 
             {/* Manager close */}
             {/* The task's CREATOR closes it — the API refuses anybody else (F77). */}
             {t.createdById === currentUserId && t.status !== "COMPLETED" && (
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => postSms(`tasks/${t.id}/status`, { status: "COMPLETED" }), "Closed.")}>Mark complete</Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => sendSms("PUT", `tasks/${t.id}/status`, { status: "COMPLETED" }), "Closed.")}>Mark complete</Button>
             )}
 
             {/* Comments */}
