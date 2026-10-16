@@ -119,8 +119,10 @@ describe("the events the platform already had", () => {
 
   it("still records login, failure and lockout", () => {
     const auth = readFileSync(join(__dirname, "../../src/foundation/auth.service.ts"), "utf8");
+    // The lockout audit lives in the ONE shared policy now (auth/lockout.ts).
+    const lockout = readFileSync(join(__dirname, "../../src/auth/lockout.ts"), "utf8");
     expect(auth).toMatch(/action: "auth\.login"/);
-    expect(auth).toMatch(/auth\.account\.locked/);
+    expect(lockout).toMatch(/auth\.account\.locked/);
     expect(auth).toMatch(/auth\.login\.failed/);
   });
 });

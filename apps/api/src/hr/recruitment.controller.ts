@@ -42,7 +42,8 @@ const applicantSchema = z.object({
   notes: z.string().max(2000).nullish(),
 });
 const stageSchema = z.object({ stage: z.enum(["APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED"]) });
-const convertSchema = z.object({ jobTitle: z.string().max(120).optional(), password: z.string().min(8).max(200).optional() });
+// No `password`: the server always generates the one-time credential (F32).
+const convertSchema = z.object({ jobTitle: z.string().max(120).optional() });
 const MAX_CV_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /** Multer file (typed inline — no @types/multer dependency). */

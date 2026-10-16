@@ -47,6 +47,11 @@ const code = (p: string) =>
 const BOUNDED = [
   "operator/operator-provisioning.service.ts",
   "operator/operator-user.service.ts",
+  // ONE credential handed to ONE person, so the bulk rationale below never
+  // applied. Both defaulted to a fresh PERMANENT password the issuer went on
+  // knowing (finding F32, Claude Security scan 2026-10-14); bounded now.
+  "admin/admin.service.ts",
+  "hr/recruitment.service.ts",
 ];
 
 /**
@@ -61,8 +66,6 @@ const BOUNDED = [
 const UNBOUNDED_BY_DECISION = [
   "admin/student-import.service.ts",
   "parent/parent-import.service.ts",
-  "admin/admin.service.ts",
-  "hr/recruitment.service.ts",
 ];
 
 describe("temp passwords issued with an invite link are BOUNDED", () => {

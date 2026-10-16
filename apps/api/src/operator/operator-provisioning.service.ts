@@ -50,6 +50,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { NotificationService } from "../notifications/notification.service";
 import { EmailService } from "../notifications/email.service";
 import { mintInviteToken } from "../auth/invite";
+import { assertNotPublishedPassword } from "../auth/published-secrets";
 import { publicWebUrl } from "../common/public-url";
 
 // Roles a super_admin may seed into a school via provisioning (the admin tier).
@@ -239,6 +240,7 @@ export class OperatorProvisioningService {
     for (const a of admins) {
       const roleRow = await db.role.findFirst({ where: { name: a.role } });
       if (!roleRow) throw new BadRequestException(`role ${a.role} is not seeded`);
+      if (a.password) assertNotPublishedPassword(a.password);
       const tempPassword = a.password ?? this.genPassword();
       prepared.push({ ...a, role: a.role, roleId: roleRow.id, tempPassword, passwordHash: await bcrypt.hash(tempPassword, 10) });
     }
@@ -378,14 +380,15 @@ export class OperatorProvisioningService {
           // The requester receives each founding account's LOGIN EMAIL plus its
           // one-time set-password link. SECURITY: the temporary password itself
           // is never emailed — it is shown once in the operator console; the
-          // links are single-use (armed by passwordChangedAt=null) and expire.
+          // links are single-use (bound to the account's credential epoch) and expire.
           const base = publicWebUrl();
-          const accountLines = result.created
-            .map(
-              (a) =>
-                `• ${a.role}\n  Sign-in email: ${a.email}\n  Set your password (one-time link, valid 7 days):\n  ${base}/welcome?token=${encodeURIComponent(mintInviteToken(a.id, result.school.id))}`,
-            )
-            .join("\n\n");
+          const lines: string[] = [];
+          for (const a of result.created) {
+            lines.push(
+              `• ${a.role}\n  Sign-in email: ${a.email}\n  Set your password (one-time link, valid 7 days):\n  ${base}/welcome?token=${encodeURIComponent(await this.inviteTokenFor(a.id, result.school.id))}`,
+            );
+          }
+          const accountLines = lines.join("\n\n");
           await this.email.send(
             req.contactEmail,
             `${result.school.name} is now live on SMS`,
@@ -445,6 +448,16 @@ export class OperatorProvisioningService {
     };
   }
 
+  /**
+   * An invite token bound to the account's CURRENT credential epoch
+   * (`tempPasswordSetAt`, read now — after whatever reset or re-issue just
+   * stamped it), so this link supersedes every earlier one. See auth/invite.ts.
+   */
+  private async inviteTokenFor(userId: string, schoolId: string): Promise<string> {
+    const u = await this.client().user.findFirst({ where: { id: userId }, select: { tempPasswordSetAt: true } });
+    return mintInviteToken(userId, schoolId, u?.tempPasswordSetAt ?? null);
+  }
+
   /** Personal one-time set-password invite (7-day signed link) by direct email.
    *  Best-effort; the console's one-time temp password remains the fallback. */
   private async sendInviteEmail(
@@ -456,7 +469,7 @@ export class OperatorProvisioningService {
   ): Promise<void> {
     try {
       const base = publicWebUrl();
-      const link = `${base}/welcome?token=${encodeURIComponent(mintInviteToken(userId, schoolId))}`;
+      const link = `${base}/welcome?token=${encodeURIComponent(await this.inviteTokenFor(userId, schoolId))}`;
       await this.email.send(
         email,
         `Activate your ${schoolName} account`,
@@ -487,7 +500,7 @@ export class OperatorProvisioningService {
     slug: string,
   ): Promise<{ link: string; emailDelivered: boolean }> {
     const base = publicWebUrl();
-    const link = `${base}/welcome?token=${encodeURIComponent(mintInviteToken(userId, schoolId))}`;
+    const link = `${base}/welcome?token=${encodeURIComponent(await this.inviteTokenFor(userId, schoolId))}`;
     try {
       const res = await this.email.send(
         email,
@@ -518,6 +531,7 @@ export class OperatorProvisioningService {
     const roleRow = await db.role.findFirst({ where: { name: role } });
     if (!roleRow) throw new BadRequestException(`role ${role} is not seeded`);
 
+    if (input.password) assertNotPublishedPassword(input.password);
     const tempPassword = input.password ?? this.genPassword();
     const passwordHash = await bcrypt.hash(tempPassword, 10);
     const admin = await db.$transaction(async (tx) => {
@@ -863,9 +877,13 @@ export class OperatorProvisioningService {
    *
    * Without this, a link that expired, went to a mistyped address or was simply
    * lost had NO recovery — email is globally unique, so the owner could not even
-   * re-hire the same person. Minting a new token does not invalidate anything
-   * else: `acceptInvite` already refuses once a password is set, and refuses a
-   * non-ACTIVE account, so a disabled manager cannot be revived through here.
+   * re-hire the same person. The re-issue stamps a new `tempPasswordSetAt`
+   * and the new link is bound to it, so EVERY earlier link — the mistyped one
+   * included — is dead the moment this runs (auth/invite.ts `inviteStillLive`).
+   * This comment used to claim that held because `acceptInvite` refuses once a
+   * password is set; but the re-issue sets passwordChangedAt back to NULL, which
+   * revived them all (finding F43). A non-ACTIVE account is still refused, so a
+   * disabled manager cannot be revived through here.
    */
   async reissuePlatformStaffInvite(p: Principal, userId: string): Promise<PlatformStaffInviteDto> {
     const db = this.client();

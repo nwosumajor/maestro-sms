@@ -115,9 +115,19 @@ describe("what the help page promises", () => {
     expect(MANUAL).not.toMatch(/an administrator can reactivate it/i);
   });
 
-  it("the manual says the lock is permanent and who to ask", () => {
-    expect(MANUAL).toMatch(/permanent until we lift it/i);
+  it("the manual states the lockout the code enforces, and who to ask", () => {
+    // Temporary and escalating, permanent only at the 10th failure, lifted by a
+    // password reset or by us (auth/lockout.ts; finding F6).
+    expect(MANUAL).toMatch(/permanent until a password reset, or until we lift it/i);
+    expect(MANUAL).toMatch(/15 minutes/);
+    expect(MANUAL).not.toMatch(/locks the account permanently/i);
+    expect(MANUAL).not.toMatch(/administrator reactivates it from the user's record/i);
     expect(MANUAL).toMatch(/#contact/);
+  });
+
+  it("the policy those words describe is the one the code enforces", () => {
+    const { BASE_LOCK_MS, LOCK_EVERY, PERMANENT_AFTER } = require("../../src/auth/lockout");
+    expect({ BASE_LOCK_MS, LOCK_EVERY, PERMANENT_AFTER }).toEqual({ BASE_LOCK_MS: 15 * 60 * 1000, LOCK_EVERY: 3, PERMANENT_AFTER: 10 });
   });
 
   it("neither document claims a junior administrator takes the register", () => {

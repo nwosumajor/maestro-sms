@@ -40,6 +40,7 @@ jest.setTimeout(60_000);
 
 const AUTH = readFileSync(join(__dirname, "../../src/foundation/auth.service.ts"), "utf8");
 const SECURITY = readFileSync(join(__dirname, "../../src/security/security.service.ts"), "utf8");
+const LOCKOUT = readFileSync(join(__dirname, "../../src/auth/lockout.ts"), "utf8");
 
 describe("the login path records what happened", () => {
   it("a successful sign-in is recorded", () => {
@@ -49,13 +50,15 @@ describe("the login path records what happened", () => {
   it("a failed password is recorded, and a lockout is recorded as a lockout", () => {
     // One record, two actions: the Nth failure is a different event from the
     // ones before it, and an operator triaging a locked account is looking for
-    // exactly that distinction.
-    expect(AUTH).toMatch(/action: nowLocked \? "auth\.account\.locked" : "auth\.login\.failed"/);
+    // exactly that distinction. The record is written by the ONE lockout
+    // policy every credential check shares (finding F6/F18/F19).
+    expect(LOCKOUT).toMatch(/action: next\.nowLocked \? "auth\.account\.locked" : input\.action/);
+    expect(AUTH).toMatch(/recordCredentialFailure\(tx, this\.audit, \{[\s\S]*?action: "auth\.login\.failed"/);
   });
 
   it("the failure record carries the attempt count", () => {
     // "Locked after 3" and "locked after 300" are different incidents.
-    expect(AUTH).toMatch(/metadata: \{ failedLoginCount: fails, locked: nowLocked \}/);
+    expect(LOCKOUT).toMatch(/metadata: \{\s*failedLoginCount: next\.failedLoginCount,\s*locked: next\.nowLocked/);
   });
 
   it("a self-service password change is recorded", () => {
@@ -67,13 +70,13 @@ describe("the login path records what happened", () => {
 
 describe("the records are written where they cannot drift from the state", () => {
   it("the failure audit is inside the same transaction as the counter update", () => {
-    // The counter write COMMITS deliberately (the service returns a status and
+    // The counter write COMMITS deliberately (every caller returns a status and
     // throws outside the tx). If the audit were written after that, a crash
     // between them would leave a locked account with nothing explaining it.
-    const block = AUTH.slice(AUTH.indexOf("const fails ="), AUTH.indexOf('return nowLocked ?'));
+    const block = LOCKOUT.slice(LOCKOUT.indexOf("export async function recordCredentialFailure"));
     expect(block).toMatch(/tx\.user\.update/);
-    expect(block).toMatch(/this\.audit\.record\(/);
-    expect(block.indexOf("tx.user.update")).toBeLessThan(block.indexOf("this.audit.record("));
+    expect(block).toMatch(/audit\.record\(/);
+    expect(block.indexOf("tx.user.update")).toBeLessThan(block.indexOf("audit.record("));
     expect(block).toMatch(/\n\s*tx,\n\s*\);/);
   });
 

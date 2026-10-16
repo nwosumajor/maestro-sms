@@ -8,8 +8,9 @@
 // permission miss (see hasActiveGrant equivalent in the guard).
 // =============================================================================
 
+import { isSuperAdminUser, lockActive, recordCredentialFailure } from "../auth/lockout";
 import { holdersOf } from "../common/approvers";
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import bcrypt from "bcryptjs";
 import { NON_STAFF_ROLE_NAMES, SECURITY_PERMISSIONS, isElevatable, type AuditLogPageDto } from "@sms/types";
 import { generateSecret, otpauthUri, verifyTotp } from "../auth/totp";
@@ -388,7 +389,13 @@ export class SecurityService {
       // lockout IS a failed attempt, so counting them separately would need two
       // passes over the same rows.
       const authFailures = await tx.auditLog.findMany({
-        where: { action: { in: ["auth.login.failed", "auth.account.locked"] }, createdAt: { gte: since } },
+        // Every failed credential check the lockout counts (../auth/lockout.ts),
+        // not only the password at login — a guessed 2FA code or step-up
+        // password is the same signal.
+        where: {
+          action: { in: ["auth.login.failed", "auth.mfa.failed", "auth.stepup.failed", "auth.password.change.failed", "auth.account.locked"] },
+          createdAt: { gte: since },
+        },
         select: { actorId: true, action: true },
       });
       const failCounts = new Map<string, { count: number; locked: boolean }>();
@@ -454,7 +461,17 @@ export class SecurityService {
   async enrollMfa(p: Principal) {
     const secret = generateSecret();
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const u = await tx.user.findUnique({ where: { id: p.userId }, select: { email: true } });
+      const u = await tx.user.findUnique({ where: { id: p.userId }, select: { email: true, mfaEnabled: true } });
+      // SECURITY (findings F5/F7): enrolling wrote `mfaEnabled: false` and a new
+      // secret whatever the current state, so anybody holding the session could
+      // REPLACE an active second factor with their own — skipping the step-up
+      // and current code that turning it off requires. An active factor is
+      // changed only by disabling it first (step-up + a current code).
+      if (u?.mfaEnabled) {
+        throw new ConflictException(
+          "Two-factor authentication is already on. To move it to a new device, turn it off first (that needs your password and a current code), then set it up again.",
+        );
+      }
       await tx.user.update({ where: { id: p.userId }, data: { mfaSecret: secret, mfaEnabled: false } });
       await this.log(tx, p, "security.mfa.enroll", p.userId);
       return { secret, otpauthUri: otpauthUri(u?.email ?? "user", secret) };
@@ -474,27 +491,52 @@ export class SecurityService {
 
   /** Turn MFA off. Gated by @RequireStepUp at the controller, and re-checks a code. */
   async disableMfa(p: Principal, code: string) {
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const outcome = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const u = await tx.user.findUnique({ where: { id: p.userId }, select: { mfaSecret: true, mfaEnabled: true } });
       if (!u?.mfaEnabled || !u.mfaSecret) return { enabled: false };
-      if (!verifyTotp(u.mfaSecret, code)) throw new BadRequestException("Invalid code");
+      if (!verifyTotp(u.mfaSecret, code)) {
+        // A wrong code here is a guess at the second factor — counted like one
+        // at login (F18), and committed: the refusal is thrown outside.
+        await recordCredentialFailure(tx, this.audit, { userId: p.userId, schoolId: p.schoolId, action: "auth.mfa.failed" });
+        return null;
+      }
       await tx.user.update({ where: { id: p.userId }, data: { mfaEnabled: false, mfaSecret: null } });
       await this.log(tx, p, "security.mfa.disabled", p.userId);
       return { enabled: false };
     });
+    if (!outcome) throw new BadRequestException("Invalid code");
+    return outcome;
   }
 
   // --- step-up re-auth -------------------------------------------------------
   /** Re-verify the password and mint a short-lived step-up token. */
   async stepUp(p: Principal, password: string) {
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const u = await tx.user.findUnique({ where: { id: p.userId }, select: { passwordHash: true } });
-      if (!u || !(await bcrypt.compare(password, u.passwordHash))) {
-        throw new UnauthorizedException("Re-authentication failed");
+    const outcome = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const u = await tx.user.findUnique({
+        where: { id: p.userId },
+        select: { passwordHash: true, locked: true, lockedUntil: true, failedLoginCount: true },
+      });
+      if (!u) return { failed: true as const };
+      if (lockActive(u, await isSuperAdminUser(tx, p.userId))) return { failed: true as const };
+      if (!(await bcrypt.compare(password, u.passwordHash))) {
+        // SECURITY (finding F19): step-up checks the PASSWORD, so whoever holds
+        // a stolen session could guess it here without limit. Counted against
+        // the same lock as login and COMMITTED (the refusal is thrown outside
+        // this transaction); a lock also ends the session at its next refresh.
+        await recordCredentialFailure(tx, this.audit, {
+          userId: p.userId,
+          schoolId: p.schoolId,
+          action: "auth.stepup.failed",
+        });
+        return { failed: true as const };
       }
       await this.log(tx, p, "security.stepup", p.userId);
-      return signStepUp(p.userId, p.schoolId);
+      return { failed: false as const, token: signStepUp(p.userId, p.schoolId) };
     });
+    // One message for wrong-password and locked alike: a step-up refusal must
+    // not tell a session thief which guess pushed the account over.
+    if (outcome.failed) throw new UnauthorizedException("Re-authentication failed");
+    return outcome.token;
   }
 
   private async log(

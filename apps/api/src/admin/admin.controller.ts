@@ -24,13 +24,9 @@ const createUserSchema = z.object({
   // The real, deliverable address — where receipts and reset links are sent.
   contactEmail: z.string().email().optional(),
   role: z.string().min(1).max(40),
-  password: z.string().min(8).max(200).optional(),
-});
-const importSchema = z.object({
-  rows: z
-    .array(z.object({ name: z.string().min(1).max(200), email: z.string().email().nullish(), classId: z.string().uuid().nullish() }))
-    .min(1)
-    .max(500),
+  // No `password`: the server always generates the one-time credential. A
+  // member of staff choosing a colleague's password is a credential they keep
+  // knowing (the F32 sibling; no screen ever sent one).
 });
 /**
  * One validator per template column — TYPED AGAINST THE COLUMN LIST, so a column
@@ -199,15 +195,14 @@ export class AdminController {
     return this.admin.setMfaPolicy(p, body.requireStaffMfa);
   }
 
-  /** Bulk-create students (CSV parsed client-side into rows). Legacy thin import. */
-  @Post("import/students")
-  @RequirePermission(LMS_PERMISSIONS.CLASS_WRITE)
-  importStudents(
-    @CurrentPrincipal() p: Principal,
-    @Body(new ZodValidationPipe(importSchema)) body: z.infer<typeof importSchema>,
-  ) {
-    return this.admin.importStudents(p, body.rows);
-  }
+  // SECURITY (finding F4, Claude Security scan 2026-10-14): `POST
+  // /admin/import/students` — a "legacy thin import" no screen linked to —
+  // created every pupil with the platform's PUBLISHED demo password, no forced
+  // reset and no expiry, behind one class.write holder and no second signature.
+  // REMOVED rather than repaired: the maker-checker SIS import below does the
+  // job, and a second unreviewed way to mint pupil accounts is a door to guard
+  // for ever. Existing accounts still on that password are refused at login
+  // outside a demo deployment (auth.service / published-secrets).
 
   // --- bulk SIS import with maker-checker -----------------------------------
   /** Download the CSV SIS template (header + example row). */

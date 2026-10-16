@@ -157,7 +157,6 @@
   "POST .../submissions/:id/signals": "Client-side integrity signals",
   "POST /academic/sessions": "Create a session",
   "POST /academic/sessions/:id/terms": "Add a term",
-  "POST /admin/import/students": "Legacy bulk import",
   "POST /admin/students/import": "Upload a PENDING import batch",
   "POST /alumni": "`alumni` | Alumni records",
   "POST /announcements": "— | Announcements",

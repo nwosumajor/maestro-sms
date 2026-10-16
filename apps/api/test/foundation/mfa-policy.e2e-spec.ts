@@ -35,7 +35,7 @@ d("AuthService requireStaffMfa policy (real Postgres)", () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     await admin.query(`INSERT INTO school (id,name,slug,status,"requireStaffMfa","updatedAt") VALUES ($1,'MF',$2,'ACTIVE',true,now())`, [SA, "mf-" + SA]);
-    const hash = await bcrypt.hash("password123", 10);
+    const hash = await bcrypt.hash("fixture-pass-mf-81", 10);
     for (const [u, name] of [[TEACHER, "Teacher"], [STUDENT, "Student"]] as const) {
       await admin.query(
         `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","passwordChangedAt","updatedAt") VALUES ($1,$2,$3,$4,$5,now(),now())`,
@@ -73,19 +73,19 @@ d("AuthService requireStaffMfa policy (real Postgres)", () => {
   });
 
   it("a staff member (teacher) without MFA is flagged mfaEnrollRequired, but login still succeeds", async () => {
-    const res = await auth.login(TEACHER + "@mf", "password123");
+    const res = await auth.login(TEACHER + "@mf", "fixture-pass-mf-81");
     expect(res.mfaEnrollRequired).toBe(true);
     expect(res.userId).toBe(TEACHER);
   });
 
   it("a student is NOT subject to the staff-MFA policy", async () => {
-    const res = await auth.login(STUDENT + "@mf", "password123");
+    const res = await auth.login(STUDENT + "@mf", "fixture-pass-mf-81");
     expect(res.mfaEnrollRequired).toBe(false);
   });
 
   it("with the policy OFF, staff are no longer flagged", async () => {
     await admin.query(`UPDATE school SET "requireStaffMfa" = false WHERE id = $1`, [SA]);
-    const res = await auth.login(TEACHER + "@mf", "password123");
+    const res = await auth.login(TEACHER + "@mf", "fixture-pass-mf-81");
     expect(res.mfaEnrollRequired).toBe(false);
     await admin.query(`UPDATE school SET "requireStaffMfa" = true WHERE id = $1`, [SA]);
   });
