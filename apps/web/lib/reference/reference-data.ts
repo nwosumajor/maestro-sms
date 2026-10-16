@@ -6844,7 +6844,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "lms",
   "section": "Learning management (classes, enrolment, content)",
   "permissions": [
-   "class.write"
+   "academic.manage"
   ],
   "module": "lms",
   "stepUp": false,
@@ -6857,7 +6857,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "lms",
   "section": "Learning management (classes, enrolment, content)",
   "permissions": [
-   "class.write"
+   "academic.manage"
   ],
   "module": "lms",
   "stepUp": false,
@@ -6948,7 +6948,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "lms",
   "section": "Learning management (classes, enrolment, content)",
   "permissions": [
-   "class.write"
+   "academic.manage"
   ],
   "module": "lms",
   "stepUp": false,
@@ -7338,7 +7338,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "lms",
   "section": "Learning management (classes, enrolment, content)",
   "permissions": [
-   "class.write"
+   "subject.manage"
   ],
   "module": "lms",
   "stepUp": false,
@@ -9518,7 +9518,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "operator",
   "section": "Super-admin operator console (platform owner)",
   "permissions": [
-   "platform.tenants.write"
+   "platform.user.credentials"
   ],
   "module": null,
   "stepUp": true,
@@ -11438,7 +11438,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "timetable",
   "section": "Timetable, cover & availability",
   "permissions": [
-   "timetable.read"
+   "timetable.write"
   ],
   "module": "timetable",
   "stepUp": false,

@@ -20953,3 +20953,116 @@ Findings F11, F69, F70 (MEDIUM/LOW).
 // GOTCHA: `/help` said "Allowances, deductions and staff loans follow the same
 // discipline" as salary. For allowances it was untrue until this change — a
 // claim that becomes true is still a claim somebody should have checked.
+
+### Teaching the ROOM is not teaching the SUBJECT — four more doors, and a list that widened its rule
+
+Batch 3 of the Claude Security scan (2026-10-14), findings F27, F15, F37, F38.
+- **F27**: grading LMS work (`gradeSubmission`, `gradeQuizEssays`) and reading
+  it (`listSubmissions`, `listQuizAttempts`) asked `assertTeacherOfClass` — the
+  UNION rule — so any teacher of the room could grade another teacher's subject,
+  while the gradebook push those marks feed is narrow. All four now ask
+  `mayUseSubject`; the reads answer 404, and the panels say "a subject you do
+  not teach" rather than "could not load".
+- **F15**: `GET /cbt/exams/:id/results` was gated on `cbt.manage` alone, every
+  teacher's, while every sibling staff door asked `canTouchBank`. Results now
+  do, and the staff exam LIST is bank-scoped for anyone not school-wide — the
+  console handed out every exam's id, and with it a Results button that would
+  now 404.
+- **F37**: `listAllLiveSessions` built `{classId: {in: mine}}` and then spread
+  `{classId: opts.classId}` over it, so naming a class REPLACED the reader's
+  restriction — beside a comment saying "a filter must never be able to widen a
+  rule". A chosen class now narrows, and outside the reader's classes it
+  answers empty.
+- **F38**: `SYLLABUS_WIDE_ROLES` (who may SEE any plan — board and junior_admin
+  included) was also the write bypass. `SYLLABUS_WRITE_ROLES` is
+  school_admin/principal; and the page offered Edit on `lms.content.write` —
+  every teacher — so the controls drew for subjects the server refused. It
+  now applies the server's rule.
+// GOTCHA: F38's page bug ran the OTHER way from the API's: the API let in too
+// many (board) and the page offered too many (every teacher). Fixing one side
+// would still have left a control that fails on save.
+
+### The vault: write was the read rule, a birth certificate changed hands on promotion, and the list outran the lock
+
+Findings F14, F26, F36.
+- **F14**: `requireWritable` was `assertCanAccessStudent` — the READ rule — so
+  any teacher of a pupil could replace the office's report card in place, same
+  storage key, so every later download served their bytes. Writing is now
+  `deleteDocument`'s rule (your own upload, or school-wide), and a FILED
+  document's bytes are never replaced: a correction is a new document.
+- **F26**: promotion copied admission submissions (birth certificate,
+  immunisation record) into the vault as `OTHER`, readable by every teacher of
+  the pupil, where before only `student.profile.write` holders could open them.
+  A new `DocumentType.ADMISSION` carries the source rule — family plus
+  `student.profile.write` — on open AND in the list; migrations
+  `20270511000000/1` add the value (its own migration: Postgres will not USE an
+  enum value in the transaction that added it) and retag what was already
+  promoted, found by the storage key the two rows share.
+- **F36**: `requireVisible` limits a staff member's own documents (sick notes)
+  to `STAFF_DOCUMENT_READERS`, but `listDocuments` listed them — title, uploader,
+  size — to every staff-wide role, accountant and board included. The list now
+  applies the reader rule.
+
+### Disclosures that went further than the module that owns them
+
+Findings F10, F28, F17, F30, F77.
+- **F10**: the NDPR "student" export returned early for school_admin/principal
+  BEFORE checking the id was a pupil, so passing a teacher's id exported every
+  message thread they were in, bodies included. The pupil check
+  (`EVER_ENROLLED_STUDENT`) now comes first, for every caller.
+- **F28**: discipline withholds a complaint from the accused's family until
+  someone decides it; the family overview returned every complaint, OPEN
+  included, with the filer's free-text subject. One constant,
+  `FAMILY_DISCLOSED_COMPLAINT_STATUSES`, now drives both the decision notice
+  and the overview.
+- **F17**: `GET /timetable/cover` — every teacher's approved-leave dates — was
+  `timetable.read`, held by pupils and parents. It is `timetable.write`, the
+  gate of the only panel that reads it; a teacher's own duties stay on
+  `cover/mine`.
+- **F30**: form responses were gated on `form.manage`, every teacher's, so any
+  teacher read named responses to any form. `mayOverseeForm` — the creator, or
+  principal/school_admin — decides reads and close, and the DTO's `canOversee`
+  decides whether the board offers the buttons.
+- **F77**: task attachments and task status both OR-ed in `canAssign`
+  (`task.assign`, school-wide), defeating "creator or assignee". Removed; a
+  task the caller cannot see is 404, not a confirmation.
+
+### A closed exam that still took answers, and an attestation of draft marks
+
+Findings F78, F25.
+- **F78**: closing an exam flipped the row and left IN_PROGRESS sittings
+  answering; answer release is gated on CLOSED on the assumption nobody still
+  could. Closing now finalizes every open sitting in the same transaction, the
+  answer paths refuse unless the exam is PUBLISHED, and a release request
+  refuses while anyone is still in.
+- **F25**: `generate` computed the card at the CALLER's scope (staff see DRAFT
+  marks) and issued the public-verify attestation from it, before the
+  "unpublished" check that holds the vault copy back. The attestation now
+  issues only when no mark of the term is unpublished — a staff preview with
+  drafts carries no verification block.
+
+### Lent permissions, a socket past the plan, a fleet and a calendar
+
+Findings F23, F40, F79, F80, F75, F76, F39.
+- **F23**: adding an admin to an EXISTING school returned a working admin login
+  and was gated on `platform.tenants.write`, which the owner may LEND. It is
+  owner-only `platform.user.credentials` now (founding admins of a NEW school
+  stay on tenants.write), refuses the platform org, and the school's existing
+  leadership is notified. The console hides the form without the permission.
+- **F40**: the support directory (`platform.user.read`, lendable) returned
+  every pupil's name, email and unique id, while the owner-only sibling returned
+  less. Pupils and guardians are now listed only with `platform.student.read`,
+  and the list says so; `isPlatform: false` on both lookups.
+- **F79**: WebSocket upgrades never pass through PermissionGuard, so
+  `/ws/watch` ignored `@RequireModule(GAMES)`. `gamesEnabled` is asked at the
+  handshake and on every push, so a downgrade closes an open socket.
+- **F80**: two transport writes (boardings, locations) are `transport.read` so
+  a driver can reach them, and their scope check was the READ scope —
+  junior_admin's whole-fleet visibility became whole-fleet write. A separate
+  `fleetWriter` scope (admins, head driver) governs writes; the comment that
+  promised otherwise is corrected.
+- **F75/F76**: calendar deletes/edit and copy-subjects-to-arms were
+  `class.write` (junior_admin's) beside siblings on `academic.manage` /
+  `subject.manage`. Aligned; the UI already gated them correctly.
+- **F39**: a teacher's reach to disability-accommodation records ignored
+  enrolment status; ACTIVE only now, on both reads.
