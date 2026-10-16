@@ -146,6 +146,20 @@ describe("F21 — the settlement bank account", () => {
     expect(schoolUpdate).not.toHaveBeenCalled();
   });
 
+  it("REFUSES rather than storing the number in clear when field encryption is off", async () => {
+    const key = process.env.DATA_ENCRYPTION_KEY;
+    delete process.env.DATA_ENCRYPTION_KEY;
+    try {
+      const { svc, createRequest } = build();
+      await expect(
+        svc.requestSettlement(accountant as never, { bankCode: "058", accountNumber: "0123456789", accountName: "ST ANDREWS", bankLabel: null }),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(createRequest).not.toHaveBeenCalled();
+    } finally {
+      process.env.DATA_ENCRYPTION_KEY = key;
+    }
+  });
+
   it("the approval creates the subaccount and stores only the last four", async () => {
     const { svc, finalized, createRequest, createSubaccount, schoolUpdate } = build();
     await svc.requestSettlement(accountant as never, { bankCode: "058", accountNumber: "0123456789", accountName: "ST ANDREWS", bankLabel: null });

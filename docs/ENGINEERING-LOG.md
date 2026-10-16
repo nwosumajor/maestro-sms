@@ -20880,6 +20880,12 @@ every parent card charge at it, telling nobody.
   holds it field-encrypted, the school row only ever the last four.
 - One pending request per kind; both cards show the pending change, who asked,
   and a link to Approvals.
+// GOTCHA, found by CI and by nothing local: `encryptField` PASSES TEXT THROUGH
+// when no DATA_ENCRYPTION_KEY is set (every local stack and test run has one;
+// the CI runner does not). So "held encrypted until approval" was, on a
+// keyless deployment, a full bank account number parked in clear in a
+// workflow payload. The request now REFUSES (503) when field encryption is
+// off — a property that depends on configuration must check the configuration.
 // GOTCHA: `WorkflowStage.permission` is typed `WorkflowPermission`, but that
 // union already admits non-`workflow.*` keys (`student.exit.request`), so the
 // stage is `fee.approve` itself — no new seeded permission, and the people who

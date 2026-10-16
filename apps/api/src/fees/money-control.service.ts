@@ -42,7 +42,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { PaystackService } from "../payments/paystack.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
-import { decryptField, encryptField } from "../foundation/field-crypto";
+import { decryptField, encryptField, encryptionEnabled } from "../foundation/field-crypto";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 
 type ThresholdPayload = {
@@ -152,6 +152,15 @@ export class MoneyControlService {
     p: Principal,
     input: { bankCode: string; accountNumber: string; accountName: string; bankLabel: string | null },
   ): Promise<MoneyControlOutcome> {
+    // FAIL CLOSED: the pending request must hold the full number ENCRYPTED.
+    // `encryptField` passes text straight through when no key is configured,
+    // which would park a bank account number in clear in a workflow payload —
+    // found by CI, which runs with no DATA_ENCRYPTION_KEY.
+    if (!encryptionEnabled()) {
+      throw new ServiceUnavailableException(
+        "Changing the settlement account needs field encryption configured on this deployment (DATA_ENCRYPTION_KEY)",
+      );
+    }
     const last4 = input.accountNumber.slice(-4);
     const summary = `Fee settlement account → ${input.accountName}, ${input.bankLabel ?? `bank ${input.bankCode}`} ••••${last4} (every online fee payment will be paid into it)`;
     return this.raise(

@@ -10,6 +10,10 @@
 // =============================================================================
 
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "money-controls-e2e-secret-0123456789abcdef";
+// Settlement requests REFUSE without field encryption (the account number is
+// held encrypted until approval), so this suite brings its own key — CI runs
+// with none, which is exactly how the plaintext case was found.
+process.env.DATA_ENCRYPTION_KEY = process.env.DATA_ENCRYPTION_KEY || Buffer.alloc(32, 3).toString("base64");
 
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
