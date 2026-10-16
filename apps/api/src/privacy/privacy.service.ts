@@ -8,6 +8,7 @@
 // one-click deletion of a minor's record.
 // =============================================================================
 
+import { EVER_ENROLLED_STUDENT } from "../common/student-scope";
 import { NotificationService } from "../notifications/notification.service";
 import { PRIVACY_PERMISSIONS, subjectRequestTarget } from "@sms/types";
 import { SchoolRegionService } from "../foundation/school-region.service";
@@ -680,6 +681,14 @@ export class PrivacyService {
 
   // --- helpers ---------------------------------------------------------------
   private async assertCanAccess(tx: TenantTx, p: Principal, studentId: string) {
+    // THE ID MUST NAME A PUPIL OF OURS — first, for every caller, so every
+    // refusal reads the same (finding F10). The staff-wide early return below
+    // used to come before any such check, so a school_admin could pass a
+    // TEACHER's id and the "student" export collected every message thread
+    // that adult took part in — bodies included — and all their notifications.
+    // Ever-enrolled, because a school owes a leaver their records.
+    const pupil = await tx.user.findFirst({ where: { id: studentId, ...EVER_ENROLLED_STUDENT }, select: { id: true } });
+    if (!pupil) throw new NotFoundException("Student not found");
     if (p.roles.some((r) => STAFF_WIDE.has(r))) return;
     if (p.userId === studentId) return;
     const link = await tx.parentChild.findFirst({

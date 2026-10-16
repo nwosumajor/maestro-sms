@@ -56,6 +56,9 @@ function makeService(over: {
     },
     cbtSitting: {
       findFirst: jest.fn().mockResolvedValue(over.sitting ?? null),
+      // Closing finalizes open sittings, and release counts the ones still in
+      // (finding F78) — none in these fixtures.
+      findMany: jest.fn().mockResolvedValue([]),
       count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },

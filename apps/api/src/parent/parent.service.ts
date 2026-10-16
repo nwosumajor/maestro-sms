@@ -10,6 +10,7 @@
 // so it is audit-logged (Golden Rule #5). Inside a tenant tx (RLS backstop).
 // =============================================================================
 
+import { FAMILY_DISCLOSED_COMPLAINT_STATUSES } from "../discipline/discipline.service";
 import { currentTermWindow, unrecordedCount } from "../attendance/roll";
 import { Inject, Injectable } from "@nestjs/common";
 import { averageOf } from "@sms/types";
@@ -94,7 +95,15 @@ export class ParentService {
               })
             : Promise.resolve([]),
           tx.disciplineComplaint.findMany({
-            where: { againstId: { in: childIds }, againstType: "STUDENT" },
+            // DECIDED complaints only — what the discipline module itself
+            // discloses to a family, from its own constant (finding F28). This
+            // returned every complaint, OPEN and IN_REVIEW included, with the
+            // filer's own free-text subject, to every guardian of the accused.
+            where: {
+              againstId: { in: childIds },
+              againstType: "STUDENT",
+              status: { in: [...FAMILY_DISCLOSED_COMPLAINT_STATUSES] },
+            },
             orderBy: { createdAt: "desc" },
             select: { id: true, subject: true, status: true, createdAt: true, againstId: true },
           }),

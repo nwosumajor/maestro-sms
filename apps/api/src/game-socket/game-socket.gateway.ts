@@ -23,12 +23,12 @@
 // later slice — this gateway owns only the live session.
 // =============================================================================
 
-import { Injectable, Logger, NotFoundException, type OnApplicationShutdown } from "@nestjs/common";
+import { Injectable, Logger, NotFoundException, Optional, type OnApplicationShutdown } from "@nestjs/common";
 import type { IncomingMessage, Server as HttpServer } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
 import { InMemoryGameStore } from "@sms/game-engine";
-import { GAME_PERMISSIONS } from "@sms/types";
+import { GAME_PERMISSIONS, MODULES } from "@sms/types";
 import {
   ArenaService,
   AuthError,
@@ -43,6 +43,7 @@ import { verifyingSecrets } from "../auth/secrets";
 import { SchoolStatusService } from "../foundation/school-status.service";
 import { SCHOOL_SUSPENDED_CODE } from "@sms/types";
 import { RolePermissionsService } from "../foundation/role-permissions.service";
+import { ModuleEntitlementService } from "../foundation/module-entitlement.service";
 import { GameService as DurableGameService } from "../game/game.service";
 import { RingService as DurableRingService } from "../game/ring.service";
 import { RaceService as DurableRaceService } from "../game/race.service";
@@ -68,7 +69,18 @@ export class GameSocketGateway implements OnApplicationShutdown {
     private readonly events: GameEventsService,
     private readonly rolePerms: RolePermissionsService,
     private readonly schoolStatus: SchoolStatusService,
+    // The PLAN, as every REST game route checks it via @RequireModule(GAMES)
+    // — WebSocket upgrades never pass through PermissionGuard (finding F79).
+    // Optional last so the positional constructors in existing suites still
+    // mean what they meant; absent, the plan is not consulted.
+    @Optional() private readonly modules?: ModuleEntitlementService,
   ) {}
+
+  /** Does this school's plan include GAMES? The owner is exempt, as in the guard. */
+  private async gamesEnabled(p: { roles: string[]; schoolId: string }): Promise<boolean> {
+    if (!this.modules || p.roles.includes("super_admin")) return true;
+    return this.modules.isEnabled(p.schoolId, MODULES.GAMES);
+  }
 
   // One process-local instance per mode (the shared transport-agnostic core).
   private readonly duel = new GameService({ store: new InMemoryGameStore() });
@@ -145,6 +157,11 @@ export class GameSocketGateway implements OnApplicationShutdown {
       if (!principal.roles.includes("super_admin") && !(await this.schoolStatus.isActive(principal.schoolId))) {
         send({ type: "error", code: SCHOOL_SUSPENDED_CODE, message: "This school's access is currently suspended." });
         socket.close(4403, "school suspended");
+        return;
+      }
+      // Not on this school's plan: 404, the answer the REST routes give.
+      if (!(await this.gamesEnabled(principal))) {
+        socket.close(4404, "not found");
         return;
       }
 
@@ -251,6 +268,13 @@ export class GameSocketGateway implements OnApplicationShutdown {
           send({ type: "error", code: SCHOOL_SUSPENDED_CODE, message: "This school's access is currently suspended." });
           closed = true;
           socket.close(4403, "school suspended");
+          return;
+        }
+        // And the PLAN, re-asked on every push: a downgrade (or a past-due
+        // fall to the floor) closes a socket that was already open (F79).
+        if (!(await this.gamesEnabled(p))) {
+          closed = true;
+          socket.close(4404, "not found");
           return;
         }
         const game = await reader.read(p, gameId);

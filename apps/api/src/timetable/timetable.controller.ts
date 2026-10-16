@@ -85,9 +85,13 @@ export class TimetableController {
 
   // --- teacher cover (substitution for teachers on leave) ---
   /** Lessons whose regular teacher is on approved leave in [from,to], with any
-   *  assigned cover. Staff-wide read. */
+   *  assigned cover. For the people who ASSIGN cover — timetable.write, the
+   *  same gate as the panel that reads it and the routes that write it. It was
+   *  timetable.read, held by every pupil and parent, which handed them every
+   *  teacher's approved-leave calendar (finding F17). A teacher's own duties
+   *  stay on `cover/mine`. */
   @Get("cover")
-  @RequirePermission(TIMETABLE_PERMISSIONS.TIMETABLE_READ)
+  @RequirePermission(TIMETABLE_PERMISSIONS.TIMETABLE_WRITE)
   coverList(
     @CurrentPrincipal() p: Principal,
     @Query("from") from: string,

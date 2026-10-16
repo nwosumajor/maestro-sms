@@ -35,7 +35,17 @@ function slugify(s: string): string {
 type CreatedAdmin = { email: string; role: string; tempPassword: string };
 type ProvisionResult = { school: string; plan: string; admins: CreatedAdmin[] };
 
-export function Provisioning({ tenants, prefill }: { tenants: Tenant[]; prefill?: ProvisionPrefill | null }) {
+export function Provisioning({
+  tenants,
+  prefill,
+  canAddAdmin,
+}: {
+  tenants: Tenant[];
+  prefill?: ProvisionPrefill | null;
+  /** Adding an admin to an EXISTING school creates a working admin login — owner-only
+   *  (`platform.user.credentials`, never lent; finding F23). */
+  canAddAdmin: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<string | null>(null);
@@ -340,7 +350,7 @@ export function Provisioning({ tenants, prefill }: { tenants: Tenant[]; prefill?
           <Button type="submit" disabled={busy === "provision"}>Create school</Button>
         </form>
 
-        {tenants.length > 0 && (
+        {canAddAdmin && tenants.length > 0 && (
           <form onSubmit={addAdmin} className="flex flex-wrap items-end gap-2 border-t border-border pt-4">
             <div className="space-y-1.5">
               <Label htmlFor="ad-school">Existing school</Label>

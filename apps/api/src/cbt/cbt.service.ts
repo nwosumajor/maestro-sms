@@ -953,7 +953,14 @@ export class CbtService {
         data: { status },
       });
       if (res.count === 0) throw new ConflictException("Only a published exam can be closed");
-      await this.log(tx, p, "cbt.exam.status", examId, { status });
+      // CLOSED IS BINDING (finding F78). Flipping the exam row left every
+      // IN_PROGRESS sitting able to keep answering — the answer paths checked
+      // only the sitting and its timer — while answer release is gated on the
+      // exam being CLOSED, on the assumption nobody could still be answering.
+      // Every open sitting is finalized now, in the same transaction.
+      const open = await tx.cbtSitting.findMany({ where: { examId, status: "IN_PROGRESS" }, select: { id: true } });
+      for (const sg of open) await this.finalize(tx, p, sg.id, "EXPIRED");
+      await this.log(tx, p, "cbt.exam.status", examId, { status, sittingsClosed: open.length });
       return this.toExamDto(tx, { ...exam, status }, p);
     });
   }
@@ -1025,6 +1032,13 @@ export class CbtService {
       if (exam.status !== "CLOSED" && exam.endAt > new Date()) {
         throw new ConflictException("Close the exam (or wait for its window to end) before releasing answers");
       }
+      // Nobody may still be answering when the key is requested (F78): close
+      // the overdue sittings first, then refuse if any candidate is still in.
+      await this.expireOverdueSittings(tx, p, exam);
+      const stillIn = await tx.cbtSitting.count({ where: { examId, status: "IN_PROGRESS" } });
+      if (stillIn > 0) {
+        throw new ConflictException(`${stillIn} candidate(s) are still sitting this exam — close it before releasing answers`);
+      }
       const res = await tx.cbtExam.updateMany({
         where: { id: examId, answerRelease: "HIDDEN" },
         data: { answerRelease: "REQUESTED" },
@@ -1090,9 +1104,17 @@ export class CbtService {
         // materialised in their tenant so sittings stay RLS-scoped, and it
         // appeared in their console alongside exams they actually set —
         // which is how its answer key came to be one click away.
+        // A teacher who is not school-wide lists the exams whose BANK they may
+        // touch — the rule every per-exam staff door applies (finding F15). The
+        // console used to hand every teacher every exam's id, and with it a
+        // Results button that, rightly, now answers 404.
+        const bankScope = this.isSchoolWide(p)
+          ? {}
+          : { bank: { OR: [{ createdById: p.userId }, { subjectId: { in: [...(await this.taughtSubjectIds(tx, p))] } }] } };
         const where = {
           ...(status ? { status } : {}),
           scholarshipProgramId: null,
+          ...bankScope,
           ...(q ? { title: { contains: q, mode: "insensitive" as const } } : {}),
         };
         [exams, total] = await Promise.all([
@@ -1317,6 +1339,9 @@ export class CbtService {
       if (sitting.status !== "IN_PROGRESS") throw new ConflictException("This sitting is finished");
       const exam = await tx.cbtExam.findFirst({ where: { id: sitting.examId } });
       if (!exam) throw new NotFoundException("Sitting not found");
+      // A CLOSED exam takes no more answers, whatever this sitting's own timer
+      // says (finding F78).
+      if (exam.status !== "PUBLISHED") throw new ConflictException("This exam has been closed");
       if (this.timeUp(sitting.startedAt, exam, new Date())) {
         await this.finalize(tx, p, sitting.id, "EXPIRED");
         throw new ConflictException("Time is up — the sitting has been submitted automatically");
@@ -1506,6 +1531,13 @@ export class CbtService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const exam = await tx.cbtExam.findFirst({ where: { id: examId } });
       if (!exam) throw new NotFoundException("Exam not found");
+      // THE SAME DOOR AS EVERY SIBLING (finding F15): markingProgress,
+      // examIntegrity, recordExamGrades and the paper PDF all ask whether the
+      // caller may touch this exam's bank; this one asked only for cbt.manage,
+      // which every teacher holds — so any teacher read every exam's candidate
+      // names and scores. 404, the same answer as an exam that does not exist.
+      const bank = await tx.cbtQuestionBank.findFirst({ where: { id: exam.bankId } });
+      if (!bank || !(await this.canTouchBank(tx, p, bank))) throw new NotFoundException("Exam not found");
       // ORDER BY SUBMISSION, NOT BY SCORE, WHILE ANYTHING IS UNMARKED.
       //
       // A table sorted by score is a ranking, and a ranking built on half-marked
@@ -1585,6 +1617,9 @@ export class CbtService {
       if (sitting.status !== "IN_PROGRESS") throw new ConflictException("This sitting is finished");
       const exam = await tx.cbtExam.findFirst({ where: { id: sitting.examId } });
       if (!exam) throw new NotFoundException("Sitting not found");
+      // A CLOSED exam takes no more answers, whatever this sitting's own timer
+      // says (finding F78).
+      if (exam.status !== "PUBLISHED") throw new ConflictException("This exam has been closed");
       if (this.timeUp(sitting.startedAt, exam, new Date())) {
         await this.finalize(tx, p, sitting.id, "EXPIRED");
         throw new ConflictException("Time is up — the sitting has been submitted automatically");

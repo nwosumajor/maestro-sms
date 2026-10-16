@@ -424,7 +424,9 @@ export class LmsController {
   /** Copy this class's subject set onto every other arm of the same stream —
    *  one action instead of one configuration per arm. */
   @Post("classes/:classId/subjects/copy-to-arms")
-  @RequirePermission(LMS_PERMISSIONS.CLASS_WRITE)
+  // subject.manage like every other writer of class_subject_teacher (finding
+  // F76) — it assigns TEACHERS to subjects in sibling classes.
+  @RequirePermission(LMS_PERMISSIONS.SUBJECT_MANAGE)
   copySubjectsToArms(@CurrentPrincipal() p: Principal, @Param("classId") classId: string) {
     return this.lms.copySubjectsToArms(p, classId);
   }
@@ -739,14 +741,18 @@ export class LmsController {
 
   /** Remove a session added by mistake. Refused when current or carrying marks. */
   @Delete("academic/sessions/:id")
-  @RequirePermission(LMS_PERMISSIONS.CLASS_WRITE)
+  // academic.manage like every other calendar write (finding F75): junior_admin
+  // holds class.write and deliberately not the academic calendar.
+  @RequirePermission(LMS_PERMISSIONS.ACADEMIC_MANAGE)
   deleteSession(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
     return this.academic.deleteSession(p, id);
   }
 
   /** Remove a term added by mistake. Refused when anything references it. */
   @Delete("academic/terms/:id")
-  @RequirePermission(LMS_PERMISSIONS.CLASS_WRITE)
+  // academic.manage like every other calendar write (finding F75): junior_admin
+  // holds class.write and deliberately not the academic calendar.
+  @RequirePermission(LMS_PERMISSIONS.ACADEMIC_MANAGE)
   deleteTerm(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
     return this.academic.deleteTerm(p, id);
   }
@@ -754,7 +760,9 @@ export class LmsController {
   /** Correct a session's name or window. There was no way to do this before —
    *  a session could be created and never fixed. */
   @Put("academic/sessions/:id")
-  @RequirePermission(LMS_PERMISSIONS.CLASS_WRITE)
+  // academic.manage like every other calendar write (finding F75): junior_admin
+  // holds class.write and deliberately not the academic calendar.
+  @RequirePermission(LMS_PERMISSIONS.ACADEMIC_MANAGE)
   updateSession(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,

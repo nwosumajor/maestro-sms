@@ -139,7 +139,13 @@ export default async function OperatorTenantsPage({
                 <SettlementHolding schoolId={t.id} canRelease={canManageSubscription} />
                 {canManageGrace && <GraceEditor schoolId={t.id} initial={t.graceDays} />}
                 {canReadUsers && (
-                  <OperatorUsers schoolId={t.id} schoolName={t.name} canCredentials={canCredentials} canImpersonate={canImpersonate} />
+                  <OperatorUsers
+                    schoolId={t.id}
+                    schoolName={t.name}
+                    canCredentials={canCredentials}
+                    canImpersonate={canImpersonate}
+                    canReadStudents={hasPermission(user.permissions, "platform.student.read")}
+                  />
                 )}
                 {canReadStudents && <OperatorStudents schoolId={t.id} />}
                 {canReadStudents && <StudentDataExport schoolId={t.id} schoolName={t.name} />}

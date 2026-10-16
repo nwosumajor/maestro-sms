@@ -111,7 +111,17 @@ describe("the socket guard is written where the guard cannot reach", () => {
   });
 
   it("exempts super_admin at both, like the HTTP guard", () => {
-    expect(SRC.match(/roles\.includes\("super_admin"\)/g) ?? []).toHaveLength(2);
+    // Two school-status checks (handshake + every push) and the shared plan
+    // check `gamesEnabled` (finding F79), which both of those call — so three
+    // exemptions, each on a check the HTTP guard also exempts the owner from.
+    expect(SRC.match(/roles\.includes\("super_admin"\)/g) ?? []).toHaveLength(3);
+    expect(SRC).toMatch(/private async gamesEnabled[\s\S]{0,200}roles\.includes\("super_admin"\)/);
+  });
+
+  it("checks the PLAN at the handshake and on every push, like @RequireModule (F79)", () => {
+    expect(SRC.match(/await this\.gamesEnabled\(/g) ?? []).toHaveLength(2);
+    const push = SRC.slice(SRC.indexOf("const pushView = async"));
+    expect(push.indexOf("this.gamesEnabled(")).toBeLessThan(push.indexOf("reader.read"));
   });
 
   it("tells the client WHICH refusal this is, using the shared code", () => {

@@ -104,7 +104,8 @@ export function FormBoard({ page, canManage }: { page: Paged<Form>; canManage: b
               </div>
             )}
             {form.hasResponded && <p className="text-xs text-muted-foreground">You have responded.</p>}
-            {canManage && (
+            {/* The creator or leadership only — the API refuses everybody else (F30). */}
+            {form.canOversee && (
               <div className="flex gap-2">
                 <a href={`/api/sms/forms/${form.id}/responses`} target="_blank" rel="noreferrer"><Button variant="outline" size="sm" type="button">View responses (JSON)</Button></a>
                 {form.status === "OPEN" && <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => postSms(`forms/${form.id}/close`, {}), "Closed.")}>Close</Button>}

@@ -41,6 +41,9 @@ function startOfUtcDay(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
 }
 
+/** Who may read any form's responses and close it, not only their own. */
+const FORM_OVERSIGHT_ROLES = new Set(["principal", "school_admin"]);
+
 @Injectable()
 export class FormService {
   constructor(
@@ -53,6 +56,16 @@ export class FormService {
   }
   private canManage(p: Principal): boolean {
     return p.permissions.includes("form.manage");
+  }
+  /**
+   * May the caller read this form's RESPONSES, or close it? Its creator, or
+   * school-wide oversight. `form.manage` alone is held by every teacher, so
+   * gating on it let any teacher read every named response to any form —
+   * other staff's surveys included (finding F30) — and made the close check's
+   * creator test dead.
+   */
+  private mayOverseeForm(p: Principal, form: { createdById: string }): boolean {
+    return form.createdById === p.userId || p.roles.some((r) => FORM_OVERSIGHT_ROLES.has(r));
   }
   private audiences(p: Principal): string[] {
     const studentSideOnly = !isStaffRoles(p.roles);
@@ -92,7 +105,7 @@ export class FormService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const form = await tx.form.findFirst({ where: { id } });
       if (!form) throw new NotFoundException("Form not found");
-      if (form.createdById !== p.userId && !this.canManage(p)) throw new ForbiddenException("Not allowed");
+      if (!this.mayOverseeForm(p, form)) throw new ForbiddenException("Only the form's creator or school leadership can close it");
       await tx.form.update({ where: { id }, data: { status: "CLOSED" } });
       await this.log(tx, p, "form.close", id, {});
       return this.formDto(tx, id, p);
@@ -171,7 +184,9 @@ export class FormService {
       });
       const nameOf = new Map(creators.map((u: { id: string; name: string }) => [u.id, u.name]));
       return {
-        items: forms.map((f) => mapFormDto(f, countOf.get(f.id) ?? 0, responded.has(f.id), nameOf.get(f.createdById) ?? "")),
+        items: forms.map((f) =>
+          mapFormDto(f, countOf.get(f.id) ?? 0, responded.has(f.id), nameOf.get(f.createdById) ?? "", this.canManage(p) && this.mayOverseeForm(p, f)),
+        ),
         nextCursor: page.nextCursor,
       };
     });
@@ -183,6 +198,9 @@ export class FormService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const form = await tx.form.findFirst({ where: { id: formId } });
       if (!form) throw new NotFoundException("Form not found");
+      if (!this.mayOverseeForm(p, form)) {
+        throw new ForbiddenException("Only the form's creator or school leadership can read its responses");
+      }
       /**
        * ORDERED NON-TEMPORALLY FOR AN ANONYMOUS FORM.
        *
@@ -234,7 +252,7 @@ export class FormService {
     const responseCount = await tx.formResponse.count({ where: { formId } });
     const hasResponded = Boolean(await tx.formResponse.findFirst({ where: { formId, respondentId: p.userId }, select: { id: true } }));
     const creator = await tx.user.findFirst({ where: { id: form.createdById }, select: { name: true } });
-    return mapFormDto(form as FormRow, responseCount, hasResponded, creator?.name ?? "");
+    return mapFormDto(form as FormRow, responseCount, hasResponded, creator?.name ?? "", this.canManage(p) && this.mayOverseeForm(p, form as FormRow));
   }
 
   private log(tx: TenantTx, p: Principal, action: string, entityId: string, metadata: Record<string, unknown>) {
@@ -277,7 +295,7 @@ type FormRow = {
  * only ever reflects the CALLER's own response, never another respondent's
  * identity (which anonymous forms must not leak).
  */
-function mapFormDto(form: FormRow, responseCount: number, hasResponded: boolean, createdByName: string): FormDto {
+function mapFormDto(form: FormRow, responseCount: number, hasResponded: boolean, createdByName: string, canOversee: boolean): FormDto {
   return {
     id: form.id,
     title: form.title,
@@ -289,6 +307,7 @@ function mapFormDto(form: FormRow, responseCount: number, hasResponded: boolean,
     createdByName,
     responseCount,
     hasResponded,
+    canOversee,
     createdAt: form.createdAt,
   };
 }

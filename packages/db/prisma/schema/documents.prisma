@@ -16,6 +16,11 @@ enum DocumentType {
   CERTIFICATE
   TRANSCRIPT
   OTHER
+  /// A document the family SUPPLIED at admission (birth certificate,
+  /// immunisation record…), promoted onto the pupil's record. Readable by the
+  /// family and student.profile.write holders only — the rule it had before
+  /// promotion (security finding F26) — never by every teacher of the pupil.
+  ADMISSION
 }
 
 enum DocumentStatus {

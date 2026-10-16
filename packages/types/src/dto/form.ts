@@ -20,6 +20,10 @@ export interface FormDto {
   responseCount: number;
   /** Whether the caller has already responded. */
   hasResponded: boolean;
+  /** May the caller read this form's responses and close it — its creator, or
+   *  school-wide oversight (principal / school_admin). Not every form.manage
+   *  holder: that is every teacher (finding F30). */
+  canOversee: boolean;
   createdAt: Date;
 }
 

@@ -13,6 +13,8 @@ export const DOCUMENT_TYPES = [
   "CERTIFICATE",
   "TRANSCRIPT",
   "OTHER",
+  // Supplied at admission; family + student.profile.write only (F26).
+  "ADMISSION",
 ] as const;
 export type DocumentTypeValue = (typeof DOCUMENT_TYPES)[number];
 

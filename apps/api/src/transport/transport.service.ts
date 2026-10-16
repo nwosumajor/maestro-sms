@@ -114,14 +114,24 @@ export class TransportService {
   private wide(p: Principal): boolean {
     return p.roles.some((r) => r === "school_admin" || r === "principal");
   }
-  /** Module-wide scoping: admins AND the head driver see/manage the whole fleet.
-   *  junior_admin (operational records tier) holds transport.read and is included
-   *  here for READ visibility across the fleet — it never gains write power, since
-   *  every mutating endpoint is @RequirePermission(transport.manage), which
-   *  junior_admin does not hold. Structural acts (delete vehicle) stay
-   *  wide()-only; fee runs are maker-checker for everyone below wide(). */
+  /** Module-wide READ scoping: admins, the head driver and junior_admin see the
+   *  whole fleet. Structural acts (delete vehicle) stay wide()-only; fee runs are
+   *  maker-checker for everyone below wide(). */
   private moduleWide(p: Principal): boolean {
     return this.wide(p) || p.roles.includes("head_driver") || p.roles.includes("junior_admin");
+  }
+  /**
+   * Module-wide WRITE scoping — the fleet's managers, never junior_admin.
+   *
+   * The comment above used to promise that junior_admin "never gains write
+   * power, since every mutating endpoint is @RequirePermission(transport.manage)".
+   * Two were not: POST /transport/boardings and POST /transport/locations are
+   * gated on transport.read (a driver must reach them), and their only further
+   * check used the READ scope — so junior_admin could write boarding records and
+   * GPS pings for the whole fleet (finding F80). Those writes use this.
+   */
+  private fleetWriter(p: Principal): boolean {
+    return this.wide(p) || p.roles.includes("head_driver");
   }
 
   // --- vehicles -------------------------------------------------------------
@@ -534,10 +544,10 @@ export class TransportService {
   // --- driver relationship scoping (route / vehicle) ------------------------
 
   /** A driver may only touch their OWN vehicle's routes (404 otherwise). */
-  private async assertRouteInScope(tx: TenantTx, p: Principal, routeId: string): Promise<{ vehicleId: string | null }> {
+  private async assertRouteInScope(tx: TenantTx, p: Principal, routeId: string, mode: "read" | "write" = "read"): Promise<{ vehicleId: string | null }> {
     const route = await tx.transportRoute.findFirst({ where: { id: routeId }, select: { id: true, vehicleId: true } });
     if (!route) throw new NotFoundException("Route not found");
-    if (this.moduleWide(p)) return { vehicleId: route.vehicleId };
+    if (mode === "read" ? this.moduleWide(p) : this.fleetWriter(p)) return { vehicleId: route.vehicleId };
     const owns = route.vehicleId
       ? await tx.vehicle.findFirst({ where: { id: route.vehicleId, driverId: p.userId }, select: { id: true } })
       : null;
@@ -545,10 +555,10 @@ export class TransportService {
     return { vehicleId: route.vehicleId };
   }
 
-  private async assertVehicleInScope(tx: TenantTx, p: Principal, vehicleId: string): Promise<void> {
+  private async assertVehicleInScope(tx: TenantTx, p: Principal, vehicleId: string, mode: "read" | "write" = "read"): Promise<void> {
     const v = await tx.vehicle.findFirst({ where: { id: vehicleId }, select: { driverId: true } });
     if (!v) throw new NotFoundException("Vehicle not found");
-    if (this.moduleWide(p)) return;
+    if (mode === "read" ? this.moduleWide(p) : this.fleetWriter(p)) return;
     if (v.driverId !== p.userId) throw new NotFoundException("Vehicle not found");
   }
 
@@ -628,7 +638,8 @@ export class TransportService {
     if (explicitDay && Number.isNaN(explicitDay.getTime())) throw new BadRequestException("Invalid date");
     const direction = input.direction === "DROPOFF" ? "DROPOFF" : "PICKUP";
     const { dto, notify, retract, passengerType } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      await this.assertRouteInScope(tx, p, input.routeId);
+      // A WRITE: the route's own driver, or the fleet's managers (F80).
+      await this.assertRouteInScope(tx, p, input.routeId, "write");
       // "TODAY" IS THE SCHOOL'S DAY, not the server's.
       //
       // This defaulted to the server's UTC date, and the boarding register is
@@ -769,7 +780,8 @@ export class TransportService {
   ): Promise<{ ok: true }> {
     if (input.lat < -90 || input.lat > 90 || input.lng < -180 || input.lng > 180) throw new BadRequestException("Invalid coordinates");
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      await this.assertVehicleInScope(tx, p, input.vehicleId);
+      // A WRITE: the vehicle's own driver, or the fleet's managers (F80).
+      await this.assertVehicleInScope(tx, p, input.vehicleId, "write");
       await tx.vehicleLocation.create({
         data: {
           schoolId: p.schoolId,

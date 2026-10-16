@@ -203,7 +203,14 @@ export default async function OperatorPage({
         </div>
 
         {/* Keyed on the request id so entering/leaving prefill re-initialises the form. */}
-        {canProvision && <Provisioning key={prefill?.requestId ?? "blank"} tenants={names ?? []} prefill={prefill} />}
+        {canProvision && (
+          <Provisioning
+            key={prefill?.requestId ?? "blank"}
+            tenants={names ?? []}
+            prefill={prefill}
+            canAddAdmin={hasPermission(user.permissions, "platform.user.credentials")}
+          />
+        )}
 
         {/* Above the routine work: a platform role inside a customer school is a
             security finding, not a queue item. Renders nothing when clean. */}

@@ -12,7 +12,7 @@
 // Downloads of a student's document are audit-logged. Not-visible -> 404.
 // =============================================================================
 
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { studentIdsTaughtBy, teachesStudent } from "../common/teaches";
 import { randomUUID } from "node:crypto";
 import type { DocumentTypeValue } from "@sms/types";
@@ -257,7 +257,14 @@ export class DocumentsService {
   async uploadBytes(p: Principal, id: string, body: Buffer, contentType?: string) {
     if (body.length === 0) throw new BadRequestException("empty file");
     const existing = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      return this.requireWritable(tx, p, id);
+      const doc = await this.requireWritable(tx, p, id);
+      // A FINISHED document's bytes are not replaced in place (F14): every
+      // earlier download and every attestation refers to what was filed. A
+      // correction is a new document, so the record of the old one survives.
+      if (doc.status === "UPLOADED") {
+        throw new ConflictException("This document is already filed. Upload a corrected copy as a new document.");
+      }
+      return doc;
     });
     await this.storage.upload({
       key: existing.storageKey,
@@ -316,6 +323,14 @@ export class DocumentsService {
       if (opts?.type) where.type = opts.type;
       if (this.isStaffWide(p)) {
         if (opts?.studentId) where.studentId = opts.studentId;
+        // A STAFF member's own documents (sick notes, doctors' reports) are read
+        // by STAFF_DOCUMENT_READERS only — `requireVisible` refuses everybody
+        // else — but the LIST let every staff-wide role see their titles,
+        // uploader and size (finding F36): accountant, board and junior_admin
+        // are staff-wide and are not readers. The list obeys the same rule.
+        if (!p.roles.some((r) => STAFF_DOCUMENT_READERS.has(r))) {
+          where.OR = [{ staffUserId: null }, { staffUserId: p.userId }];
+        }
       } else {
         const ids = await this.visibleStudentIds(tx, p);
         if (ids.length === 0) {
@@ -349,6 +364,15 @@ export class DocumentsService {
           // note they uploaded, and one query answers both.
           else where.OR = [{ studentId: { in: ids } }, { staffUserId: p.userId }];
         }
+      }
+      // ADMISSION documents list only for the family and student.profile.write
+      // holders — the rule `requireVisible` applies to opening one (F26).
+      if (!p.permissions.includes("student.profile.write")) {
+        const family = new Set<string>(p.roles.includes("student") ? [p.userId] : []);
+        for (const c of (await tx.parentChild.findMany({ where: { parentId: p.userId }, select: { studentId: true } })) as Array<{ studentId: string }>) {
+          family.add(c.studentId);
+        }
+        where.AND = [{ OR: [{ type: { not: "ADMISSION" } }, { studentId: { in: [...family] } }] }];
       }
       // One extra row tells us whether another page exists, without a second query.
       const rows = (await tx.document.findMany({
@@ -482,14 +506,41 @@ export class DocumentsService {
    * document, and replacing its bytes is a different act. Only the person it is
    * about — who is also the only person who could have created it — may do that.
    */
+  /**
+   * May the caller WRITE this document's bytes?
+   *
+   * SECURITY (finding F14): this used `assertCanAccessStudent` — the READ rule,
+   * which admits any teacher of the pupil, the pupil and their parents — so a
+   * teacher could overwrite the office's report card, transcript or certificate
+   * in place (same storage key, so every later download served their bytes).
+   * Writing is `deleteDocument`'s rule: you may write what you put there;
+   * anything else needs school-wide authority. Visibility is still checked
+   * first, and still answers 404.
+   */
   private async requireWritable(tx: TenantTx, p: Principal, id: string) {
     const doc = await tx.document.findFirst({ where: { id } });
     if (!doc) throw new NotFoundException("Document not found");
-    if (doc.studentId) await this.assertCanAccessStudent(tx, p, doc.studentId);
-    else if (doc.staffUserId) {
+    if (doc.studentId) {
+      await this.assertCanAccessStudent(tx, p, doc.studentId);
+      if (!this.isStaffWide(p) && doc.uploadedById !== p.userId) {
+        throw new ForbiddenException("Only school-wide staff can change a document they did not upload. Ask the school office.");
+      }
+    } else if (doc.staffUserId) {
       if (doc.staffUserId !== p.userId) throw new NotFoundException("Document not found");
     } else if (!this.isStaffWide(p)) throw new NotFoundException("Document not found");
     return doc;
+  }
+
+  /**
+   * May the caller read a pupil's ADMISSION document (birth certificate,
+   * immunisation record) — the family, or a student.profile.write holder, the
+   * same people who could open it as an admission submission (finding F26).
+   * Narrower than `assertCanAccessStudent`, which admits any teacher.
+   */
+  private async mayReadAdmissionDocument(tx: TenantTx, p: Principal, studentId: string): Promise<boolean> {
+    if (p.permissions.includes("student.profile.write")) return true;
+    if (p.userId === studentId) return true;
+    return Boolean(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));
   }
 
   private async requireVisible(tx: TenantTx, p: Principal, id: string) {
@@ -497,6 +548,9 @@ export class DocumentsService {
     if (!doc) throw new NotFoundException("Document not found");
     if (doc.studentId) {
       await this.assertCanAccessStudent(tx, p, doc.studentId);
+      if (doc.type === "ADMISSION" && !(await this.mayReadAdmissionDocument(tx, p, doc.studentId))) {
+        throw new NotFoundException("Document not found");
+      }
     } else if (doc.staffUserId) {
       // 404, not 403, like every other refusal here: a caller who may not see
       // it learns nothing about whether it exists.

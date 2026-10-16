@@ -1191,6 +1191,9 @@ export class LmsContentService {
       const row = await this.requireContent(tx, contentId);
       if (row.type !== "QUIZ") throw new BadRequestException("Not a quiz");
       await this.assertTeacherOfClass(tx, p, row.classId);
+      // The SUBJECT's teacher (or school-wide), not any teacher of the room —
+      // the narrow rule that decides who grades a subject (finding F27).
+      if (!(await this.mayUseSubject(tx, p, row.classId, row.subjectId))) throw new NotFoundException("Content not found");
       const quiz = (row.body as unknown as { quiz?: QuizDefDto }).quiz;
       if (!quiz) return [];
       const attempts = await tx.quizAttempt.findMany({
@@ -1211,6 +1214,9 @@ export class LmsContentService {
       if (!a) throw new NotFoundException("Attempt not found");
       const row = await this.requireContent(tx, a.contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
+      // Graded by the SUBJECT's teacher (finding F27) — the same narrow rule the
+      // gradebook push applies to the marks this produces.
+      await this.assertMayUseSubject(tx, p, row.classId, row.subjectId, "grade work for");
       const quiz = (row.body as unknown as { quiz?: QuizDefDto }).quiz;
       if (!quiz) throw new ConflictException("Quiz has no questions");
       const picked = this.pickForStudent(quiz, a.studentId, a.contentId);
@@ -1422,6 +1428,7 @@ export class LmsContentService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId); // 404 if not staff-of-class
+      if (!(await this.mayUseSubject(tx, p, row.classId, row.subjectId))) throw new NotFoundException("Content not found"); // F27
       const subs = await tx.lmsSubmission.findMany({ where: { contentId }, orderBy: { submittedAt: "asc" } });
       const names = await this.nameMap(tx, subs.map((s: { studentId: string }) => s.studentId));
       return subs.map((s: SubmissionRow) => this.toSubmissionDto(s, names.get(s.studentId) ?? "Student"));
@@ -1439,6 +1446,7 @@ export class LmsContentService {
       if (!sub) throw new NotFoundException("Submission not found");
       const content = await this.requireContent(tx, sub.contentId);
       await this.assertTeacherOfClass(tx, p, content.classId);
+      await this.assertMayUseSubject(tx, p, content.classId, content.subjectId, "grade work for"); // F27
       const max = (content.body as unknown as { points?: number }).points;
       const grade = Math.floor(input.grade);
       if (grade < 0 || (typeof max === "number" && grade > max)) {
@@ -2423,9 +2431,16 @@ export class LmsContentService {
       // and a filter must never be able to widen a rule.
       const narrowing = await this.narrowToOfferedSubjects(tx, p, schoolWide || taught.length > 0);
       const offeredOnly = narrowing.where;
+      // A chosen class NARROWS the reader's own classes; it never replaces
+      // them. Spreading `{ classId: opts.classId }` after `{ classId: { in } }`
+      // overwrote the key, so any pupil, parent or teacher could read another
+      // class's sessions by naming it (finding F37) — the very "a filter must
+      // never widen a rule" this function states two lines below.
+      if (classIds && opts.classId && !classIds.includes(opts.classId)) {
+        return { rows: [], total: 0, page, pageSize, narrowedToMySubjects: null };
+      }
       const where = {
-        ...(classIds ? { classId: { in: classIds } } : {}),
-        ...(opts.classId ? { classId: opts.classId } : {}),
+        ...(opts.classId ? { classId: opts.classId } : classIds ? { classId: { in: classIds } } : {}),
         ...(opts.subjectId ? { subjectId: opts.subjectId } : {}),
         ...offeredOnly,
         // A DATE WINDOW over the lesson's own date, so "what did we cover in

@@ -67,6 +67,9 @@ function makeService() {
   };
 
   const tx = {
+    // A non-school-wide teacher's console is scoped to the banks they may
+    // touch (finding F15); the paging property under test is unaffected.
+    classSubjectTeacher: { findMany: async () => [] },
     cbtExam: {
       // HONOURS where, orderBy, take AND skip. A stub ignoring skip reports a
       // pager that works while every page serves row one.
