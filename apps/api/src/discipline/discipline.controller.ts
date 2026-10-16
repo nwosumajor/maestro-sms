@@ -24,7 +24,8 @@ const presignSchema = z.object({
   contentType: z.string().min(1).max(120),
   // Optional for older callers; when sent, a too-large file is refused before
   // it is uploaded. The bytes are checked on confirm either way.
-  sizeBytes: z.number().int().min(1).optional(),
+  // REQUIRED: the upload link signs this exact size, so storage refuses any other.
+  sizeBytes: z.number().int().min(1),
 });
 const confirmSchema = z.object({ key: z.string().min(1).max(400), fileName: z.string().min(1).max(200) });
 

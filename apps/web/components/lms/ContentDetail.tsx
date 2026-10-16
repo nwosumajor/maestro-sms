@@ -10,6 +10,7 @@
 // is rendered as markup; nothing here trusts client state for access.
 // =============================================================================
 
+import { MAX_MATERIAL_BYTES } from "@sms/types";
 import type {
   ForumPostDto,
   LmsContentBody,
@@ -24,7 +25,6 @@ import * as React from "react";
 import { MAX_RECORDING_BYTES } from "@sms/types";
 
 /** Mirrors the server cap; the server re-checks both type and size. */
-const MAX_MATERIAL_BYTES = 25 * 1024 * 1024;
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";

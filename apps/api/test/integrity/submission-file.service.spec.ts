@@ -50,12 +50,12 @@ const ownSub = (over: Record<string, unknown> = {}) => ({ id: "sub", schoolId: "
 describe("IntegrityService file-upload submissions", () => {
   it("refuses a presign when the assessment has file upload disabled", async () => {
     const { service } = make({ submission: ownSub(), assessment: { fileUploadEnabled: false } });
-    await expect(service.presignSubmissionFile(ctx, "sub", { fileName: "a.pdf", contentType: "application/pdf" })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.presignSubmissionFile(ctx, "sub", { fileName: "a.pdf", contentType: "application/pdf", sizeBytes: 1_000 })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it("presigns a PUT for the owner when file upload is enabled", async () => {
     const { service, update, storage } = make({ submission: ownSub(), assessment: { fileUploadEnabled: true } });
-    const res = await service.presignSubmissionFile(ctx, "sub", { fileName: "answer.pdf", contentType: "application/pdf" });
+    const res = await service.presignSubmissionFile(ctx, "sub", { fileName: "answer.pdf", contentType: "application/pdf", sizeBytes: 1_000 });
     expect(res.url).toBe("PUT-URL");
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ fileName: "answer.pdf", fileUploaded: false }) }));
     expect(storage.presignUpload).toHaveBeenCalled();

@@ -821,7 +821,7 @@ export class WorkflowService {
       // Written down BEFORE the link exists, so an upload that is never
       // confirmed is found and removed by the abandoned-upload sweep.
       await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: key, purpose: "WORKFLOW_ATTACHMENT", createdById: p.userId });
-      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType });
+      const { url } = await this.storage.presignUpload({ key, contentType: input.contentType, sizeBytes: input.sizeBytes });
       return { url, key };
     });
   }

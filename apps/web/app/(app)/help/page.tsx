@@ -616,7 +616,7 @@ export default async function HelpPage() {
             title="Tasks, polls, forms and discussion"
             description="The engagement tools, for the staff who run them."
             steps={[
-              ...(can("task.assign") && mod("task") ? [{ title: "Tasks", body: "Assign work with an optional deadline; each assignee updates their own progress, comments and can attach a file." }] : []),
+              ...(can("task.assign") && mod("task") ? [{ title: "Tasks", body: "Assign work with an optional deadline; each assignee updates their own progress, comments and can attach a file (PDF, JPEG or PNG, up to 10 MB). Only the person who set the task and the assignee can open it, and once the task is closed its files no longer change." }] : []),
               ...(can("poll.manage") && mod("poll") ? [{ title: "Polls", body: "One vote per person. Once anyone has voted, the question and options are fixed — close the poll and post a corrected one instead." }] : []),
               ...(can("form.manage") && mod("form") ? [{ title: "Forms", body: "Build a survey and read the responses. You see the responses to forms YOU created; the principal and school admin can see any form's. An anonymous form is genuinely anonymous: who responded is not linked to what they answered." }] : []),
               ...(can("discussion.moderate") && mod("discussion") ? [{ title: "Discussion", body: "Create topic groups. Anyone can report a post; you can remove posts and comments." }] : []),

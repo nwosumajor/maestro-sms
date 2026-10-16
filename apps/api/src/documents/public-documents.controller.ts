@@ -11,6 +11,8 @@ const startSchema = z.object({
   requirementId: z.string().uuid().nullish(),
   filename: z.string().min(1).max(200),
   contentType: z.string().min(1).max(120),
+  // REQUIRED: the upload link signs this exact size (storage refuses any other).
+  sizeBytes: z.number().int().min(1),
 });
 
 /**

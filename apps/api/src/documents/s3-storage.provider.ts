@@ -18,7 +18,7 @@ import {
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import type { PresignResult, StorageProvider } from "./storage.provider";
+import { assertSignableSize, type PresignResult, type StorageProvider } from "./storage.provider";
 import { safeFilename } from "./safe-content-type";
 import type { InlineType } from "./local-storage-signing";
 
@@ -65,16 +65,23 @@ export class S3StorageProvider implements StorageProvider {
   async presignUpload({
     key,
     contentType,
+    sizeBytes,
   }: {
     key: string;
     contentType: string;
+    sizeBytes: number;
   }): Promise<PresignResult> {
+    assertSignableSize(sizeBytes);
     const url = await getSignedUrl(
       this.client,
-      new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType }),
+      // ContentLength makes `content-length` a SIGNED header (checked: the URL's
+      // X-Amz-SignedHeaders reads `content-length;host`), so S3 refuses a PUT of
+      // any other length with 403. Without it only `host` was signed and any
+      // size was accepted.
+      new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, ContentLength: sizeBytes }),
       { expiresIn: this.ttl },
     );
-    this.logger.log(`presign PUT ${key}`);
+    this.logger.log(`presign PUT ${key} (${sizeBytes} bytes)`);
     return { url, expiresInSeconds: this.ttl };
   }
 

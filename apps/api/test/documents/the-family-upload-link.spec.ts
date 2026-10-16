@@ -174,7 +174,7 @@ describe("sending a file in", () => {
     const ticket = await svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, {
       requirementId: "req-1",
       filename: "birth-cert.pdf",
-      contentType: "application/pdf",
+      contentType: "application/pdf", sizeBytes: 1_000,
     });
     expect(ticket.maxBytes).toBe(MAX_UPLOAD_BYTES);
     expect(submissions[0]).toMatchObject({
@@ -189,7 +189,7 @@ describe("sending a file in", () => {
   it("refuses a type nobody should be sending", async () => {
     const { svc } = build();
     await expect(
-      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "x.html", contentType: "text/html" }),
+      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "x.html", contentType: "text/html", sizeBytes: 1_000 }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
@@ -201,14 +201,14 @@ describe("sending a file in", () => {
     })) as Row[];
     const { svc } = build({ submissions });
     await expect(
-      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "a.pdf", contentType: "application/pdf" }),
+      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "a.pdf", contentType: "application/pdf", sizeBytes: 1_000 }),
     ).rejects.toThrow(/as many documents as it can hold/);
   });
 
   it("will not upload against a rejected application", async () => {
     const { svc } = build({ status: "REJECTED" });
     await expect(
-      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "a.pdf", contentType: "application/pdf" }),
+      svc.publicStartUpload({ applicationId: APP, schoolId: SCHOOL }, { filename: "a.pdf", contentType: "application/pdf", sizeBytes: 1_000 }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

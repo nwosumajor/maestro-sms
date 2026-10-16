@@ -21,7 +21,12 @@ const myUpdateSchema = z.object({
   status: z.enum(["ASSIGNED", "IN_PROGRESS", "SUBMITTED", "DONE"]).optional(),
   note: z.string().max(2000).optional(),
 });
-const presignSchema = z.object({ fileName: z.string().min(1).max(200), contentType: z.string().min(1).max(120) });
+const presignSchema = z.object({
+  fileName: z.string().min(1).max(200),
+  contentType: z.string().min(1).max(120),
+  // REQUIRED: the upload link signs this exact size (storage refuses any other).
+  sizeBytes: z.number().int().min(1),
+});
 const confirmSchema = z.object({ key: z.string().min(1).max(400), fileName: z.string().min(1).max(200) });
 const commentSchema = z.object({ body: z.string().min(1).max(2000) });
 

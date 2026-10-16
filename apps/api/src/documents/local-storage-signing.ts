@@ -8,7 +8,7 @@ import { signingSecret } from "../auth/secrets";
 // this module is deliberately import-light so the provider that MINTS a
 // signature and the controller that CHECKS one can both depend on it without
 // a cycle.
-import { MAX_RECORDING_BYTES, MAX_UPLOAD_BYTES, RECORDING_UPLOAD_TYPES } from "@sms/types";
+import { MAX_MATERIAL_BYTES, MAX_RECORDING_BYTES, MAX_SUBMISSION_FILE_BYTES, RECORDING_UPLOAD_TYPES } from "@sms/types";
 
 /**
  * "get-inline" is a DIFFERENT operation from "get", not a flag on it: serving a
@@ -60,13 +60,20 @@ export const inlineTypeOf = (op: StorageOp): InlineType | null =>
 /** HMAC over the operation, the key and the expiry. All three, because a
  *  signature that covers only the key lets a read link be replayed as a write
  *  one, and one that omits the expiry never expires. */
-export function signStorage(key: string, op: StorageOp, exp: number): string {
-  return crypto.createHmac("sha256", signingSecret()).update(`${op}:${key}:${exp}`).digest("hex");
+export function signStorage(key: string, op: StorageOp, exp: number, size?: number): string {
+  // An UPLOAD also signs its exact SIZE — the stub's half of the S3 rule that a
+  // presigned PUT carries a signed Content-Length, so the bytes written are the
+  // bytes the server agreed to and no more.
+  const base = `${op}:${key}:${exp}`;
+  return crypto
+    .createHmac("sha256", signingSecret())
+    .update(size === undefined ? base : `${base}:${size}`)
+    .digest("hex");
 }
 
-export function signStorageUrl(key: string, op: StorageOp, ttlSeconds: number): { sig: string; exp: number } {
+export function signStorageUrl(key: string, op: StorageOp, ttlSeconds: number, size?: number): { sig: string; exp: number } {
   const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
-  return { sig: signStorage(key, op, exp), exp };
+  return { sig: signStorage(key, op, exp, size), exp };
 }
 
 /**
@@ -87,7 +94,12 @@ export function signStorageUrl(key: string, op: StorageOp, ttlSeconds: number): 
  * fourth place to remember.
  */
 const UPLOAD_LIMIT: Record<UploadOp, number> = {
-  put: MAX_UPLOAD_BYTES,
+  // The LARGEST non-recording ceiling any feature grants (a lesson PDF, a
+  // pupil's file answer — 25 MB). This was the 10 MB document figure, so the
+  // local stack refused a 15 MB lesson PDF that the presign and confirm both
+  // allowed. The EXACT figure for an upload is the size it was signed for;
+  // this is only the outer bound on what any signature may claim.
+  put: Math.max(MAX_MATERIAL_BYTES, MAX_SUBMISSION_FILE_BYTES),
   "put-recording": MAX_RECORDING_BYTES,
 };
 

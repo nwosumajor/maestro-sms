@@ -59,6 +59,7 @@ import { badgeMeta, gradeComponentMax, isBadgeKey, LMS_PERMISSIONS,
   type RecordedApproval,
   type WorkflowStage,
   MAX_RECORDING_BYTES,
+  MAX_MATERIAL_BYTES,
   recordingTooLargeMessage,
 } from "@sms/types";
 import { isXapiVerb, normalizeXapiResult } from "./xapi.util";
@@ -101,7 +102,6 @@ const RECORDING_URL_TTL_SECONDS = 3 * 60 * 60;
 
 /** Teaching PDFs are lesson handouts, not archives. Mirrors the integrity
  *  module's cap so the platform has one answer to "how big may a file be". */
-const MAX_MATERIAL_BYTES = 25 * 1024 * 1024; // 25 MB
 const SCHOOL_WIDE_ROLES = new Set(["school_admin"]);
 const CONTENT_TYPES = new Set<LmsContentType>(["MATERIAL", "LESSON", "QUIZ", "FORUM_THREAD", "VIDEO", "ASSIGNMENT"]);
 // Only these two content types can be tagged with a (subject, term) and pulled
@@ -401,7 +401,7 @@ export class LmsContentService {
       await this.log(tx, p, "lms.content.upload.presign", contentId, { fileName: input.fileName });
       return { key, contentType: input.contentType };
     });
-    return this.storage.presignUpload({ key: presign.key, contentType: presign.contentType });
+    return this.storage.presignUpload({ key: presign.key, contentType: presign.contentType, sizeBytes: input.sizeBytes });
   }
 
   /**
@@ -2606,7 +2606,7 @@ export class LmsContentService {
       await this.log(tx, p, "lms.live.recording.presign", sessionId, { fileName: input.fileName });
       return { key, contentType: input.contentType };
     });
-    const signed = await this.storage.presignUpload({ key: presign.key, contentType: presign.contentType });
+    const signed = await this.storage.presignUpload({ key: presign.key, contentType: presign.contentType, sizeBytes: input.sizeBytes });
     // The key travels back so `confirm` can name what it uploaded. It is not a
     // capability: the confirm re-derives the prefix this school and session are
     // allowed to attach from, so naming somebody else's object is refused.

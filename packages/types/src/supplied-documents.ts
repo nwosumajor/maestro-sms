@@ -111,6 +111,30 @@ export type SniffableUploadType = (typeof SNIFFABLE_UPLOAD_TYPES)[number];
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 /**
+ * A lesson PDF (LMS material). Larger than a document because a teacher's
+ * slide deck exported to PDF often is. ONE figure for the presign, the confirm
+ * and the screen — it was written three times, in the service, the screen and
+ * a gate that parsed it out of the service's source.
+ */
+export const MAX_MATERIAL_BYTES = 25 * 1024 * 1024;
+
+/** A pupil's file answer to an assessment — same reasoning, same figure. */
+export const MAX_SUBMISSION_FILE_BYTES = 25 * 1024 * 1024;
+
+/** What a pupil may hand in as a file answer — the server's boundary and the
+ *  upload screen read this one list. */
+export const SUBMISSION_FILE_TYPES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "text/plain",
+  "application/msword",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+] as const;
+
+/**
  * A recording's own ceiling. Stated here so the presign, the confirm and the
  * screen all read one figure.
  *
