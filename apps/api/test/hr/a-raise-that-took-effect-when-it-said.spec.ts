@@ -29,7 +29,8 @@ function makeService(effectiveDate: Date | null) {
   const employeeUpdate = jest.fn().mockResolvedValue({});
   const tx = {
     salaryChangeRequest: { findFirst: jest.fn().mockResolvedValue(row), update: changeUpdate },
-    employee: { update: employeeUpdate },
+    // The decision reads WHOSE salary it is — the subject may not approve it (F70).
+    employee: { update: employeeUpdate, findFirst: jest.fn().mockResolvedValue({ userId: "the-employee" }) },
     user: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const svc = new SalaryService(

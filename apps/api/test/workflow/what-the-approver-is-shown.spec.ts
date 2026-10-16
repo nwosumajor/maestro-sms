@@ -35,6 +35,9 @@ const MUST_SUMMARISE = [
   "src/hostel/hostel.service.ts",
   "src/transport/transport.service.ts",
   "src/hr/attendance.service.ts",
+  // Where the school's fees settle, and how large a payment may be before a
+  // second signature: the approver must read the account / the figure.
+  "src/fees/money-control.service.ts",
 ];
 
 /**

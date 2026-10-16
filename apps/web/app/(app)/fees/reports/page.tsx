@@ -61,7 +61,7 @@ export default async function FinanceReportsPage() {
             which is a statement about money. A null read renders nothing. */}
         {bySource && <RevenueBySource reports={bySource} />}
         {settlement && <SettlementAccountCard initial={settlement} />}
-        {lateFee && <LateFeeConfigCard initial={lateFee} />}
+        {lateFee && <LateFeeConfigCard initial={lateFee} canApprove={hasPermission(user.permissions, "fee.approve")} />}
 
         {canManage && (
           <Card>

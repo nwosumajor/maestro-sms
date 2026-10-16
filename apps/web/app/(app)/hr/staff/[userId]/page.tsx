@@ -102,7 +102,16 @@ export default async function StaffDetailPage({ params, searchParams }: { params
           </LoadFailure>
         )}
         {canWrite && <EmploymentLifecycle userId={userId} employee={employee} initial={changes ?? []} canApprove={canApprove} />}
-        {canWrite && <CompensationPanel userId={userId} initial={components ?? []} />}
+        {/* Approvers see it too: they decide every pending pay change (F11). */}
+        {(canWrite || canApprove) && (
+          <CompensationPanel
+            userId={userId}
+            initial={components ?? []}
+            canWrite={canWrite}
+            canApprove={canApprove}
+            currentUserId={user.id}
+          />
+        )}
 
         {canSeeAttendance && staffCalendar !== undefined && (
           <PersonMonthCalendar data={staffCalendar} region={regionOfUser(user)} base={`/hr/staff/${userId}`} params={{}} />

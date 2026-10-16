@@ -22,6 +22,7 @@
 //   date range as formula-guarded CSV for the school's accountant.
 // =============================================================================
 
+import { MoneyControlService } from "./money-control.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Optional, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { csvCell } from "../common/csv";
@@ -103,6 +104,9 @@ export class FeeOpsService {
     // must never be the reason one cannot be issued. Absent, the receipt simply
     // prints without a logo — the same posture the report card takes.
     @Optional() private readonly branding?: BrandingService,
+    // The payment-approval threshold is a MONEY CONTROL (finding F9): raising
+    // it needs a second fee approver. Absent, a threshold change fails closed.
+    @Optional() private readonly moneyControl?: MoneyControlService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -369,6 +373,7 @@ export class FeeOpsService {
   // ---------------------------------------------------------------------------
 
   async getLateFeeConfig(p: Principal): Promise<LateFeeConfigDto> {
+    const pendingThresholdChange = (await this.moneyControl?.pending(p, "THRESHOLD")) ?? null;
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const school = await tx.school.findFirst({
         where: { id: p.schoolId },
@@ -384,6 +389,7 @@ export class FeeOpsService {
       return {
         lateFeeFlatMinor: school?.lateFeeFlatMinor ?? 0,
         lateFeeGraceDays: school?.lateFeeGraceDays ?? 7,
+        pendingThresholdChange,
         paymentApprovalThresholdMinor: school?.paymentApprovalThresholdMinor ?? null,
         libraryFinePerDayMinor: school?.libraryFinePerDayMinor ?? null,
         currency,
@@ -407,15 +413,27 @@ export class FeeOpsService {
   async setLateFeeConfig(p: Principal, input: LateFeeConfigInput): Promise<LateFeeConfigDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Late-fee configuration requires the privileged database configuration");
+    // THE APPROVAL THRESHOLD IS NOT A LATE-FEE SETTING (finding F9). It decides
+    // which payments need a second signature, and this route is fee.manage —
+    // held by the very roles whose payments it governs. A change to it goes to
+    // MoneyControlService FIRST (fee approvers only; raising needs a second
+    // one), so a refusal there saves nothing. An unchanged value is no change.
+    const { paymentApprovalThresholdMinor, ...charges } = input;
+    if (paymentApprovalThresholdMinor !== undefined) {
+      const current = await client.school.findFirst({ where: { id: p.schoolId }, select: { paymentApprovalThresholdMinor: true } });
+      if (paymentApprovalThresholdMinor !== (current?.paymentApprovalThresholdMinor ?? null)) {
+        if (!this.moneyControl) throw new ServiceUnavailableException("Changing the approval threshold is not available");
+        await this.moneyControl.changeApprovalThreshold(p, paymentApprovalThresholdMinor);
+      }
+    }
     await client.school.update({
       where: { id: p.schoolId },
       data: {
-        lateFeeFlatMinor: input.lateFeeFlatMinor,
-        lateFeeGraceDays: input.lateFeeGraceDays,
+        lateFeeFlatMinor: charges.lateFeeFlatMinor,
+        lateFeeGraceDays: charges.lateFeeGraceDays,
         // Undefined leaves the column alone; null CLEARS it back to the
         // fail-safe. Both are meaningful here, so neither is coalesced away.
-        paymentApprovalThresholdMinor: input.paymentApprovalThresholdMinor,
-        libraryFinePerDayMinor: input.libraryFinePerDayMinor,
+        libraryFinePerDayMinor: charges.libraryFinePerDayMinor,
       },
     });
     await this.db.runAsTenant(this.ctx(p), (tx) =>
@@ -426,7 +444,7 @@ export class FeeOpsService {
           entity: "school",
           entityId: p.schoolId,
           schoolId: p.schoolId,
-          metadata: { ...input },
+          metadata: { ...charges },
         },
         tx,
       ),

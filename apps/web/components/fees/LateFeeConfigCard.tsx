@@ -4,6 +4,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { PLATFORM_HOME_CURRENCY, type LateFeeConfigDto } from "@sms/types";
 import { sendWithStepUp } from "@/lib/stepup";
+import { readApiError } from "@/lib/api-error";
+import { readJson } from "@/lib/read-json";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
@@ -20,7 +22,7 @@ import { useFormat } from "@/components/shell/RegionProvider";
  *
  * Step-up gated, like every money-policy write here.
  */
-export function LateFeeConfigCard({ initial }: { initial: LateFeeConfigDto }) {
+export function LateFeeConfigCard({ initial, canApprove }: { initial: LateFeeConfigDto; canApprove: boolean }) {
   const router = useRouter();
   const { minorFrom, majorFrom, money } = useFormat();
   const cur = initial.currency || PLATFORM_HOME_CURRENCY;
@@ -41,19 +43,27 @@ export function LateFeeConfigCard({ initial }: { initial: LateFeeConfigDto }) {
   const save = async () => {
     setBusy(true);
     setMsg(null);
+    const nextThreshold = orNull(threshold);
     const res = await sendWithStepUp("PUT", "fees/late-fee-config", {
       lateFeeFlatMinor: minorFrom(flat, cur),
       lateFeeGraceDays: Number(grace),
-      paymentApprovalThresholdMinor: orNull(threshold),
+      // Only a fee approver may change the threshold (finding F9); everyone
+      // else sends it untouched, so saving the late fee never trips over it.
+      ...(canApprove ? { paymentApprovalThresholdMinor: nextThreshold } : {}),
       libraryFinePerDayMinor: orNull(fine),
     });
     setBusy(false);
     if (res.ok) {
-      setMsg("Saved.");
+      const after = (await readJson<LateFeeConfigDto>(res)) ?? null;
+      const raisePending = canApprove && nextThreshold !== after?.paymentApprovalThresholdMinor && after?.pendingThresholdChange;
+      setMsg(
+        raisePending
+          ? "Saved. Raising the approval threshold needs a second fee approver — it has been sent to Approvals and applies once they approve."
+          : "Saved.",
+      );
       router.refresh();
     } else {
-      const body = (await res.json().catch(() => null)) as { message?: string } | null;
-      setMsg(body?.message ?? "Failed.");
+      setMsg(await readApiError(res));
     }
   };
 
@@ -111,6 +121,8 @@ export function LateFeeConfigCard({ initial }: { initial: LateFeeConfigDto }) {
             className={num}
             placeholder="not set"
             value={threshold}
+            disabled={!canApprove}
+            title={canApprove ? undefined : "Only a fee approver (principal or school admin) can change this"}
             onChange={(e) => setThreshold(e.target.value)}
           />
           <span className="text-sm text-muted-foreground">
@@ -120,7 +132,16 @@ export function LateFeeConfigCard({ initial }: { initial: LateFeeConfigDto }) {
                 ? " (the platform default)."
                 : " — every payment is reviewed until you set a figure, because the default is written in " +
                   `${PLATFORM_HOME_CURRENCY} and cannot be converted to ${cur}.`)}
+            {" "}Lowering it applies at once; raising it needs a second fee approver.
+            {!canApprove && " Only a principal or school admin can change it."}
           </span>
+          {initial.pendingThresholdChange && (
+            <p className="w-full rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+              Waiting for approval: {initial.pendingThresholdChange.summary}. Requested by{" "}
+              {initial.pendingThresholdChange.requestedByName ?? "a member of staff"} —{" "}
+              <a href="/workflows" className="underline">Approvals</a>.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

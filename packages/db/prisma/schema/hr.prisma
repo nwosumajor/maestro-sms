@@ -246,7 +246,19 @@ model PayComponent {
   kind        String
   name        String
   amountMinor Int
+  /// What payroll applies. Off while an ADD awaits approval; on while a REMOVAL
+  /// awaits it — so nothing moves pay until a second person decides.
   active      Boolean  @default(true)
+  /// PENDING_ADD | ACTIVE | PENDING_REMOVAL | REJECTED | REMOVED. Pay components
+  /// are money and are maker-checker (security finding F11): a different
+  /// hr.salary.approve holder — never the requester, never the employee —
+  /// decides every add and every removal. Rows are kept, never deleted.
+  status      String   @default("ACTIVE")
+  /// Who asked for the ADD (createdById is kept as the row's creator).
+  decidedById String?  @db.Uuid
+  decidedAt   DateTime?
+  /// Who asked for the pending REMOVAL, while one is pending.
+  removalRequestedById String? @db.Uuid
   createdById String   @db.Uuid
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt

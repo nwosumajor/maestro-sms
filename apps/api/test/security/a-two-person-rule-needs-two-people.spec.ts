@@ -95,9 +95,14 @@ describe("the money paths refuse before creating a dead record", () => {
     ["a fee waiver", "fees/fee-ops.service.ts", "FEES_PERMISSIONS.FEE_APPROVE", "invoiceAdjustment.create"],
     ["a salary change", "hr/salary.service.ts", "HR_PERMISSIONS.HR_SALARY_APPROVE", "salaryChangeRequest.create"],
     ["an employment change", "hr/employment.service.ts", "HR_PERMISSIONS.HR_SALARY_APPROVE", "employmentChangeRequest.create"],
+    // Pay components and money controls became two-person (findings F11, F9/F21).
+    ["a pay component", "hr/compensation.service.ts", "HR_PERMISSIONS.HR_SALARY_APPROVE", "payComponent.create"],
+    ["a money-control change", "fees/money-control.service.ts", "FEES_PERMISSIONS.FEE_APPROVE", "workflow.createRequest"],
   ])("%s checks first", (_what, file, perm, createCall) => {
     const src = read(file);
-    expect(src).toMatch(new RegExp(`hasSecondApprover\\(tx, ${perm.replace(".", "\\.")}, p\\.userId\\)`));
+    // The requester is always excluded — alone, or with the SUBJECT of a pay
+    // or employment decision, who may not approve it either (finding F70).
+    expect(src).toMatch(new RegExp(`hasSecondApprover\\(tx, ${perm.replace(".", "\\.")}, (p\\.userId|\\[p\\.userId(, [\\w.]+)?\\])\\)`));
     // BEFORE the row is written, or the guard is decoration.
     //
     // Anchored on the CALL, not the bare name: the first occurrence of
@@ -110,7 +115,7 @@ describe("the money paths refuse before creating a dead record", () => {
   });
 
   it("throws rather than returning something that looks like success", () => {
-    for (const f of ["fees/fee-ops.service.ts", "hr/salary.service.ts", "hr/employment.service.ts"]) {
+    for (const f of ["fees/fee-ops.service.ts", "hr/salary.service.ts", "hr/employment.service.ts", "hr/compensation.service.ts", "fees/money-control.service.ts"]) {
       expect(read(f)).toMatch(/throw new BadRequestException\(noSecondApproverMessage\(/);
     }
     expect(new BadRequestException("x")).toBeInstanceOf(Error);

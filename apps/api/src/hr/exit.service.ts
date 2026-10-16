@@ -159,6 +159,11 @@ export class ExitService {
       if (row.initiatedById === p.userId) {
         throw new ForbiddenException("An exit must be decided by a different person (separation of duties)");
       }
+      // Nor by the person leaving: approval computes and posts their own final
+      // settlement (finding F70's sibling).
+      if (row.userId === p.userId) {
+        throw new ForbiddenException("You cannot decide your own exit — another approver must");
+      }
       // CLAIM THE DECISION BEFORE SETTLING ANYTHING.
       //
       // The PENDING check above is a read, and everything below WRITES: it

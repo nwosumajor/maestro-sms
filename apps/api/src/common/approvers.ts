@@ -68,9 +68,12 @@ export async function holdersOf(tx: TenantTx, permission: string): Promise<strin
 export async function hasSecondApprover(
   tx: TenantTx,
   permission: string,
-  userId: string,
+  /** Who may NOT be the approver: the requester, and — for a decision about a
+   *  person's own pay or employment — that person too. */
+  exclude: string | readonly string[],
 ): Promise<boolean> {
-  return (await holdersOf(tx, permission)).some((id) => id !== userId);
+  const out = new Set(typeof exclude === "string" ? [exclude] : exclude);
+  return (await holdersOf(tx, permission)).some((id) => !out.has(id));
 }
 
 /**

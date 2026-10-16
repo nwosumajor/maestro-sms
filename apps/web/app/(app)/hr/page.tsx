@@ -97,8 +97,9 @@ export default async function HrPage({
           );
         })()}
 
+        {/* Not yourself: the API refuses an employment record written by its own subject (F69). */}
         {canWrite && users && (
-          <EmployeeForm users={users} managers={org ?? []} />
+          <EmployeeForm users={users.filter((u) => u.id !== user.id)} managers={org ?? []} />
         )}
 
         {employees === null || employees.length === 0 ? (
@@ -120,7 +121,7 @@ export default async function HrPage({
                 </thead>
                 <tbody>
                   {employees.map((e) => (
-                    <EmployeeRow key={e.id} e={e} canWrite={canWrite} />
+                    <EmployeeRow key={e.id} e={e} canWrite={canWrite} currentUserId={user.id} />
                   ))}
                 </tbody>
               </table>

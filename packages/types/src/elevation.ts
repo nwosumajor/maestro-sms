@@ -12,8 +12,32 @@
 // a legacy or tampered ACTIVE grant for one of these is never honoured.
 // =============================================================================
 import { ALL_PLATFORM_PERMISSIONS } from "./permissions/operator";
+import { ROLE_PERMISSIONS } from "./permissions/role-map";
+
+/**
+ * Every permission that ONLY super_admin holds — computed, not listed.
+ *
+ * SECURITY (findings F8/F33, Claude Security scan 2026-10-14): `fee.reconcile.run`
+ * is super_admin-only and drives cross-tenant sweeps over the privileged client
+ * (reconciliation, mobile-money recovery, the operator ledger-integrity routes),
+ * but it was not on the hand-kept list below — so any school role holding
+ * `security.elevation.request` could break-glass it into ACTIVE and cross the
+ * tenant boundary. A permission no school role holds has, by definition, no
+ * school-level reason to be borrowed; deriving the set from the role map means
+ * the next owner-only permission is non-elevatable the moment it is granted to
+ * super_admin alone.
+ */
+export const SUPER_ADMIN_ONLY_PERMISSIONS: readonly string[] = (() => {
+  const others = new Set(
+    Object.entries(ROLE_PERMISSIONS)
+      .filter(([role]) => role !== "super_admin")
+      .flatMap(([, perms]) => perms),
+  );
+  return (ROLE_PERMISSIONS.super_admin ?? []).filter((perm) => !others.has(perm));
+})();
 
 export const NON_ELEVATABLE_PERMISSIONS: ReadonlySet<string> = new Set<string>([
+  ...SUPER_ADMIN_ONLY_PERMISSIONS,
   // EVERY platform.* permission — the whole cross-tenant operator surface. Spread
   // from the source of truth so a NEW platform permission is non-elevatable the
   // moment it is defined: forgetting one here would hand a manager_admin a

@@ -1,9 +1,11 @@
 "use client";
 
 // One employee row on the HR register, with an inline EDIT panel (hr.write) for
-// fixing wrongly-entered employment data: job title, department, type, start
-// date, status. Salary is DELIBERATELY absent — changing pay goes through the
-// maker-checker salary flow (request → a different approver), never a quick edit.
+// fixing wrongly-entered employment data: department, type, start date, and
+// Active/Suspended. Everything a second person must approve is DELIBERATELY
+// absent: salary (salary requests), job title / grade / contract end
+// (Employment changes — promotion or renewal) and leaving (Exits). Nobody gets
+// an Edit button on their own row; the API refuses it too (finding F69).
 
 import type { EmployeeDto, Serialized } from "@sms/types";
 import * as React from "react";
@@ -18,7 +20,8 @@ import { useFormat } from "@/components/shell/RegionProvider";
 
 type Employee = Serialized<EmployeeDto>;
 
-export function EmployeeRow({ e, canWrite }: { e: Employee; canWrite: boolean }) {
+export function EmployeeRow({ e, canWrite, currentUserId }: { e: Employee; canWrite: boolean; currentUserId: string }) {
+  const mine = e.userId === currentUserId;
   // The SCHOOL's currency, not the platform's. `money` from `@/lib/format`
   // defaults to `PLATFORM_REGION.currency`, so this rendered in naira whatever
   // the school bills in — the region rides the session and `useFormat()` is how
@@ -44,6 +47,7 @@ export function EmployeeRow({ e, canWrite }: { e: Employee; canWrite: boolean })
     setBusy(true);
     setMsg(null);
     const res = await sendSms("PUT", `hr/employees/${e.userId}`, {
+      // Sent UNCHANGED — the API refuses a different title here (promotion).
       jobTitle: form.jobTitle,
       department: form.department || null,
       employmentType: form.employmentType,
@@ -71,18 +75,22 @@ export function EmployeeRow({ e, canWrite }: { e: Employee; canWrite: boolean })
         <td className="px-4 py-2.5"><Badge variant={e.status === "ACTIVE" ? "secondary" : "outline"}>{titleCase(e.status)}</Badge></td>
         {canWrite && (
           <td className="px-4 py-2.5">
-            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing((v) => !v); setMsg(null); }}>
-              {editing ? "Close" : "Edit"}
-            </Button>
+            {mine ? (
+              <span className="text-xs text-muted-foreground" title="Your own employment record is edited by another member of HR">Your record</span>
+            ) : (
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing((v) => !v); setMsg(null); }}>
+                {editing ? "Close" : "Edit"}
+              </Button>
+            )}
           </td>
         )}
       </tr>
-      {editing && (
+      {editing && !mine && (
         <tr className="border-b border-border bg-muted/40">
           <td colSpan={canWrite ? 7 : 6} className="px-4 py-3">
             <div className="flex flex-wrap items-end gap-2">
               <label className="space-y-1 text-xs font-medium">Job title
-                <Input className="h-8" value={form.jobTitle} onChange={(ev) => setForm({ ...form, jobTitle: ev.target.value })} />
+                <Input className="h-8" value={form.jobTitle} readOnly disabled title="Changes through a promotion under Employment changes — a second person approves" />
               </label>
               <label className="space-y-1 text-xs font-medium">Department
                 <Input className="h-8" value={form.department} onChange={(ev) => setForm({ ...form, department: ev.target.value })} />
@@ -96,13 +104,16 @@ export function EmployeeRow({ e, canWrite }: { e: Employee; canWrite: boolean })
                 <Input className="h-8" type="date" value={form.startDate} onChange={(ev) => setForm({ ...form, startDate: ev.target.value })} />
               </label>
               <label className="space-y-1 text-xs font-medium">Status
-                <select className={sel} value={form.status} onChange={(ev) => setForm({ ...form, status: ev.target.value })}>
-                  <option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option><option value="EXITED">Exited</option>
+                <select className={sel} value={form.status} disabled={form.status === "EXITED"} onChange={(ev) => setForm({ ...form, status: ev.target.value })}>
+                  <option value="ACTIVE">Active</option><option value="SUSPENDED">Suspended</option>
+                  {form.status === "EXITED" && <option value="EXITED">Exited</option>}
                 </select>
               </label>
               <Button size="sm" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save changes"}</Button>
               <p className="w-full text-xs text-muted-foreground">
-                Salary is not editable here — pay changes go through the salary request &amp; approval flow below (maker-checker).
+                Salary, job title, grade and contract end date are not editable here — each changes through its own request, which a
+                second person approves: pay through salary requests, title, grade and contract dates through{" "}
+                <Link href={`/hr/staff/${e.userId}`} className="underline">Employment changes</Link>, and leaving through Exits.
               </p>
               {msg && <p className="w-full text-xs text-muted-foreground">{msg}</p>}
             </div>

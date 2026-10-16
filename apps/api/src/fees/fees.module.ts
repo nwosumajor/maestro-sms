@@ -1,3 +1,5 @@
+import { WorkflowModule } from "../workflow/workflow.module";
+import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { FeesController } from "./fees.controller";
@@ -39,6 +41,9 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     DisputesModule,
     SettlementModule,
     MobileMoneyModule,
+    // Money-control changes (settlement account, approval threshold) are
+    // MONEY_CONTROL_CHANGE workflow requests applied by a finalized hook.
+    WorkflowModule,
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
@@ -49,6 +54,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     VirtualAccountsService,
     PaymentPlansService,
     FeeOpsService,
+    MoneyControlService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,
