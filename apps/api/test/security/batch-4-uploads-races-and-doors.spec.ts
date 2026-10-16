@@ -32,6 +32,7 @@ import { flatQuery } from "../../src/common/flat-query";
 import { MobileMoneyService } from "../../src/payments/mobile-money.service";
 import { PublicService } from "../../src/public/public.service";
 import { ReportCardService } from "../../src/reportcards/reportcard.service";
+import { assertClassCapacity } from "../../src/common/class-capacity";
 
 const SCHOOL = "11111111-1111-1111-1111-111111111111";
 const P = (userId: string, roles: string[], permissions: string[] = []) => ({ schoolId: SCHOOL, userId, roles, permissions });
@@ -397,6 +398,30 @@ describe("F74 — the leaver refusal is reached only by someone who may see the 
       expect(body.indexOf("getStudentSessionReport")).toBeGreaterThan(0);
       expect(body.indexOf("assertDocumentsReleasable")).toBeGreaterThan(body.indexOf("getStudentSessionReport"));
     }
+  });
+});
+
+describe("F34 — an enrolment into a class this school cannot see is refused", () => {
+  it("404s instead of waving it through, and takes no lock", async () => {
+    const lock = jest.fn();
+    const tx = { class: { findFirst: async () => null }, $executeRaw: lock, enrollment: { count: jest.fn() } };
+    await expect(assertClassCapacity(tx as never, "another-schools-class", 1)).rejects.toBeInstanceOf(NotFoundException);
+    expect(lock).not.toHaveBeenCalled();
+  });
+
+  it("an uncapped class of our own still passes without a lock", async () => {
+    const lock = jest.fn();
+    const tx = { class: { findFirst: async () => ({ capacity: null, name: "JSS1 A" }) }, $executeRaw: lock };
+    await expect(assertClassCapacity(tx as never, "ours", 1)).resolves.toBeUndefined();
+    expect(lock).not.toHaveBeenCalled();
+  });
+
+  it("the admission convert asks it before enrolling the body's classId", () => {
+    const a = src("admissions/admissions.service.ts");
+    const from = a.indexOf("async convertToPupil(");
+    const at = a.indexOf("assertClassCapacity(tx, input.classId, 1)", from);
+    expect(at).toBeGreaterThan(from);
+    expect(at).toBeLessThan(a.indexOf("enrollment.create", from));
   });
 });
 

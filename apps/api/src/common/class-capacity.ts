@@ -1,4 +1,4 @@
-import { ConflictException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import type { TenantTx } from "../integrity/integrity.foundation";
 
 /**
@@ -37,7 +37,7 @@ import type { TenantTx } from "../integrity/integrity.foundation";
  *
  * Names the class, because "Class is at capacity" in a batch of forty does not
  * say which one. RLS scopes the read; a class in another school is not found
- * here and takes no lock.
+ * here, and is REFUSED (F34).
  */
 export async function assertClassCapacity(tx: TenantTx, classId: string, adding: number): Promise<void> {
   if (adding <= 0) return;
@@ -45,7 +45,16 @@ export async function assertClassCapacity(tx: TenantTx, classId: string, adding:
     where: { id: classId },
     select: { capacity: true, name: true },
   })) as { capacity: number | null; name: string } | null;
-  if (!cls || cls.capacity == null) return; // unknown here, or unlimited
+  // A CLASS THIS SCHOOL CANNOT SEE IS REFUSED, not waved through (finding
+  // F34). It used to return quietly — "unknown here" read as "nothing to
+  // check" — and `enrollment.classId` is a plain FK, which Postgres checks
+  // WITHOUT RLS, so a class id from ANOTHER school was accepted: the
+  // admission convert enrolled a pupil into a foreign tenant's class and
+  // blocked that class's deletion there. Every enrolment door asks this
+  // function, so the refusal lands at all of them. 404, the same answer as an
+  // id that names nothing.
+  if (!cls) throw new NotFoundException("Class not found");
+  if (cls.capacity == null) return; // unlimited
   await tx.$executeRaw`SELECT id FROM "class" WHERE id = ${classId}::uuid FOR UPDATE`;
   const active = await tx.enrollment.count({ where: { classId, status: "ACTIVE" } });
   if (active + adding > cls.capacity) {

@@ -21170,3 +21170,17 @@ Findings F68, F74.
   leaver's name and status for any id while other ids 404'd. Access first now.
   Sweeping the siblings found the term scoresheet and session-report PDFs —
   the same marks — had no release gate at all; they ask it, after their scope.
+
+### An enrolment into another school's class, waved through as "unknown here"
+
+Finding F34 — the one the four batches missed.
+- `convertToPupil` enrolled into the body's `classId`, and its only check was
+  `assertClassCapacity`, which RETURNED when the class was not visible under
+  RLS ("unknown here, or unlimited"). `enrollment.classId` is a plain FK, which
+  Postgres checks without RLS, so another school's class id was accepted: a
+  pupil enrolled into a foreign tenant's class, blocking its deletion there.
+  The shared check now 404s a class the caller's school cannot see, so the
+  refusal lands at every enrolment door at once rather than at the one named.
+// GOTCHA: "not found here" read as "nothing to check" is the same shape as a
+// guard on one door — a lookup that silently passes on absence is a guard that
+// only works when the input is already valid.
