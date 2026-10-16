@@ -62,9 +62,9 @@ export function isOverdue(dueAt: string, status: string, myStatus: string | null
 }
 
 export function TaskBoard({
-  page, staff, students, canAssign,
+  page, staff, students, canAssign, currentUserId,
 }: {
-  page: Paged<Task>; staff: Person[]; students: Person[]; canAssign: boolean;
+  page: Paged<Task>; staff: Person[]; students: Person[]; canAssign: boolean; currentUserId: string;
 }) {
   // Dates follow the SCHOOL's timezone, not the platform's.
   const { shortDate } = useFormat();
@@ -176,7 +176,8 @@ export function TaskBoard({
             )}
 
             {/* Manager close */}
-            {canAssign && t.createdById && t.status !== "COMPLETED" && (
+            {/* The task's CREATOR closes it — the API refuses anybody else (F77). */}
+            {t.createdById === currentUserId && t.status !== "COMPLETED" && (
               <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => postSms(`tasks/${t.id}/status`, { status: "COMPLETED" }), "Closed.")}>Mark complete</Button>
             )}
 
