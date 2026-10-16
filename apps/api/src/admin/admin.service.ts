@@ -6,8 +6,8 @@
 // holds, and bulk-creating student users. All audited.
 // =============================================================================
 
+import { randomBytes } from "node:crypto";
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
-import { classHeadroom } from "../common/class-capacity";
 import { csvCell } from "../common/csv";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@sms/db";
@@ -27,13 +27,6 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
-
-export interface ImportRow {
-  name: string;
-  /** Optional — omitted => generated from the name and the school's domain. */
-  email?: string | null;
-  classId?: string | null;
-}
 
 // The platform/operator tier — NEVER mintable, modifiable or even VISIBLE to a
 // school-level admin. Derived from the permission map (isPlatformTierRole = the
@@ -272,7 +265,7 @@ export class AdminService {
    */
   async createUser(
     p: Principal,
-    input: { name: string; email?: string; contactEmail?: string; role: string; password?: string },
+    input: { name: string; email?: string; contactEmail?: string; role: string },
   ) {
     const roleName = input.role;
     if (isNonAssignableRole(roleName)) {
@@ -280,7 +273,8 @@ export class AdminService {
       // platform role exists at all.
       throw new NotFoundException("Role not found");
     }
-    const tempPassword = input.password ?? Math.random().toString(36).slice(2, 12);
+    // CSPRNG, never Math.random — a temp password is a credential.
+    const tempPassword = randomBytes(9).toString("base64url");
     const passwordHash = await bcrypt.hash(tempPassword, 10);
     const pendingRole = roleName === JUNIOR_ADMIN_ROLE;
     const created = await this.db.runAsTenant(this.ctx(p), async (tx) => {
@@ -323,6 +317,11 @@ export class AdminService {
             loginEmailGenerated: generated,
             name: input.name,
             passwordHash,
+            // A ONE-TIME credential, like every other provisioning path: changed
+            // at first sign-in, and stale after 7 days unused (finding F32's
+            // sibling — this one defaulted to a fresh, permanent password).
+            passwordChangedAt: null,
+            tempPasswordSetAt: new Date(),
           },
         });
       } catch (e) {
@@ -460,90 +459,6 @@ export class AdminService {
       await tx.userRole.deleteMany({ where: { userId, roleId: role.id } });
       await this.log(tx, p, "rbac.role.remove", userId, { roleName });
       return { userId, roleName, removed: true };
-    });
-  }
-
-  /** Bulk-create student users + assign the student role + (optionally) enroll. */
-  async importStudents(p: Principal, rows: ImportRow[]) {
-    if (!rows.length) throw new BadRequestException("No rows to import");
-    // Imported users get a temporary password; in production they'd receive a
-    // set-password link. Here it's the demo password for consistency.
-    const passwordHash = await bcrypt.hash("password123", 10);
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const studentRole = await tx.role.findFirst({ where: { name: "student" }, select: { id: true } });
-      if (!studentRole) throw new NotFoundException("student role missing");
-      let created = 0;
-      let skipped = 0;
-      const errors: string[] = [];
-      const slug = await schoolSlugOf(tx, p.schoolId);
-      const issued = new Set<string>();
-      // Remaining places per class, asked once per class and then decremented —
-      // a count per row would be right and needlessly quadratic. `null` means
-      // the class has no capacity set, i.e. unlimited.
-      const headroom = new Map<string, number | null>();
-      for (const row of rows) {
-        try {
-          const generated = !row.email?.trim();
-          let loginEmail: string;
-          if (generated) {
-            // Students auto-suffix a shared name (adams.james2), so the import
-            // never blocks on a common name.
-            loginEmail = await allocateLoginEmail(tx, row.name, slug, { taken: issued, autoSuffix: true });
-          } else {
-            loginEmail = row.email!.trim().toLowerCase();
-            if (issued.has(loginEmail)) {
-              errors.push(`${row.name}: another row already uses ${loginEmail}`);
-              skipped++;
-              continue;
-            }
-            const existing = await tx.user.findFirst({ where: { email: loginEmail }, select: { id: true } });
-            if (existing) { skipped++; continue; }
-            issued.add(loginEmail);
-          }
-          const u = await tx.user.create({
-            data: {
-              schoolId: p.schoolId,
-              email: loginEmail,
-              loginEmailGenerated: generated,
-              name: row.name,
-              passwordHash,
-            },
-          });
-          await tx.userRole.create({ data: { schoolId: p.schoolId, userId: u.id, roleId: studentRole.id } });
-          if (row.classId) {
-            // THE CLASS MUST HAVE ROOM. This enrolled whatever it was given:
-            // measured live, three pupils into a class of one, answered
-            // `{"created":3,"skipped":0,"errors":[]}`. A full class SKIPS the
-            // row rather than failing the upload — the same answer the SIS
-            // importer gives, and the account is still created so the pupil can
-            // be placed by hand.
-            //
-            // Headroom is read INSIDE this transaction and takes the class lock,
-            // so two imports landing on the same class cannot both fill it.
-            const left = headroom.has(row.classId)
-              ? headroom.get(row.classId)!
-              : ((h) => { headroom.set(row.classId!, h); return h; })(await classHeadroom(tx, row.classId));
-            if (left != null && left <= 0) {
-              errors.push(`${row.name}: that class is full — the account was created but not enrolled`);
-            } else {
-              await tx.enrollment.create({ data: { schoolId: p.schoolId, classId: row.classId, studentId: u.id } });
-              if (left != null) headroom.set(row.classId, left - 1);
-            }
-          }
-          created++;
-        } catch (err) {
-          // A cross-school email collision surfaces here as a raw P2002. Translate
-          // it — "Unique constraint failed on the fields: (`email`)" tells the
-          // school administrator nothing they can act on.
-          const msg =
-            err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002"
-              ? "that sign-in identifier is already taken — give this person a fuller name"
-              : String(err).slice(0, 80);
-          errors.push(`${row.name}: ${msg}`);
-        }
-      }
-      await this.log(tx, p, "admin.import.students", p.schoolId, { created, skipped, errors: errors.length });
-      return { created, skipped, errors };
     });
   }
 

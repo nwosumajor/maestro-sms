@@ -449,7 +449,7 @@
           <thead><tr><th>Protection</th><th>Behaviour</th></tr></thead>
           <tbody>
             <tr><td>Idle sign-out</td><td>After 10 minutes of inactivity you are signed out. A warning dialog with a 60-second countdown appears first, and you can extend from there. You return to the exact page you left.</td></tr>
-            <tr><td>Failed logins</td><td class="num">3 wrong passwords locks the account permanently until an administrator reactivates it.</td></tr>
+            <tr><td>Failed logins</td><td class="num">3 wrong attempts lock the account for 15 minutes, then 30, then an hour. After 10 it stays locked until a password reset or until we lift it.</td></tr>
             <tr><td>Password age</td><td class="num">Passwords must be changed every 30 days.</td></tr>
             <tr><td>Re-authentication</td><td>Especially sensitive actions ask for your password again, even though you are already signed in. Entry is masked.</td></tr>
           </tbody>
@@ -458,7 +458,7 @@
 
       <div class="note two-person">
         <span class="note-tag">Plan for this before it happens</span>
-        <p>Three wrong passwords locks an account, and the lock is <strong>permanent until we lift it</strong>. Your own administrators cannot undo it — there is no such button in the school, deliberately, because an attacker who merely knows an email address could otherwise get an account unlocked by asking. <a href="#contact">Contact us</a> to recover; WhatsApp is fastest. <strong>Appoint a second administrator on day one.</strong> It costs nothing and removes the single most common way schools lock themselves out, because a locked account with a colleague still signed in is an inconvenience rather than a stoppage.</p>
+        <p>Three wrong attempts — a password or a two-factor code — lock an account for 15 minutes, and each further lock is longer: 30 minutes, then an hour. After ten, the lock is <strong>permanent until a password reset, or until we lift it</strong>. The owner can reset it themselves with <em>Forgot password</em>, because that link goes only to their own mailbox; an account with no mailbox of its own (a pupil's generated login, for example) needs us. Your own administrators cannot undo a lock — there is no such button in the school, deliberately, because an attacker who merely knows an email address could otherwise get an account unlocked by asking. <a href="#contact">Contact us</a> to recover; WhatsApp is fastest. <strong>Appoint a second administrator on day one.</strong> It costs nothing and removes the single most common way schools lock themselves out, because a locked account with a colleague still signed in is an inconvenience rather than a stoppage.</p>
       </div>
     </section>
 
@@ -1438,7 +1438,7 @@
 
       <details>
         <summary>Someone is locked out</summary>
-        <p>Three failed passwords locks an account permanently. An administrator reactivates it from the user's record. If it is <em>your</em> account and you have no second administrator, <a href="#contact">message us on WhatsApp</a> — and appoint a second administrator once you are back in.</p>
+        <p>Three wrong attempts lock an account for 15 minutes; it unlocks itself, and each further lock lasts longer. After ten it stays locked until the owner resets their password with <em>Forgot password</em>, or until we lift it — nobody in the school can. If it is <em>your</em> account and the reset email cannot reach you, <a href="#contact">message us on WhatsApp</a> — and appoint a second administrator once you are back in.</p>
       </details>
 
       <details>

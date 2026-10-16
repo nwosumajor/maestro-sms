@@ -598,7 +598,7 @@ Work outward from the smallest scope:
 
 | Scope | Likely cause | Fix |
 |---|---|---|
-| One user | 3 failed attempts = **permanent lock** | Admin reactivates. A super_admin's own lock auto-expires after 15 min. |
+| One user | Every 3rd failed attempt (password, 2FA code, step-up, change-password) locks for 15 / 30 / 60 min; the **10th** locks until cleared (`apps/api/src/auth/lockout.ts`) | A temporary lock lifts itself — tell them to wait. A permanent one: the owner completes **Forgot password** (that clears the lock), or the operator unlocks from the console. A super_admin's lock is always 15 min, never permanent. |
 | One user, "password expired" | 30-day rotation | They reset it; working as designed |
 | All staff at one school | `requireStaffMfa` on, nobody enrolled | Non-blocking by design — they're held on /account |
 | Everyone, everywhere | `AUTH_SECRET` changed / unreadable | Check the secret; `AUTH_SECRET_PREVIOUS` exists for rotation |
@@ -772,8 +772,12 @@ pointer, not a substitute.
 
 ```sql
 -- Authentication events. auth.login = a successful sign-in;
--- auth.login.failed carries the running attempt count; auth.account.locked is
--- the third strike, which locks PERMANENTLY until an operator reactivates.
+-- auth.login.failed / auth.mfa.failed / auth.stepup.failed /
+-- auth.password.change.failed carry the running attempt count;
+-- auth.account.locked is a lock (metadata.lockMinutes, or permanent:true at the
+-- 10th failure, which lasts until a password reset or an operator unlock).
+-- auth.login.published_credential_refused = somebody signed in with the
+-- published demo password on a real deployment.
 SELECT "createdAt", "actorId", action, metadata
 FROM audit_log
 WHERE action LIKE 'auth.%'

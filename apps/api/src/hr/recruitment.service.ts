@@ -157,9 +157,10 @@ export class RecruitmentService {
   async convert(
     p: Principal,
     applicantId: string,
-    input: { jobTitle?: string; password?: string },
+    input: { jobTitle?: string },
   ): Promise<{ userId: string; email: string; tempPassword: string }> {
-    const tempPassword = input.password ?? crypto.randomBytes(9).toString("base64url");
+    // Always generated: HR never chooses a new colleague's password (F32).
+    const tempPassword = crypto.randomBytes(9).toString("base64url");
     const passwordHash = await bcrypt.hash(tempPassword, 10);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const a = await tx.applicant.findFirst({ where: { id: applicantId } });
@@ -173,7 +174,20 @@ export class RecruitmentService {
       const req = await tx.jobRequisition.findFirst({ where: { id: a.requisitionId }, select: { title: true } });
       let user: { id: string };
       try {
-        user = await tx.user.create({ data: { schoolId: p.schoolId, email: a.email, name: a.name, passwordHash } });
+        // SECURITY (finding F32): a ONE-TIME credential — changed at first
+        // sign-in and stale after 7 days unused — like every other provisioning
+        // path. It defaulted to passwordChangedAt = now(), i.e. a permanent
+        // password the issuer went on knowing.
+        user = await tx.user.create({
+          data: {
+            schoolId: p.schoolId,
+            email: a.email,
+            name: a.name,
+            passwordHash,
+            passwordChangedAt: null,
+            tempPasswordSetAt: new Date(),
+          },
+        });
       } catch (e) {
         // P2002 = unique violation: the email belongs to a user in ANOTHER school
         // (invisible to the RLS-scoped check above). Surface a clean 409, not a 500.

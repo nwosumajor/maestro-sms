@@ -3,6 +3,8 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@sms/db";
 import { effectivePermissions, isStaffRoles, resolveRegion } from "@sms/types";
 import { verifyTotp } from "../auth/totp";
+import { isSuperAdminUser, lockActive, recordCredentialFailure } from "../auth/lockout";
+import { assertNotPublishedPassword, isDemoDeployment, isPublishedPassword } from "../auth/published-secrets";
 import { activeGrantPermissions } from "../auth/active-grants";
 import { ModuleEntitlementService } from "./module-entitlement.service";
 import {
@@ -62,16 +64,9 @@ export type RefreshedClaims = Omit<LoginResult, "userId" | "schoolId" | "name">;
 // found, so login takes ~the same time either way (mitigates user enumeration).
 const DUMMY_HASH = "$2a$10$CwTycUXWue0Thq9StjUM0uJ8DkuErEr2Q9p0a8b8a8b8a8b8a8b8a";
 
-// Lock the account on the 3rd consecutive miss; the lock is PERMANENT (only a
-// super_admin can reactivate it — no auto-expiry)…
-const MAX_FAILS = 3;
-// …EXCEPT for super_admin accounts, whose lock AUTO-EXPIRES. // SECURITY: a
-// permanent lock on the platform owner lets an attacker who merely knows the
-// operator's email lock out the ONLY account able to unlock anyone — a
-// platform-wide administrative DoS recoverable only by DB surgery. A 15-minute
-// window still blunts brute force (3 guesses per 15 min, behind the login rate
-// limit) without an unrecoverable failure mode.
-const SUPER_ADMIN_LOCK_MS = 15 * 60 * 1000;
+// Lockout is ONE policy, shared with step-up and change-password: see
+// ../auth/lockout.ts (temporary and escalating; permanent only at the 10th
+// failure; never permanent for super_admin).
 // Every non-super_admin must reset their password within this many days.
 const PASSWORD_MAX_AGE_DAYS = 30;
 const PASSWORD_MAX_AGE_MS = PASSWORD_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
@@ -162,56 +157,42 @@ export class AuthService {
           },
         });
 
-        // Permanent lockout — only a super_admin can reactivate. For a
-        // super_admin ACCOUNT the lock instead auto-expires after
-        // SUPER_ADMIN_LOCK_MS (see the constant for why), then login proceeds.
+        // LOCKED? Checked before the password, so a locked account answers the
+        // same whether or not the guess was right (no oracle while locked). A
+        // TEMPORARY lock that has run out is lifted here — the failure count is
+        // kept, so the next lock is longer (see ../auth/lockout.ts).
         if (sec?.locked) {
-          const isSuperAdmin = await tx.userRole.findFirst({
-            where: { userId: user.id, role: { name: "super_admin" } },
-            select: { id: true },
-          });
-          const lockExpired =
-            isSuperAdmin &&
-            sec.lockedUntil != null &&
-            Date.now() - sec.lockedUntil.getTime() > SUPER_ADMIN_LOCK_MS;
-          if (!lockExpired) return { status: "LOCKED" as const };
-          await tx.user.update({
-            where: { id: user.id },
-            data: { failedLoginCount: 0, locked: false, lockedUntil: null },
-          });
+          const superAdmin = await isSuperAdminUser(tx, user.id);
+          if (lockActive(sec, superAdmin)) return { status: "LOCKED" as const };
+          await tx.user.update({ where: { id: user.id }, data: { locked: false } });
         }
 
         const ok = await bcrypt.compare(password, user.password_hash);
         if (!ok) {
-          const fails = (sec?.failedLoginCount ?? 0) + 1;
-          const nowLocked = fails >= MAX_FAILS;
-          await tx.user.update({
-            where: { id: user.id },
-            data: {
-              failedLoginCount: fails,
-              locked: nowLocked,
-              // Record WHEN it locked (for the operator view); no auto-expiry.
-              lockedUntil: nowLocked ? new Date() : null,
-            },
+          // Counter, lock and audit row in this transaction, which COMMITS —
+          // the status is thrown outside it.
+          const { nowLocked } = await recordCredentialFailure(tx, this.audit, {
+            userId: user.id,
+            schoolId: user.school_id,
+            action: "auth.login.failed",
           });
-          // In the SAME transaction as the counter, so the record and the state
-          // it describes cannot disagree — a lock with no entry explaining it is
-          // exactly what an operator is left holding today.
-          await this.audit.record(
-            {
-              actorId: user.id,
-              action: nowLocked ? "auth.account.locked" : "auth.login.failed",
-              entity: "user",
-              entityId: user.id,
-              schoolId: user.school_id,
-              metadata: { failedLoginCount: fails, locked: nowLocked },
-            },
-            tx,
-          );
           return nowLocked ? { status: "LOCKED" as const } : { status: "BAD_PASSWORD" as const };
         }
 
-        // The password is CORRECT. If it is a temp credential that was never used
+        // The password is CORRECT — but if it is one this repository PUBLISHED,
+        // anybody could have typed it (finding F4: the removed legacy import
+        // gave every pupil the demo password). Outside the demo deployment it
+        // opens nothing; somebody must issue a real credential. After the match,
+        // so it neither costs a failed attempt nor confirms the account exists.
+        if (isPublishedPassword(password) && !isDemoDeployment()) {
+          await this.audit.record(
+            { actorId: user.id, action: "auth.login.published_credential_refused", entity: "user", entityId: user.id, schoolId: user.school_id },
+            tx,
+          );
+          return { status: "PUBLISHED_PASSWORD" as const };
+        }
+
+        // If it is a temp credential that was never used
         // and has gone stale, refuse it here — after the match, so a stale
         // credential does not consume a failed-login attempt or lock the account,
         // and before any session is granted.
@@ -220,8 +201,19 @@ export class AuthService {
         }
 
         if (sec?.mfaEnabled) {
-          if (!mfaCode || !sec.mfaSecret || !verifyTotp(sec.mfaSecret, mfaCode)) {
-            return { status: "MFA_REQUIRED" as const };
+          // No code yet is the ordinary first step (the form then asks for one)
+          // and costs nothing. A WRONG code is a guess at the second factor and
+          // counts against the same lock as a wrong password (finding F18):
+          // without that, anybody holding the password could try all million
+          // codes behind nothing but a per-IP rate limit.
+          if (!mfaCode) return { status: "MFA_REQUIRED" as const };
+          if (!sec.mfaSecret || !verifyTotp(sec.mfaSecret, mfaCode)) {
+            const { nowLocked } = await recordCredentialFailure(tx, this.audit, {
+              userId: user.id,
+              schoolId: user.school_id,
+              action: "auth.mfa.failed",
+            });
+            return nowLocked ? { status: "LOCKED" as const } : { status: "MFA_REQUIRED" as const };
           }
         }
 
@@ -237,7 +229,7 @@ export class AuthService {
         // Success: clear the failure counters, stamp the sign-in, resolve claims.
         await tx.user.update({
           where: { id: user.id },
-          data: { failedLoginCount: 0, locked: false, lockedUntil: null, lastLoginAt: new Date() },
+          data: { failedLoginCount: 0, locked: false, lockedUntil: null, lastFailedLoginAt: null, lastLoginAt: new Date() },
         });
         // The answer to "when did they get in?". The security-incident runbook
         // sends an on-call engineer to audit_log to work out what a stolen
@@ -322,6 +314,11 @@ export class AuthService {
       // reset-password, which cannot help — someone must re-issue the invite.
       throw new UnauthorizedException("TEMP_PASSWORD_EXPIRED");
     }
+    if (outcome.status === "PUBLISHED_PASSWORD") {
+      // Like an expired temp credential: right, but no longer usable, and only
+      // somebody else can issue a new one (reset or the school office).
+      throw new UnauthorizedException("TEMP_PASSWORD_EXPIRED");
+    }
     if (outcome.status === "BAD_PASSWORD") throw new UnauthorizedException("Invalid credentials");
     if (outcome.status === "MFA_REQUIRED") throw new UnauthorizedException("MFA_REQUIRED");
     if (outcome.status === "SCHOOL_SUSPENDED") {
@@ -360,6 +357,7 @@ export class AuthService {
             status: true,
             locked: true,
             lockedUntil: true,
+            failedLoginCount: true,
             mfaEnabled: true,
             mfaRequired: true,
             passwordChangedAt: true,
@@ -390,15 +388,9 @@ export class AuthService {
           if (school?.status !== "ACTIVE") return { revoked: true as const };
         }
 
-        // Locked = revoked, with the same super_admin auto-expiry the login path
-        // honours (but WITHOUT clearing counters — this is a read-only check).
-        if (u.locked) {
-          const lockExpired =
-            isSuperAdmin &&
-            u.lockedUntil != null &&
-            Date.now() - u.lockedUntil.getTime() > SUPER_ADMIN_LOCK_MS;
-          if (!lockExpired) return { revoked: true as const };
-        }
+        // Locked = revoked, by the same policy login applies (read-only here:
+        // an expired temporary lock simply stops counting as locked).
+        if (lockActive(u, isSuperAdmin)) return { revoked: true as const };
 
         // A SESSION OLDER THAN THE CURRENT PASSWORD IS DEAD.
         //
@@ -466,12 +458,26 @@ export class AuthService {
     if (!newPassword || newPassword.length < 8) {
       throw new BadRequestException("New password must be at least 8 characters");
     }
-    await this.db.runAsTenant({ schoolId, userId }, async (tx: TenantTx) => {
-      const u = await tx.user.findUnique({ where: { id: userId }, select: { passwordHash: true, locked: true } });
+    assertNotPublishedPassword(newPassword);
+    const outcome = await this.db.runAsTenant({ schoolId, userId }, async (tx: TenantTx) => {
+      const u = await tx.user.findUnique({
+        where: { id: userId },
+        select: { passwordHash: true, locked: true, lockedUntil: true, failedLoginCount: true },
+      });
       if (!u) throw new UnauthorizedException("Invalid credentials");
-      if (u.locked) throw new UnauthorizedException("ACCOUNT_LOCKED");
+      if (lockActive(u, await isSuperAdminUser(tx, userId))) return "LOCKED" as const;
       const ok = await bcrypt.compare(currentPassword, u.passwordHash);
-      if (!ok) throw new UnauthorizedException("Current password is incorrect");
+      if (!ok) {
+        // A second password oracle (finding F19): a session holder could guess
+        // the current password here without limit. Counted like a login, and
+        // COMMITTED — the refusal is thrown outside this transaction.
+        const { nowLocked } = await recordCredentialFailure(tx, this.audit, {
+          userId,
+          schoolId,
+          action: "auth.password.change.failed",
+        });
+        return nowLocked ? ("LOCKED" as const) : ("WRONG" as const);
+      }
       if (await bcrypt.compare(newPassword, u.passwordHash)) {
         throw new BadRequestException("New password must differ from the current one");
       }
@@ -481,7 +487,7 @@ export class AuthService {
         // Clearing tempPasswordSetAt matters: the account now has a real
         // password, and leaving the marker would keep the staleness check looking
         // at a credential that no longer exists.
-        data: { passwordHash, passwordChangedAt: new Date(), failedLoginCount: 0, tempPasswordSetAt: null },
+        data: { passwordHash, passwordChangedAt: new Date(), failedLoginCount: 0, lastFailedLoginAt: null, tempPasswordSetAt: null },
       });
       // Never the password, in any form — only that it changed, and when. An
       // attacker who takes an account changes this first, and the operator's own
@@ -491,6 +497,9 @@ export class AuthService {
         { actorId: userId, action: "auth.password.changed", entity: "user", entityId: userId, schoolId },
         tx,
       );
+      return "OK" as const;
     });
+    if (outcome === "LOCKED") throw new UnauthorizedException("ACCOUNT_LOCKED");
+    if (outcome === "WRONG") throw new UnauthorizedException("Current password is incorrect");
   }
 }

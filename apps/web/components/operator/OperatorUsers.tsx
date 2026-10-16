@@ -7,6 +7,7 @@ import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ImpersonateButton } from "./ImpersonateButton";
+import { LockBadge } from "./LockBadge";
 
 type User = Serialized<OperatorUserDto>;
 
@@ -145,7 +146,7 @@ export function OperatorUsers({ schoolId, schoolName, canCredentials = true, can
                   ))}
                   {u.mfaEnabled && <Badge variant="secondary">2FA on</Badge>}
                   {u.mfaRequired && <Badge variant="outline">2FA required</Badge>}
-                  {u.locked && <Badge variant="destructive">locked</Badge>}
+                  <LockBadge locked={u.locked} lockReleasesAt={u.lockReleasesAt} lockPermanent={u.lockPermanent} />
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-1">
@@ -191,7 +192,7 @@ export function OperatorUsers({ schoolId, schoolName, canCredentials = true, can
                       act(`ul-${u.id}`, "POST", `operator/tenants/${schoolId}/users/${u.id}/unlock`)
                     }
                   >
-                    Reactivate (unlock)
+                    Unlock now
                   </Button>
                 )}
                 {canCredentials && (<>

@@ -30,7 +30,8 @@ import {
 import { NotificationService } from "../notifications/notification.service";
 import { EmailService } from "../notifications/email.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
-import { mintPasswordResetToken, verifyInviteToken, verifyPasswordResetToken } from "../auth/invite";
+import { assertNotPublishedPassword } from "../auth/published-secrets";
+import { inviteStillLive, mintPasswordResetToken, verifyInviteToken, verifyPasswordResetToken } from "../auth/invite";
 import { publicWebUrl } from "../common/public-url";
 
 const ZERO = "00000000-0000-0000-0000-000000000000";
@@ -241,6 +242,7 @@ export class PublicService {
   async acceptInvite(token: string, password: string): Promise<{ ok: true; email: string; schoolSlug: string }> {
     const invite = verifyInviteToken(token);
     if (!invite) throw new BadRequestException("This invite link is invalid or has expired");
+    assertNotPublishedPassword(password);
     // Hash OUTSIDE the tenant tx (bcrypt is slow; keep the interactive tx fast).
     const passwordHash = await bcrypt.hash(password, 10);
     const result = await this.db.runAsTenant(
@@ -248,9 +250,11 @@ export class PublicService {
       async (tx) => {
         const user = await tx.user.findFirst({
           where: { id: invite.userId },
-          select: { id: true, email: true, passwordChangedAt: true, status: true },
+          select: { id: true, email: true, passwordChangedAt: true, tempPasswordSetAt: true, status: true },
         });
-        if (!user || user.status !== "ACTIVE" || user.passwordChangedAt !== null) return null;
+        // Used, superseded by a later reset/re-issue, or never for this
+        // credential: one answer for all three (see invite.ts).
+        if (!user || user.status !== "ACTIVE" || !inviteStillLive(invite, user)) return null;
         await tx.user.update({
           where: { id: user.id },
           // Any outstanding temp credential is now dead — clear its marker so the
@@ -368,11 +372,12 @@ export class PublicService {
   }
 
   /** PUBLIC: apply a password reset. Single-use via the pca binding (see
-   *  invite.ts); one generic error for every failure mode. NOTE: a permanently
-   *  LOCKED account stays locked — reset changes the password, not the lock. */
+   *  invite.ts); one generic error for every failure mode. A completed reset
+   *  also LIFTS a lockout — it proves the owner's mailbox (see below). */
   async confirmPasswordReset(token: string, password: string): Promise<{ ok: true; email: string; schoolSlug: string }> {
     const reset = verifyPasswordResetToken(token);
     if (!reset) throw new BadRequestException("This reset link is invalid or has expired");
+    assertNotPublishedPassword(password);
     const passwordHash = await bcrypt.hash(password, 10);
     const result = await this.db.runAsTenant({ schoolId: reset.schoolId, userId: reset.userId }, async (tx) => {
       const user = await tx.user.findFirst({
@@ -383,7 +388,20 @@ export class PublicService {
       if ((user.passwordChangedAt?.getTime() ?? 0) !== reset.pca) return null; // used / superseded
       await tx.user.update({
         where: { id: user.id },
-        data: { passwordHash, passwordChangedAt: new Date(), tempPasswordSetAt: null },
+        // AND THE LOCK (finding F6). A completed reset proves the account's own
+        // mailbox — the link only ever goes there (`passwordResetAddress`) — so
+        // it is the owner's way back from a lock a stranger put on them, which
+        // used to need the platform operator. The counters go too: the person
+        // who just proved they own the account is not the one guessing.
+        data: {
+          passwordHash,
+          passwordChangedAt: new Date(),
+          tempPasswordSetAt: null,
+          failedLoginCount: 0,
+          locked: false,
+          lockedUntil: null,
+          lastFailedLoginAt: null,
+        },
       });
       // In the SAME transaction as the password: a credential change that is
       // recorded only sometimes is worse than one recorded never, because the

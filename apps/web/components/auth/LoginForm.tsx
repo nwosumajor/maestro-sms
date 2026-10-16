@@ -36,7 +36,7 @@ export function LoginForm({ next }: { next?: string | null }) {
       setError(
         res.code === SCHOOL_SUSPENDED_CODE
           ? "This school's access has been suspended by the platform, so nobody at the school can sign in. Nothing has been deleted — your records are as you left them. Please contact your provider to have access restored."
-          : "Invalid email, password, or 2FA code. After 3 failed attempts the account is locked — a platform administrator must reactivate it.",
+          : "Invalid email, password, or 2FA code. After 3 wrong attempts the account is locked for 15 minutes, longer each time it happens again; after 10, it stays locked until you reset your password (Forgot password) or the platform administrator unlocks it.",
       );
       return;
     }

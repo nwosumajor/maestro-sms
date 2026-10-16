@@ -95,7 +95,7 @@ describe("the token itself", () => {
 
   it("refuses a session or invite token replayed here", () => {
     // The purpose is what keeps the token families apart on one shared secret.
-    expect(verifyDocumentUploadToken(mintInviteToken(APP, SCHOOL))).toBeNull();
+    expect(verifyDocumentUploadToken(mintInviteToken(APP, SCHOOL, null))).toBeNull();
   });
 
   it("refuses a forged, empty or nonsense token with the SAME answer", () => {

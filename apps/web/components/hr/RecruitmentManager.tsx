@@ -48,7 +48,9 @@ export function RecruitmentManager({ requisitions, applicants }: { requisitions:
     setBusy(null);
     if (res.ok) {
       const d = (await res.json()) as { email: string; tempPassword: string };
-      setMsg(`Hired ${d.email} — temporary password: ${d.tempPassword}`);
+      setMsg(
+        `Hired ${d.email} — one-time password: ${d.tempPassword}. Shown once: hand it over now. They must change it at first sign-in, and it stops working if unused for 7 days.`,
+      );
       router.refresh();
     } else setMsg(await readApiError(res));
   };

@@ -22,7 +22,7 @@ export function MfaSetup({ enabled }: { enabled: boolean }) {
     setBusy(true); setMsg(null);
     const res = await fetch("/api/sms/security/mfa/enroll", { method: "POST" });
     setBusy(false);
-    if (!res.ok) { setMsg("Could not start enrollment."); return; }
+    if (!res.ok) { setMsg(await readApiError(res, "Could not start enrollment.")); return; }
     const data = (await res.json()) as { secret: string; otpauthUri: string };
     setSecret(data.secret); setUri(data.otpauthUri);
   };

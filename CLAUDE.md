@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **431 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **435 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -660,11 +660,10 @@ is enforced BOTH at request time (`SecurityService.requestElevation`) and at use
 time (`PermissionGuard.hasActiveGrant`), so a teacher can't self-escalate to
 super_admin. `/admin/audit` + `/admin/security` UIs. Auth hardening is BUILT: **TOTP MFA** (hand-rolled
 RFC-6238 via node crypto — enroll/verify/disable + login challenge; `/account`
-setup UI + optional 2FA field on login), **account lockout** (3 failed logins →
-PERMANENT lock, super_admin-reactivated via the operator console; a super_admin's
-own lock AUTO-EXPIRES after 15 min so the platform owner can never be locked out
-by an attacker who merely knows their email; counters on the user row, committed
-even when the login throws), a **30-day forced password reset** (super_admin
+setup UI + optional 2FA field on login), **account lockout** — ONE policy (`auth/lockout.ts`) at
+EVERY credential check (password, 2FA, step-up, change-password): each 3rd
+failure locks 15/30/60 min, the 10th until a password reset or operator unlock,
+24h quiet resets; super_admin always 15 min (F6). Counters committed on refusal, a **30-day forced password reset** (super_admin
 exempt; `passwordChangedAt=null` ⇒ change forced at next login), a **rate-limited
 login** (`RateLimitGuard` 10/min per IP on POST /auth/login — the in-process
 backstop to the edge WAF), and
@@ -917,7 +916,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **431 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **435 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.

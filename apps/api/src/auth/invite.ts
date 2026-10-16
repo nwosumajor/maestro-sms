@@ -14,9 +14,18 @@
 // refuses any token carrying a `purpose` or `typ` claim at all, so the property
 // this line asserts is enforced in both directions rather than in one.
 //
-// Single-use is enforced at ACCEPT time, not here: an invite is only
-// honoured while the account has never set a password (passwordChangedAt IS
-// NULL), so a used link is dead even inside its 7-day window.
+// Single-use is enforced at ACCEPT time, and it takes TWO facts. The account
+// must not have set a password (passwordChangedAt IS NULL) AND the token must
+// carry the account's CURRENT `tempPasswordSetAt` (`tps`), stamped at mint.
+//
+// SECURITY (findings F20/F24/F43, Claude Security scan 2026-10-14): the first
+// fact alone is MUTABLE — an operator password reset and a platform-staff
+// re-issue both set passwordChangedAt back to null, which brought every invite
+// minted in the last seven days back to life, including one already USED, so a
+// forwarded or leaked old link could overwrite the operator's fresh temp
+// password. Every credential event stamps a NEW `tempPasswordSetAt`, and accept
+// clears it, so binding to it does for invites what `pca` does for resets: a
+// reset or re-issue really does supersede every earlier link.
 
 import jwt from "jsonwebtoken";
 import { signingKey, verifyHs256 } from "./secrets";
@@ -26,26 +35,65 @@ const INVITE_TTL = "7d";
 const RESET_PURPOSE = "pwreset";
 const RESET_TTL = "30m";
 
-export function mintInviteToken(userId: string, schoolId: string): string {
-  return jwt.sign({ sub: userId, school_id: schoolId, purpose: INVITE_PURPOSE }, signingKey(), {
-    algorithm: "HS256",
-    expiresIn: INVITE_TTL,
-  });
+/**
+ * `tempPasswordSetAt` is REQUIRED, not defaulted: it is the account's credential
+ * epoch at the moment of minting, and a default would mint links that outlive
+ * the next reset — the defect this binding exists to close.
+ */
+export function mintInviteToken(userId: string, schoolId: string, tempPasswordSetAt: Date | null): string {
+  return jwt.sign(
+    { sub: userId, school_id: schoolId, purpose: INVITE_PURPOSE, tps: tempPasswordSetAt?.getTime() ?? 0 },
+    signingKey(),
+    { algorithm: "HS256", expiresIn: INVITE_TTL },
+  );
+}
+
+export interface VerifiedInvite {
+  userId: string;
+  schoolId: string;
+  /** The credential epoch the link was minted for; null on a pre-binding token. */
+  tps: number | null;
+  /** Issued-at, in ms — used only to judge a pre-binding token. */
+  iatMs: number;
 }
 
 /** Returns the invite's subject, or null for ANY invalid/expired/wrong-purpose
  *  token (callers answer with one generic error — never leak which check failed). */
-export function verifyInviteToken(token: string): { userId: string; schoolId: string } | null {
+export function verifyInviteToken(token: string): VerifiedInvite | null {
   try {
     const payload = verifyHs256(token);
     if (payload.purpose !== INVITE_PURPOSE) return null;
     const userId = payload.sub as string | undefined;
     const schoolId = payload.school_id as string | undefined;
     if (!userId || !schoolId) return null;
-    return { userId, schoolId };
+    const tps = typeof payload.tps === "number" ? payload.tps : null;
+    const iatMs = typeof payload.iat === "number" ? payload.iat * 1000 : 0;
+    return { userId, schoolId, tps, iatMs };
   } catch {
     return null;
   }
+}
+
+/**
+ * May THIS invite still set the password of an account in THIS state?
+ *
+ * A bound token must name the account's current epoch exactly. A token minted
+ * before binding existed (no `tps`, still inside its 7 days at deploy) is
+ * judged by its issue time instead: it is honoured only if it was issued no
+ * earlier than the account's current temp credential, so a reset or re-issue
+ * after it was minted kills it just the same. (`iat` has one-second
+ * resolution, hence the second's grace.) An account with no epoch at all
+ * predates the column and keeps the old rule.
+ */
+export function inviteStillLive(
+  invite: VerifiedInvite,
+  account: { passwordChangedAt: Date | null; tempPasswordSetAt: Date | null },
+): boolean {
+  if (account.passwordChangedAt !== null) return false;
+  const epoch = account.tempPasswordSetAt?.getTime() ?? 0;
+  if (invite.tps !== null) return invite.tps === epoch;
+  if (epoch === 0) return true;
+  return invite.iatMs >= epoch - 999;
 }
 
 // --- Forgot-password reset tokens -------------------------------------------

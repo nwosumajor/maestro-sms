@@ -768,8 +768,6 @@ model User {
   /// When the account was DISABLED (revoked). Null while active — surfaced in
   /// the operator console so "who had access, and until when" is answerable.
   disabledAt          DateTime?
-  /// Brute-force protection: consecutive failed logins. On the 3rd miss the account
-  /// is LOCKED (permanent — cleared only by a super_admin). lockedUntil records when.
   /// When a one-time TEMP PASSWORD was issued for this account, if one was.
   /// Cleared the moment the user sets their own. Combined with a null
   /// passwordChangedAt it means "issued and not yet used", which is what the
@@ -780,9 +778,16 @@ model User {
   /// holds duties but has not signed in for three months" was unanswerable — the
   /// single most useful signal on a staff-oversight console.
   lastLoginAt         DateTime?
+  /// Brute-force protection — see apps/api/src/auth/lockout.ts, the ONE policy.
+  /// Failed credential checks (password, 2FA code, step-up, change-password)
+  /// since the last success; reset after a quiet 24h. Every 3rd failure locks
+  /// for 15/30/60 min; the 10th locks until the operator unlocks or the owner
+  /// completes a password reset. lockedUntil records WHEN the current lock began.
   failedLoginCount    Int       @default(0)
   lockedUntil         DateTime?
-  /// True once locked out; only a super_admin (operator console) can reactivate.
+  /// When the last failed credential check happened — what lets a quiet 24h
+  /// start the count again rather than a mistyped password last month counting.
+  lastFailedLoginAt   DateTime?
   locked              Boolean   @default(false)
   /// When the password was last set. Non-super_admin accounts must reset every 30
   /// days (enforced at login). Defaults to now() so new/existing accounts get a

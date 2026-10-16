@@ -1,3 +1,5 @@
+import { BadRequestException } from "@nestjs/common";
+
 // =============================================================================
 // Secrets that are already public, because this repository printed them
 // =============================================================================
@@ -42,4 +44,38 @@ export const PUBLISHED_SECRETS: readonly string[] = [
 /** Has this value been published? Exact match — a secret is one string. */
 export function isPublishedSecret(value: string | undefined): boolean {
   return !!value && PUBLISHED_SECRETS.includes(value.trim());
+}
+
+// =============================================================================
+// Passwords this repository published
+// =============================================================================
+// Security finding F4 (Claude Security scan 2026-10-14). `password123` is the
+// demo password — printed in CLAUDE.md, /help and the seed — and the removed
+// legacy pupil import hashed it into every account it created, with no forced
+// reset and no expiry. Any such account on a real deployment is open to anyone
+// who can guess a pupil's name. Same rule as the secrets above: it is the
+// PROVENANCE that disqualifies it, not its shape.
+// =============================================================================
+
+/** Every password this repository has published. NOTHING IS EVER REMOVED. */
+export const PUBLISHED_PASSWORDS: readonly string[] = ["password123"];
+
+export function isPublishedPassword(value: string | undefined | null): boolean {
+  return !!value && PUBLISHED_PASSWORDS.includes(value);
+}
+
+/**
+ * Is this the local DEMO deployment, where the published password is the point?
+ * Fail-closed: only an explicit `SEED_DEMO_DATA=true` — the same switch that
+ * seeds the demo accounts at all, and which is never set in the cloud.
+ */
+export function isDemoDeployment(): boolean {
+  return process.env.SEED_DEMO_DATA === "true";
+}
+
+/** Refuse a published password as a NEW password, wherever one is set. */
+export function assertNotPublishedPassword(value: string): void {
+  if (isPublishedPassword(value)) {
+    throw new BadRequestException("That password has been published and cannot be used. Choose another.");
+  }
 }

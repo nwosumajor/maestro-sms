@@ -40,19 +40,6 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Students Csv"
  },
  {
-  "method": "POST",
-  "path": "/admin/import/students",
-  "dir": "admin",
-  "section": "School administration",
-  "permissions": [
-   "class.write"
-  ],
-  "module": null,
-  "stepUp": false,
-  "isPublic": false,
-  "purpose": "Legacy bulk import"
- },
- {
   "method": "GET",
   "path": "/admin/roles",
   "dir": "admin",

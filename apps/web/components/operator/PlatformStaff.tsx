@@ -25,6 +25,7 @@ import type { Serialized } from "@sms/types";
 import type { PlatformStaffDto, PlatformStaffInviteDto } from "@sms/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { LockBadge } from "./LockBadge";
 import { Input } from "@/components/ui/input";
 import { sendWithStepUp } from "@/lib/stepup";
 import { interpretApiError } from "@/lib/api-error";
@@ -251,7 +252,7 @@ export function PlatformStaff() {
                   <span className="truncate text-sm font-medium">{s.name}</span>
                   <Badge variant={s.status === "ACTIVE" ? "secondary" : "destructive"}>{s.status.toLowerCase()}</Badge>
                   {!s.activated && <Badge variant="outline">invite pending</Badge>}
-                  {s.locked && <Badge variant="destructive">locked out</Badge>}
+                  <LockBadge locked={s.locked} lockReleasesAt={s.lockReleasesAt} lockPermanent={s.lockPermanent} />
                   {s.mfaEnabled ? <Badge variant="secondary">2FA on</Badge> : <Badge variant="outline">2FA not set up</Badge>}
                 </div>
                 <span className="text-xs text-muted-foreground">

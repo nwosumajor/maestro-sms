@@ -1833,10 +1833,6 @@
       "kind": "ui",
       "note": "reviewed: reached from components/lms/AcademicCalendar.tsx"
     },
-    "POST /admin/import/students": {
-      "kind": "ui",
-      "note": "referenced by a literal path in apps/web"
-    },
     "POST /admin/parents": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
