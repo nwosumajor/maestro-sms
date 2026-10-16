@@ -5325,7 +5325,20 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "hr",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Remove Component"
+  "purpose": "REQUEST removal (maker): it keeps being paid until a second person agrees."
+ },
+ {
+  "method": "POST",
+  "path": "/hr/components/:id/decide",
+  "dir": "hr",
+  "section": "HR, payroll & staff lifecycle",
+  "permissions": [
+   "hr.salary.approve"
+  ],
+  "module": "hr",
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "Checker: approve/reject a pending add or removal (≠ requester, ≠ employee)."
  },
  {
   "method": "GET",
@@ -5481,7 +5494,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "hr",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Add Component"
+  "purpose": "REQUEST an allowance/deduction (maker): nothing is paid until approved."
  },
  {
   "method": "GET",

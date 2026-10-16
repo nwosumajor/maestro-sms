@@ -48,7 +48,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       {
         title: "Settlement, reconciliation and disputes",
         steps: [
-          { who: "Bursar", text: "Register the settlement bank (resolved by the gateway) and choose who bears the convenience fee.", routes: ["GET /fees/settlement", "PUT /fees/settlement", "GET /fees/settlement/banks", "POST /fees/settlement/resolve", "PUT /fees/settlement/fee-bearer"] },
+          { who: "Bursar", text: "Request the settlement bank (resolved by the gateway, the name confirmed) — it takes effect only when a DIFFERENT fee approver approves it under Approvals, and every fee approver is told — and choose who bears the convenience fee.", routes: ["GET /fees/settlement", "PUT /fees/settlement", "GET /fees/settlement/banks", "POST /fees/settlement/resolve", "PUT /fees/settlement/fee-bearer"] },
           { who: "System", text: "Reconcile the gateway's settled charges against the ledger daily and post any webhook that was lost; recover stranded mobile-money payments hourly.", routes: ["POST /fees/reconciliation/run", "POST /payments/mobile-money/recovery/run"] },
           { who: "Bursar", text: "Card disputes: see each with its evidence deadline, respond.", routes: ["GET /fees/disputes", "GET /fees/disputes/:id", "POST /fees/disputes/:id/respond"] },
         ],
@@ -57,7 +57,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
         title: "Reports and fee operations",
         steps: [
           { who: "Leadership", text: "Receivables ageing and collection; revenue by source; the journal export.", routes: ["GET /fees/reports", "GET /fees/revenue-by-source", "GET /fees/export/journal.csv"] },
-          { who: "Bursar", text: "The late-fee policy (applied once per overdue invoice by a daily sweep) and the overdue reminder run.", routes: ["GET /fees/late-fee-config", "PUT /fees/late-fee-config", "POST /fees/reminders/run"] },
+          { who: "Bursar", text: "The late-fee policy (applied once per overdue invoice by a daily sweep) and the overdue reminder run. On the same card only a fee approver may change the payment-approval threshold: lowering it applies at once, raising it waits for a second fee approver.", routes: ["GET /fees/late-fee-config", "PUT /fees/late-fee-config", "POST /fees/reminders/run"] },
         ],
       },
     ],

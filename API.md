@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **946 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -707,7 +707,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **946 routes across 91
 | GET | `/hr/attendance/staff/:userId` | 🔑 `hr.attendance.read` · 📦 `hr` | ONE member of staff's record, compiled per month. `hr.attendance.read` — the same gate as the register, because this is the same data about the same people, narrowed to one of them. |
 | GET | `/hr/attendance/staff/:userId/calendar` | 🔑 `hr.attendance.read` · 📦 `hr` | Anybody's month — same gate as the per-person staff record. |
 | GET | `/hr/attendance/summary` | 🔑 `hr.attendance.read` · 📦 `hr` | Both optional — omitted means the school's current month. |
-| DELETE | `/hr/components/:id` | 🔑 `hr.write` · 📦 `hr` | Remove Component |
+| DELETE | `/hr/components/:id` | 🔑 `hr.write` · 📦 `hr` | REQUEST removal (maker): it keeps being paid until a second person agrees. |
+| POST | `/hr/components/:id/decide` | 🔑 `hr.salary.approve` · 📦 `hr` · ⬆️ step-up | Checker: approve/reject a pending add or removal (≠ requester, ≠ employee). |
 | GET | `/hr/disciplinary` | 🔑 `hr.disciplinary.manage` · 📦 `hr` | Disciplinary cases |
 | POST | `/hr/disciplinary/:id/entries` | 🔑 `hr.disciplinary.manage` · 📦 `hr` | Add Entry |
 | POST | `/hr/disciplinary/:id/status` | 🔑 `hr.disciplinary.manage` · 📦 `hr` | Set Status |
@@ -719,7 +720,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **946 routes across 91
 | GET | `/hr/employees/:userId` | 🔑 `hr.read` · 📦 `hr` | Employment record (salary encrypted; reads audited) |
 | PUT | `/hr/employees/:userId` | 🔑 `hr.write` · 📦 `hr` | Employment record (salary encrypted; reads audited) |
 | GET | `/hr/employees/:userId/components` | 🔑 `hr.read` · 📦 `hr` | List Components |
-| POST | `/hr/employees/:userId/components` | 🔑 `hr.write` · 📦 `hr` | Add Component |
+| POST | `/hr/employees/:userId/components` | 🔑 `hr.write` · 📦 `hr` | REQUEST an allowance/deduction (maker): nothing is paid until approved. |
 | GET | `/hr/employment/changes` | 🔑 `hr.read` · 📦 `hr` | List — changes |
 | POST | `/hr/employment/changes` | 🔑 `hr.write` · 📦 `hr` | Maker (hr.write). |
 | POST | `/hr/employment/changes/:id/decide` | 🔑 `hr.salary.approve` · 📦 `hr` | Checker (hr.salary.approve; ≠ requester — enforced in the service). |
