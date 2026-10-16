@@ -4,8 +4,8 @@ import { MANUAL_HTML, MANUAL_PDF_BASE64 } from "./manual-html";
 
 // The School Leader's Manual, served ONLY to signed-in users.
 //
-// SECURITY: this document states real authentication policy — the 3-strike
-// permanent lockout, password expiry, idle timeout, and the ₦50,000 approval
+// SECURITY: this document states real authentication policy — the escalating
+// lockout, password expiry, idle timeout, and the ₦50,000 approval
 // threshold. None of those depend on secrecy, but published alongside the public
 // school directory the lockout policy becomes a recipe for locking out a NAMED
 // administrator with three deliberate wrong guesses. So it stays behind the

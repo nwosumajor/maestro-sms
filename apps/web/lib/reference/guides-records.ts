@@ -25,7 +25,7 @@ export const RECORDS_GUIDES: ModuleGuide[] = [
         steps: [
           { who: "Office", text: "Download the template, upload a CSV of pupils; a DIFFERENT person approves it — new pupils get accounts with one-time passwords, existing ones (matched on admission number) are updated, and a blank cell never clears a stored value.", routes: ["GET /admin/students/import/template", "POST /admin/students/import", "GET /admin/students/import", "GET /admin/students/import/:id", "POST /admin/students/import/:id/approve", "POST /admin/students/import/:id/reject"] },
           { who: "Office", text: "The same for parents (one at a time or by CSV), linking them to their children — both are SENT FOR APPROVAL, and a principal or school admin other than the sender reviews each row and approves; only then are accounts, links and one-time sign-in slips made, and the slips go to the approver.", routes: ["POST /admin/parents", "GET /admin/parents/import/template", "POST /admin/parents/import", "GET /admin/parents/import", "GET /admin/parents/import/:id", "POST /admin/parents/import/:id/approve", "POST /admin/parents/import/:id/reject"] },
-          { who: "Administrator", text: "The quick CSV import by email, and full exports of pupils and staff.", routes: ["POST /admin/import/students", "GET /admin/export/students.csv", "GET /admin/export/staff.csv"] },
+          { who: "Administrator", text: "Full exports of pupils and staff.", routes: ["GET /admin/export/students.csv", "GET /admin/export/staff.csv"] },
         ],
       },
       {

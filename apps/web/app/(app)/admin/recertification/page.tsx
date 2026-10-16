@@ -64,8 +64,8 @@ export default async function RecertificationPage() {
             <CardHeader><CardDescription>Break-glass (30d)</CardDescription><CardTitle className="text-2xl">{num(anom?.breakGlassCount, anom === null)}</CardTitle></CardHeader>
           </Card>
           <Card>
-            {/* A permanent lock needs an operator to undo, so this is a queue as
-                much as a statistic. */}
+            {/* Most locks lift themselves; the 10th failure's does not, and needs
+                a password reset or the operator — so watch the trend. */}
             <CardHeader><CardDescription>Accounts locked (30d)</CardDescription><CardTitle className="text-2xl">{num(anom?.lockedOutCount, anom === null)}</CardTitle></CardHeader>
           </Card>
           <Card>
@@ -96,7 +96,8 @@ export default async function RecertificationPage() {
             <CardHeader>
               <CardTitle className="text-base">Failed sign-ins (30 days)</CardTitle>
               <CardDescription>
-                Three failures lock an account permanently, and only an operator can reactivate it. A
+                Every third failure locks an account for a while (15 minutes, then 30, then an hour); the
+                tenth locks it until the owner resets their password or the operator unlocks it. A
                 cluster here is either someone who has forgotten their password or someone guessing at
                 it — the count tells you which.
               </CardDescription>

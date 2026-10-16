@@ -158,7 +158,7 @@ You may have seen other school software. Here is what they typically are — and
 
 Most school systems check permissions in application code and hope for the best. MAESTRO-SMS enforces **three independent layers of isolation** — your school's identity is verified in the login token, re-checked by the application, and *enforced again inside the database itself* (PostgreSQL Row-Level Security). Even a software bug in the application cannot leak one school's data to another, because the database refuses to serve it. Cross-school probing doesn't even learn that a record *exists*.
 
-Add to that: two-factor authentication, permanent lockout after repeated failed logins, forced password rotation, step-up re-authentication for sensitive actions, **field-level AES-256 encryption** for medical records and salaries (encrypted per-school, unreadable even in a stolen database copy), and just-in-time privilege elevation with approval and auto-expiry. This is banking-grade posture applied to children's data — because that is what the data deserves.
+Add to that: two-factor authentication, escalating lockout after repeated failed logins or two-factor codes, forced password rotation, step-up re-authentication for sensitive actions, **field-level AES-256 encryption** for medical records and salaries (encrypted per-school, unreadable even in a stolen database copy), and just-in-time privilege elevation with approval and auto-expiry. This is banking-grade posture applied to children's data — because that is what the data deserves.
 
 ### 2. Built for Nigeria, not localized to it
 

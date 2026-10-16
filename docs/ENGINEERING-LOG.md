@@ -20764,3 +20764,92 @@ fifty thousand naira and the invoice marked PAID.
 // before the open check and still after the currency check.
 Mutation-checked: removing the comparison, the guard call, the seal check, the
 form-fee check or the ledger-first lookup each fails its case.
+
+### A lock a stranger could make permanent, and three credential checks that counted nothing
+
+Security findings F6, F18, F19 (Claude Security scan of `apps/api/src`,
+2026-10-14, MEDIUM). Three wrong passwords locked any non-super_admin account
+PERMANENTLY, checked before the password, and only the platform operator could
+undo it — so anybody who knew an email could lock its owner out for good with
+three requests. Meanwhile a wrong 2FA code at login, a wrong password at
+step-up and a wrong current password at change-password incremented nothing:
+three guessing oracles behind nothing but rate limits.
+- **One policy, `auth/lockout.ts`**, decided with the owner (2026-10-16):
+  every 3rd failure locks for 15, 30, then 60 minutes; the 10th locks until the
+  owner completes a password reset or the operator unlocks; a quiet 24 hours
+  starts the count again (`lastFailedLoginAt`, migration `20270508000000`); a
+  super_admin's lock is always 15 minutes. Login, refresh, step-up,
+  change-password and the 2FA checks all call it — `recordCredentialFailure`
+  writes counter, lock and audit row in one transaction.
+- **A completed password reset lifts the lock.** It proves the mailbox — since
+  F1 the link goes only there — so the owner recovers a lock a stranger put on
+  them without waiting for the operator. A pupil's generated login has no
+  mailbox and still needs the operator; the manual says so.
+- **A missing 2FA code costs nothing; a wrong one counts.** The first step of
+  every MFA login carries no code.
+- The recertification anomaly signal counts all four failure actions, not only
+  the login one.
+// GOTCHA: step-up and change-password threw INSIDE the transaction, so any
+// counter they had written would have rolled back with the refusal — the guess
+// stayed free. Both now return a status and throw outside, the shape login
+// already had. Step-up answers wrong-password and locked identically.
+// GOTCHA: the gates that pinned this read EXACT SOURCE TEXT in auth.service
+// (`metadata: { failedLoginCount: fails, ... }`) and went red on a change that
+// strengthened what they guard. Repointed at the shared module and its
+// properties; the manual gate now also reads the policy constants.
+Real-DB e2e `a-lock-a-stranger-could-make-permanent`; each of six mutations
+(permanent lock, no escalation, no window, uncounted 2FA, uncounted step-up,
+published password allowed) fails its own case.
+
+### Enrolling 2FA again quietly replaced an active second factor
+
+Findings F5/F7 (MEDIUM). Turning MFA off needs step-up and a current code;
+`POST /security/mfa/enroll` needed neither and wrote `mfaEnabled: false` and a
+new secret whatever the state — so whoever held the session could swap in their
+own factor and skip both checks. Enrol now refuses while MFA is on and says how
+to move it to a new device (turn it off first). A wrong code at disable counts
+against the lockout like one at login. Mutation-checked.
+
+### An invite link came back to life after an operator reset
+
+Findings F20, F24, F43 (MEDIUM). An invite was single-use only while
+`passwordChangedAt IS NULL` — and an operator password reset and a
+platform-staff re-issue both set it back to null, reviving every invite minted
+in the past 7 days, including one already USED; a forwarded old link could then
+overwrite the operator's fresh temp password. The re-issue's own comment said
+the opposite.
+- Invites now carry `tps`, the account's `tempPasswordSetAt` at mint, and
+  `inviteStillLive` requires an exact match — the same idea as the reset
+  token's `pca`. Every credential event stamps a new value and accept clears
+  it, so a reset or re-issue supersedes every earlier link.
+- `mintInviteToken` takes the epoch as a REQUIRED argument; the compiler found
+  all three mint sites, which now read it via `inviteTokenFor` after the write.
+- A token minted before binding (no `tps`, inside its 7 days at deploy) is
+  judged by `iat`: live only if issued no earlier than the current temp
+  credential, so the same resets kill it.
+Mutation-checked (old rule, legacy always-live).
+
+### Credentials that were never one-time: the public demo password and a chosen one
+
+Findings F4 and F32 (MEDIUM/LOW). `POST /admin/import/students` — a "legacy
+thin import" no screen linked to — gave every pupil it created the platform's
+PUBLISHED demo password, with no forced change and no expiry, behind one
+`class.write` holder. And recruitment's hire-to-staff conversion (plus its
+sibling, Create profiles) issued a password the caller could CHOOSE, defaulting
+to `passwordChangedAt = now()`: a permanent credential the issuer kept knowing.
+- **The legacy route is REMOVED**, with its orphaned component. The
+  maker-checker SIS import does the job; repairing a second unreviewed door
+  would leave one more door to guard.
+- **Accounts still on the published password** are refused at login outside a
+  demo deployment (`isPublishedPassword` + `isDemoDeployment`, keyed on the same
+  fail-closed `SEED_DEMO_DATA` the seed uses), answered like an expired temp
+  credential, and audited as `auth.login.published_credential_refused`. It may
+  never be set again, anywhere a password is set.
+- **Create profiles and hire-to-staff** always generate (CSPRNG — Create
+  profiles used `Math.random()`), force a change at first sign-in and go stale
+  in 7 days. The `password` field is gone from both boundaries; no screen sent
+  it. `temp-password-coverage` moved both into the BOUNDED list — the bulk-slip
+  rationale for leaving a path unbounded never applied to one person.
+// GOTCHA: removing a route is several edits, not one — the surface registry,
+// the API-doc purposes file and the module reference each named it, and the
+// reference page would otherwise have promised a route that no longer exists.

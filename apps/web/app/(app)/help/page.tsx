@@ -133,7 +133,7 @@ export default async function HelpPage() {
             // is no school-side unlock anywhere. So a locked-out teacher asked
             // their own office, which had no button to press, and the sentence
             // was what sent them there.
-            { title: "Security", body: "Sensitive actions ask you to re-confirm your password (step-up). Staff passwords expire every 30 days; three failed sign-ins lock the account permanently. Your school's own administrators cannot undo that — only the platform operator can, so ask your school to contact support. Never share your login." },
+            { title: "Security", body: "Sensitive actions ask you to re-confirm your password (step-up). Staff passwords expire every 30 days. Three wrong attempts (password or two-factor code) lock the account for 15 minutes, and each further lock is longer (30 minutes, then an hour). After ten, it stays locked until you reset your password with Forgot password (the link goes only to your own mailbox) — or, if you cannot receive that, only the platform operator can unlock it, so ask your school to contact support. Your school's own administrators cannot undo a lock. Never share your login." },
             { title: "Messages & calendar", body: "Messages is two-way: write to staff and read replies in one thread. Calendar shows school events for your audience." },
           ]}
         />
