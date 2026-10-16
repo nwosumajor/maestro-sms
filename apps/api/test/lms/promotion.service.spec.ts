@@ -121,6 +121,10 @@ describe("PromotionService maker-checker", () => {
 
   it("a DIFFERENT approver moves enrollments (PROMOTED + new ACTIVE), idempotently", async () => {
     const { service, enrollUpdateMany, enrollCreateMany } = makeService({
+      // The classes must EXIST in this tenant: the capacity guard refuses a
+      // class it cannot see (F34), and this fixture used to name none at all.
+      source: { id: "c1", nextClassId: "c2", name: "JSS2" },
+      target: { id: "c2", name: "JSS3" },
       batch: batch({ studentIds: ["s1", "s2"] }),
       existingTargetEnrollments: ["s2"], // s2 already in target -> not recreated
     });

@@ -17,6 +17,7 @@
 // SECURITY (Golden Rule #8): a grade is only ever a manual teacher decision.
 // =============================================================================
 
+import { assertDocumentsReleasable } from "../lms/leaver-documents";
 import {
   BadRequestException,
   ConflictException,
@@ -1183,6 +1184,11 @@ export class TermResultService {
     });
     const term = report.terms.find((t) => t.termId === args.termId);
     if (!term) throw new NotFoundException("Term not found");
+    // A LEAVER'S ACADEMIC DOCUMENTS ARE RELEASED BY THE PRINCIPAL — the report
+    // card and certificates asked, and this printout of the same marks did not,
+    // so it was the way round the gate. After the scope check above, so the
+    // refusal (which names the pupil) is only ever seen by somebody who may.
+    await this.db.runAsTenant(this.ctx(p), (tx) => assertDocumentsReleasable(tx, args.studentId));
 
     await this.db.runAsTenant(this.ctx(p), (tx) =>
       this.audit.record(
@@ -1274,6 +1280,8 @@ export class TermResultService {
     args: { studentId: string; sessionId: string },
   ): Promise<{ buffer: Buffer; filename: string }> {
     const report = await this.getStudentSessionReport(p, args);
+    // The same release gate as the scoresheet above and the report card.
+    await this.db.runAsTenant(this.ctx(p), (tx) => assertDocumentsReleasable(tx, args.studentId));
     await this.db.runAsTenant(this.ctx(p), (tx) =>
       this.audit.record(
         {

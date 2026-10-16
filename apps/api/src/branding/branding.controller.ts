@@ -7,12 +7,11 @@ import { Public } from "../auth/public.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
-import { BrandingService } from "./branding.service";
+import { BrandingService, MAX_LOGO_BYTES } from "./branding.service";
 import { readImageDimensions } from "./image-dimensions";
 
 // Logo bytes uploaded directly (base64). PNG/JPEG only — these are what pdfkit can
 // embed into the generated certificates / report cards (and it excludes SVG XSS).
-const MAX_LOGO_BYTES = 1_000_000; // 1 MB
 const uploadSchema = z.object({
   contentType: z.enum(["image/png", "image/jpeg"]),
   dataBase64: z.string().min(1).max(2_000_000),

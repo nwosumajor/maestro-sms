@@ -407,6 +407,12 @@ export class UltimateService {
         where: { competitionId, userId: p.userId },
       });
       if (!link) throw new NotFoundException("You have not entered this competition");
+      // ONE GUESS AT A TIME PER ENTRY (finding F16). The rate limit and the
+      // count are read-then-write: without the lock, N concurrent guesses all
+      // read the same lastGuessAt and guessCount, all pass the limit and all
+      // write the same n+1 — and guessCount is the RANKING. The race, ring,
+      // hangman and typing paths already lock; this one was the gap.
+      await tx.$executeRaw`SELECT id FROM "ultimate_participant" WHERE id = ${link.participantId}::uuid FOR UPDATE`;
       const participant = await tx.ultimateParticipant.findFirst({
         where: { id: link.participantId },
       });

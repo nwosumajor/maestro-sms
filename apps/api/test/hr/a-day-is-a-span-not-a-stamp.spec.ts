@@ -89,7 +89,9 @@ function makeService() {
   );
   const send = (at: string) =>
     svc.ingestDeviceEvents("demo", "D1", "sig", Buffer.from("{}"), {
-      timestamp: new Date().toISOString(),
+      // The device posts as it scans: the batch is stamped with the scan's own
+      // time, which is what binds the event to it (F71). Freshness is mocked.
+      timestamp: at,
       events: [{ deviceUserId: "E7", at }],
     });
   return { svc, send, day, events };

@@ -34,6 +34,7 @@ import { Public } from "../auth/public.decorator";
 import { INLINE_OPS, UPLOAD_OPS, inlineTypeOf, signStorage, uploadLimitOf, type InlineType, type StorageOp } from "./local-storage-signing";
 import { safeDownloadType, safeFilename } from "./safe-content-type";
 import { STORAGE_PROVIDER, StubStorageProvider } from "./storage.provider";
+import { MAX_RECORDING_BYTES } from "@sms/types";
 import { Inject } from "@nestjs/common";
 import type { StorageProvider } from "./storage.provider";
 
@@ -203,8 +204,9 @@ export class LocalStorageController {
       if (inline) break;
     }
     if (!inline) this.check(key, "get", exp, sig);
-    const bytes = await this.storage.download(key);
-    if (!bytes) throw new BadRequestException("Not available");
+    // The development stub only; its largest legitimate object is a recording.
+    const bytes = await this.storage.download(key, MAX_RECORDING_BYTES);
+    if (!bytes || bytes.length > MAX_RECORDING_BYTES) throw new BadRequestException("Not available");
 
     // RANGE, for video only.
     //

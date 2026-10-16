@@ -14,6 +14,8 @@ import { Logger as PinoLogger } from "nestjs-pino";
 import { AppModule } from "./app.module";
 import { GameSocketGateway } from "./game-socket/game-socket.gateway";
 import { MalformedIdFilter } from "./common/malformed-id.filter";
+import { ExpressAdapter } from "@nestjs/platform-express";
+import { flatQuery } from "./common/flat-query";
 
 async function bootstrap() {
   // Error tracking: only active when a DSN is configured (no-op otherwise). The
@@ -50,7 +52,13 @@ async function bootstrap() {
   // of it signs URLs CloudFront rejects, so every recording breaks in silence.
   assertCdnConfigured();
 
-  const app = await NestFactory.create(AppModule, { rawBody: true, bufferLogs: true });
+  // Query strings parse FLAT — a parameter is a string, never an object a
+  // handler could pass to Prisma as a filter (see common/flat-query.ts, F35).
+  // Set on the adapter BEFORE create, so no middleware is mounted under the
+  // default parser first.
+  const adapter = new ExpressAdapter();
+  adapter.set("query parser", flatQuery);
+  const app = await NestFactory.create(AppModule, adapter, { rawBody: true, bufferLogs: true });
   const logger = app.get(PinoLogger);
   app.useLogger(logger); // route ALL Nest logs through pino (structured)
   app.enableShutdownHooks(); // so the game socket gateway tears down cleanly

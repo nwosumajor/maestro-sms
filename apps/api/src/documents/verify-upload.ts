@@ -32,13 +32,18 @@ export async function verifyUploadedFile(
 ): Promise<{ contentType: AcceptedUploadType; sizeBytes: number; sha256: string }> {
   const maxBytes = opts.maxBytes ?? MAX_UPLOAD_BYTES;
   const accept = opts.accept ?? ACCEPTED_UPLOAD_TYPES;
-  const bytes = await storage.download(key);
+  // AT MOST maxBytes + 1 are read (F13): the presign checked only the size the
+  // caller CLAIMED, and the bucket bound nothing, so reading the whole object
+  // first let any uploader crash a shared API task. The real size, for the
+  // refusal, comes from a ranged head — never from buffering the object.
+  const bytes = await storage.download(key, maxBytes);
   if (!bytes || bytes.length === 0) {
     throw new BadRequestException("The file has not arrived. Please choose it again.");
   }
   if (bytes.length > maxBytes) {
+    const size = (await storage.head(key, 1))?.size ?? bytes.length;
     throw new BadRequestException(
-      `That file is ${(bytes.length / 1024 / 1024).toFixed(1)} MB. The limit is ${maxBytes / 1024 / 1024} MB.`,
+      `That file is ${(size / 1024 / 1024).toFixed(1)} MB. The limit is ${maxBytes / 1024 / 1024} MB.`,
     );
   }
   const sniffed = sniffUploadType(bytes);
@@ -100,4 +105,31 @@ export async function verifyLargeUpload(
   if (h.size > opts.maxBytes) throw new BadRequestException(opts.tooLarge(h.size));
   if (sniffUploadType(h.first) !== opts.accept) throw new BadRequestException(opts.wrongType);
   return { contentType: opts.accept, sizeBytes: h.size };
+}
+
+/**
+ * WRITE THE CHECKED BYTES WHERE ONLY THE SERVER CAN WRITE (finding F73).
+ *
+ * A presigned PUT stays valid for its whole TTL — fifteen minutes — after the
+ * confirm has looked at the bytes, and nothing can revoke it. So the object a
+ * confirm sniffed as a PDF could be overwritten a minute later with anything,
+ * and staff would download the replacement under the school's name. The
+ * remedy is not a check but a MOVE: the bytes the server just inspected are
+ * written by the server to a key no presign was ever minted for, the row
+ * points there, and the uploader's key is removed. A later PUT to the old key
+ * lands on an object nothing refers to.
+ *
+ * Returns the new key. The original is deleted best-effort — if that fails the
+ * object is orphaned, never served.
+ */
+export async function sealUpload(
+  storage: StorageProvider,
+  key: string,
+  bytes: Buffer,
+  contentType: string,
+): Promise<string> {
+  const sealed = `${key}.sealed`;
+  await storage.upload({ key: sealed, body: bytes, contentType });
+  await storage.delete(key).catch(() => undefined);
+  return sealed;
 }

@@ -220,14 +220,37 @@ export class PublicService {
     await this.notifyPlatformOwners(created.id, input.schoolName, summary);
     // Acknowledge the REQUESTER by email (they have no account yet, so this is a
     // direct send). Best-effort — the request row is already saved.
-    await this.email.send(
-      input.contactEmail,
-      `We received your onboarding request for ${input.schoolName}`,
-      `Hello ${input.contactName},\n\n` +
-        `Thank you for requesting to bring ${input.schoolName} onto the SMS platform` +
-        `${desiredPlan ? ` on the ${desiredPlan} plan` : ""}. Our team reviews every request ` +
-        `and will get back to you within 1–2 working days.\n\n— The SMS Platform team`,
+    //
+    // A FIXED MESSAGE, AND NOT TOO MANY OF THEM (finding F42). This form is
+    // unauthenticated and nothing proves the submitter owns `contactEmail`, so
+    // echoing the typed school and contact names into the subject and body let
+    // anybody send their own words — a link, a fake invoice — to any address
+    // from the platform's verified sender, which is the sender receipts and
+    // password resets depend on. Nothing typed into the form is repeated; the
+    // plan is a validated tier name, not free text. And one address receives at
+    // most ACK_LIMIT acknowledgements a day however many requests name it — the
+    // per-IP limit bounds one sender, not one victim. The requests are still all
+    // recorded for the operator.
+    const ACK_LIMIT = 3;
+    const acksToday = await this.db.runAsTenant({ schoolId: ZERO, userId: ZERO }, (tx) =>
+      tx.onboardingRequest.count({
+        where: {
+          contactEmail: { equals: input.contactEmail, mode: "insensitive" },
+          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+        },
+      }),
     );
+    if (acksToday <= ACK_LIMIT) {
+      await this.email.send(
+        input.contactEmail,
+        "We received your onboarding request",
+        "Hello,\n\n" +
+          "Thank you for your request to bring your school onto MAESTRO-SMS" +
+          `${desiredPlan ? ` on the ${desiredPlan} plan` : ""}. Our team reviews every request ` +
+          "and will get back to you within 1–2 working days.\n\n" +
+          "If you did not make this request, you can ignore this email.\n\n— The MAESTRO-SMS team",
+      );
+    }
     return created;
   }
 

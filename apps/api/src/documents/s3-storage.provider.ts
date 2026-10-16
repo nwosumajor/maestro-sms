@@ -153,9 +153,13 @@ export class S3StorageProvider implements StorageProvider {
     }
   }
 
-  async download(key: string): Promise<Buffer | null> {
+  async download(key: string, maxBytes: number): Promise<Buffer | null> {
     try {
-      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      // RANGED to one byte past the cap: memory is bounded by the caller's
+      // limit, never by what was PUT (F12/F13). A longer result means "too big".
+      const res = await this.client.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: `bytes=0-${Math.max(0, maxBytes)}` }),
+      );
       const bytes = await res.Body?.transformToByteArray();
       return bytes ? Buffer.from(bytes) : null;
     } catch {

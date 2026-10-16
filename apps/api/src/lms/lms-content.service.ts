@@ -434,6 +434,10 @@ export class LmsContentService {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
       if (!row.fileKey) throw new BadRequestException("No upload was started");
+      // Refused before any bytes are read; markFileReady asks again in the write.
+      if (row.status !== "DRAFT" && row.status !== "REVISION_REQUESTED") {
+        throw new ConflictException("This item has been submitted for approval, so its file can no longer change. Ask for it back for revision to attach a new one.");
+      }
       return { key: row.fileKey, isVideo: row.type === "VIDEO" };
     });
 
@@ -449,11 +453,13 @@ export class LmsContentService {
       return this.markFileReady(p, contentId, key, v.sizeBytes);
     }
 
-    const bytes = await this.storage.download(key);
+    // Bounded read (F13's sibling): never more than the ceiling plus one byte.
+    const bytes = await this.storage.download(key, MAX_MATERIAL_BYTES);
     if (!bytes) throw new BadRequestException("No file has arrived yet. Please choose the PDF again.");
     if (bytes.length > MAX_MATERIAL_BYTES) {
+      const size = (await this.storage.head(key, 1))?.size ?? bytes.length;
       throw new BadRequestException(
-        `That file is ${(bytes.length / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_MATERIAL_BYTES / 1024 / 1024} MB.`,
+        `That file is ${(size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_MATERIAL_BYTES / 1024 / 1024} MB.`,
       );
     }
     if (sniffUploadType(bytes) !== "application/pdf") {
@@ -471,6 +477,13 @@ export class LmsContentService {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
       if (row.fileKey !== key) throw new ConflictException("A newer upload was started for this item — confirm that one.");
+      // THE SAME LOCK AS THE PRESIGN (F41). A file attached once the item is in
+      // review, or after it is PUBLISHED, reaches pupils under the approvers'
+      // names without either of them having seen it. Re-asked here, inside the
+      // write, because the presign's check was minutes ago.
+      if (row.status !== "DRAFT" && row.status !== "REVISION_REQUESTED") {
+        throw new ConflictException("This item has been submitted for approval, so its file can no longer change. Ask for it back for revision to attach a new one.");
+      }
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
         data: { fileUploaded: true, fileSizeBytes: sizeBytes },
@@ -561,6 +574,13 @@ export class LmsContentService {
         r.type === "VIDEO" && (r.body as { provider?: string } | null)?.provider === "UPLOAD";
       if (awaitsFile && !r.fileUploaded) {
         throw new ConflictException("Upload the video first — there is nothing for the approvers to watch yet.");
+      }
+      // A MATERIAL whose PDF upload was STARTED but never confirmed (F41). The
+      // comment above always said "or a material whose PDF has not", and only
+      // the video was checked — so an item went to review with a pending file,
+      // and the file could be confirmed after approval, never seen by anyone.
+      if (r.type === "MATERIAL" && r.fileKey && !r.fileUploaded) {
+        throw new ConflictException("Finish uploading the PDF first — choose it again if the upload was interrupted. The approvers need to see the file they are approving.");
       }
       return r;
     });

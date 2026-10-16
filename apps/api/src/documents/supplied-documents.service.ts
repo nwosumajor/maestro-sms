@@ -50,6 +50,7 @@ import {
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { STORAGE_PROVIDER, type StorageProvider } from "./storage.provider";
 import { baseContentType, isAcceptedUploadType, sniffUploadType } from "./sniff-upload";
+import { sealUpload } from "./verify-upload";
 import { EVER_ENROLLED_STUDENT, NOT_A_STUDENT } from "../common/student-scope";
 
 /** Which half of the school a subject belongs to. */
@@ -434,7 +435,8 @@ export class SuppliedDocumentsService {
     if (row.status !== "PENDING") throw new BadRequestException("This upload has already been confirmed");
     if (!row.storageKey) throw new BadRequestException("This submission has no file to confirm");
 
-    const bytes = await this.storage.download(row.storageKey);
+    // Bounded read (F12): never more than the ceiling plus one byte.
+    const bytes = await this.storage.download(row.storageKey, MAX_UPLOAD_BYTES);
     // Absent bytes are the ordinary failure — a browser closed mid-upload — and
     // must leave the row PENDING so the same ticket can be used again.
     if (!bytes) throw new BadRequestException("No file has arrived yet for this upload");
@@ -448,11 +450,15 @@ export class SuppliedDocumentsService {
       throw new BadRequestException("That file is not a PDF, JPEG or PNG");
     }
 
+    // The inspected bytes, moved out of reach of the upload link (F73).
+    const sealedKey = await sealUpload(this.storage, row.storageKey, bytes, actual);
+
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const updated = (await tx.documentSubmission.update({
         where: { id },
         data: {
           status: "UPLOADED",
+          storageKey: sealedKey,
           // The SNIFFED type, not the claimed one. What is stored is what the
           // bytes are.
           contentType: actual,
@@ -602,8 +608,8 @@ export class SuppliedDocumentsService {
     this.assertSubject(row.subjectKind);
     this.assertMayManage(p, SCOPE_OF_SUBJECT[row.subjectKind]);
     if (!row.storageKey) throw new NotFoundException("This submission has no file");
-    const buffer = await this.storage.download(row.storageKey);
-    if (!buffer) throw new NotFoundException("File not found in storage");
+    const buffer = await this.storage.download(row.storageKey, MAX_UPLOAD_BYTES);
+    if (!buffer || buffer.length > MAX_UPLOAD_BYTES) throw new NotFoundException("File not found in storage");
     await this.db.runAsTenant(this.ctx(p), (tx) =>
       this.audit.record(
         {
@@ -901,7 +907,11 @@ export class SuppliedDocumentsService {
     if (row.status !== "PENDING") throw new BadRequestException("This upload has already been received");
     if (!row.storageKey) throw new BadRequestException("There is nothing to confirm");
 
-    const bytes = await this.storage.download(row.storageKey);
+    // AT MOST the ceiling plus one byte is read (F12). This route is reachable
+    // by anyone holding a family's link, and the bucket bound nothing about the
+    // size — reading the whole object first let a token holder crash a shared
+    // API task for every school.
+    const bytes = await this.storage.download(row.storageKey, MAX_UPLOAD_BYTES);
     if (!bytes) throw new BadRequestException("We have not received the file yet — please try again");
     const tooBig = bytes.length > MAX_UPLOAD_BYTES;
     const actual = tooBig ? null : sniffUploadType(bytes);
@@ -919,10 +929,13 @@ export class SuppliedDocumentsService {
       );
       throw new BadRequestException(tooBig ? "That file is larger than the 10MB limit" : "That file is not a PDF, JPEG or PNG");
     }
+    // The inspected bytes, moved out of reach of the family's upload link, which
+    // stays valid for fifteen minutes after this (F73).
+    const sealedKey = await sealUpload(this.storage, row.storageKey, bytes, actual);
     await this.db.runAsTenant(ctx, async (tx) => {
       await tx.documentSubmission.update({
         where: { id: submissionId },
-        data: { status: "UPLOADED", contentType: actual, sizeBytes: bytes.length, uploadedAt: new Date() },
+        data: { status: "UPLOADED", storageKey: sealedKey, contentType: actual, sizeBytes: bytes.length, uploadedAt: new Date() },
       });
       // Audited to the SYSTEM actor: there is no user to attribute it to, and a
       // file arriving on a child's application is worth a record either way.

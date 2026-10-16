@@ -43,13 +43,21 @@ describe("a download name survives its header", () => {
         const assigned = new RegExp(
           `\\b${expr.replace(/[^\w]/g, ".")}\\s*=\\s*safeFilename\\(`,
         ).test(src);
-        if (!m[1].includes("safeFilename") && !assigned) {
+        // `downloadFilename` folds through safeFilename (asserted below) and
+        // replaces the extension with the served type's (finding F73).
+        if (!m[1].includes("safeFilename") && !m[1].includes("downloadFilename") && !assigned) {
           offenders.push(`${file.replace(SRC, "src")}: filename="\${${m[1]}}"`);
         }
       }
     }
     expect(seen).toBeGreaterThan(15);
     expect(offenders).toEqual([]);
+  });
+
+  it("downloadFilename is the fold plus an extension, not a second rule", () => {
+    const s = readFileSync(`${SRC}/documents/safe-content-type.ts`, "utf8");
+    const body = s.slice(s.indexOf("export function downloadFilename("));
+    expect(body).toMatch(/safeFilename\(name\)/);
   });
 
   it("no PDF is built outside the folding factory", () => {

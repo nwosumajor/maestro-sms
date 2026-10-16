@@ -144,7 +144,13 @@ function build(opts: { submissions?: Row[]; requirements?: Row[]; bytes?: Buffer
 
   const storage = {
     presignUpload: () => Promise.resolve({ url: "https://bucket/put", expiresInSeconds: 900 }),
-    download: () => Promise.resolve(opts.bytes === undefined ? PDF : opts.bytes),
+    // A read stops one byte past the cap (the contract); sealing writes the
+    // inspected bytes to a server-owned key.
+    download: (_k: string, max: number) => {
+      const b = opts.bytes === undefined ? PDF : opts.bytes;
+      return Promise.resolve(b ? b.subarray(0, max + 1) : b);
+    },
+    upload: () => Promise.resolve(),
     delete: (key: string) => {
       deleted.push(key);
       return Promise.resolve();

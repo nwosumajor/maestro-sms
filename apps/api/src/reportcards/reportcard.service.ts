@@ -152,7 +152,16 @@ export class ReportCardService {
     // A LEAVER'S DOCUMENTS ARE THE PRINCIPAL'S TO RELEASE. No effect on a pupil
     // still at the school — report cards go out every term and this must not
     // touch that. See StudentExitService.assertDocumentsReleasable.
-    await this.db.runAsTenant(this.ctx(p), (tx) => assertDocumentsReleasable(tx, studentId));
+    //
+    // ACCESS FIRST (finding F74). The gate names the leaver in its refusal, so
+    // asked before the scope check it told any grade.read holder an exited
+    // pupil's name and release status for any id — while a pupil they may not
+    // see otherwise gets a 404. Now nobody outside the pupil's scope reaches
+    // the gate, and every such id answers the same 404.
+    await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      await this.assertCanAccess(tx, p, studentId);
+      await assertDocumentsReleasable(tx, studentId);
+    });
     const term = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const t = termId
         ? await tx.term.findFirst({ where: { id: termId }, select: { id: true, name: true, sessionId: true, startDate: true, endDate: true } })

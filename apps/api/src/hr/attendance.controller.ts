@@ -7,6 +7,7 @@ import { hhmm } from "../common/time-of-day";
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
+import { clientIp } from "../common/client-ip";
 import { pageNumber } from "../common/status-filter";
 import { StaffCalendarService } from "./staff-calendar.service";
 import type { AttendanceCalendarDto } from "@sms/types";
@@ -53,11 +54,16 @@ const deviceBatchSchema = z.object({
   events: z.array(z.object({ deviceUserId: z.string().min(1).max(40), at: z.string().min(1) })).max(500),
 });
 
-/** First-hop client IP: x-forwarded-for head (nginx/ALB sets it) else socket. */
-function clientIp(req: Request): string | null {
-  const xff = req.headers["x-forwarded-for"];
-  const first = (Array.isArray(xff) ? xff[0] : xff)?.split(",")[0]?.trim();
-  return first || req.ip || null;
+/**
+ * The caller's address for the kiosk's off-site flag — the SHARED rule
+ * (finding F31). This file had its own copy reading the LEFTMOST
+ * X-Forwarded-For entry, which is whatever the caller typed, so any member of
+ * staff could defeat the allowlist with one header. `common/client-ip.ts` reads
+ * the entry our own proxy appended, and was fixed for exactly this.
+ */
+function kioskIp(req: Request): string | null {
+  const ip = clientIp(req);
+  return ip === "unknown" ? null : ip;
 }
 
 @RequireModule(MODULES.HR)
@@ -257,7 +263,7 @@ export class StaffAttendanceController {
     @Body(new ZodValidationPipe(clockInSchema)) b: z.infer<typeof clockInSchema>,
     @Req() req: Request,
   ): Promise<StaffAttendanceDto> {
-    return this.attendance.clockIn(p, b.code, clientIp(req));
+    return this.attendance.clockIn(p, b.code, kioskIp(req));
   }
 
   /**
@@ -273,7 +279,7 @@ export class StaffAttendanceController {
     @Body(new ZodValidationPipe(clockInSchema)) b: z.infer<typeof clockInSchema>,
     @Req() req: Request,
   ): Promise<StaffAttendanceDto> {
-    return this.attendance.clockOut(p, b.code, clientIp(req));
+    return this.attendance.clockOut(p, b.code, kioskIp(req));
   }
 }
 

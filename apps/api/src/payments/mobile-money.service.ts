@@ -574,11 +574,14 @@ export class MobileMoneyService {
   }
 
   /** A payer polling their own charge — mobile money is asynchronous, so the
-   *  screen has to ask. Scoped to the caller's school by RLS. */
+   *  screen has to ask. Scoped to the caller's school by RLS AND to the caller's
+   *  OWN charge (F35): knowing a reference must not be the only control, and the
+   *  one screen that polls this is the payer's. Someone else's reads as unknown. */
   async status(p: Principal, reference: string) {
+    if (typeof reference !== "string" || !reference) throw new NotFoundException("Not found");
     return this.db.runAsTenantReadOnly({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
       const row = (await tx.mobileMoneyIntent.findFirst({
-        where: { reference },
+        where: { reference, payerId: p.userId },
         select: { reference: true, provider: true, status: true, failureReason: true, amountMinor: true, currency: true },
       })) as Record<string, unknown> | null;
       if (!row) throw new NotFoundException("Not found");

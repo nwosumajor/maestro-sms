@@ -103,7 +103,9 @@ describe("the download endpoint itself", () => {
 
   it("always tells the browser to save it", async () => {
     const headers = await download("text/html");
-    expect(headers["Content-Disposition"]).toBe('attachment; filename="probe.html"');
+    // And the NAME cannot claim it either (F73): the extension follows the
+    // type the file is served as, so a byte stream is offered as `.bin`.
+    expect(headers["Content-Disposition"]).toBe('attachment; filename="probe.bin"');
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
   });
 
