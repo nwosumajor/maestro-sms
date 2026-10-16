@@ -72,7 +72,7 @@ describe("the guides state the file rules the code enforces", () => {
 
   it("the material and CV limits match the lines that enforce them", () => {
     const material = Number(/const MAX_MATERIAL_BYTES = (\d+) \* 1024 \* 1024/.exec(src("lms/lms-content.service.ts"))?.[1]);
-    const cv = Number(/const MAX_CV_BYTES = (\d+) \* 1024 \* 1024/.exec(src("hr/recruitment.controller.ts"))?.[1]);
+    const cv = Number(/const MAX_CV_BYTES = (\d+) \* 1024 \* 1024/.exec(src("hr/recruitment.service.ts"))?.[1]);
     expect(material).toBeGreaterThan(0);
     expect(cv).toBeGreaterThan(0);
     expect(HELP).toMatch(new RegExp(`PDF of up to ${material} MB`));

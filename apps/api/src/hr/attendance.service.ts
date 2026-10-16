@@ -26,7 +26,7 @@
 
 import { isIsoDay } from "../common/calendar-day";
 import { isHhmm, normaliseHhmm } from "../common/time-of-day";
-import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { Prisma } from "@sms/db";
 import { DEFAULT_STAFF_RESUMPTION, schoolToday, STAFF_ATTENDANCE_AMENDMENT_CHAIN, STAFF_ATTENDANCE_AMEND_WINDOW_DAYS } from "@sms/types";
@@ -56,6 +56,21 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 
 const KIOSK_STEP_SEC = 30;
+/**
+ * WRONG KIOSK CODES ARE LIMITED PER PERSON (finding F72). The six-digit code is
+ * the only proof a member of staff is standing at the display, and a ±1-step
+ * window accepts 3 codes in a million — unlimited tries made it a matter of
+ * patience. Five wrong codes in ten minutes stops that person's kiosk use until
+ * the window passes; a mistyped code or two never comes near it.
+ */
+export const KIOSK_BAD_CODE_LIMIT = 5;
+/** A device event may be at most this far AFTER its batch's timestamp (clock skew)… */
+export const DEVICE_EVENT_SKEW_MS = 10 * 60 * 1000;
+/** …and at most this far BEFORE it — a terminal that was offline over a weekend
+ *  still delivers Friday's scans on Monday morning. */
+export const DEVICE_EVENT_MAX_AGE_MS = 72 * 60 * 60 * 1000;
+export const KIOSK_BAD_CODE_WINDOW_MS = 10 * 60 * 1000;
+const KIOSK_BAD_CODE_ACTIONS = ["hr.attendance.clockin.badcode", "hr.attendance.clockout.badcode"];
 /**
  * A year of months on a page. Enough that the ordinary question ("how has this
  * year been?") is answered without paging, and small enough that the wire does
@@ -578,9 +593,56 @@ export class StaffAttendanceService {
     });
   }
 
+  /**
+   * Is this the kiosk's CURRENT code — asked in its OWN transaction, so that a
+   * wrong one is recorded and STAYS recorded (F72).
+   *
+   * It used to be audited inside the clock-in transaction and then thrown out of
+   * it, which rolled the audit row back: every wrong guess left no trace, and
+   * there was nothing to count. Now the refusal is committed, and the count of
+   * this person's recent refusals is what limits them — read from the audit
+   * trail itself, bounded by time so it prunes to the newest partition.
+   */
+  private async assertKioskCode(p: Principal, code: string, ip: string | null, badAction: string): Promise<void> {
+    const outcome = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const k = await tx.attendanceKiosk.findFirst({});
+      if (!k || !k.enabled) throw new NotFoundException("Clock-in kiosk is not enabled");
+      const since = new Date(Date.now() - KIOSK_BAD_CODE_WINDOW_MS);
+      const recentBad = await tx.auditLog.count({
+        where: {
+          schoolId: p.schoolId,
+          entity: "attendance_kiosk",
+          entityId: p.schoolId,
+          actorId: p.userId,
+          action: { in: KIOSK_BAD_CODE_ACTIONS },
+          createdAt: { gte: since },
+        },
+      });
+      if (recentBad >= KIOSK_BAD_CODE_LIMIT) return "locked" as const;
+      const secret = decryptField(k.secretEnc, p.schoolId);
+      if (verifyTotp(secret, (code ?? "").trim(), 1, Date.now(), KIOSK_STEP_SEC)) return "ok" as const;
+      // A wrong code is itself a signal — audited, and this transaction COMMITS.
+      await this.audit.record(
+        { actorId: p.userId, action: badAction, entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { ip, attempt: recentBad + 1 } },
+        tx,
+      );
+      return "bad" as const;
+    });
+    if (outcome === "locked") {
+      throw new HttpException(
+        `Too many wrong codes. Wait ${KIOSK_BAD_CODE_WINDOW_MS / 60000} minutes and read the code off the display again, or ask HR to record your attendance.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (outcome === "bad") {
+      throw new ConflictException("That code isn't current — read it off the display and try again");
+    }
+  }
+
   /** Staff clock-in with the current kiosk code. Window enforced; wrong code
    *  409s; off-allowlist IP records a FLAG (signal). Idempotent per day. */
   async clockIn(p: Principal, code: string, ip: string | null): Promise<StaffAttendanceDto> {
+    await this.assertKioskCode(p, code, ip, "hr.attendance.clockin.badcode");
     const now = new Date();
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { userId: p.userId, status: "ACTIVE" }, select: { id: true } });
@@ -592,15 +654,9 @@ export class StaffAttendanceService {
       if (!inClockInWindow(k.windowStart, k.windowEnd, now, timezone)) {
         throw new ConflictException(`Clock-in is open ${k.windowStart}–${k.windowEnd}`);
       }
-      const secret = decryptField(k.secretEnc, p.schoolId);
-      if (!verifyTotp(secret, (code ?? "").trim(), 1, Date.now(), KIOSK_STEP_SEC)) {
-        // A wrong code is itself a signal — audit it (no attendance row).
-        await this.audit.record(
-          { actorId: p.userId, action: "hr.attendance.clockin.badcode", entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { ip } },
-          tx,
-        );
-        throw new ConflictException("That code isn't current — read it off the display and try again");
-      }
+      // The code was checked — and a wrong one recorded and COUNTED — in its
+      // own transaction before this one (assertKioskCode). Asking again here
+      // would only re-open the window between the two.
       // The SCHOOL's day. The PUPIL register was moved onto this and the STAFF
       // register was not — the same failure the pupil one was fixed for: a
       // Toronto member of staff clocking in for an evening duty is already on
@@ -659,18 +715,9 @@ export class StaffAttendanceService {
    * what actually happened.
    */
   async clockOut(p: Principal, code: string, ip: string | null): Promise<StaffAttendanceDto> {
+    await this.assertKioskCode(p, code, ip, "hr.attendance.clockout.badcode");
     const now = new Date();
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const k = await tx.attendanceKiosk.findFirst({});
-      if (!k || !k.enabled) throw new NotFoundException("Clock-in kiosk is not enabled");
-      const secret = decryptField(k.secretEnc, p.schoolId);
-      if (!verifyTotp(secret, (code ?? "").trim(), 1, Date.now(), KIOSK_STEP_SEC)) {
-        await this.audit.record(
-          { actorId: p.userId, action: "hr.attendance.clockout.badcode", entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { ip } },
-          tx,
-        );
-        throw new ConflictException("That code isn't current — read it off the display and try again");
-      }
       const date = await this.region.todayInTx(tx, p.schoolId);
       const existing = (await tx.staffAttendance.findFirst({ where: { userId: p.userId, date } })) as MarkRow | null;
       if (!existing || !existing.clockInAt) {
@@ -744,6 +791,13 @@ export class StaffAttendanceService {
   async enroll(p: Principal, deviceUserId: string, userId: string): Promise<{ id: string }> {
     const code = (deviceUserId ?? "").trim();
     if (!code) throw new BadRequestException("deviceUserId is required");
+    // NOBODY ENROLS THEMSELVES (finding F71) — the same rule as `mark()`. The
+    // person who registers a terminal holds its secret, so mapping their OWN
+    // badge to it would let them write their own attendance through the device
+    // and step round the ban on self-marking. A colleague enrols them.
+    if (userId === p.userId) {
+      throw new ForbiddenException("You cannot enrol your own badge — ask a colleague with HR access to do it, so your attendance is never in your own hands.");
+    }
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { userId, status: "ACTIVE" }, select: { id: true } });
       if (!emp) throw new NotFoundException("Active employee record not found");
@@ -796,7 +850,7 @@ export class StaffAttendanceService {
     signature: string | undefined,
     rawBody: Buffer | undefined,
     body: { timestamp: string; events: { deviceUserId: string; at: string }[] },
-  ): Promise<{ accepted: number; alreadyMarked: number; unknown: number }> {
+  ): Promise<{ accepted: number; alreadyMarked: number; unknown: number; outOfWindow: number }> {
     const school = await this.db.runAsTenant<{ id: string } | null>(
       { schoolId: ZERO, userId: ZERO },
       (tx) => tx.school.findFirst({ where: { slug, status: "ACTIVE", isPlatform: false }, select: { id: true } }),
@@ -820,6 +874,17 @@ export class StaffAttendanceService {
       let accepted = 0;
       let alreadyMarked = 0;
       let unknown = 0;
+      // EVENTS ARE BOUND TO THE BATCH'S OWN TIME (finding F71). Only the batch
+      // timestamp was checked for freshness, and each event's `at` was taken as
+      // given — so a signed batch could file PRESENT for next month, and the
+      // nightly day-close never overwrites a row that exists, so those
+      // pre-made days could never become ABSENT. An event may not be after the
+      // batch (plus clock skew) nor older than a device plausibly buffers
+      // offline; anything else is refused and COUNTED, never silently dropped.
+      let outOfWindow = 0;
+      const batchAt = new Date(body.timestamp).getTime();
+      let earliest: Date | null = null;
+      let latest: Date | null = null;
       for (const ev of body.events) {
         const userId = userByCode.get(ev.deviceUserId);
         if (!userId) {
@@ -831,6 +896,12 @@ export class StaffAttendanceService {
           unknown++;
           continue;
         }
+        if (at.getTime() > batchAt + DEVICE_EVENT_SKEW_MS || at.getTime() < batchAt - DEVICE_EVENT_MAX_AGE_MS) {
+          outOfWindow++;
+          continue;
+        }
+        if (!earliest || at < earliest) earliest = at;
+        if (!latest || at > latest) latest = at;
         // The SCHOOL's day containing this event, not the server's UTC day. The
         // kiosk path was corrected for exactly this and its sibling here was
         // not: a Singapore terminal reporting an 07:00 local arrival is 23:00
@@ -928,11 +999,22 @@ export class StaffAttendanceService {
           entity: "attendance_device",
           entityId: device.id,
           schoolId: school.id,
-          metadata: { deviceId: device.deviceId, accepted, alreadyMarked, unknown, events: body.events.length },
+          // The SPAN of event times accepted, so a batch carrying a week of
+          // somebody's arrivals is visible as one, not just as a count.
+          metadata: {
+            deviceId: device.deviceId,
+            accepted,
+            alreadyMarked,
+            unknown,
+            outOfWindow,
+            events: body.events.length,
+            earliestEventAt: earliest?.toISOString() ?? null,
+            latestEventAt: latest?.toISOString() ?? null,
+          },
         },
         tx,
       );
-      return { accepted, alreadyMarked, unknown };
+      return { accepted, alreadyMarked, unknown, outOfWindow };
     });
   }
 

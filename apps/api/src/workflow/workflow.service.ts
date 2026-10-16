@@ -1097,6 +1097,22 @@ export class WorkflowService {
         }
       }
 
+      // SENDING BACK IS A DECISION TOO (finding F68). It resets the chain to
+      // stage one and DISCARDS every approval already recorded, so it needs the
+      // same authority as approving or rejecting at this stage — before, any
+      // holder of the route-level workflow.review could wipe a principal's and
+      // an HR manager's signatures off a request they had no part in.
+      if (isStaged && action === "REQUEST_REVISION") {
+        const stage = stages[req.currentStage];
+        if (!stage) throw new ConflictException("No active approval stage");
+        if (!p.permissions.includes(stage.permission)) {
+          throw new ForbiddenException(`Only the ${stage.label} approver can send this back at this stage`);
+        }
+        if (approvals.some((a) => a.approverId === p.userId)) {
+          throw new ForbiddenException("You have already acted on this request");
+        }
+      }
+
       if (isStaged && (action === "APPROVE" || action === "REJECT")) {
         const stage = stages[req.currentStage];
         if (!stage) throw new ConflictException("No active approval stage");

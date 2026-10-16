@@ -362,7 +362,16 @@ function SummaryCard({ initial }: { initial: Summary | null }) {
 
 /** Mode C: biometric terminals — register (secret shown ONCE), map device user
  *  codes to staff, decommission. Templates never enter the system. */
-export function BiometricAdmin({ staff, canWrite }: { staff: { userId: string; userName: string }[]; canWrite: boolean }) {
+export function BiometricAdmin({
+  staff,
+  canWrite,
+  currentUserId,
+}: {
+  staff: { userId: string; userName: string }[];
+  canWrite: boolean;
+  /** The reader — left out of the picker, because nobody maps their OWN badge (F71). */
+  currentUserId: string;
+}) {
   type Device = { id: string; name: string; deviceId: string; enabled: boolean; lastSeenAt: string | null };
   type Enrollment = { id: string; deviceUserId: string; userId: string; userName: string | null };
   const [devices, setDevices] = React.useState<Device[]>([]);
@@ -455,7 +464,7 @@ export function BiometricAdmin({ staff, canWrite }: { staff: { userId: string; u
               <Input className="w-28" placeholder="Device code" value={code} onChange={(e) => setCode(e.target.value)} />
               <select aria-label="Staff" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={who} onChange={(e) => setWho(e.target.value)}>
                 <option value="">Select staff…</option>
-                {staff.map((s) => (
+                {staff.filter((s) => s.userId !== currentUserId).map((s) => (
                   <option key={s.userId} value={s.userId}>
                     {s.userName}
                   </option>
@@ -465,6 +474,12 @@ export function BiometricAdmin({ staff, canWrite }: { staff: { userId: string; u
                 Map code → staff
               </Button>
             </div>
+          )}
+          {canWrite && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              You are not in this list: a colleague with HR access maps your badge, so your own attendance is never in
+              your hands. Scans more than 72 hours old, or dated after the device sent them, are refused.
+            </p>
           )}
           {enrollments.length > 0 && (
             <ul className="mt-2 space-y-1 text-sm">

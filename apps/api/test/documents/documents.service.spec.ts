@@ -59,6 +59,7 @@ function makeService(f: Fakes) {
     // cannot be marked available, nor its guardians told, on the client's word
     // alone. These fixtures are the happy path, so the bytes are there.
     exists: jest.fn().mockResolvedValue(true),
+    head: jest.fn().mockResolvedValue({ size: 1_000, first: Buffer.alloc(1) }),
   };
   const notifications = { enqueue: jest.fn().mockResolvedValue({ id: "n-1" }) };
   const service = new DocumentsService(db as never, audit as never, storage as never, notifications as never);

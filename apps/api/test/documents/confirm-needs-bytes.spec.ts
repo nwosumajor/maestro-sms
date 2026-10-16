@@ -62,7 +62,11 @@ function makeService(opts: { exists?: boolean; doc?: Record<string, unknown> | n
     user: { findFirst: jest.fn(async () => ({ name: "A Pupil" })), findMany: jest.fn(async () => []) },
   } as unknown as TenantTx;
 
-  const storage = { exists: jest.fn(async () => opts.exists ?? true) };
+  // The confirm now reads the stored SIZE (a ranged head), which also answers
+  // "did it arrive" — an absent object is null, an empty one size 0.
+  const storage = {
+    head: jest.fn(async () => ((opts.exists ?? true) ? { size: 1_000, first: Buffer.alloc(1) } : null)),
+  };
   const notified: string[] = [];
   const notifications = {
     enqueueMany: jest.fn(async (_c: unknown, ids: string[]) => {
@@ -84,7 +88,7 @@ describe("confirming a presigned upload", () => {
   it("HEADs the object before believing the client", async () => {
     const { svc, storage } = makeService({ exists: true });
     await svc.confirmUpload(staff, "d1");
-    expect(storage.exists).toHaveBeenCalledWith(DOC.storageKey);
+    expect(storage.head).toHaveBeenCalledWith(DOC.storageKey, 1);
   });
 
   it("marks the document available when the bytes really arrived", async () => {
@@ -124,7 +128,7 @@ describe("confirming a presigned upload", () => {
     const { svc, storage } = makeService({ doc: null });
     await expect(svc.confirmUpload(staff, "d1")).rejects.toBeInstanceOf(NotFoundException);
     // And does not go asking the bucket about a key it never had.
-    expect(storage.exists).not.toHaveBeenCalled();
+    expect(storage.head).not.toHaveBeenCalled();
   });
 });
 

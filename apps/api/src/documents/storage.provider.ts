@@ -44,8 +44,19 @@ export interface StorageProvider {
   /** Server-side upload of raw bytes (for small assets the API handles itself,
    *  e.g. a school logo the server must later embed into a generated PDF). */
   upload(args: { key: string; body: Buffer; contentType: string }): Promise<void>;
-  /** Server-side download of raw bytes (null if the object is absent). */
-  download(key: string): Promise<Buffer | null>;
+  /**
+   * Server-side download of raw bytes (null if the object is absent), reading AT
+   * MOST `maxBytes + 1` of them.
+   *
+   * THE CAP IS REQUIRED, and it is a RANGED read, not a check afterwards
+   * (findings F12/F13). A presigned PUT does not bind the size of what is
+   * written, so the object behind a key can be up to 5 GB whatever the presign
+   * was told — and the confirms used to read the whole object into one Buffer
+   * and only then compare it with the limit, so one token holder could crash a
+   * shared API task for every school. A result LONGER than `maxBytes` means the
+   * object is too large; its bytes beyond that were never read.
+   */
+  download(key: string, maxBytes: number): Promise<Buffer | null>;
   /**
    * The object's size and FIRST `bytes` bytes, without reading the rest — null
    * if absent. For checking a LARGE upload (a 1.5 GB lesson video): `download`
@@ -171,11 +182,18 @@ export class StubStorageProvider implements StorageProvider {
     this.logger.log(`[stub] upload ${key} (${body.length} bytes)`);
   }
 
-  async download(key: string): Promise<Buffer | null> {
+  async download(key: string, maxBytes: number): Promise<Buffer | null> {
+    let fh: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
-      return await fs.readFile(this.pathFor(key));
+      fh = await fs.open(this.pathFor(key), "r");
+      const { size } = await fh.stat();
+      const buf = Buffer.alloc(Math.min(size, maxBytes + 1));
+      await fh.read(buf, 0, buf.length, 0);
+      return buf;
     } catch {
       return null;
+    } finally {
+      await fh?.close();
     }
   }
 

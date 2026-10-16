@@ -15,7 +15,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { studentIdsTaughtBy, teachesStudent } from "../common/teaches";
 import { randomUUID } from "node:crypto";
-import type { DocumentTypeValue } from "@sms/types";
+import { MAX_UPLOAD_BYTES, type DocumentTypeValue } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -182,6 +182,14 @@ export class DocumentsService {
         // SECURITY: only school-wide staff may create non-student (school-level) docs.
         throw new ForbiddenException("Cannot create a school-level document");
       }
+      // A claimed size past the ceiling is refused before a link is minted, so a
+      // file that cannot be filed is not uploaded first. Confirm checks the
+      // real size again.
+      if (input.sizeBytes !== undefined && input.sizeBytes > MAX_UPLOAD_BYTES) {
+        throw new BadRequestException(
+          `That file is ${(input.sizeBytes / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — upload a smaller copy.`,
+        );
+      }
       const id = randomUUID();
       const storageKey = `schools/${p.schoolId}/documents/${id}/${this.slug(input.title)}`;
       const document = await tx.document.create({
@@ -215,7 +223,7 @@ export class DocumentsService {
 
   /** Confirm the client finished uploading; flips PENDING -> UPLOADED and (for
    *  shareable student docs) notifies the guardians. */
-  async confirmUpload(p: Principal, id: string, sizeBytes?: number) {
+  async confirmUpload(p: Principal, id: string, _claimedSizeBytes?: number) {
     const doc = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const existing = await this.requireWritable(tx, p, id);
 
@@ -230,15 +238,25 @@ export class DocumentsService {
       //
       // The other upload path writes the bytes itself and so has always been
       // safe; this one is the door that could not tell.
-      if (!(await this.storage.exists(existing.storageKey))) {
+      //
+      // AND THEY MUST FIT. A presigned PUT does not bind the size, so the
+      // `sizeBytes` the client sends is a claim; the object's real size comes
+      // from storage, is checked against the ceiling, and is what is recorded
+      // (the sibling of F12/F13 — this confirm checked nothing but existence).
+      const h = await this.storage.head(existing.storageKey, 1);
+      if (!h || h.size === 0) {
         throw new BadRequestException(
           "The file has not arrived in storage — the upload did not complete. Try uploading it again.",
         );
       }
-
+      if (h.size > MAX_UPLOAD_BYTES) {
+        throw new BadRequestException(
+          `That file is ${(h.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — upload a smaller copy.`,
+        );
+      }
       const updated = await tx.document.update({
         where: { id },
-        data: { status: "UPLOADED", sizeBytes: sizeBytes ?? existing.sizeBytes ?? null },
+        data: { status: "UPLOADED", sizeBytes: h.size },
       });
       await this.log(tx, p, "document.confirm", "document", id);
       return updated;
@@ -256,6 +274,14 @@ export class DocumentsService {
    *  PDFs/receipts the Vault holds, and the only path that works in local dev. */
   async uploadBytes(p: Principal, id: string, body: Buffer, contentType?: string) {
     if (body.length === 0) throw new BadRequestException("empty file");
+    // The same ceiling as the presigned door — the base64 cap at the boundary is
+    // a little over 10 MB of bytes, and a file the vault stores must be one it
+    // will serve.
+    if (body.length > MAX_UPLOAD_BYTES) {
+      throw new BadRequestException(
+        `That file is ${(body.length / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — upload a smaller copy.`,
+      );
+    }
     const existing = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const doc = await this.requireWritable(tx, p, id);
       // A FINISHED document's bytes are not replaced in place (F14): every
@@ -296,8 +322,12 @@ export class DocumentsService {
       await this.log(tx, p, "document.download", "document", id, { studentId: d.studentId });
       return d;
     });
-    const bytes = await this.storage.download(doc.storageKey);
+    const bytes = await this.storage.download(doc.storageKey, MAX_UPLOAD_BYTES);
     if (!bytes) throw new NotFoundException("File not found in storage");
+    // Every way into the vault is bounded by this ceiling (confirm checks the
+    // stored size, the direct upload its body), so an object past it is not one
+    // the vault accepted — refuse it rather than buffer it.
+    if (bytes.length > MAX_UPLOAD_BYTES) throw new NotFoundException("File not found in storage");
     return { buffer: bytes, filename: doc.title, contentType: doc.contentType };
   }
 

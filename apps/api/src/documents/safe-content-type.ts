@@ -78,3 +78,42 @@ export function safeFilename(title: string): string {
     .trim();
   return cleaned.slice(0, 150) || "download";
 }
+
+const EXTENSION_OF: Record<string, string> = {
+  "application/pdf": "pdf",
+  "video/mp4": "mp4",
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/bmp": "bmp",
+  "image/tiff": "tiff",
+  "text/plain": "txt",
+  "text/csv": "csv",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+  "application/vnd.ms-powerpoint": "ppt",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
+  "application/zip": "zip",
+  [DEFAULT_DOWNLOAD_TYPE]: "bin",
+};
+
+/**
+ * The download filename: the stored NAME with the extension of the type the
+ * file is SERVED as (finding F73).
+ *
+ * The name is the uploader's — for a public admission upload, a member of the
+ * public's — and the extension is what a reader's machine acts on. A file whose
+ * first bytes passed as a PDF could be offered as `results.pdf.exe`, and the
+ * workstation opening it is one that reaches minors' records. So whatever the
+ * name ends in is dropped and the extension is DERIVED from the served type,
+ * which for an upload is the SNIFFED one. A type with no safe reading becomes
+ * `.bin`, which no operating system runs on a double-click.
+ */
+export function downloadFilename(name: string, storedType?: string | null): string {
+  const ext = EXTENSION_OF[safeDownloadType(storedType)] ?? "bin";
+  const base = safeFilename(name).replace(/(\.[A-Za-z0-9]{1,10})+$/, "").trim() || "download";
+  return `${base.slice(0, 140)}.${ext}`;
+}

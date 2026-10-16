@@ -10,7 +10,7 @@ import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { DocumentsService } from "./documents.service";
-import { safeDownloadType, safeFilename } from "./safe-content-type";
+import { downloadFilename, safeDownloadType } from "./safe-content-type";
 import { boundedInt } from "../common/status-filter";
 
 const createSchema = z.object({
@@ -85,7 +85,8 @@ export class DocumentsController {
       // be text/html is a script on this origin the moment any hop drops the
       // disposition below.
       "Content-Type": safeDownloadType(contentType),
-      "Content-Disposition": `attachment; filename="${safeFilename(filename)}"`,
+      // The extension follows the SERVED type, never the uploader's name (F73).
+      "Content-Disposition": `attachment; filename="${downloadFilename(filename, contentType)}"`,
       "X-Content-Type-Options": "nosniff",
     });
     return new StreamableFile(buffer);

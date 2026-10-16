@@ -188,6 +188,11 @@ export class RaceService {
       const race = await this.requireRace(tx, raceId);
       const me = await this.requireParticipant(tx, raceId, p.userId);
       if (race.status !== "ACTIVE") throw new ConflictException("Race is not in play");
+      // One guess at a time per racer (F16's sibling): the "already finished"
+      // and rate-limit checks below are read-then-write, so concurrent guesses
+      // all passed them. The racer's own row, not the race — racers do not
+      // wait on each other.
+      await tx.$executeRaw`SELECT id FROM "game_player" WHERE id = ${me.id}::uuid FOR UPDATE`;
       // Already cracked it → no further guesses (their finish is locked in).
       const already = await tx.gameResult.findFirst({ where: { gameId: raceId, userId: p.userId } });
       if (already) throw new ConflictException("You have already finished this race");

@@ -13,6 +13,9 @@ import bcrypt from "bcryptjs";
 import { Prisma } from "@sms/db";
 import { CV_RETENTION_MONTHS, cvRetainUntil, type ApplicantDto, type JobRequisitionDto } from "@sms/types";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
+
+/** The CV ceiling — enforced on the way IN (multer) and on the way OUT (the read). */
+export const MAX_CV_BYTES = 5 * 1024 * 1024; // 5 MB
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import {
   AUDIT_LOG_SERVICE,
@@ -392,8 +395,9 @@ export class RecruitmentService {
       );
       return { cvKey: a.cvKey, cvName: a.cvName ?? "cv.pdf" };
     });
-    const buffer = await this.storage.download(meta.cvKey);
+    const buffer = await this.storage.download(meta.cvKey, MAX_CV_BYTES);
     if (!buffer) throw new NotFoundException("CV file is no longer available");
+    if (buffer.length > MAX_CV_BYTES) throw new NotFoundException("CV file is no longer available");
     return { buffer, filename: meta.cvName };
   }
 

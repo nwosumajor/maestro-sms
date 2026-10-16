@@ -83,7 +83,16 @@ function makeService(opts: { bytes?: Buffer | null; fileUploaded?: boolean } = {
   const storage = {
     presignUpload: jest.fn(async () => ({ url: "https://put", expiresInSeconds: 60 })),
     presignDownload: jest.fn(async () => ({ url: "https://get", expiresInSeconds: 60 })),
-    download: jest.fn(async () => ("bytes" in opts ? opts.bytes : PDF)),
+    // Models the CONTRACT: a read never returns more than the cap plus one byte,
+    // and `head` reports the stored size without the body.
+    download: jest.fn(async (_k: string, max: number) => {
+      const b = "bytes" in opts ? opts.bytes : PDF;
+      return b ? b.subarray(0, max + 1) : b;
+    }),
+    head: jest.fn(async () => {
+      const b = "bytes" in opts ? opts.bytes : PDF;
+      return b ? { size: b.length, first: b.subarray(0, 64) } : null;
+    }),
     upload: jest.fn(),
     exists: jest.fn(async () => true),
   };

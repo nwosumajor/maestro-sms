@@ -21066,3 +21066,107 @@ Findings F23, F40, F79, F80, F75, F76, F39.
   `subject.manage`. Aligned; the UI already gated them correctly.
 - **F39**: a teacher's reach to disability-accommodation records ignored
   enrolment status; ACTIVE only now, on both reads.
+
+### An upload read whole before it was measured, and a file swapped after it was checked
+
+Findings F12, F13, F73 (2026-10 security scan, batch 4).
+- **F12/F13**: a presigned PUT binds nothing about size, so the object behind a
+  key can be up to 5 GB whatever the presign was told. Four confirms — the
+  public admission upload (reachable by any link holder), the staff one, the
+  shared `verifyUploadedFile` (approval attachments, discipline evidence) and
+  LMS material — read the WHOLE object into one Buffer and only then compared
+  it with the limit: one upload, one crashed API task for every school.
+  `StorageProvider.download(key, maxBytes)` now takes a REQUIRED ceiling and S3
+  reads it as a `Range` to one byte past it, so a result longer than the cap
+  means "too big" and the rest was never fetched. Making it required is what
+  found the other five callers (vault stream, supplied file, CV, logo, the dev
+  stub). Sweeping them found a sixth door: the VAULT confirm checked only that
+  the object existed and recorded the size the client claimed. It now reads the
+  stored size, refuses past 10 MB and records the real figure; the presign and
+  the direct upload refuse the same ceiling.
+- **F73**: the presigned PUT stays valid for fifteen minutes after the confirm
+  sniffed the bytes, and nothing revokes it — so a file that passed as a PDF
+  could be replaced with anything. `sealUpload` writes the bytes the server
+  just inspected to `<key>.sealed`, a key no presign names, points the row
+  there and deletes the uploader's key. And the download name kept the
+  uploader's extension (`results.pdf.exe`); `downloadFilename` drops any
+  extension and takes the SERVED type's, `.bin` for anything unrecognised.
+// GOTCHA: the bucket still ACCEPTS an oversized PUT — the read is bounded, not
+// the write. A presigned POST with `content-length-range` would bound both and
+// needs a web change to every uploader. Until then an oversized object sits in
+// storage until its upload is discarded (supplied documents delete on refusal)
+// or swept (approval and discipline uploads, via `pending_upload`, after 24h);
+// the vault and LMS confirms refuse it and leave it. Storage, not memory.
+
+### A file attached after it was approved, and guesses that raced their own limit
+
+Findings F41, F16.
+- **F41**: the LMS presign refused unless the item was DRAFT or
+  REVISION_REQUESTED; `confirmUpload` / `markFileReady` did not, and the
+  approvers never saw a file that had not been confirmed. So a PDF could be
+  attached to a PUBLISHED lesson and reach pupils under two people's approval
+  without either seeing it. Both now refuse outside the editable states (the
+  write re-asks), and submission refuses a MATERIAL whose upload was started
+  and never confirmed — which the comment above the video check had claimed
+  all along.
+- **F16**: the Ultimate arena guess read `lastGuessAt`/`guessCount` without a
+  lock and wrote back its own n+1, so concurrent guesses all passed the rate
+  limit and counted as one — and the count is the RANKING. It now takes
+  `FOR UPDATE` on the participant row first, as race/ring/hangman/typing
+  already did. The class race had the same read-then-act on its "already
+  finished" and rate-limit checks; it locks the racer's own `game_player` row
+  (not the race, so racers do not queue behind each other).
+
+### The kiosk: a forged address, unlimited codes, and refusals that rolled back
+
+Findings F31, F72, F71.
+- **F31**: the kiosk controller kept its own client-IP helper reading the
+  LEFTMOST X-Forwarded-For entry — the one the caller types — after
+  `common/client-ip.ts` was fixed to read the rightmost for this exact reason.
+  Deleted; the shared rule is used.
+- **F72**: the 6-digit code had no attempt limit, and the `badcode` audit row
+  was written inside the transaction the refusal then rolled back, so wrong
+  guesses left no trace and there was nothing to count. `assertKioskCode`
+  checks the code in its OWN transaction, which commits the refusal, and five
+  of the person's refusals in ten minutes answers 429 naming the way out
+  (HR records it). The count is read from the audit trail itself, bounded by
+  time so it prunes to the newest partition — no new table.
+- **F71**: only a device batch's timestamp was freshness-checked; each event's
+  `at` was taken as given, so a signed batch could file PRESENT for next month,
+  and the nightly close never overwrites an existing row. Events after the
+  batch (+10 min skew) or older than 72 hours are refused and counted
+  (`outOfWindow`, in the response and the audit row with the accepted span).
+  And whoever registers a terminal holds its secret, so `enroll` refuses to map
+  the caller's own badge — the self-marking ban `mark()` already enforced.
+
+### An object as a query parameter, and the public form as a mail relay
+
+Findings F35, F42.
+- **F35**: `GET /payments/mobile-money/status?reference=` had no pipe; Express's
+  default `qs` parser made `?reference[startsWith]=MM-` an object, which Prisma
+  read as a filter, and an omitted reference as no filter at all — other
+  families' payment attempts, same school. The route validates the minted
+  shape, the lookup adds `payerId`, and — because the class is "any route that
+  forgot a pipe" — the API now parses every query FLAT (`common/flat-query.ts`,
+  set on the adapter before create): a value is one string, brackets are part
+  of the name, a repeated key keeps its last value. No route read a nested or
+  repeated parameter; checked before switching.
+- **F42**: the unauthenticated onboarding form emailed the typed school and
+  contact names, in the subject and body, to whatever address was typed, from
+  the platform's verified sender. The acknowledgement is now fixed text (the
+  plan is a validated tier, not free text), and one address receives at most
+  three a day however many requests name it; every request is still recorded.
+
+### Sending back what you may not decide, and a refusal asked before the scope
+
+Findings F68, F74.
+- **F68**: on a staged chain, APPROVE and REJECT required the current stage's
+  permission and the already-acted rule; REQUEST_REVISION — which resets the
+  chain and DISCARDS every recorded approval — required only route-level
+  `workflow.review`. It now takes the same two checks. The inbox already
+  offered the button only on `awaitingMe`, so no screen changed.
+- **F74**: the report card asked the leaver gate before the access check, and
+  the gate's refusal names the pupil — so any grade.read holder learned a
+  leaver's name and status for any id while other ids 404'd. Access first now.
+  Sweeping the siblings found the term scoresheet and session-report PDFs —
+  the same marks — had no release gate at all; they ask it, after their scope.

@@ -46,7 +46,7 @@ export default async function StaffAttendancePage() {
           </Link></>} title={<>Staff attendance</>} subtitle={<>The daily register, the clock-in kiosk, and this month’s roll-up. Off-site clock-ins are flagged
             for review — they never trigger automatic action.</>} />
         <AttendanceAdmin initialRegister={register} initialKiosk={kiosk} initialSummary={summary} canWrite={canWrite} />
-        <BiometricAdmin staff={(register?.rows ?? []).map((r) => ({ userId: r.userId, userName: r.userName }))} canWrite={canWrite} />
+        <BiometricAdmin staff={(register?.rows ?? []).map((r) => ({ userId: r.userId, userName: r.userName }))} canWrite={canWrite} currentUserId={user.id} />
         <DutyRoster staff={(register?.rows ?? []).map((r) => ({ userId: r.userId, userName: r.userName }))} canWrite={canWrite} />
         {canWrite && (
           <div>

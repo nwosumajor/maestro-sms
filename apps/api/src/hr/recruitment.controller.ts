@@ -17,6 +17,7 @@ import type { Response } from "express";
 import { MODULES, HR_PERMISSIONS } from "@sms/types";
 import type { ApplicantDto, JobRequisitionDto } from "@sms/types";
 import { z } from "zod";
+import { MAX_CV_BYTES } from "./recruitment.service";
 import { RequireModule } from "../auth/require-module.decorator";
 import { Public } from "../auth/public.decorator";
 import { RateLimitGuard } from "../common/rate-limit.guard";
@@ -44,7 +45,6 @@ const applicantSchema = z.object({
 const stageSchema = z.object({ stage: z.enum(["APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED"]) });
 // No `password`: the server always generates the one-time credential (F32).
 const convertSchema = z.object({ jobTitle: z.string().max(120).optional() });
-const MAX_CV_BYTES = 5 * 1024 * 1024; // 5 MB
 
 /** Multer file (typed inline — no @types/multer dependency). */
 interface UploadedCv {

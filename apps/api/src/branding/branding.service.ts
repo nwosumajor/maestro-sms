@@ -28,6 +28,9 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
+
+/** The logo ceiling — enforced on upload and on every read for PDF embedding. */
+export const MAX_LOGO_BYTES = 1_000_000; // 1 MB
 import { RedisPubSubService } from "../common/redis-pubsub.service";
 import { TenantCache } from "../common/tenant-cache";
 
@@ -129,7 +132,10 @@ export class BrandingService {
       tx.schoolBranding.findFirst({ where: { schoolId }, select: { logoKey: true } }),
     );
     if (!row?.logoKey) return null;
-    return this.storage.download(row.logoKey);
+    const bytes = await this.storage.download(row.logoKey, MAX_LOGO_BYTES);
+    // An object past the ceiling did not come through this service's upload;
+    // a document is printed without a logo rather than with an unbounded read.
+    return bytes && bytes.length <= MAX_LOGO_BYTES ? bytes : null;
   }
 
   async removeLogo(p: Principal): Promise<SchoolBrandingDto> {

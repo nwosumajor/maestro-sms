@@ -17,7 +17,7 @@ import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { RequireModule } from "../auth/require-module.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
-import { safeDownloadType, safeFilename } from "./safe-content-type";
+import { downloadFilename, safeDownloadType } from "./safe-content-type";
 import { SuppliedDocumentsService } from "./supplied-documents.service";
 import { JobRunsService } from "../maintenance/job-runs.service";
 import { SubmissionRetentionService, type SubmissionRetentionResult } from "./submission-retention.service";
@@ -266,7 +266,8 @@ export class SuppliedDocumentsController {
     const { buffer, filename, contentType } = await this.supplied.file(p, id);
     res.set({
       "Content-Type": safeDownloadType(contentType),
-      "Content-Disposition": `attachment; filename="${safeFilename(filename)}"`,
+      // The extension follows the SERVED type, never the uploader's name (F73).
+      "Content-Disposition": `attachment; filename="${downloadFilename(filename, contentType)}"`,
       "X-Content-Type-Options": "nosniff",
     });
     return new StreamableFile(buffer);

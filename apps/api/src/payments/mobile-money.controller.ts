@@ -18,6 +18,8 @@ import type { Principal } from "../integrity/integrity.foundation";
 import { MobileMoneyService } from "./mobile-money.service";
 import { JobRunsService } from "../maintenance/job-runs.service";
 
+/** The shape `charge()` mints: `MM-` + 18 upper-case hex characters. */
+const referenceSchema = z.string().regex(/^MM-[0-9A-F]{18}$/, "Not a payment reference");
 const chargeSchema = z.object({
   invoiceId: z.string().uuid(),
   provider: z.enum([
@@ -54,7 +56,15 @@ export class MobileMoneyController {
   /** The payer's screen polls this — the handset approval happens out of band. */
   @Get("status")
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)
-  status(@CurrentPrincipal() p: Principal, @Query("reference") reference: string) {
+  status(
+    @CurrentPrincipal() p: Principal,
+    // VALIDATED (finding F35). Unvalidated, `?reference[startsWith]=MM-` arrived
+    // as an OBJECT and went into the Prisma filter as a StringFilter, and an
+    // omitted one as `undefined`, which Prisma reads as no filter at all — so a
+    // payer could read other families' payment attempts. Exactly the shape the
+    // server mints, and nothing else.
+    @Query("reference", new ZodValidationPipe(referenceSchema)) reference: string,
+  ) {
     return this.mm.status(p, reference);
   }
 
