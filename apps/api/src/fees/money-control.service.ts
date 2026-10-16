@@ -1,0 +1,301 @@
+// =============================================================================
+// MoneyControlService — the school's money CONTROLS change by two people
+// =============================================================================
+// Security findings F9 and F21 (Claude Security scan 2026-10-14, MEDIUM).
+//
+//   F9  PUT /fees/late-fee-config let any fee.manage holder (accountant,
+//       junior_admin — the very "maker" roles the rule controls) raise the
+//       payment-approval threshold, switching off the second signature on
+//       their own payments.
+//   F21 PUT /fees/settlement let one fee.manage holder point every parent card
+//       charge at a bank account of their choosing, with no second person and
+//       nobody told.
+//
+// Both now go through a MONEY_CONTROL_CHANGE workflow request (systemOnly),
+// approved by a DIFFERENT fee approver (`fee.approve`, non-elevatable), and are
+// applied by the finalized hook inside the approval's own transaction — so an
+// approval that cannot be applied (the bank rejects the account) is not an
+// approval. Every change, applied or merely requested, is announced to the fee
+// approvers. Lowering the threshold TIGHTENS the control and applies at once.
+// =============================================================================
+
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, ServiceUnavailableException } from "@nestjs/common";
+import {
+  FEES_PERMISSIONS,
+  MONEY_CONTROL_CHAIN,
+  effectivePaymentApprovalThresholdMinor,
+  formatMoney,
+  type PendingMoneyControlDto,
+} from "@sms/types";
+import {
+  AUDIT_LOG_SERVICE,
+  TENANT_DATABASE,
+  type AuditLogService,
+  type Principal,
+  type TenantContext,
+  type TenantDatabase,
+  type TenantTx,
+} from "../integrity/integrity.foundation";
+import { WorkflowService } from "../workflow/workflow.service";
+import { WorkflowHooksService, type FinalizedRequest } from "../workflow/workflow-hooks.service";
+import { NotificationService } from "../notifications/notification.service";
+import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { PaystackService } from "../payments/paystack.service";
+import { SchoolRegionService } from "../foundation/school-region.service";
+import { decryptField, encryptField, encryptionEnabled } from "../foundation/field-crypto";
+import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
+
+type ThresholdPayload = {
+  change: "THRESHOLD";
+  fromMinor: number | null;
+  toMinor: number | null;
+  currency: string;
+  summary: string;
+};
+type SettlementPayload = {
+  change: "SETTLEMENT";
+  bankCode: string;
+  /** Field-encrypted under the school's key: the full number is needed once,
+   *  to create the subaccount on approval, and is never stored in clear. */
+  accountNumberEnc: string;
+  accountLast4: string;
+  accountName: string;
+  summary: string;
+};
+type MoneyControlPayload = ThresholdPayload | SettlementPayload;
+
+export type MoneyControlOutcome = { applied: true } | { pendingApproval: true; requestId: string };
+
+@Injectable()
+export class MoneyControlService {
+  private readonly logger = new Logger("MoneyControl");
+
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
+    private readonly workflow: WorkflowService,
+    hooks: WorkflowHooksService,
+    private readonly notifications: NotificationService,
+    private readonly privileged: PrivilegedDatabaseService,
+    private readonly paystack: PaystackService,
+    private readonly region: SchoolRegionService,
+  ) {
+    // Applied IN the approval's transaction: if it cannot be applied, the
+    // approval rolls back and the approver is told why.
+    hooks.onFinalized(async (tx, req) => {
+      if (req.type !== "MONEY_CONTROL_CHANGE" || req.state !== "APPROVED") return;
+      await this.apply(tx, req);
+    });
+    // Announced only once the decision is real.
+    hooks.onCommitted(async (req) => {
+      if (req.type !== "MONEY_CONTROL_CHANGE") return;
+      const pl = req.payload as MoneyControlPayload;
+      await this.announce(
+        { schoolId: req.schoolId, userId: req.initiatorId },
+        req.state === "APPROVED" ? `Approved and applied: ${pl.summary}` : `Rejected: ${pl.summary}`,
+        req.id,
+        [],
+      );
+    });
+  }
+
+  private ctx(p: Principal): TenantContext {
+    return { schoolId: p.schoolId, userId: p.userId };
+  }
+
+  private client() {
+    const c = this.privileged.client;
+    if (!c) throw new ServiceUnavailableException("Changing money controls requires the privileged database configuration");
+    return c;
+  }
+
+  /**
+   * Change the payment-approval threshold. Only a fee approver may — it is the
+   * rule about THEIR signature. Lowering (or anything that does not raise the
+   * EFFECTIVE figure) applies now; raising waits for a second fee approver.
+   */
+  async changeApprovalThreshold(p: Principal, toMinor: number | null): Promise<MoneyControlOutcome> {
+    if (!p.permissions.includes(FEES_PERMISSIONS.FEE_APPROVE)) {
+      throw new ForbiddenException(
+        "Only a fee approver (principal or school admin) can change the payment-approval threshold — it decides which payments need their signature",
+      );
+    }
+    const school = await this.client().school.findFirst({
+      where: { id: p.schoolId },
+      select: { paymentApprovalThresholdMinor: true },
+    });
+    const { currency } = await this.region.forSchool(p.schoolId);
+    const fromMinor = school?.paymentApprovalThresholdMinor ?? null;
+    const before = effectivePaymentApprovalThresholdMinor({ configuredMinor: fromMinor, currency });
+    const after = effectivePaymentApprovalThresholdMinor({ configuredMinor: toMinor, currency });
+    const describe = (m: number | null) => (m === null ? "the default" : formatMoney(m, currency));
+    const summary = `Payment-approval threshold: ${describe(fromMinor)} → ${describe(toMinor)} (payments at or above it need a second signature)`;
+
+    if (after <= before) {
+      await this.client().school.update({ where: { id: p.schoolId }, data: { paymentApprovalThresholdMinor: toMinor } });
+      await this.db.runAsTenant(this.ctx(p), (tx) =>
+        this.audit.record(
+          { actorId: p.userId, action: "fee.money_control.threshold.lowered", entity: "school", entityId: p.schoolId, schoolId: p.schoolId, metadata: { fromMinor, toMinor, currency } },
+          tx,
+        ),
+      );
+      await this.announce(this.ctx(p), `Changed: ${summary}`, null, [p.userId]);
+      return { applied: true };
+    }
+    return this.raise(p, { change: "THRESHOLD", fromMinor, toMinor, currency, summary }, `Raise the payment-approval threshold to ${describe(toMinor)}`);
+  }
+
+  /** Request a new SETTLEMENT bank account (already verified with the bank and
+   *  confirmed by name by the caller). Applied only once a different fee
+   *  approver agrees. */
+  async requestSettlement(
+    p: Principal,
+    input: { bankCode: string; accountNumber: string; accountName: string; bankLabel: string | null },
+  ): Promise<MoneyControlOutcome> {
+    // FAIL CLOSED: the pending request must hold the full number ENCRYPTED.
+    // `encryptField` passes text straight through when no key is configured,
+    // which would park a bank account number in clear in a workflow payload —
+    // found by CI, which runs with no DATA_ENCRYPTION_KEY.
+    if (!encryptionEnabled()) {
+      throw new ServiceUnavailableException(
+        "Changing the settlement account needs field encryption configured on this deployment (DATA_ENCRYPTION_KEY)",
+      );
+    }
+    const last4 = input.accountNumber.slice(-4);
+    const summary = `Fee settlement account → ${input.accountName}, ${input.bankLabel ?? `bank ${input.bankCode}`} ••••${last4} (every online fee payment will be paid into it)`;
+    return this.raise(
+      p,
+      {
+        change: "SETTLEMENT",
+        bankCode: input.bankCode,
+        accountNumberEnc: encryptField(input.accountNumber, p.schoolId),
+        accountLast4: last4,
+        accountName: input.accountName,
+        summary,
+      },
+      `Change the fee settlement account to ${input.accountName} ••••${last4}`,
+    );
+  }
+
+  /** The pending request of this kind, if any — for the card it would change. */
+  async pending(p: Principal, change: MoneyControlPayload["change"]): Promise<PendingMoneyControlDto | null> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const req = await tx.workflowRequest.findFirst({
+        where: { type: "MONEY_CONTROL_CHANGE", state: "PENDING_REVIEW", payload: { path: ["change"], equals: change } },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, payload: true, initiatorId: true, createdAt: true },
+      });
+      if (!req) return null;
+      const who = await tx.user.findFirst({ where: { id: req.initiatorId }, select: { name: true } });
+      return {
+        requestId: req.id,
+        summary: (req.payload as { summary?: string } | null)?.summary ?? "",
+        requestedById: req.initiatorId,
+        requestedByName: who?.name ?? null,
+        requestedAt: req.createdAt,
+      };
+    });
+  }
+
+  private async raise(p: Principal, payload: MoneyControlPayload, title: string): Promise<MoneyControlOutcome> {
+    // One at a time: a second request beside a pending one would let whichever
+    // is approved LAST win, and nobody approving either would know about the other.
+    if (await this.pending(p, payload.change)) {
+      throw new BadRequestException(
+        "A change of this kind is already waiting for approval — it must be approved or rejected (under Approvals) before another is requested",
+      );
+    }
+    const canBeDecided = await this.db.runAsTenant(this.ctx(p), (tx) =>
+      hasSecondApprover(tx, FEES_PERMISSIONS.FEE_APPROVE, [p.userId]),
+    );
+    if (!canBeDecided) {
+      throw new BadRequestException(noSecondApproverMessage("A money-control change", FEES_PERMISSIONS.FEE_APPROVE));
+    }
+    const req = (await this.workflow.createRequest(p, {
+      type: "MONEY_CONTROL_CHANGE",
+      title,
+      // `summary` is the ONE payload field the Approvals inbox renders — the
+      // sentence the second signature is given on. Named here, explicitly.
+      payload: { ...payload, summary: payload.summary },
+      stages: [...MONEY_CONTROL_CHAIN],
+    })) as { id: string };
+    await this.workflow.submit(p, req.id);
+    await this.db.runAsTenant(this.ctx(p), (tx) =>
+      this.audit.record(
+        {
+          actorId: p.userId,
+          action: `fee.money_control.${payload.change.toLowerCase()}.requested`,
+          entity: "workflow_request",
+          entityId: req.id,
+          schoolId: p.schoolId,
+          // Never the account number — the last four, as the settlement record keeps.
+          metadata: payload.change === "SETTLEMENT" ? { bankCode: payload.bankCode, accountLast4: payload.accountLast4 } : { fromMinor: payload.fromMinor, toMinor: payload.toMinor, currency: payload.currency },
+        },
+        tx,
+      ),
+    );
+    await this.announce(this.ctx(p), `Waiting for your approval: ${payload.summary}`, req.id, [p.userId]);
+    return { pendingApproval: true, requestId: req.id };
+  }
+
+  /** The finalized hook's work, in the approval's transaction. */
+  private async apply(tx: TenantTx, req: FinalizedRequest): Promise<void> {
+    const pl = req.payload as MoneyControlPayload;
+    const client = this.client();
+    if (pl.change === "THRESHOLD") {
+      await client.school.update({ where: { id: req.schoolId }, data: { paymentApprovalThresholdMinor: pl.toMinor } });
+    } else {
+      if (!this.paystack.isConfigured()) throw new ServiceUnavailableException("Online payments are not configured");
+      const school = await client.school.findFirst({ where: { id: req.schoolId }, select: { name: true } });
+      const accountNumber = decryptField(pl.accountNumberEnc, req.schoolId);
+      const { subaccountCode, bankName } = await this.paystack.createSubaccount({
+        businessName: school?.name ?? "School",
+        bankCode: pl.bankCode,
+        accountNumber,
+      });
+      await client.school.update({
+        where: { id: req.schoolId },
+        data: {
+          paystackSubaccountCode: subaccountCode,
+          settlementBankCode: pl.bankCode,
+          settlementBankName: bankName,
+          settlementAccountLast4: pl.accountLast4,
+        },
+      });
+    }
+    await this.audit.record(
+      {
+        actorId: req.initiatorId,
+        action: pl.change === "THRESHOLD" ? "fee.money_control.threshold.applied" : "fee.settlement.set",
+        entity: "school",
+        entityId: req.schoolId,
+        schoolId: req.schoolId,
+        metadata:
+          pl.change === "THRESHOLD"
+            ? { workflowRequestId: req.id, fromMinor: pl.fromMinor, toMinor: pl.toMinor, currency: pl.currency }
+            : { workflowRequestId: req.id, bankCode: pl.bankCode, accountLast4: pl.accountLast4 },
+      },
+      tx,
+    );
+  }
+
+  /** Tell every fee approver (and nobody listed in `exclude`). */
+  private async announce(actor: TenantContext, title: string, requestId: string | null, exclude: string[]): Promise<void> {
+    try {
+      await this.notifications.notifyPermissionHolders(
+        actor,
+        FEES_PERMISSIONS.FEE_APPROVE,
+        {
+          type: "WORKFLOW_UPDATE",
+          title,
+          body: "A change to the school's money controls. If you did not expect it, check Approvals and the audit log now.",
+          data: requestId ? { workflowRequestId: requestId } : {},
+          channels: ["EMAIL"],
+        },
+        { exclude },
+      );
+    } catch (e) {
+      this.logger.warn(`money-control notice failed: ${(e as Error).message}`);
+    }
+  }
+}

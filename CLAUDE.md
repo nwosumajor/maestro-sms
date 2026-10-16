@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **435 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **440 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -655,7 +655,7 @@ elevation is additive to the JWT and never long-lived. **SECURITY: elevation
 (incl. break-glass) can NEVER grant a platform/cross-tenant or maker-checker
 permission** — `NON_ELEVATABLE_PERMISSIONS` / `isElevatable` in `@sms/types`
 (platform.operate, billing.manage, billing.dunning.run, rbac.manage,
-security.elevation.approve, fee.approve, hr.salary.approve, parent.import.approve, game.ultimate.admin)
+security.elevation.approve, fee.approve, hr.salary.approve, parent.import.approve, game.ultimate.admin, + every super_admin-only permission, computed)
 is enforced BOTH at request time (`SecurityService.requestElevation`) and at use
 time (`PermissionGuard.hasActiveGrant`), so a teacher can't self-escalate to
 super_admin. `/admin/audit` + `/admin/security` UIs. Auth hardening is BUILT: **TOTP MFA** (hand-rolled
@@ -891,6 +891,7 @@ HR roadmap (15 items) is COMPLETE — the per-item build log is in
   request-then-approve by a DIFFERENT person (both step-up); `upsertEmployee`
   cannot touch salary at all (create-only); payroll FINALIZE has its own second
   signature (creator ≠ finalizer). Old and new salaries are field-encrypted.
+  Pay components are requests (F11); nobody decides their OWN pay/promotion/exit (F70); upsertEmployee never moves title/grade/end/EXITED (F69).
 - **Payslips are SNAPSHOTS** (`breakdownEnc`), never recomputed, so history
   never moves when a tax pack changes.
 - **`hr.self` gates self-service** (`/hr/me*`, leave, appraisal acknowledge) —
@@ -916,7 +917,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **435 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **440 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -997,7 +998,7 @@ These are the rules; the log is why each one exists.
 - **A naira constant is not a rule for every school**, and the two fail-safes
   point OPPOSITE ways: an unset **control** tightens (every payment reviewed), an
   unset **charge** goes to zero (a charge that guesses bills a family).
-- **There is no FX rate in this platform.** Refuse and say so; never convert.
+- **There is no FX rate in this platform.** Refuse and say so; never convert. **Money CONTROLS** (settlement account, threshold raises) change by two fee approvers: `MONEY_CONTROL_CHANGE`.
 
 ### Time
 - **"Today" is the SCHOOL's calendar day** (`schoolToday(tz)`), not the server's

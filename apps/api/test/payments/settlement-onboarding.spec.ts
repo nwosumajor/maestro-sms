@@ -11,6 +11,11 @@
 //
 // So these cases are about the HUMAN check, not the HTTP call: the name has to
 // be read back, and the save has to be impossible without it.
+//
+// And since finding F21 the save does not wire anything up: it REQUESTS the
+// change (MoneyControlService.requestSettlement), and the subaccount is created
+// only when a different fee approver approves. `requested` below is that call —
+// "nothing was routed anywhere" now means "nothing was even asked for".
 // =============================================================================
 
 import { BadRequestException } from "@nestjs/common";
@@ -36,28 +41,31 @@ function makeService(opts: { resolvesTo?: string | null } = {}) {
   // its account number must be — the whole point of this phase. Nigeria here,
   // which is what these NUBAN fixtures are.
   const region = { forSchool: jest.fn().mockResolvedValue({ country: "NG", currency: "NGN" }) };
-  Object.assign(svc, { paystack, privileged, db, audit, platformFees, region });
+  const requestSettlement = jest.fn().mockResolvedValue({ pendingApproval: true, requestId: "req-1" });
+  const moneyControl = { requestSettlement, pending: jest.fn().mockResolvedValue(null) };
+  Object.assign(svc, { paystack, privileged, db, audit, platformFees, region, moneyControl });
   // getSettlement re-reads through the tenant client; the assertions here are
   // about what happened BEFORE it, so a fixed shape is enough.
   jest.spyOn(svc, "getSettlement").mockResolvedValue({ configured: true } as never);
-  return { svc, createSubaccount, resolveAccount, schoolUpdate: school.update, region };
+  return { svc, createSubaccount, requested: requestSettlement, resolveAccount, schoolUpdate: school.update, region };
 }
 
 describe("settlement onboarding", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("REFUSES to save an account the bank cannot resolve", async () => {
-    const { svc, createSubaccount } = makeService({ resolvesTo: null });
+    const { svc, createSubaccount, requested } = makeService({ resolvesTo: null });
     await expect(
       svc.setSettlement(principal, { bankCode: "058", accountNumber: "0123456789", confirmedAccountName: "ANY" }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    // and critically: no subaccount was created, so nothing was routed anywhere
+    // and critically: nothing was requested, let alone routed anywhere
+    expect(requested).not.toHaveBeenCalled();
     expect(createSubaccount).not.toHaveBeenCalled();
   });
 
   it("REFUSES when the confirmed name is not the name on the account", async () => {
     // The typo case, exactly: a valid account, but somebody else's.
-    const { svc, createSubaccount } = makeService({ resolvesTo: "MUSA IBRAHIM" });
+    const { svc, createSubaccount, requested } = makeService({ resolvesTo: "MUSA IBRAHIM" });
     await expect(
       svc.setSettlement(principal, {
         bankCode: "058",
@@ -65,44 +73,49 @@ describe("settlement onboarding", () => {
         confirmedAccountName: "ST ANDREWS SCHOOL LTD",
       }),
     ).rejects.toThrow(/MUSA IBRAHIM/);
+    expect(requested).not.toHaveBeenCalled();
     expect(createSubaccount).not.toHaveBeenCalled();
   });
 
-  it("resolves BEFORE creating the subaccount, never after", async () => {
+  it("resolves BEFORE requesting the change, and never creates the subaccount itself", async () => {
     // Order is the property: a check that runs after the account is already
-    // wired up is not a check, it is a report.
-    const { svc, resolveAccount, createSubaccount } = makeService();
+    // wired up is not a check, it is a report. And wiring it up is now the
+    // APPROVAL's job, not the save's (F21).
+    const { svc, resolveAccount, createSubaccount, requested } = makeService();
     await svc.setSettlement(principal, {
       bankCode: "058",
       accountNumber: "0123456789",
       confirmedAccountName: "ST ANDREWS SCHOOL LTD",
     });
-    expect(resolveAccount.mock.invocationCallOrder[0]).toBeLessThan(createSubaccount.mock.invocationCallOrder[0]);
+    expect(resolveAccount.mock.invocationCallOrder[0]).toBeLessThan(requested.mock.invocationCallOrder[0]);
+    expect(createSubaccount).not.toHaveBeenCalled();
+    // The approver is shown the NAME the bank returned, not what was typed.
+    expect(requested).toHaveBeenCalledWith(principal, expect.objectContaining({ accountName: "ST ANDREWS SCHOOL LTD" }));
   });
 
   it("accepts a confirmation that differs only in case, spacing or punctuation", async () => {
     // Banks return names upper-cased with inconsistent punctuation. The school
     // is confirming that they RECOGNISE the name, not transcribing it — being
     // strict here would train people to paste it without reading.
-    const { svc, createSubaccount } = makeService({ resolvesTo: "ST. ANDREWS  SCHOOL LTD" });
+    const { svc, requested } = makeService({ resolvesTo: "ST. ANDREWS  SCHOOL LTD" });
     await svc.setSettlement(principal, {
       bankCode: "058",
       accountNumber: "0123456789",
       confirmedAccountName: "st andrews school ltd",
     });
-    expect(createSubaccount).toHaveBeenCalled();
+    expect(requested).toHaveBeenCalled();
   });
 
-  it("stores only the last 4 digits of the account number", async () => {
+  it("writes nothing to the school at save time — the approval does that", async () => {
+    // Where the last-4-only rule now lives (the approval's write, and the
+    // encrypted pending payload) is pinned in money-control.spec.ts.
     const { svc, schoolUpdate } = makeService();
     await svc.setSettlement(principal, {
       bankCode: "058",
       accountNumber: "0123456789",
       confirmedAccountName: "ST ANDREWS SCHOOL LTD",
     });
-    const data = schoolUpdate.mock.calls[0][0].data as Record<string, unknown>;
-    expect(data.settlementAccountLast4).toBe("6789");
-    expect(JSON.stringify(data)).not.toContain("0123456789");
+    expect(schoolUpdate).not.toHaveBeenCalled();
   });
 
   it("resolve is a pure lookup — it never creates a subaccount", async () => {
@@ -170,13 +183,13 @@ describe("which country's banks a school is offered", () => {
   });
 
   it("accepts a Ghanaian account number that is not a 10-digit NUBAN", async () => {
-    const { svc, createSubaccount } = withCountry("GH");
+    const { svc, requested } = withCountry("GH");
     await svc.setSettlement(principal, {
       bankCode: "030100",
       accountNumber: "1234567890123",
       confirmedAccountName: "ST ANDREWS ACADEMY",
     });
-    expect(createSubaccount).toHaveBeenCalledWith(expect.objectContaining({ accountNumber: "1234567890123" }));
+    expect(requested).toHaveBeenCalledWith(principal, expect.objectContaining({ accountNumber: "1234567890123" }));
   });
 
   it("still holds a Nigerian school to ten digits", async () => {

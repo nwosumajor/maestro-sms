@@ -107,7 +107,8 @@ describe("each maker-checker path calls it", () => {
     const call = src.slice(src.indexOf("notifyPermissionHolders("), src.indexOf("notifyPermissionHolders(") + 600);
     expect(call).toContain(perm);
     // And never invites the requester to approve their own.
-    expect(call).toMatch(/exclude: \[p\.userId\]/);
+    // The requester — and, for a pay or employment decision, its subject too.
+    expect(call).toMatch(/exclude: \[p\.userId(, [\w.]+)?\]/);
   });
 
   it("names the SAME permission the approving endpoint is guarded by", () => {

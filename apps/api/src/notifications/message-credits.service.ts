@@ -191,30 +191,40 @@ export class MessageCreditsService {
       this.logger.error(`credit purchase ${event.data.reference ?? "?"} charged in ${event.data.currency ?? "?"}, not NGN — not credited`);
       return { ok: true };
     }
-    await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
-      const already = await tx.messageCreditEntry.findFirst({
-        where: { reference: event.data.reference },
-        select: { id: true },
+    try {
+      await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
+        const already = await tx.messageCreditEntry.findFirst({
+          where: { reference: event.data.reference },
+          select: { id: true },
+        });
+        if (already) return; // gateway retry — idempotent
+        await tx.messageCreditEntry.create({
+          data: {
+            schoolId,
+            deltaCredits: bundle.credits,
+            reason: "PURCHASE",
+            reference: event.data.reference,
+            // WHAT WAS ACTUALLY PAID, from the signed event — not the bundle's
+            // list price. The two are compared four lines above so a short
+            // payment cannot credit a bundle, and after that check the figure was
+            // discarded: the platform sold something and kept no record of the
+            // money, so this revenue line could not appear on its own ledger and
+            // could not be recovered from its own database.
+            amountMinor: event.data.amount,
+            currency: (event.data.currency ?? PLATFORM_HOME_CURRENCY).toUpperCase(),
+            bundleId: bundle.id,
+          },
+        });
       });
-      if (already) return; // gateway retry — idempotent
-      await tx.messageCreditEntry.create({
-        data: {
-          schoolId,
-          deltaCredits: bundle.credits,
-          reason: "PURCHASE",
-          reference: event.data.reference,
-          // WHAT WAS ACTUALLY PAID, from the signed event — not the bundle's
-          // list price. The two are compared four lines above so a short
-          // payment cannot credit a bundle, and after that check the figure was
-          // discarded: the platform sold something and kept no record of the
-          // money, so this revenue line could not appear on its own ledger and
-          // could not be recovered from its own database.
-          amountMinor: event.data.amount,
-          currency: (event.data.currency ?? PLATFORM_HOME_CURRENCY).toUpperCase(),
-          bundleId: bundle.id,
-        },
-      });
-    });
+    } catch (e) {
+      // THE RACE ANSWERS LIKE THE CHECK (finding F29). The read-then-create
+      // above is not a guard at READ COMMITTED: two verify calls for one paid
+      // reference both passed it and each credited the bundle. The partial
+      // UNIQUE index (reason = PURCHASE) makes the second insert fail, and that
+      // IS the duplicate the check is for — same answer, so a retrying gateway
+      // or a double-clicked verify sees nothing different.
+      if ((e as { code?: string }).code !== "P2002") throw e;
+    }
     return { ok: true };
   }
 
@@ -298,21 +308,28 @@ export class MessageCreditsService {
     });
     if (already) return { refunded: false };
 
-    await this.db.runAsTenant({ schoolId: debit.schoolId, userId: SYSTEM_ACTOR_ID }, (tx) =>
-      tx.messageCreditEntry.create({
-        data: {
-          schoolId: debit.schoolId,
-          // The ledger is append-only: a refund is a NEW entry, never an edit
-          // of the debit. The history keeps both, which is what makes the
-          // reconciliation sweep able to explain the balance.
-          deltaCredits: 1,
-          reason: "REFUND",
-          channel: debit.channel,
-          reference: `${status}`,
-          providerRef,
-        },
-      }),
-    );
+    try {
+      await this.db.runAsTenant({ schoolId: debit.schoolId, userId: SYSTEM_ACTOR_ID }, (tx) =>
+        tx.messageCreditEntry.create({
+          data: {
+            schoolId: debit.schoolId,
+            // The ledger is append-only: a refund is a NEW entry, never an edit
+            // of the debit. The history keeps both, which is what makes the
+            // reconciliation sweep able to explain the balance.
+            deltaCredits: 1,
+            reason: "REFUND",
+            channel: debit.channel,
+            reference: `${status}`,
+            providerRef,
+          },
+        }),
+      );
+    } catch (e) {
+      // One REFUND per provider message — the partial UNIQUE index decides a
+      // race between two delivery callbacks (F29's sibling).
+      if ((e as { code?: string }).code === "P2002") return { refunded: false };
+      throw e;
+    }
     this.logger.log(`refunded 1 credit for ${providerRef} (${status})`);
     return { refunded: true };
   }

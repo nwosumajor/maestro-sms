@@ -42,6 +42,14 @@ export const WORKFLOW_PERMISSIONS = {
    * than once.
    */
   STAFF_ATTENDANCE_AMEND_REVIEW: "hr.attendance.amend.review",
+  /**
+   * Approve a change to a school's MONEY CONTROLS — where online fees settle
+   * and how large a payment may be before a second signature is needed. The
+   * money checker authority itself (`fee.approve`: principal + school_admin,
+   * non-elevatable), so the people who countersign payments are the ones who
+   * countersign the rules about countersigning.
+   */
+  MONEY_CONTROL_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -139,6 +147,18 @@ export const EXAM_SCHEDULE_CHAIN: WorkflowStage[] = [
  *  approver — separation of duties, engine-enforced). */
 export const CBT_ANSWER_RELEASE_CHAIN: WorkflowStage[] = [
   { key: "PRINCIPAL", label: "Principal (final)", permission: WORKFLOW_PERMISSIONS.REVIEW_PRINCIPAL },
+];
+
+/**
+ * Money-control change (security findings F9 and F21): moving the school's fee
+ * SETTLEMENT bank account, or RAISING the payment-approval threshold. Either,
+ * done by one person, takes the school's money or switches off its two-person
+ * rule — so a DIFFERENT fee approver must agree (engine-enforced
+ * requester ≠ approver). Lowering the threshold tightens the control and is
+ * applied at once.
+ */
+export const MONEY_CONTROL_CHAIN: WorkflowStage[] = [
+  { key: "FINANCE_SENIOR", label: "Principal / school admin (fee approver)", permission: WORKFLOW_PERMISSIONS.MONEY_CONTROL_REVIEW },
 ];
 
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
@@ -254,6 +274,7 @@ export const WORKFLOW_TYPES = [
   "ATTENDANCE_AMENDMENT",
   "STAFF_ATTENDANCE_AMENDMENT",
   "STUDENT_EXIT",
+  "MONEY_CONTROL_CHANGE",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -337,6 +358,10 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   // carries the studentId the reactor needs.
   STUDENT_EXIT: { label: "Student exit", selfService: false, systemOnly: true },
   STAFF_REQUEST: { label: "Special request", selfService: true },
+  // A change to where fees settle or to the payment-approval threshold. Raised
+  // by the fees endpoints only (systemOnly), approved by a different fee
+  // approver, applied by the finalized hook in FeesModule.
+  MONEY_CONTROL_CHANGE: { label: "Money control change", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },

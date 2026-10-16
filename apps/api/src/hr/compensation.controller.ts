@@ -23,6 +23,7 @@ const componentSchema = z.object({
   name: z.string().min(1).max(120),
   amountMinor: z.number().int().positive(),
 });
+const componentDecideSchema = z.object({ approve: z.boolean() });
 const loanRequestSchema = z.object({
   principalMinor: z.number().int().positive(),
   monthlyMinor: z.number().int().positive(),
@@ -45,6 +46,8 @@ export class CompensationController {
     return this.comp.listComponents(p, userId);
   }
 
+  /** REQUEST an allowance/deduction (maker): nothing is paid until approved.
+   *  No step-up: a request moves no money. The DECISION does, and is gated. */
   @Post("employees/:userId/components")
   @RequirePermission(HR_PERMISSIONS.HR_WRITE)
   addComponent(
@@ -55,10 +58,23 @@ export class CompensationController {
     return this.comp.addComponent(p, userId, b);
   }
 
+  /** REQUEST removal (maker): it keeps being paid until a second person agrees. */
   @Delete("components/:id")
   @RequirePermission(HR_PERMISSIONS.HR_WRITE)
-  removeComponent(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<{ deleted: boolean }> {
+  removeComponent(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<PayComponentDto> {
     return this.comp.removeComponent(p, id);
+  }
+
+  /** Checker: approve/reject a pending add or removal (≠ requester, ≠ employee). */
+  @Post("components/:id/decide")
+  @RequirePermission(HR_PERMISSIONS.HR_SALARY_APPROVE)
+  @RequireStepUp()
+  decideComponent(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(componentDecideSchema)) b: z.infer<typeof componentDecideSchema>,
+  ): Promise<PayComponentDto> {
+    return this.comp.decideComponent(p, id, b.approve);
   }
 
   // --- loans -------------------------------------------------------------------

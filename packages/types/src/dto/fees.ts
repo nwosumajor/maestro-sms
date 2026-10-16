@@ -178,9 +178,24 @@ export interface FeeReportDto {
 
 /** The school's fee SETTLEMENT posture (Paystack split). Never carries the
  *  full account number — display fields only. */
+/**
+ * A money-control change waiting for a second fee approver (security findings
+ * F9/F21) — shown on the card it would change, so nobody mistakes "requested"
+ * for "done", and the approver sees what they are being asked to sign.
+ */
+export interface PendingMoneyControlDto {
+  requestId: string;
+  summary: string;
+  requestedById: string;
+  requestedByName: string | null;
+  requestedAt: Date;
+}
+
 export interface SettlementAccountDto {
   /** True once a subaccount exists — fee charges then split to the school's bank. */
   configured: boolean;
+  /** A requested change of account, not yet approved. Null when none. */
+  pendingChange?: PendingMoneyControlDto | null;
   /**
    * Whether this school can be set up at all, and if not, why — in words a
    * school can act on.
@@ -408,6 +423,8 @@ export interface LateFeeConfigDto {
   effectiveApprovalThresholdMinor: number;
   /** The fine actually in force, likewise. */
   effectiveLibraryFinePerDayMinor: number;
+  /** A requested RAISE of the threshold, not yet approved. Null when none. */
+  pendingThresholdChange?: PendingMoneyControlDto | null;
 }
 
 /**

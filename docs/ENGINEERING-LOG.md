@@ -20853,3 +20853,103 @@ to `passwordChangedAt = now()`: a permanent credential the issuer kept knowing.
 // GOTCHA: removing a route is several edits, not one — the surface registry,
 // the API-doc purposes file and the module reference each named it, and the
 // reference page would otherwise have promised a route that no longer exists.
+
+### The maker could switch off the checker, and one bursar could redirect the fees
+
+Security findings F9 and F21 (Claude Security scan of `apps/api/src`,
+2026-10-14, MEDIUM). The payment-approval threshold rode on
+`PUT /fees/late-fee-config` — `fee.manage`, held by the accountant and
+junior_admin, the very roles whose payments it governs — so raising it to a
+billion switched the second signature off. And `PUT /fees/settlement` let one
+`fee.manage` holder create a Paystack subaccount for any account and point
+every parent card charge at it, telling nobody.
+- **One mechanism, `MoneyControlService`** (`MONEY_CONTROL_CHANGE`, systemOnly,
+  `MONEY_CONTROL_CHAIN` staged on `fee.approve` — non-elevatable). A settlement
+  change or a threshold RAISE is requested, then applied by a DIFFERENT fee
+  approver's approval inside that approval's own transaction: if the bank
+  rejects the account, the approval rolls back rather than leaving "approved,
+  not applied". Every request and every applied change notifies all fee
+  approvers.
+- **Lowering applies at once** — it only tightens. "Raising" compares the
+  EFFECTIVE figures (`effectivePaymentApprovalThresholdMinor`), so clearing to
+  the default counts as a raise when the default is higher.
+- **Only a fee approver may change the threshold at all**; the late-fee card
+  disables the field for anyone else, and a refused threshold change saves
+  nothing (checked before the late-fee write, not after).
+- **The full account number is never stored in clear**: the pending request
+  holds it field-encrypted, the school row only ever the last four.
+- One pending request per kind; both cards show the pending change, who asked,
+  and a link to Approvals.
+// GOTCHA, found by CI and by nothing local: `encryptField` PASSES TEXT THROUGH
+// when no DATA_ENCRYPTION_KEY is set (every local stack and test run has one;
+// the CI runner does not). So "held encrypted until approval" was, on a
+// keyless deployment, a full bank account number parked in clear in a
+// workflow payload. The request now REFUSES (503) when field encryption is
+// off — a property that depends on configuration must check the configuration.
+// GOTCHA: `WorkflowStage.permission` is typed `WorkflowPermission`, but that
+// union already admits non-`workflow.*` keys (`student.exit.request`), so the
+// stage is `fee.approve` itself — no new seeded permission, and the people who
+// countersign payments countersign the rules about countersigning.
+Real-DB e2e `money-controls.e2e-spec` drives it through the real engine
+(requester refused, second approver applies, rejection changes nothing).
+
+### A permission only the owner holds could be borrowed by break-glass
+
+Findings F8/F33 (MEDIUM/LOW). `fee.reconcile.run` is super_admin-only and
+drives cross-tenant sweeps over the privileged client, but it was missing from
+the hand-kept `NON_ELEVATABLE_PERMISSIONS` — so any role with
+`security.elevation.request` could break-glass it ACTIVE and run the fleet's
+reconciliation, mobile-money recovery and ledger-integrity routes.
+`SUPER_ADMIN_ONLY_PERMISSIONS` is now COMPUTED from the role map (held by
+super_admin and by no other role) and spread into the set; it was 21
+permissions, of which this was the one the list had missed. A permission no
+school role holds has no school-level reason to be borrowed.
+
+### A refund aimed at a reference somebody typed
+
+Finding F22 (MEDIUM). An approved refund was pushed to Paystack against the
+newest POSTED CARD payment's reference — and a manual payment may be recorded
+as CARD with any reference, so the refund could target another invoice's,
+another school's, or the recorder's own transaction on the platform's shared
+account. `refundAnchorIsOurs` asks the GATEWAY: a successful charge, at least
+the refund's amount, for this invoice at this school — by its seal (F3) where
+it has one, else by its metadata. Anything else is refunded by hand, audited as
+`fee.refund.gateway.refused`.
+
+### One paid credit bundle, credited as many times as verify was pressed
+
+Finding F29 (MEDIUM). The purchase idempotency check was a findFirst then a
+create at READ COMMITTED, with only a plain index on `reference`. Partial
+UNIQUE indexes now (`reason = PURCHASE` on `reference`, `reason = REFUND` on
+`providerRef`, migration `20270509000000`), and P2002 is the same "already
+credited" answer the check gives — the race and the retry are not observable as
+different outcomes.
+
+### HR money: your own pay, your own record, and an allowance nobody approved
+
+Findings F11, F69, F70 (MEDIUM/LOW).
+- **F70**: the salary checker was compared with the requester only, never with
+  the EMPLOYEE — a salary approver could approve their own raise. Nobody now
+  requests or decides their own salary, employment change or exit;
+  `hasSecondApprover` takes an exclude LIST, so "is there anybody else" asks
+  without the requester AND the subject; notices skip both.
+- **F11**: `POST /hr/employees/:userId/components` wrote an ACTIVE allowance on
+  the spot for one hr.write holder — their own included — that every payroll
+  paid, while a base salary needed two people. Adds and removals are requests
+  now (`pay_component.status`, migration `20270510000000`); a pending add is
+  not paid, a pending removal still is; a different `hr.salary.approve` holder
+  decides (`POST /hr/components/:id/decide`, step-up), claimed with a
+  conditional update; rows are kept, never deleted.
+- **F69**: `upsertEmployee` applied caller-supplied status (DEFAULTING to
+  ACTIVE on every update), title, grade and end date to anyone, the caller
+  included — reversing an approved exit put somebody back on payroll. Now: not
+  your own record; on an existing record title/grade/end change only through
+  Employment changes and EXITED only through Exits; status is left alone when
+  omitted. The register's inline edit shows the title read-only, offers only
+  Active/Suspended, and has no Edit on your own row.
+// GOTCHA found on the way: `endDate` was written as NULL whenever the form
+// omitted it, and the inline edit never sends it — every quick edit had been
+// silently wiping contract end dates. The update no longer carries it at all.
+// GOTCHA: `/help` said "Allowances, deductions and staff loans follow the same
+// discipline" as salary. For allowances it was untrue until this change — a
+// claim that becomes true is still a claim somebody should have checked.

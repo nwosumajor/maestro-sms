@@ -97,6 +97,10 @@
       "kind": "ui",
       "note": "reviewed: reached from components/hr/CompensationPanel.tsx"
     },
+    "POST /hr/components/:p/decide": {
+      "kind": "ui",
+      "note": "reviewed: reached from components/hr/CompensationPanel.tsx (Approve / Reject on a pending pay change)"
+    },
     "DELETE /hr/duty/:p": {
       "kind": "ui",
       "note": "reviewed: reached from components/hr/DutyRoster.tsx"

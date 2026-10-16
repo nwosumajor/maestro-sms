@@ -16,7 +16,11 @@ import {
   Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from "@nestjs/common";
+import { HR_PERMISSIONS } from "@sms/types";
+import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
+import { NotificationService } from "../notifications/notification.service";
 import type { PayComponentDto, StaffLoanDto } from "@sms/types";
 import { decryptField, encryptField } from "../foundation/field-crypto";
 import {
@@ -51,6 +55,7 @@ export class CompensationService {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
+    @Optional() private readonly notifications?: NotificationService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -60,11 +65,27 @@ export class CompensationService {
   // --- pay components (hr.write manages; hr.read views) ----------------------
   async listComponents(p: Principal, userId: string): Promise<PayComponentDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const rows = await tx.payComponent.findMany({ where: { userId }, orderBy: [{ kind: "asc" }, { name: "asc" }] });
+      // What is paid, and what is waiting on a decision. Decided-against and
+      // removed rows are history (kept, and audited), not the current pay.
+      const rows = await tx.payComponent.findMany({
+        where: { userId, status: { in: ["PENDING_ADD", "ACTIVE", "PENDING_REMOVAL"] } },
+        orderBy: [{ kind: "asc" }, { name: "asc" }],
+      });
       return rows.map((r) => this.toComponentDto(r));
     });
   }
 
+  /**
+   * REQUEST an allowance or deduction (maker). Nothing reaches payroll until a
+   * DIFFERENT hr.salary.approve holder approves it (`decideComponent`).
+   *
+   * SECURITY (finding F11, Claude Security scan 2026-10-14): this used to write
+   * an ACTIVE row on the spot for one hr.write holder — an hr_clerk could give
+   * anybody, themselves included, an unlimited monthly allowance that every
+   * payroll run then paid, while a base-salary change needed two people and a
+   * step-up. Same rules as salary now: never your own pay, a second approver
+   * must exist, and neither requester nor employee may decide.
+   */
   async addComponent(
     p: Principal,
     userId: string,
@@ -74,16 +95,32 @@ export class CompensationService {
     if (!name) throw new BadRequestException("name is required");
     const amount = Math.round(input.amountMinor);
     if (!(amount > 0)) throw new BadRequestException("amount must be positive");
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    if (userId === p.userId) {
+      throw new ForbiddenException("You cannot add a pay component to your own pay — another member of HR must");
+    }
+    const dto = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { userId }, select: { id: true } });
       if (!emp) throw new NotFoundException("Employee record not found");
+      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, [p.userId, userId]))) {
+        throw new BadRequestException(noSecondApproverMessage("A pay component", HR_PERMISSIONS.HR_SALARY_APPROVE));
+      }
       const row = await tx.payComponent.create({
-        data: { schoolId: p.schoolId, userId, kind: input.kind, name, amountMinor: amount, createdById: p.userId },
+        data: {
+          schoolId: p.schoolId,
+          userId,
+          kind: input.kind,
+          name,
+          amountMinor: amount,
+          createdById: p.userId,
+          // Not paid until approved.
+          active: false,
+          status: "PENDING_ADD",
+        },
       });
       await this.audit.record(
         {
           actorId: p.userId,
-          action: "hr.pay.component.add",
+          action: "hr.pay.component.request_add",
           entity: "pay_component",
           entityId: row.id,
           schoolId: p.schoolId,
@@ -93,17 +130,49 @@ export class CompensationService {
       );
       return this.toComponentDto(row);
     });
+    await this.tellApprovers(p, userId, `A ${input.kind.toLowerCase()} ("${name}") is waiting for approval`, dto.id);
+    return dto;
   }
 
-  async removeComponent(p: Principal, componentId: string): Promise<{ deleted: boolean }> {
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+  /**
+   * REQUEST removal (maker). The component keeps being paid until a different
+   * approver agrees — a deduction quietly removed is a raise, and an allowance
+   * quietly removed is a pay cut, and neither is one person's call.
+   */
+  async removeComponent(p: Principal, componentId: string): Promise<PayComponentDto> {
+    const dto = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await tx.payComponent.findFirst({ where: { id: componentId } });
       if (!row) throw new NotFoundException("Pay component not found");
-      await tx.payComponent.delete({ where: { id: componentId } });
+      if (row.userId === p.userId) {
+        throw new ForbiddenException("You cannot change your own pay components — another member of HR must");
+      }
+      if (row.status === "PENDING_ADD") {
+        // Never paid, so withdrawing it moves no money: the requester may do it.
+        if (row.createdById !== p.userId) {
+          throw new BadRequestException("This component is still awaiting approval — the approver can reject it");
+        }
+        const out = await tx.payComponent.update({
+          where: { id: componentId },
+          data: { status: "REJECTED", active: false, decidedById: p.userId, decidedAt: new Date() },
+        });
+        await this.audit.record(
+          { actorId: p.userId, action: "hr.pay.component.withdraw", entity: "pay_component", entityId: componentId, schoolId: p.schoolId, metadata: { userId: row.userId } },
+          tx,
+        );
+        return { dto: this.toComponentDto(out), notify: false };
+      }
+      if (row.status !== "ACTIVE") throw new BadRequestException("Only an active component can be removed");
+      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, [p.userId, row.userId]))) {
+        throw new BadRequestException(noSecondApproverMessage("Removing a pay component", HR_PERMISSIONS.HR_SALARY_APPROVE));
+      }
+      const out = await tx.payComponent.update({
+        where: { id: componentId },
+        data: { status: "PENDING_REMOVAL", removalRequestedById: p.userId },
+      });
       await this.audit.record(
         {
           actorId: p.userId,
-          action: "hr.pay.component.remove",
+          action: "hr.pay.component.request_remove",
           entity: "pay_component",
           entityId: componentId,
           schoolId: p.schoolId,
@@ -111,11 +180,74 @@ export class CompensationService {
         },
         tx,
       );
-      return { deleted: true };
+      return { dto: this.toComponentDto(out), notify: true };
+    });
+    if (dto.notify) {
+      await this.tellApprovers(p, dto.dto.userId, `Removing "${dto.dto.name}" from someone's pay is waiting for approval`, dto.dto.id);
+    }
+    return dto.dto;
+  }
+
+  /**
+   * DECIDE a pending add or removal (checker). hr.salary.approve + step-up at
+   * the route; here: pending, a different person from whoever asked, and never
+   * the employee whose pay it is. Claimed with a conditional update so two
+   * approvers pressing at once decide it once.
+   */
+  async decideComponent(p: Principal, componentId: string, approve: boolean): Promise<PayComponentDto> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const row = await tx.payComponent.findFirst({ where: { id: componentId } });
+      if (!row) throw new NotFoundException("Pay component not found");
+      if (row.status !== "PENDING_ADD" && row.status !== "PENDING_REMOVAL") {
+        throw new BadRequestException("This component has no change awaiting a decision");
+      }
+      const requester = row.status === "PENDING_ADD" ? row.createdById : row.removalRequestedById;
+      if (requester === p.userId) throw new ForbiddenException("A pay change must be decided by a different person");
+      if (row.userId === p.userId) throw new ForbiddenException("You cannot decide a change to your own pay");
+      const adding = row.status === "PENDING_ADD";
+      const data = adding
+        ? approve
+          ? { status: "ACTIVE", active: true }
+          : { status: "REJECTED", active: false }
+        : approve
+          ? { status: "REMOVED", active: false }
+          : { status: "ACTIVE", active: true, removalRequestedById: null };
+      const claimed = await tx.payComponent.updateMany({
+        where: { id: componentId, status: row.status },
+        data: { ...data, decidedById: p.userId, decidedAt: new Date() },
+      });
+      if (claimed.count === 0) throw new BadRequestException("This change has already been decided");
+      await this.audit.record(
+        {
+          actorId: p.userId,
+          action: `hr.pay.component.${adding ? "add" : "remove"}.${approve ? "approve" : "reject"}`,
+          entity: "pay_component",
+          entityId: componentId,
+          schoolId: p.schoolId,
+          metadata: { userId: row.userId, kind: row.kind, name: row.name, amountMinor: row.amountMinor, requestedById: requester },
+        },
+        tx,
+      );
+      const out = await tx.payComponent.findFirst({ where: { id: componentId } });
+      return this.toComponentDto(out!);
     });
   }
 
-  // --- loans (maker-checker) --------------------------------------------------
+  private async tellApprovers(p: Principal, subjectUserId: string, title: string, componentId: string): Promise<void> {
+    await this.notifications?.notifyPermissionHolders(
+      this.ctx(p),
+      HR_PERMISSIONS.HR_SALARY_APPROVE,
+      {
+        type: "WORKFLOW_UPDATE",
+        title,
+        body: "A recurring pay change needs a second person before payroll applies it.",
+        data: { payComponentId: componentId },
+      },
+      // Neither may decide it, so neither is asked.
+      { exclude: [p.userId, subjectUserId] },
+    );
+  }
+
   /** Staff self-request a loan/advance (PENDING; no money moves). */
   async requestLoan(
     p: Principal,
@@ -248,6 +380,7 @@ export class CompensationService {
 
   private toComponentDto(r: {
     id: string; userId: string; kind: string; name: string; amountMinor: number; active: boolean; createdAt: Date;
+    status: string; createdById: string; removalRequestedById: string | null;
   }): PayComponentDto {
     return {
       id: r.id,
@@ -256,6 +389,9 @@ export class CompensationService {
       name: r.name,
       amountMinor: r.amountMinor,
       active: r.active,
+      status: r.status as PayComponentDto["status"],
+      requestedById:
+        r.status === "PENDING_ADD" ? r.createdById : r.status === "PENDING_REMOVAL" ? r.removalRequestedById : null,
       createdAt: r.createdAt,
     };
   }

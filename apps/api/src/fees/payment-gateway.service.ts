@@ -12,6 +12,7 @@
 // disabled path and signature verification are testable.
 // =============================================================================
 
+import { MoneyControlService } from "./money-control.service";
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
 import { PLATFORM_FEE_BEARERS, computePlatformFeeMinor, isPlatformFeeBearer,
   PAYMENT_CHANNELS,
@@ -81,6 +82,9 @@ export class PaymentGatewayService {
     // absent it FAILS OPEN — a missing switchboard must never be the reason a
     // parent cannot pay. It gates a commercial choice, not a security boundary.
     @Optional() private readonly channels?: PaymentChannelService,
+    // A settlement change is a money control (finding F21) — requested here,
+    // applied on a second fee approver's approval. Absent, it fails closed.
+    @Optional() private readonly moneyControl?: MoneyControlService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -326,6 +330,8 @@ export class PaymentGatewayService {
       merchantCurrencies === null || !feeCurrency
         ? null
         : merchantCurrencies.includes(feeCurrency.toUpperCase());
+    // A requested change of account, awaiting a second fee approver (F21).
+    const pendingChange = (await this.moneyControl?.pending(p, "SETTLEMENT")) ?? null;
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const school = await tx.school.findFirst({
         where: { id: p.schoolId },
@@ -357,6 +363,7 @@ export class PaymentGatewayService {
       return {
         heldByPlatformMinor: held._sum.amountMinor ?? 0,
         heldPaymentCount: held._count._all,
+        pendingChange,
         configured: !!school?.paystackSubaccountCode,
         countryName: country ? region.country : null,
         accountLabel: country?.accountLabel ?? null,
@@ -522,33 +529,19 @@ export class PaymentGatewayService {
       );
     }
 
-    const { subaccountCode, bankName } = await this.paystack.createSubaccount({
-      businessName: school.name,
+    // SECURITY (finding F21): NOT applied here. Pointing every parent card
+    // charge at a new account is a money control, and one fee.manage holder
+    // could do it alone, telling nobody. It becomes a MONEY_CONTROL_CHANGE
+    // request a DIFFERENT fee approver must approve; the subaccount is created
+    // by the approval itself (MoneyControlService), and every fee approver is
+    // told about the request now.
+    if (!this.moneyControl) throw new ServiceUnavailableException("Settlement changes are not available");
+    await this.moneyControl.requestSettlement(p, {
       bankCode: input.bankCode,
       accountNumber: input.accountNumber,
+      accountName: resolved.accountName,
+      bankLabel: null,
     });
-    await client.school.update({
-      where: { id: p.schoolId },
-      data: {
-        paystackSubaccountCode: subaccountCode,
-        settlementBankCode: input.bankCode,
-        settlementBankName: bankName,
-        settlementAccountLast4: input.accountNumber.slice(-4),
-      },
-    });
-    await this.db.runAsTenant(this.ctx(p), (tx) =>
-      this.audit.record(
-        {
-          actorId: p.userId,
-          action: "fee.settlement.set",
-          entity: "school",
-          entityId: p.schoolId,
-          schoolId: p.schoolId,
-          metadata: { bankCode: input.bankCode, accountLast4: input.accountNumber.slice(-4), subaccountCode },
-        },
-        tx,
-      ),
-    );
     return this.getSettlement(p);
   }
 

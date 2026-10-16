@@ -81,10 +81,11 @@ describe("what the field unlocks", () => {
     expect(from).toBeGreaterThan(-1);
     const upsert = SERVICE.slice(from, SERVICE.indexOf("});", SERVICE.indexOf("employee.upsert", from)));
     expect(upsert).toContain("employee.upsert");
-    // The CREATE branch carries it and the UPDATE branch is `common` alone.
+    // The CREATE branch carries it and the UPDATE branch is `common` minus the
+    // two-person fields (`updatable`, finding F69) — never probation.
     expect(upsert).toMatch(/create: \{ schoolId: p\.schoolId, userId, \.\.\.common, \.\.\.probation/);
     const updateLine = upsert.split("\n").find((l) => l.includes("update:")) ?? "";
-    expect(updateLine).toContain("update: common,");
+    expect(updateLine).toContain("update: updatable,");
     expect(updateLine).not.toContain("probation");
   });
 });

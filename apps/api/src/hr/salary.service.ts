@@ -47,13 +47,23 @@ export class SalaryService {
     input: { newSalaryMinor: number; reason?: string | null; effectiveDate?: string | null },
   ): Promise<SalaryChangeDto> {
     if (input.newSalaryMinor < 0) throw new BadRequestException("salary must be >= 0");
+    let subjectUserId = p.userId;
     const dto = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { id: employeeId } });
       if (!emp) throw new NotFoundException("Employee not found");
+      subjectUserId = emp.userId;
+      // SECURITY (finding F70): nobody raises their OWN pay. The checker was
+      // compared with the requester only, never with the employee whose salary
+      // moves — so a salary approver could approve their own raise once anyone
+      // asked for it. Both halves now exclude the subject.
+      if (emp.userId === p.userId) {
+        throw new ForbiddenException("You cannot request a change to your own salary — another member of HR must raise it");
+      }
       // A two-person rule with one person is not a control, it is a dead end: the
       // request would be created and could never be decided. Refused here, with
-      // the fix named, rather than left to sit.
-      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, p.userId))) {
+      // the fix named, rather than left to sit. The subject cannot be that
+      // second person either.
+      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, [p.userId, emp.userId]))) {
         throw new BadRequestException(noSecondApproverMessage("A salary change", HR_PERMISSIONS.HR_SALARY_APPROVE));
       }
       const row = await tx.salaryChangeRequest.create({
@@ -85,8 +95,9 @@ export class SalaryService {
         body: "A pay change needs a second approver.",
         data: { salaryChangeId: dto.id },
       },
-      // SECURITY: never the requester. The service refuses their own approval.
-      { exclude: [p.userId] },
+      // SECURITY: never the requester, nor the employee it is about — the
+      // service refuses both as approvers.
+      { exclude: [p.userId, subjectUserId] },
     );
     return dto;
   }
@@ -104,6 +115,10 @@ export class SalaryService {
       if (row.status !== "PENDING") throw new BadRequestException("Request is not pending");
       if (row.requestedById === p.userId) {
         throw new ForbiddenException("A salary change must be approved by a different person");
+      }
+      const subject = await tx.employee.findFirst({ where: { id: row.employeeId }, select: { userId: true } });
+      if (subject?.userId === p.userId) {
+        throw new ForbiddenException("You cannot decide a change to your own salary");
       }
       const status = approve ? "APPROVED" : "REJECTED";
       // A RAISE TAKES EFFECT WHEN IT SAYS IT DOES.

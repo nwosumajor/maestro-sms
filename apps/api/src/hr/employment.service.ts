@@ -71,6 +71,11 @@ export class EmploymentService {
       this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { userId: input.userId } });
       if (!emp) throw new NotFoundException("Employee record not found");
+      // SECURITY (finding F70's sibling): nobody requests their OWN promotion,
+      // confirmation or renewal — and below, nobody decides one.
+      if (input.userId === p.userId) {
+        throw new ForbiddenException("You cannot request a change to your own employment — another member of HR must raise it");
+      }
       if (input.type === "CONFIRMATION" && emp.confirmationStatus !== "PROBATION") {
         throw new BadRequestException("This employee is not on probation");
       }
@@ -95,7 +100,7 @@ export class EmploymentService {
       // A two-person rule with one person is not a control, it is a dead end: the
       // request would be created and could never be decided. Refused here, with
       // the fix named, rather than left to sit.
-      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, p.userId))) {
+      if (!(await hasSecondApprover(tx, HR_PERMISSIONS.HR_SALARY_APPROVE, [p.userId, input.userId]))) {
         throw new BadRequestException(noSecondApproverMessage("An employment change", HR_PERMISSIONS.HR_SALARY_APPROVE));
       }
       const row = await tx.employmentChangeRequest.create({
@@ -128,7 +133,8 @@ export class EmploymentService {
         body: "A staff confirmation, promotion or renewal needs a second person.",
         data: { employmentChangeId: dto.id },
       },
-      { exclude: [p.userId] },
+      // Never the requester, nor the person it is about (neither may decide).
+      { exclude: [p.userId, input.userId] },
     );
     return dto;
   }
@@ -142,6 +148,9 @@ export class EmploymentService {
       if (row.status !== "PENDING") throw new BadRequestException("This request has already been decided");
       if (row.requestedById === p.userId) {
         throw new ForbiddenException("An employment change must be decided by a different person");
+      }
+      if (row.userId === p.userId) {
+        throw new ForbiddenException("You cannot decide a change to your own employment");
       }
       if (approve) {
         const emp = await tx.employee.findFirst({ where: { userId: row.userId }, select: { id: true } });

@@ -93,7 +93,11 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
     });
     setBusy(false);
     if (res.ok) {
-      setMsg("Settlement account saved — parent card payments now settle to your bank.");
+      // REQUESTED, not applied (finding F21): a different fee approver must
+      // approve it under Approvals before any payment settles there.
+      setMsg(
+        "Change requested. A principal or school admin other than you must approve it under Approvals before any payment settles to the new account — they have been notified. Until then, payments keep settling as before.",
+      );
       setAccountNumber("");
       setResolved(null);
       router.refresh();
@@ -118,6 +122,16 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {initial.pendingChange && (
+          <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <p className="font-medium">A change of account is waiting for approval</p>
+            <p className="mt-1 text-muted-foreground">
+              {initial.pendingChange.summary}. Requested by {initial.pendingChange.requestedByName ?? "a member of staff"}. It takes
+              effect only when a different fee approver approves it under{" "}
+              <a href="/workflows" className="underline">Approvals</a>; until then payments settle as shown above.
+            </p>
+          </div>
+        )}
         {/* WHY THIS CANNOT BE SET UP, when it cannot. Said before the form
             rather than discovered halfway through it: every school used to see
             the same picker of NIGERIAN banks and a box that only took a Nigerian

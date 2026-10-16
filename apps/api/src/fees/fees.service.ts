@@ -9,6 +9,7 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
+import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
@@ -1315,7 +1316,27 @@ export class FeesService {
     // silent, never redirectable to a different account.
     let refundNote = "";
     if (result.payment.kind === "REFUND") {
-      if (result.gatewayRef && this.paystack.isConfigured()) {
+      // SECURITY (finding F22): the anchor is the newest POSTED CARD payment
+      // with a reference — and a MANUAL payment can be recorded as CARD with
+      // any reference staff type. So the refund could be pushed against any
+      // transaction on the platform's shared Paystack account: another
+      // invoice's, another school's, or one the recorder made themselves. The
+      // gateway itself must confirm the charge was for THIS invoice at THIS
+      // school and covers the amount; anything else is refunded by hand.
+      const anchored =
+        result.gatewayRef && this.paystack.isConfigured()
+          ? await this.refundAnchorIsOurs(result.gatewayRef, result.invoice.id, p.schoolId, result.payment.amountMinor)
+          : false;
+      if (result.gatewayRef && this.paystack.isConfigured() && !anchored) {
+        await this.db.runAsTenant(this.ctx(p), (tx) =>
+          this.log(tx, p, "fee.refund.gateway.refused", "invoice", result.invoice.id, {
+            paymentId,
+            transactionReference: result.gatewayRef,
+            reason: "the gateway does not confirm that charge belongs to this invoice and school",
+          }),
+        );
+      }
+      if (anchored && result.gatewayRef) {
         const pushed = await this.paystack.refund({
           transactionReference: result.gatewayRef,
           amountMinor: result.payment.amountMinor,
@@ -1352,6 +1373,25 @@ export class FeesService {
     // Approved payments AND refunds both notify — partial or full.
     await this.sendPaymentReceipt(p, result.invoice, result.payment, result.balanceAfter, refundNote);
     return { id: paymentId, status: "POSTED" };
+  }
+
+  /**
+   * Did the GATEWAY take this charge for THIS invoice at THIS school, for at
+   * least `amountMinor`? Read from Paystack's own verify — never from our row,
+   * whose reference is whatever was typed. A sealed charge must verify its
+   * seal (payments/checkout-seal.ts); one from before sealing must at least
+   * carry this invoice and school in its metadata, which a stranger's charge
+   * cannot without the payer having paid it themselves.
+   */
+  private async refundAnchorIsOurs(reference: string, invoiceId: string, schoolId: string, amountMinor: number): Promise<boolean> {
+    const v = await this.paystack.verifyTransaction(reference);
+    if (!v || v.status !== "success" || v.amountMinor < amountMinor) return false;
+    const meta = (v.metadata ?? {}) as Record<string, unknown>;
+    if (meta.seal !== undefined) {
+      const charge = verifiedInvoiceCharge(meta, { reference, amountMinor: v.amountMinor, currency: v.currency });
+      return Boolean(charge && charge.invoiceId === invoiceId && charge.schoolId === schoolId);
+    }
+    return meta.kind === "invoice" && meta.invoiceId === invoiceId && meta.schoolId === schoolId;
   }
 
   async rejectPayment(p: Principal, paymentId: string) {

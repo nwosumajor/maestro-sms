@@ -314,7 +314,13 @@ export interface PayComponentDto {
   kind: "ALLOWANCE" | "DEDUCTION";
   name: string;
   amountMinor: number;
+  /** What payroll applies right now. */
   active: boolean;
+  /** PENDING_ADD | ACTIVE | PENDING_REMOVAL — every add and removal is decided
+   *  by a second person (never the requester, never the employee). */
+  status: "PENDING_ADD" | "ACTIVE" | "PENDING_REMOVAL" | "REJECTED" | "REMOVED";
+  /** Who asked for the pending change, so the screen can say "awaiting someone else". */
+  requestedById: string | null;
   createdAt: Date;
 }
 

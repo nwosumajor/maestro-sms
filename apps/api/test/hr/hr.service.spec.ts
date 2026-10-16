@@ -121,11 +121,51 @@ describe("HrService", () => {
   it("upsertEmployee on an EXISTING employee never writes salaryEnc (changes go via approval)", async () => {
     const { service, upsert } = makeService({
       user: { id: "u1" },
-      employee: { id: "e1" }, // existing record -> update path
+      employee: { id: "e1", status: "ACTIVE", jobTitle: "Teacher", gradeLevel: null, endDate: null }, // update path
     });
-    await service.upsertEmployee(p(), "u1", { jobTitle: "Senior Teacher", startDate: "2026-01-01", salaryMinor: 999999 });
+    await service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", department: "Science", startDate: "2026-01-01", salaryMinor: 999999 });
     const update = upsert.mock.calls[0][0].update as Record<string, unknown>;
     expect(update).not.toHaveProperty("salaryEnc"); // salary is immutable via upsert
-    expect(update).toMatchObject({ jobTitle: "Senior Teacher" });
+    // …and so are the two-person fields: title, grade and contract end (F69).
+    expect(update).not.toHaveProperty("jobTitle");
+    expect(update).not.toHaveProperty("endDate");
+    expect(update).toMatchObject({ department: "Science", status: "ACTIVE" });
+  });
+
+  describe("F69 — the employment record is not a way round the two-person rules", () => {
+    const existing = { id: "e1", status: "ACTIVE", jobTitle: "Teacher", gradeLevel: "L7", endDate: new Date("2027-07-31T00:00:00Z") };
+
+    it("refuses your OWN record", async () => {
+      const { service, upsert } = makeService({ user: { id: "staff-1" }, employee: existing });
+      await expect(service.upsertEmployee(p(), (p() as { userId: string }).userId, { jobTitle: "Teacher", startDate: "2026-01-01" })).rejects.toMatchObject({ status: 403 });
+      expect(upsert).not.toHaveBeenCalled();
+    });
+
+    it("refuses a new title or grade — that is a promotion", async () => {
+      const { service, upsert } = makeService({ user: { id: "u1" }, employee: existing });
+      await expect(service.upsertEmployee(p(), "u1", { jobTitle: "Head of Science", startDate: "2026-01-01" })).rejects.toThrow(/promotion/);
+      await expect(service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", gradeLevel: "L9", startDate: "2026-01-01" })).rejects.toThrow(/promotion/);
+      expect(upsert).not.toHaveBeenCalled();
+    });
+
+    it("refuses moving the contract end — that is a renewal", async () => {
+      const { service } = makeService({ user: { id: "u1" }, employee: existing });
+      await expect(service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", endDate: "2028-07-31", startDate: "2026-01-01" })).rejects.toThrow(/renewal/);
+    });
+
+    it("refuses EXITED in either direction — that is an exit", async () => {
+      const a = makeService({ user: { id: "u1" }, employee: existing });
+      await expect(a.service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", startDate: "2026-01-01", status: "EXITED" })).rejects.toThrow(/Exits/);
+      const b = makeService({ user: { id: "u1" }, employee: { ...existing, status: "EXITED" } });
+      await expect(b.service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", startDate: "2026-01-01", status: "ACTIVE" })).rejects.toThrow(/cannot be made active/);
+    });
+
+    it("does NOT reset status to ACTIVE when the edit omits it, and keeps the contract end", async () => {
+      const { service, upsert } = makeService({ user: { id: "u1" }, employee: { ...existing, status: "SUSPENDED" } });
+      await service.upsertEmployee(p(), "u1", { jobTitle: "Teacher", startDate: "2026-01-01" });
+      const update = upsert.mock.calls[0][0].update as Record<string, unknown>;
+      expect(update.status).toBe("SUSPENDED");
+      expect(update).not.toHaveProperty("endDate");
+    });
   });
 });

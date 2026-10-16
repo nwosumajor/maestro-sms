@@ -1,7 +1,7 @@
 // =============================================================================
 // HrService — staff employment records (salary encrypted at rest)
 // =============================================================================
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { SelfProfileDto } from "@sms/types";
 import { decryptField, encryptField } from "../foundation/field-crypto";
 import {
@@ -135,7 +135,43 @@ export class HrService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const user = await tx.user.findFirst({ where: { id: userId }, select: { id: true } });
       if (!user) throw new NotFoundException("User not found");
-      const existing = await tx.employee.findFirst({ where: { userId }, select: { id: true } });
+      // SECURITY (finding F69): nobody writes their OWN employment record — the
+      // same rule staff attendance's `mark()` already applies. It sets the
+      // starting salary on create and status, title and dates on update.
+      if (userId === p.userId) {
+        throw new ForbiddenException("You cannot edit your own employment record — another member of HR must");
+      }
+      const existing = await tx.employee.findFirst({
+        where: { userId },
+        select: { id: true, status: true, jobTitle: true, gradeLevel: true, endDate: true },
+      });
+      // ON AN EXISTING RECORD, THE TWO-PERSON FIELDS DO NOT MOVE HERE. Title,
+      // grade and contract end date change through EmploymentService
+      // (promotion / renewal, a second approver); EXITED is reached — and left —
+      // only through ExitService, which settles final pay and ends access. This
+      // upsert used to apply all of them, and DEFAULTED status to ACTIVE on
+      // every update, so one hr.write holder could reverse an approved exit
+      // (back on payroll) or promote anybody, themselves included.
+      if (existing) {
+        const sameDay = (a: Date | null, b: string | null | undefined) =>
+          (a ? a.toISOString().slice(0, 10) : null) === (b ? new Date(b).toISOString().slice(0, 10) : null);
+        if (input.jobTitle !== undefined && input.jobTitle.trim() !== (existing.jobTitle ?? "").trim()) {
+          throw new BadRequestException("A job title changes through a promotion (Employment changes), which a second person approves");
+        }
+        if (input.gradeLevel !== undefined && (input.gradeLevel ?? "").trim() !== (existing.gradeLevel ?? "").trim()) {
+          throw new BadRequestException("A grade level changes through a promotion (Employment changes), which a second person approves");
+        }
+        if (input.endDate !== undefined && !sameDay(existing.endDate, input.endDate)) {
+          throw new BadRequestException("A contract end date changes through a renewal (Employment changes), which a second person approves");
+        }
+        if (input.status !== undefined && input.status !== existing.status && (input.status === "EXITED" || existing.status === "EXITED")) {
+          throw new BadRequestException(
+            existing.status === "EXITED"
+              ? "An exited employee cannot be made active here — the exit was approved by two people"
+              : "Ending employment goes through Exits (initiate, then a different person approves), which settles final pay and ends access",
+          );
+        }
+      }
       // Reporting-line guard: manager must be a different, recorded employee and
       // the chain above them must never loop back here (walk up, max 20 hops).
       if (input.managerId) {
@@ -167,7 +203,7 @@ export class HrService {
         employmentType: input.employmentType ?? "FULL_TIME",
         startDate: new Date(input.startDate),
         endDate: input.endDate ? new Date(input.endDate) : null,
-        status: input.status ?? "ACTIVE",
+        status: input.status ?? existing?.status ?? "ACTIVE",
         // Statutory identifiers: undefined = leave unchanged; ""/null = clear.
         ...(input.tin !== undefined
           ? { tinEnc: input.tin ? encryptField(input.tin.trim(), p.schoolId) : null }
@@ -187,13 +223,28 @@ export class HrService {
               ),
             }
           : {};
+      // The UPDATE never carries the two-person fields (checked equal above) —
+      // and that also stops a form that omits `endDate` from writing NULL over
+      // a contract end date, which `common` did for every inline edit.
+      const { jobTitle: _jt, endDate: _ed, gradeLevel: _gl, ...updatable } = common as typeof common & { gradeLevel?: unknown };
       const e = await tx.employee.upsert({
         where: { userId },
-        update: common, // no salaryEnc — preserve it (changes go via approval)
+        update: updatable, // no salaryEnc — preserve it (changes go via approval)
         create: { schoolId: p.schoolId, userId, ...common, ...probation, salaryEnc: initialSalaryEnc },
       });
       await this.audit.record(
-        { actorId: p.userId, action: "hr.employee.upsert", entity: "employee", entityId: e.id, schoolId: p.schoolId, metadata: { userId, created: !existing } },
+        {
+          actorId: p.userId,
+          action: "hr.employee.upsert",
+          entity: "employee",
+          entityId: e.id,
+          schoolId: p.schoolId,
+          metadata: {
+            userId,
+            created: !existing,
+            ...(existing && existing.status !== e.status ? { statusFrom: existing.status, statusTo: e.status } : {}),
+          },
+        },
         tx,
       );
       return this.decorate(e, p.schoolId);
