@@ -17,6 +17,10 @@ const TYPES: Array<{ value?: string; label: string }> = [
   { value: "REPORT_CARD", label: "Report cards" },
   { value: "RECEIPT", label: "Receipts" },
   { value: "CERTIFICATE", label: "Certificates" },
+  { value: "TRANSCRIPT", label: "Transcripts" },
+  // Papers a family supplied at admission, promoted into the vault on
+  // enrolment — visible only to records staff and the pupil's own family.
+  { value: "ADMISSION", label: "Admission papers" },
   { value: "OTHER", label: "Other" },
 ];
 

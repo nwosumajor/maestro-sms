@@ -48,6 +48,8 @@ function docsHarness() {
         return Promise.resolve([{ id: "doc-1" }]);
       }),
     },
+    // The list narrows ADMISSION documents to the caller's own family (F26).
+    parentChild: { findMany: jest.fn().mockResolvedValue([]) },
   } as unknown as TenantTx;
   const db = {
     runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),

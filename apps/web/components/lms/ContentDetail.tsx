@@ -376,10 +376,18 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
 function TeacherSubmissions({ contentId, points }: { contentId: string; points: number | null }) {
   const [subs, setSubs] = React.useState<Submission[] | null>(null);
   const [failed, setFailed] = React.useState(false);
+  // 404 here, on content this page already loaded, means "not your subject":
+  // marking is for the SUBJECT's teacher (finding F27), not every teacher of
+  // the room — say so rather than report a failure.
+  const [notMine, setNotMine] = React.useState(false);
   // A failure is said, not shown as "Loading…" for ever.
   const load = React.useCallback(async () => {
     try {
       const res = await fetch(`/api/sms/content/${contentId}/submissions`);
+      if (res.status === 404) {
+        setNotMine(true);
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       setSubs((await res.json()) as Submission[]);
       setFailed(false);
@@ -388,6 +396,7 @@ function TeacherSubmissions({ contentId, points }: { contentId: string; points: 
     }
   }, [contentId]);
   React.useEffect(() => { void load(); }, [load]);
+  if (notMine) return <p className="text-sm text-muted-foreground">This work belongs to a subject you do not teach in this class, so its marking is for that subject&rsquo;s teacher (or school leadership).</p>;
   if (failed) return <p className="text-sm text-destructive">Could not load the submissions. Reload to try again — this is not a report that nobody has submitted.</p>;
   if (!subs) return <p className="text-sm text-muted-foreground">Loading submissions…</p>;
   if (subs.length === 0) return <p className="text-sm text-muted-foreground">No submissions yet.</p>;
@@ -703,10 +712,15 @@ type AttemptGrade = Serialized<QuizAttemptGradeDto>;
 function QuizGrading({ contentId }: { contentId: string }) {
   const [attempts, setAttempts] = React.useState<AttemptGrade[] | null>(null);
   const [failed, setFailed] = React.useState(false);
+  const [notMine, setNotMine] = React.useState(false); // see TeacherSubmissions (F27)
   // Rendering NOTHING on a failure read as "no essays to mark".
   const load = React.useCallback(async () => {
     try {
       const res = await fetch(`/api/sms/content/${contentId}/attempts`);
+      if (res.status === 404) {
+        setNotMine(true);
+        return;
+      }
       if (!res.ok) throw new Error(String(res.status));
       setAttempts((await res.json()) as AttemptGrade[]);
       setFailed(false);
@@ -715,6 +729,7 @@ function QuizGrading({ contentId }: { contentId: string }) {
     }
   }, [contentId]);
   React.useEffect(() => { void load(); }, [load]);
+  if (notMine) return <p className="border-t border-border pt-4 text-sm text-muted-foreground">This work belongs to a subject you do not teach in this class, so its marking is for that subject&rsquo;s teacher (or school leadership).</p>;
   if (failed) {
     return (
       <p className="border-t border-border pt-4 text-sm text-destructive">

@@ -60,6 +60,7 @@ export default async function TransportPage() {
           vehicles={vehicles ?? []}
           assignments={assignments ?? []}
           canManage={canManage}
+          canRecord={user.roles.some((r) => ["driver", "head_driver", "school_admin", "principal"].includes(r))}
         />
       </div>
     </AppShell>

@@ -145,7 +145,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | GET | `/operator/tenant-names` | 🔑 `platform.tenants.read` | Lightweight id+name list for pickers (single query) |
 | GET | `/operator/tenants` | 🔑 `platform.tenants.read` | Cross-tenant school registry — server-side search/filter/pagination (`q`, `plan`, `billing`, `page`, `pageSize` → `TenantPageDto`) |
 | POST | `/operator/tenants` | 🔑 `platform.tenants.write` · ⬆️ step-up | Provision a new school + its founding admin tier |
-| POST | `/operator/tenants/:schoolId/admins` | 🔑 `platform.tenants.write` · ⬆️ step-up | Add an admin to an existing school |
+| POST | `/operator/tenants/:schoolId/admins` | 🔑 `platform.user.credentials` · ⬆️ step-up | Add an admin to an existing school |
 | PUT | `/operator/tenants/:schoolId/grace` | 🔑 `platform.grace.manage` · ⬆️ step-up | Per-school grace window. |
 | PUT | `/operator/tenants/:schoolId/region` | 🔑 `platform.tenants.region` · ⬆️ step-up | Set a school's REGION: country, and optional timezone / locale / fee-currency / compliance overrides. |
 | PUT | `/operator/tenants/:schoolId/roles/:roleName/mfa-required` | 🔑 `platform.user.credentials` · ⬆️ step-up | Mandate MFA for a role |
@@ -798,15 +798,15 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | POST | `/academic/progression/run` | 🔑 `platform.operate` | Run the auto-progression sweep across all tenants now (platform operator). |
 | GET | `/academic/sessions` | 🔑 `class.read` · 📦 `lms` | Academic sessions |
 | POST | `/academic/sessions` | 🔑 `academic.manage` · 📦 `lms` | Create a session |
-| PUT | `/academic/sessions/:id` | 🔑 `class.write` · 📦 `lms` | Correct a session's name or window. |
-| DELETE | `/academic/sessions/:id` | 🔑 `class.write` · 📦 `lms` | Remove a session added by mistake. |
+| PUT | `/academic/sessions/:id` | 🔑 `academic.manage` · 📦 `lms` | Correct a session's name or window. |
+| DELETE | `/academic/sessions/:id` | 🔑 `academic.manage` · 📦 `lms` | Remove a session added by mistake. |
 | PUT | `/academic/sessions/:id/current` | 🔑 `academic.manage` · 📦 `lms` | Set current session |
 | POST | `/academic/sessions/:id/terms` | 🔑 `academic.manage` · 📦 `lms` | Add a term |
 | POST | `/academic/sessions/standard` | 🔑 `academic.manage` · 📦 `lms` | Quick-create a standard 3-term session with dated terms. |
 | GET | `/academic/shape` | 🔑 `class.read` · 📦 `lms` | The school's year shape — drives the term-name choices and the quick-create. |
 | POST | `/academic/sync-current` | 🔑 `academic.manage` · 📦 `lms` | Set the current term (and session) to the one whose dates contain today. |
 | PUT | `/academic/terms/:id` | 🔑 `academic.manage` · 📦 `lms` | Edit a term's name/sequence/dates. |
-| DELETE | `/academic/terms/:id` | 🔑 `class.write` · 📦 `lms` | Remove a term added by mistake. |
+| DELETE | `/academic/terms/:id` | 🔑 `academic.manage` · 📦 `lms` | Remove a term added by mistake. |
 | PUT | `/academic/terms/:id/current` | 🔑 `academic.manage` · 📦 `lms` | Set current term |
 | POST | `/attempts/:id/grade-essays` | 🔑 `lms.content.write` · 📦 `lms` | Grade Quiz Essays |
 | DELETE | `/awards/:id` | 🔑 `lms.content.write` · 📦 `lms` | Revoke Award |
@@ -836,7 +836,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | POST | `/classes/:classId/subjects` | 🔑 `subject.manage` · 📦 `lms` | Assign a teacher to a class-subject |
 | DELETE | `/classes/:classId/subjects/:subjectId` | 🔑 `subject.manage` · 📦 `lms` | Remove a subject offering from a class |
 | POST | `/classes/:classId/subjects/bulk` | 🔑 `subject.manage` · 📦 `lms` | Assign MANY subjects to a class at once (all-or-nothing, upserts). |
-| POST | `/classes/:classId/subjects/copy-to-arms` | 🔑 `class.write` · 📦 `lms` | Copy this class's subject set onto every other arm of the same stream — one action instead of one configuration per arm. |
+| POST | `/classes/:classId/subjects/copy-to-arms` | 🔑 `subject.manage` · 📦 `lms` | Copy this class's subject set onto every other arm of the same stream — one action instead of one configuration per arm. |
 | POST | `/classes/:classId/teachers` | 🔑 `enrollment.write` · 📦 `lms` | Assign a teacher to a class |
 | DELETE | `/classes/:classId/teachers/:teacherId` | 🔑 `enrollment.write` · 📦 `lms` | Take a class teacher off a class — the counterpart the assign route never had, so class-wide access could be granted and never revoked. |
 | POST | `/classes/arms` | 🔑 `class.write` · 📦 `lms` | SS1A, SS1B, SS1C in one action. |
@@ -1251,7 +1251,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | GET | `/timetable/availability` | 🔑 `timetable.read` · 📦 `timetable` | List Availability |
 | PUT | `/timetable/availability/:teacherId` | 🔑 `timetable.write` · 📦 `timetable` | Replace a teacher's full set of unavailable (day, period) slots. |
 | GET | `/timetable/classes/:classId` | 🔑 `timetable.read` · 📦 `timetable` | A class's weekly timetable |
-| GET | `/timetable/cover` | 🔑 `timetable.read` · 📦 `timetable` | Lessons whose regular teacher is on approved leave in [from,to], with any assigned cover. |
+| GET | `/timetable/cover` | 🔑 `timetable.write` · 📦 `timetable` | Lessons whose regular teacher is on approved leave in [from,to], with any assigned cover. |
 | POST | `/timetable/cover` | 🔑 `timetable.write` · 📦 `timetable` | Assign a reliever (self-cover 400, double-booking 409; reliever notified) |
 | DELETE | `/timetable/cover/:id` | 🔑 `timetable.write` · 📦 `timetable` | Remove a cover assignment |
 | GET | `/timetable/cover/mine` | 🔑 `timetable.read` · 📦 `timetable` | The caller's own cover duties in [from,to]. |

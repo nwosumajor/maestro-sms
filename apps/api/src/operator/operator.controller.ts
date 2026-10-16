@@ -309,9 +309,13 @@ export class OperatorController {
     return this.provisioning.provisionSchool(p, body);
   }
 
-  /** Add another admin user to an existing school (step-up: creates creds). */
+  /** Add another admin user to an EXISTING school (step-up: creates creds).
+   *  OWNER-ONLY (finding F23): the response is a working admin login for a
+   *  school — the capability `platform.user.credentials` and impersonation keep
+   *  owner-only. It was tenants.write, which the owner may LEND to a manager.
+   *  Creating a NEW school's founding admins stays on tenants.write. */
   @Post("tenants/:schoolId/admins")
-  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_TENANTS_WRITE)
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_USER_CREDENTIALS)
   @RequireStepUp()
   addAdmin(
     @CurrentPrincipal() p: Principal,

@@ -287,7 +287,7 @@ export default async function HelpPage() {
             title="Junior administrators — day-to-day operations"
             description="The operational tier: you run the desk; approvals stay with your seniors."
             steps={[
-              { title: "Records, and where they stop", body: "Students, classes, enrolment, guardians, timetable and documents are yours to keep current, and every change is audit-logged under your name. TAKING a register is not: it records who physically looked at the room, so it belongs to the class teacher, with the school administrator as cover. You can read attendance and refresh the rollup." },
+              { title: "Records, and where they stop", body: "Students, classes, enrolment, guardians, timetable and documents are yours to keep current, and every change is audit-logged under your name. The academic calendar (sessions and terms), assigning subject teachers, schemes of work and the transport register are not: you can see them, and the school admin or principal changes them. TAKING a register is not: it records who physically looked at the room, so it belongs to the class teacher, with the school administrator as cover. You can read attendance and refresh the rollup." },
               { title: "Record fees, don't approve them", body: "Fees: you can issue invoices and record payments. Large payments and ALL refunds wait for a senior with approval rights — that separation protects you as much as the school." },
               { title: "Review admissions", body: "Admin → Admissions: triage public applications and their form-fee status." },
               { title: "Need more for a task?", body: "Request just-in-time elevation under Security — a senior approves a time-boxed grant. Your own role changes also require senior approval, so ask your school admin or principal." },
@@ -617,7 +617,7 @@ export default async function HelpPage() {
             steps={[
               ...(can("task.assign") && mod("task") ? [{ title: "Tasks", body: "Assign work with an optional deadline; each assignee updates their own progress, comments and can attach a file." }] : []),
               ...(can("poll.manage") && mod("poll") ? [{ title: "Polls", body: "One vote per person. Once anyone has voted, the question and options are fixed — close the poll and post a corrected one instead." }] : []),
-              ...(can("form.manage") && mod("form") ? [{ title: "Forms", body: "Build a survey and read the responses. An anonymous form is genuinely anonymous: who responded is not linked to what they answered." }] : []),
+              ...(can("form.manage") && mod("form") ? [{ title: "Forms", body: "Build a survey and read the responses. You see the responses to forms YOU created; the principal and school admin can see any form's. An anonymous form is genuinely anonymous: who responded is not linked to what they answered." }] : []),
               ...(can("discussion.moderate") && mod("discussion") ? [{ title: "Discussion", body: "Create topic groups. Anyone can report a post; you can remove posts and comments." }] : []),
             ]}
           />

@@ -28,7 +28,21 @@ const MANAGED_ROLES = [
  *  suspensions — a temp password is a working login for that account, i.e.
  *  impersonation by another route, so it stays with the owner. The API enforces
  *  this regardless; hiding the buttons just avoids dead controls. */
-export function OperatorUsers({ schoolId, schoolName, canCredentials = true, canImpersonate = false }: { schoolId: string; schoolName: string; canCredentials?: boolean; canImpersonate?: boolean }) {
+export function OperatorUsers({
+  schoolId,
+  schoolName,
+  canCredentials = true,
+  canImpersonate = false,
+  canReadStudents = false,
+}: {
+  schoolId: string;
+  schoolName: string;
+  canCredentials?: boolean;
+  canImpersonate?: boolean;
+  /** platform.student.read — without it the API leaves pupils and guardians
+   *  out of this list (finding F40), and the list says so. */
+  canReadStudents?: boolean;
+}) {
   const [open, setOpen] = React.useState(false);
   const [users, setUsers] = React.useState<User[] | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -123,6 +137,12 @@ export function OperatorUsers({ schoolId, schoolName, canCredentials = true, can
 
       {open && users && (
         <div className="mt-3 space-y-2">
+          {!canReadStudents && (
+            <p className="text-xs text-muted-foreground">
+              Staff accounts only — pupils and guardians are not listed without the owner-only permission to read
+              student records.
+            </p>
+          )}
           {users.length === 0 && <p className="text-sm text-muted-foreground">No users.</p>}
           {users.map((u) => (
             <div

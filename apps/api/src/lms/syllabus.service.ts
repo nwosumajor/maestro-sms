@@ -29,8 +29,16 @@ import {
 } from "../integrity/integrity.foundation";
 import { teachesSubjectInClass } from "../common/teaches";
 
-/** Who may see and review any plan in the school, without teaching it. */
+/** Who may SEE and review any plan in the school, without teaching it. */
 const SYLLABUS_WIDE_ROLES = new Set(["school_admin", "principal", "head_teacher", "board", "junior_admin"]);
+/**
+ * Who may WRITE any plan without teaching it — a much smaller set. Reading and
+ * reviewing are not editing: this set used to be the write bypass too, so the
+ * read-only `board` (and junior_admin) could rewrite or delete every teacher's
+ * scheme of work (finding F38). Exported so the page offers Edit to the same
+ * people the API lets save.
+ */
+export const SYLLABUS_WRITE_ROLES = new Set(["school_admin", "principal"]);
 
 const ITEM_STATUSES = ["PLANNED", "TAUGHT"] as const;
 
@@ -66,7 +74,7 @@ export class SyllabusService {
    * it, and the two can never drift apart.
    */
   private async assertCanWrite(tx: TenantTx, p: Principal, classId: string, subjectId: string) {
-    if (this.isWide(p)) return;
+    if (p.roles.some((r) => SYLLABUS_WRITE_ROLES.has(r))) return;
     // The SHARED definition — this file had the rule right and wrote it by
     // hand, which is how the LMS content service came to write a fourth copy
     // and get it wrong.

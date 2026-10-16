@@ -101,9 +101,12 @@ export default async function ClassContentPage({
                 subjectId={o.subjectId}
                 subjectName={o.subjectName}
                 termId={currentTerm.id}
-                // The server re-checks this against class_subject_teacher; the
-                // flag only decides whether to render the controls.
-                canWrite={canAuthor || o.teacherId === user.id}
+                // The SAME rule the API applies (syllabus.service assertCanWrite):
+                // the subject's own teacher, or school_admin/principal. It used to
+                // be `canAuthor` — every teacher — so the controls drew for
+                // subjects the server then refused to save (and board/junior_admin
+                // were let in by the server; F38).
+                canWrite={o.teacherId === user.id || user.roles.some((r) => r === "school_admin" || r === "principal")}
               />
             ))}
           </div>

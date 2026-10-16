@@ -34,11 +34,15 @@ async function send(method: string, path: string, body?: unknown) {
 
 /** Operational transport tools: AM/PM trips, boarding confirmation (parent
  *  alerts), the maintenance/fuel log, and the live GPS fleet view. */
-export function TransportOps({ routes, vehicles, assignments, canManage }: {
+export function TransportOps({ routes, vehicles, assignments, canManage, canRecord }: {
   routes: Route[];
   vehicles: Vehicle[];
   assignments: Assignment[];
   canManage: boolean;
+  /** May RECORD boardings — a driver (their own routes, which is all they are
+   *  shown), the head driver, or school leadership. NOT junior_admin, who sees
+   *  the fleet but writes none of it (finding F80): the API refuses them. */
+  canRecord: boolean;
 }) {
   // The SCHOOL's currency and locale, not the platform's — this used to be a
   // module-level `naira()` that hard-coded ₦, en-NG and a divide by 100.
@@ -48,7 +52,7 @@ export function TransportOps({ routes, vehicles, assignments, canManage }: {
     <div className="space-y-4">
       {msg && <p className="rounded-md bg-muted px-3 py-2 text-sm">{msg}</p>}
       <div className="grid gap-4 lg:grid-cols-2">
-        <BoardingPanel routes={routes} assignments={assignments} onMsg={setMsg} />
+        <BoardingPanel routes={routes} assignments={assignments} canRecord={canRecord} canManage={canManage} onMsg={setMsg} />
         <GpsPanel vehicles={vehicles} canManage={canManage} onMsg={setMsg} />
         {canManage && <TripsPanel routes={routes} onMsg={setMsg} />}
         {canManage && <MaintenancePanel vehicles={vehicles} onMsg={setMsg} />}
@@ -57,7 +61,7 @@ export function TransportOps({ routes, vehicles, assignments, canManage }: {
   );
 }
 
-function BoardingPanel({ routes, assignments, onMsg }: { routes: Route[]; assignments: Assignment[]; onMsg: (s: string) => void }) {
+function BoardingPanel({ routes, assignments, canRecord, canManage, onMsg }: { routes: Route[]; assignments: Assignment[]; canRecord: boolean; canManage: boolean; onMsg: (s: string) => void }) {
   const [routeId, setRouteId] = React.useState(routes[0]?.id ?? "");
   const { timezone } = useRegion();
   const [date, setDate] = React.useState(() => today(timezone));
@@ -78,7 +82,9 @@ function BoardingPanel({ routes, assignments, onMsg }: { routes: Route[]; assign
   };
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Boarding confirmation</CardTitle><CardDescription>A pickup alerts the child&apos;s guardians.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">Boarding confirmation</CardTitle><CardDescription>
+            A pickup alerts the child&apos;s guardians.{!canRecord && " Recording is for the route's driver, the head driver and school leadership; you can see the register."}
+          </CardDescription></CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-end gap-2">
           <select aria-label="Route" className={sel} value={routeId} onChange={(e) => setRouteId(e.target.value)}>{routes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
@@ -93,11 +99,16 @@ function BoardingPanel({ routes, assignments, onMsg }: { routes: Route[]; assign
               <div key={a.id} className="flex items-center justify-between gap-2 text-sm">
                 <span>{a.passengerName} {st === "BOARDED" && <Badge variant="secondary">boarded</Badge>}{st === "ABSENT" && <Badge variant="destructive">absent</Badge>}</span>
                 <span className="flex gap-1">
-                  <Button size="sm" variant={st === "BOARDED" ? "secondary" : "outline"} className="h-7" onClick={() => record(a.passengerId, "BOARDED")}>Boarded</Button>
-                  <Button size="sm" variant="ghost" className="h-7" onClick={() => record(a.passengerId, "ABSENT")}>Absent</Button>
+                  {canRecord && (
+                    <>
+                      <Button size="sm" variant={st === "BOARDED" ? "secondary" : "outline"} className="h-7" onClick={() => record(a.passengerId, "BOARDED")}>Boarded</Button>
+                      <Button size="sm" variant="ghost" className="h-7" onClick={() => record(a.passengerId, "ABSENT")}>Absent</Button>
+                    </>
+                  )}
                   {/* Move a pupil to another route. The endpoint existed with no
                       control, so the only way was to cancel and re-assign —
                       which loses the assignment's history. */}
+                  {canManage && (
                   <select
                     className={sel + " h-7"}
                     value=""
@@ -114,6 +125,7 @@ function BoardingPanel({ routes, assignments, onMsg }: { routes: Route[]; assign
                       <option key={r.id} value={r.id}>{r.name}</option>
                     ))}
                   </select>
+                  )}
                 </span>
               </div>
             );

@@ -48,6 +48,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { NotificationService } from "../notifications/notification.service";
+import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { EmailService } from "../notifications/email.service";
 import { mintInviteToken } from "../auth/invite";
 import { assertNotPublishedPassword } from "../auth/published-secrets";
@@ -530,7 +531,9 @@ export class OperatorProvisioningService {
     const role = input.role ?? "school_admin";
     if (!ADMIN_ROLES.has(role)) throw new BadRequestException("admin role not allowed");
 
-    const school = await db.school.findFirst({ where: { id: schoolId } });
+    // Never the PLATFORM org: an admin there is a platform operator, which
+    // this route must not mint (F23). Same 404 as an unknown school.
+    const school = await db.school.findFirst({ where: { id: schoolId, isPlatform: false } });
     if (!school) throw new NotFoundException("School not found");
     if (await db.user.findFirst({ where: { email: input.email } })) {
       throw new ConflictException("That email is already in use");
@@ -566,6 +569,24 @@ export class OperatorProvisioningService {
     });
     if (!isPlatformMintedLogin(input.email, school.slug)) {
       await this.sendInviteEmail(admin.id, input.email, schoolId, school.name, school.slug);
+    }
+    // TELL THE SCHOOL (F23): a new administrator appearing in a school is
+    // something its existing leadership must hear about from the platform, not
+    // discover. Best-effort — the account exists either way.
+    try {
+      await this.notifications.notifyPermissionHolders(
+        { schoolId, userId: SYSTEM_ACTOR_ID },
+        "rbac.manage",
+        {
+          type: "ANNOUNCEMENT",
+          title: "The platform added an administrator to your school",
+          body: `${input.name} (${role.replace("_", " ")}) was added by the platform operator. If you did not ask for this, contact support now.`,
+          channels: ["EMAIL"],
+        },
+        { exclude: [admin.id] },
+      );
+    } catch {
+      // never fails the provisioning
     }
     return { id: admin.id, email: input.email, role, tempPassword };
   }

@@ -31,6 +31,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { PrismaClient } from "@sms/db";
 import type { OperatorUserDto } from "@sms/types";
+import { OPERATOR_PERMISSIONS } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -67,7 +68,9 @@ export class OperatorUserService {
   ): Promise<{ id: string; roles: string[] }> {
     const db = this.client();
     const user = await db.user.findFirst({
-      where: { id: userId, schoolId },
+      // Not an account in the PLATFORM org — the school tools never govern
+      // platform staff (F40). Same 404 as an unknown user.
+      where: { id: userId, schoolId, school: { isPlatform: false } },
       select: { id: true, roles: { select: { role: { select: { name: true } } } } },
     });
     if (!user) throw new NotFoundException("User not found");
@@ -94,10 +97,20 @@ export class OperatorUserService {
    */
   async listUsers(p: Principal, schoolId: string): Promise<OperatorUserDto[]> {
     const db = this.client();
-    const school = await db.school.findFirst({ where: { id: schoolId }, select: { id: true } });
+    // Never the platform org's own staff list through a school support tool.
+    const school = await db.school.findFirst({ where: { id: schoolId, isPlatform: false }, select: { id: true } });
     if (!school) throw new NotFoundException("School not found");
+    // PUPILS AND GUARDIANS ONLY WITH platform.student.read (finding F40). This
+    // route is gated on platform.user.read — support triage, LENDABLE to a
+    // manager — while its sibling listing strictly LESS about the same
+    // children is owner-only. So a lent permission read every pupil's name,
+    // email and unique id. Support triage is about staff accounts.
+    const familyHidden = !p.permissions.includes(OPERATOR_PERMISSIONS.PLATFORM_STUDENT_READ);
     const users = await db.user.findMany({
-      where: { schoolId },
+      where: {
+        schoolId,
+        ...(familyHidden ? { NOT: { roles: { some: { role: { name: { in: ["student", "parent"] } } } } } } : {}),
+      },
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -119,6 +132,7 @@ export class OperatorUserService {
     await this.auditInOperatorTenant(p, "operator.users.view", schoolId, {
       targetSchoolId: schoolId,
       count: users.length,
+      pupilsAndGuardiansIncluded: !familyHidden,
     });
     return users.map((u) => {
       const roles = u.roles.map((r) => r.role.name);

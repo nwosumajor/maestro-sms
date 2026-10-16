@@ -36,9 +36,6 @@ export class TaskService {
   private ctx(p: Principal): TenantContext {
     return { schoolId: p.schoolId, userId: p.userId };
   }
-  private canAssign(p: Principal): boolean {
-    return p.permissions.includes("task.assign");
-  }
 
   // --- create / assign (managers) -------------------------------------------
 
@@ -83,7 +80,14 @@ export class TaskService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const task = await tx.task.findFirst({ where: { id: taskId } });
       if (!task) throw new NotFoundException("Task not found");
-      if (task.createdById !== p.userId && !this.canAssign(p)) throw new ForbiddenException("Only the creator can change the task status");
+      // The creator, as the message says. `|| this.canAssign(p)` made that test
+      // dead — task.assign is held school-wide by every teacher and manager —
+      // so anybody could change (and read back) anybody's task (F77's sibling).
+      // A task the caller cannot see is a 404, never a confirmation it exists.
+      if (task.createdById !== p.userId) {
+        if (!(await this.canSeeTask(tx, p, taskId))) throw new NotFoundException("Task not found");
+        throw new ForbiddenException("Only the creator can change the task status");
+      }
       await tx.task.update({ where: { id: taskId }, data: { status } });
       await this.log(tx, p, "task.status", taskId, { status });
       return this.taskDto(tx, taskId, p.userId);
@@ -138,7 +142,10 @@ export class TaskService {
       const task = await tx.task.findFirst({ where: { id: taskId }, select: { createdById: true } });
       const assignment = await tx.taskAssignment.findFirst({ where: { id: assignmentId, taskId } });
       if (!task || !assignment || !assignment.attachmentKey) throw new NotFoundException("Attachment not found");
-      const allowed = assignment.assigneeId === p.userId || task.createdById === p.userId || this.canAssign(p);
+      // The person it was assigned to, or whoever set the task — the rule the
+      // docs state (finding F77). `|| this.canAssign(p)` let any task.assign
+      // holder — every teacher — download anybody's uploaded document by id.
+      const allowed = assignment.assigneeId === p.userId || task.createdById === p.userId;
       if (!allowed) throw new NotFoundException("Attachment not found");
       const { url } = await this.storage.presignDownload({ key: assignment.attachmentKey });
       return { url };

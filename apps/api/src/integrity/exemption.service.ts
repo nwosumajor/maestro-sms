@@ -96,8 +96,11 @@ export class ExemptionService {
 
     const mine = await classIdsTaughtBy(tx, p.userId).then((ids: string[]) => ids.map((classId) => ({ classId })));
     if (mine.length === 0) throw new NotFoundException("Student not found");
+    // ACTIVE enrolment only (finding F39): an accommodation record is about a
+    // disability, and a teacher's reach to it ends when the pupil leaves their
+    // class — the same rule every other teacher-scoped read here applies.
     const enrolled = await tx.enrollment.findFirst({
-      where: { studentId, classId: { in: mine.map((c: { classId: string }) => c.classId) } },
+      where: { studentId, status: "ACTIVE", classId: { in: mine.map((c: { classId: string }) => c.classId) } },
       select: { id: true },
     });
     if (!enrolled) throw new NotFoundException("Student not found");
@@ -203,7 +206,7 @@ export class ExemptionService {
         const mine = await classIdsTaughtBy(tx, p.userId).then((ids: string[]) => ids.map((classId) => ({ classId })));
         const enrolled = mine.length
           ? await tx.enrollment.findMany({
-              where: { classId: { in: mine.map((c: { classId: string }) => c.classId) } },
+              where: { status: "ACTIVE", classId: { in: mine.map((c: { classId: string }) => c.classId) } },
               select: { studentId: true },
             })
           : [];

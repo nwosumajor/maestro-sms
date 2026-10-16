@@ -761,7 +761,11 @@ export class SuppliedDocumentsService {
           data: {
             schoolId,
             studentId,
-            type: "OTHER",
+            // ADMISSION, not OTHER (finding F26): the source rule travels with
+            // the file. A birth certificate was readable only by
+            // student.profile.write holders before promotion and by every
+            // teacher of the pupil after it.
+            type: "ADMISSION",
             title: s.originalName ?? "Supplied document",
             // The SAME object. A promotion changes who a file belongs to; it
             // does not make a second copy of a birth certificate.

@@ -30,6 +30,14 @@ import {
 import { assertStillHere } from "../common/still-here";
 
 const STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "DISMISSED"];
+/**
+ * The statuses at which a complaint about a pupil is DISCLOSED to that pupil's
+ * family — once a person has decided it. Before that it is an allegation
+ * nobody has reviewed, and the family is not told (see `resolve`). ONE
+ * definition: the decision notice and the family overview both read it, so the
+ * overview can no longer show what the module withholds (finding F28).
+ */
+export const FAMILY_DISCLOSED_COMPLAINT_STATUSES = ["RESOLVED", "DISMISSED"] as const;
 // Picker/typeahead cap — a target list never ships a whole large-school roster.
 const TARGET_CAP = 500;
 
@@ -479,7 +487,12 @@ export class DisciplineService {
         recipients = [before.againstId];
       }
       const dto = await this.complaintDto(tx, complaintId);
-      return { dto, recipients, before, decided: input.status === "RESOLVED" || input.status === "DISMISSED" };
+      return {
+        dto,
+        recipients,
+        before,
+        decided: (FAMILY_DISCLOSED_COMPLAINT_STATUSES as readonly string[]).includes(input.status),
+      };
     });
 
     // AFTER the committed write, like every other notify path here: a delivery

@@ -554,7 +554,18 @@ export class ReportCardService {
 
       // ISSUED IN THE SAME TRANSACTION that assembled the card, so the code
       // printed on the page and the row it resolves to cannot disagree.
-      const issued = term
+      //
+      // ONLY FROM PUBLISHED MARKS (finding F25). The rows above are computed at
+      // the CALLER's scope, so a member of staff previewing a card sees DRAFT
+      // marks — and the attestation stored them and served them, unauthenticated,
+      // on the public verify page to anyone holding the code (a parent gets the
+      // same code on their own published-only card). The same condition that
+      // keeps the vault copy back now keeps the attestation back: a card with
+      // unpublished marks carries no verification block.
+      const draftMarks = term
+        ? await tx.subjectResult.count({ where: { studentId, termId: term.id, status: { not: "PUBLISHED" } } })
+        : 0;
+      const issued = term && draftMarks === 0
         ? await this.attestations.issueInTx(tx, {
             schoolId: p.schoolId,
             studentId,

@@ -50,7 +50,7 @@ export default async function TasksPage() {
         <PageHeader title={<>Tasks</>} subtitle={<>{canAssign
               ? "Assign tasks to staff or students, track progress, and follow up with comments."
               : "Your assigned tasks — update your status, attach work, and comment."}</>} />
-        <TaskBoard page={taskPage ?? { items: [], nextCursor: null }} staff={staff} students={students} canAssign={canAssign} />
+        <TaskBoard page={taskPage ?? { items: [], nextCursor: null }} staff={staff} students={students} canAssign={canAssign} currentUserId={user.id} />
       </div>
     </AppShell>
   );
