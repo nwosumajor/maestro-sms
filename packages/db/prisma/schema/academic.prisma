@@ -20,6 +20,7 @@ model AcademicSession {
 
   school School @relation(fields: [schoolId], references: [id])
   terms  Term[]
+  feeSchedules FeeSchedule[]
 
   @@index([schoolId])
   @@map("academic_session")
@@ -46,6 +47,7 @@ model Term {
   assessments       Assessment[]
   cbtExams          CbtExam[]
   attendanceRollups AttendanceTermRollup[]
+  feeSchedules      FeeSchedule[]
 
   @@index([schoolId])
   @@index([schoolId, sessionId])

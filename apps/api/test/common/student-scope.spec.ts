@@ -107,6 +107,8 @@ describe("no call site hand-rolls it", () => {
   const ENROLMENT_HEADCOUNT_OK: Record<string, string> = {
     "privacy/archive.service.ts":
       "The institutional archive is EVER ENROLLED by design — a school still owes a leaver their records.",
+    "fees/fee-schedule.service.ts":
+      "Not a headcount: each pupil's FIRST enrolment DATE, for the NEW_STUDENT rule, read only for pupils already chosen from ON_ROLL_STUDENT.",
   };
 
   it("no headcount is derived from enrolment rows", () => {

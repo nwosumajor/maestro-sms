@@ -865,6 +865,133 @@ export class FeeOpsService {
     return { buffer, filename: `${receiptNo}.pdf` };
   }
 
+  /**
+   * The INVOICE as a document a family can keep, print and pay against
+   * (finance stage 2 — the plan's "parent-readable invoice PDF"; there was a
+   * receipt and no bill). Scoped exactly as the invoice page is: the finance
+   * read scope, or the pupil and their guardians — and a DRAFT is not a bill,
+   * so it is 404 to a family as it is on their list. Audited like a receipt.
+   *
+   * Everything on it comes from the stored invoice, never recomputed from a
+   * schedule: a later version of the schedule must not change what an old bill
+   * says.
+   */
+  async invoicePdf(p: Principal, invoiceId: string): Promise<{ buffer: Buffer; filename: string }> {
+    const data = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const inv = await tx.invoice.findFirst({
+        where: { id: invoiceId },
+        include: { lineItems: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+      });
+      if (!inv) throw new NotFoundException("Invoice not found");
+      const isStaff = inFinanceReadScope(p.roles);
+      const isFamily =
+        p.userId === inv.studentId ||
+        !!(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId: inv.studentId }, select: { id: true } }));
+      if (!isStaff && !(isFamily && inv.status !== "DRAFT")) throw new NotFoundException("Invoice not found"); // 404-not-403
+      const [student, school, session, term, paid] = await Promise.all([
+        tx.user.findFirst({ where: { id: inv.studentId }, select: { name: true } }),
+        tx.school.findFirst({ where: { id: p.schoolId }, select: { name: true, country: true, timezone: true } }),
+        inv.academicSessionId ? tx.academicSession.findFirst({ where: { id: inv.academicSessionId }, select: { name: true } }) : null,
+        inv.termId ? tx.term.findFirst({ where: { id: inv.termId }, select: { name: true } }) : null,
+        this.paidMinor(tx, inv.id),
+      ]);
+      await this.audit.record(
+        { actorId: p.userId, action: "fee.invoice.document", entity: "invoice", entityId: inv.id, schoolId: p.schoolId },
+        tx,
+      );
+      return {
+        inv,
+        paid,
+        studentName: student?.name ?? "Student",
+        schoolName: school?.name ?? "",
+        timezone: resolveRegion(school ?? {}).timezone,
+        period: term && session ? `${term.name}, ${session.name}` : (session?.name ?? null),
+      };
+    });
+
+    const logo = (await this.branding?.getLogoBytes(p.schoolId).catch(() => null)) ?? null;
+    const { inv } = data;
+    // formatMoneyPdf: the naira sign and U+202F do not exist in pdfkit's fonts.
+    const money = (minor: number) => formatMoneyPdf(minor, inv.currency);
+    const outstanding = inv.totalMinor - data.paid;
+    const buffer = await new Promise<Buffer>((resolve, reject) => {
+      const doc = createPdfDocument({ size: "A4", margin: 48 });
+      const chunks: Buffer[] = [];
+      doc.on("data", (c: Buffer) => chunks.push(c));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+      if (logo) {
+        try {
+          doc.image(logo, doc.page.width / 2 - 26, 40, { fit: [52, 52], align: "center" });
+          doc.moveDown(3.5);
+        } catch {
+          /* a corrupt logo must not cost a family their bill */
+        }
+      }
+      doc.fontSize(17).text(data.schoolName, { align: "center" });
+      doc.moveDown(0.3).fontSize(13).text("INVOICE", { align: "center" });
+      doc.moveDown();
+      doc.fontSize(10);
+      doc.text(`Invoice no: ${inv.reference}`);
+      // The day it was ISSUED, at the school — an instant, so converted.
+      doc.text(`Issued: ${inv.issuedAt ? schoolDateString(data.timezone, inv.issuedAt) : "not yet issued (draft)"}`);
+      // `@db.Date` is a DAY stored as UTC midnight — read in UTC, never shifted.
+      doc.text(`Due: ${inv.dueDate.toISOString().slice(0, 10)}`);
+      doc.text(`Pupil: ${data.studentName}`);
+      if (data.period) doc.text(`For: ${data.period}`);
+      if (inv.status === "CANCELLED") {
+        doc.moveDown(0.5).fillColor("#b00020").fontSize(12).text("CANCELLED — this invoice is not payable.");
+        if (inv.cancellationReason) doc.fontSize(10).text(`Reason: ${inv.cancellationReason}`);
+        doc.fillColor("#000");
+      }
+      doc.moveDown();
+
+      const left = doc.page.margins.left;
+      const width = doc.page.width - left - doc.page.margins.right;
+      const col = { desc: left, qty: left + width * 0.58, unit: left + width * 0.66, total: left + width * 0.83 };
+      const row = (y: number, cells: [string, string, string, string], bold = false) => {
+        doc.font(bold ? "Helvetica-Bold" : "Helvetica").fontSize(10);
+        doc.text(cells[0], col.desc, y, { width: width * 0.56, lineBreak: false, ellipsis: true });
+        doc.text(cells[1], col.qty, y, { width: width * 0.07, align: "right", lineBreak: false });
+        doc.text(cells[2], col.unit, y, { width: width * 0.16, align: "right", lineBreak: false });
+        doc.text(cells[3], col.total, y, { width: width * 0.17, align: "right", lineBreak: false });
+      };
+      let y = doc.y;
+      row(y, ["Description", "Qty", "Unit", "Amount"], true);
+      y += 16;
+      doc.moveTo(left, y - 3).lineTo(left + width, y - 3).strokeColor("#999").stroke();
+      for (const l of inv.lineItems) {
+        if (y > doc.page.height - 140) {
+          doc.addPage();
+          y = doc.page.margins.top;
+        }
+        row(y, [l.description, String(l.quantity), money(l.amountMinor), money(l.amountMinor * l.quantity)]);
+        y += 15;
+      }
+      doc.moveTo(left, y + 2).lineTo(left + width, y + 2).strokeColor("#999").stroke();
+      y += 8;
+      row(y, ["Total", "", "", money(inv.totalMinor)], true);
+      y += 15;
+      row(y, ["Paid", "", "", money(data.paid)]);
+      y += 15;
+      row(y, [outstanding <= 0 ? "Balance" : "Outstanding", "", "", money(Math.max(outstanding, 0))], true);
+      doc.font("Helvetica");
+      doc.x = left;
+      doc.y = y + 30;
+      if (inv.status !== "CANCELLED" && outstanding > 0) {
+        doc.fontSize(9).text(
+          `Pay online from the Fees page of the school portal, or at the school office quoting invoice ${inv.reference}.`,
+          left,
+          doc.y,
+          { width },
+        );
+      }
+      doc.moveDown(2).fontSize(8).fillColor("#666").text("Computer-generated invoice — valid without signature.", left, doc.y, { width, align: "center" });
+      doc.end();
+    });
+    return { buffer, filename: `${inv.reference}.pdf` };
+  }
+
   /** Every POSTED payment in [from,to] as formula-guarded CSV (fee.manage). */
   /**
    * How many rows one journal export carries. A finance artifact is complete or

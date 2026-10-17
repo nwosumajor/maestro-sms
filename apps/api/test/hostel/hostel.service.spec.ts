@@ -5,6 +5,7 @@
 // and that scheduling hostel fees raises invoice line items reusing a student's
 // DRAFT invoice (so hostel rent collects alongside academic fees).
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { BadRequestException } from "@nestjs/common";
 import { HostelService } from "../../src/hostel/hostel.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -36,6 +37,8 @@ function makeTx(over: Partial<Record<string, unknown>> = {}) {
     // raised in the column default that settlement would later refuse, and
     // (b) look for an existing charge line so a second run cannot double-bill.
     // Both are new reads these doubles have to model.
+    // Every invoice writer numbers from the school sequence (invoice-number.ts).
+    $queryRaw: invoiceSequenceQueryRaw(),
     school: { findFirst: jest.fn().mockResolvedValue({ currency: "NGN" }) },
     invoiceLineItem: {
       findMany: jest.fn().mockResolvedValue([]),

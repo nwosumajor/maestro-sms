@@ -16,6 +16,7 @@
 // and one line is the right outcome whether the run fired once or five times.
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { HostelService } from "../../src/hostel/hostel.service";
 
 const RENT = 150_000;
@@ -37,6 +38,8 @@ function makeTx(existingLines: Array<{ description: string; studentId: string }>
           { id: "a2", roomId: "r1", studentId: "s2" },
         ]),
       },
+      // Every invoice writer numbers from the school sequence (invoice-number.ts).
+      $queryRaw: invoiceSequenceQueryRaw(),
       school: { findFirst: jest.fn().mockResolvedValue({ currency: "GHS" }) },
       invoiceLineItem: {
         findMany: jest.fn().mockResolvedValue(

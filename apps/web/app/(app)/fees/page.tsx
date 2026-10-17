@@ -58,9 +58,14 @@ export default async function FeesPage({
           {/* Every role that sees the whole school's billing sees its reports —
               the board and the auditor had the scope and no route to them. */}
           {inFinanceReadScope(user.roles) && (
-            <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
-              Finance reports →
-            </Link>
+            <div className="flex flex-wrap gap-4">
+              <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
+                Fee schedules →
+              </Link>
+              <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
+                Finance reports →
+              </Link>
+            </div>
           )}
         </div>
 

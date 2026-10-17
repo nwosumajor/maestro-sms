@@ -8,6 +8,7 @@
 // only act on their OWN loans. Overdue fines accrue per day on return. Audited.
 // =============================================================================
 
+import { nextInvoiceNumber } from "../fees/invoice-number";
 import type { NotificationTypeValue } from "@sms/types";
 import {
   ConflictException,
@@ -541,6 +542,9 @@ export class LibraryService {
         studentId: loan.borrowerId,
         status: { in: ["ISSUED", "PARTIALLY_PAID"] },
         currency: schoolCurrency,
+        // Never onto a bill generated from a fee schedule — that total is what
+        // the approved schedule says; a fine lands on its own bill instead.
+        scheduleId: null,
       },
       orderBy: { createdAt: "desc" },
     });
@@ -550,7 +554,7 @@ export class LibraryService {
           schoolId: p.schoolId,
           studentId: loan.borrowerId,
           createdById: p.userId,
-          reference: `FINE-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          reference: await nextInvoiceNumber(tx, p.schoolId),
           status: "ISSUED",
           totalMinor: 0,
           currency: schoolCurrency,

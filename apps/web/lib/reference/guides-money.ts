@@ -14,12 +14,23 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       { role: "Approver (fee.approve — bursar, principal, school admin)", does: "The second signature on large payments, every refund, every cashier entry and every discount or waiver." },
       { role: "Cashier (fee.payment.record)", does: "Records payments taken at the desk; every one waits for an approver; never records refunds." },
       { role: "Auditor (fee.read + security.audit.read)", does: "Reads every invoice, payment, report and the audit log; changes nothing and cannot request elevation." },
+      { role: "Schedule writer (fee.schedule.write — accountant, bursar, principal, school admin)", does: "Writes fee schedules (items, who pays each), submits them for approval, publishes them and generates the term's invoices; sets the invoice-number prefix." },
       { role: "Guardian / pupil", does: "Sees and pays their own invoices — card, bank transfer to a dedicated account, or mobile money; prepays credit." },
     ],
     summary:
       "Integer minor-unit money in the invoice's own currency; DRAFT → ISSUED → PARTIALLY_PAID → PAID; one posting path for every rail (card, dedicated account, mobile money, reconciliation) that refuses a currency mismatch; maker-checker on large payments, refunds and adjustments; disputes; the platform's convenience fee shown before paying.",
     paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account"],
     flows: [
+      {
+        title: "A term's fees, from one schedule",
+        steps: [
+          { who: "Schedule writer", text: "File charges under categories (tuition, boarding, levies) and read the school's own pickers — sessions, classes, routes, pupils — in one finance-scoped call.", routes: ["GET /fees/categories", "POST /fees/categories", "PATCH /fees/categories/:id", "GET /fees/schedules/options"] },
+          { who: "Schedule writer", text: "Draft a schedule for a session or term with its due date; add items (required, or optional and charged only to whom its rules name) and rules on who it reaches — a class, a level, a stream, boarders, a transport route, new pupils, one pupil. Editable only while a draft.", routes: ["GET /fees/schedules", "POST /fees/schedules", "GET /fees/schedules/:id", "PATCH /fees/schedules/:id", "POST /fees/schedules/:id/items", "PATCH /fees/schedules/:id/items/:itemId", "DELETE /fees/schedules/:id/items/:itemId", "POST /fees/schedules/:id/rules", "DELETE /fees/schedules/:id/rules/:ruleId"] },
+          { who: "Schedule writer", text: "Preview what publishing would do from live records — who would be billed, how much, who is already billed — then submit it.", routes: ["GET /fees/schedules/:id/preview", "POST /fees/schedules/:id/submit"] },
+          { who: "Fee approver", text: "Approve it under Approvals — a DIFFERENT person, and only exactly what was submitted: a schedule changed after submission refuses the approval. Sent back for revision, its writer takes it back to a draft.", routes: ["POST /workflows/:id/review", "POST /fees/schedules/:id/take-back", "POST /fees/schedules/:id/reopen"] },
+          { who: "Schedule writer", text: "Publish: one invoice per eligible pupil, numbered by the school's own sequence, issued (families told) or left as drafts. Run it again to bill pupils who joined since — nobody is ever billed twice. Change a published schedule by making a new version; publishing it archives the old one and bills only pupils the old one did not.", routes: ["POST /fees/schedules/:id/publish", "POST /fees/schedules/:id/generate", "POST /fees/schedules/:id/new-version", "GET /fees/numbering", "PUT /fees/numbering"] },
+        ],
+      },
       {
         title: "Bill",
         steps: [
@@ -44,7 +55,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
         steps: [
           { who: "Bursar", text: "Record a cash, transfer or cheque payment — at or above the school's threshold, and every refund, it waits for a second signature and does not move the balance yet.", routes: ["GET /invoices/:id/payments", "POST /invoices/:id/payments"] },
           { who: "Approver", text: "Work the queue oldest first; approve or reject (the person who recorded it cannot).", routes: ["GET /fees/payments/pending", "POST /payments/:id/approve", "POST /payments/:id/reject"] },
-          { who: "Anyone who can see it", text: "A numbered receipt PDF for every posted payment.", routes: ["GET /payments/:id/receipt.pdf"] },
+          { who: "Anyone who can see it", text: "A numbered receipt PDF for every posted payment, and the invoice itself as a PDF (a draft only to staff).", routes: ["GET /payments/:id/receipt.pdf", "GET /invoices/:id/document.pdf"] },
         ],
       },
       {
@@ -67,6 +78,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       "Money is stored in the currency's minor units and scaled by the currency, never by 100 — eleven catalogued currencies have no decimal subdivision.",
       "There is no exchange rate in the platform: a payment in another currency is refused, never converted.",
       "An unset approval threshold means EVERY payment is reviewed; an unset late fee or library fine means zero.",
+      "At most one live invoice per pupil per fee schedule (every version of it) — a database constraint, so a re-run or a race cannot double-bill.",
     ],
   },
   {

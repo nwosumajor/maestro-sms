@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **453 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **454 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -596,6 +596,12 @@ closes) -> timed exams -> sittings (clock is server law, auto-marks are
 staff-reviewed numbers, Golden Rule #8); rls/75. Migrations 20260829–20260905,
 RLS 71–75, an RLS-e2e case for every new tenant table.
 
+## Fee schedules (finance stage 2) — BUILT
+`fees/fee-schedule.*`, `invoice-number.ts`, rls/116, web `/fees/schedules`. A schedule (categories → items → eligibility rules) is approved by a DIFFERENT fee approver (`FEE_SCHEDULE_APPROVAL` on `fee.approve`; the hook re-checks a content HASH, so an edit after submission refuses the approval) and published into one invoice per pupil. Written by `fee.schedule.write` (not junior_admin); seen by the finance read scope only.
+- Editable only as a DRAFT — RLS too. A published schedule is superseded by a new VERSION (same `lineageId`).
+- **At most one live invoice per (lineage, pupil)** is a partial unique index; every pupil not billed is named on the run. `chargesForPupil` is the ONE eligibility rule.
+- Every invoice writer numbers from `reserveInvoiceNumbers` (per school, per SCHOOL year, D5), and none appends to a schedule-generated bill.
+
 ## Project structure
 - Monorepo (Turborepo + pnpm workspaces).
   - `apps/web` — Next.js + Auth.js
@@ -917,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **453 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **454 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1389,8 +1395,7 @@ visitor-controlled target; gateway callbacks are built from `publicWebUrl()`.
   app round-trips them via Prisma (consistently UTC), but a test that BACK-DATES
   one with raw SQL `now() - interval '…'` stores the DB session's LOCAL wall-clock
   while Prisma reads it back as UTC — a skew on a non-UTC DB. So run the e2e DB on
-  UTC (RDS/CI default) OR write the value as `now() AT TIME ZONE 'UTC'`. The full
-  api suite (298 tests) is green against a real local Postgres set to UTC.
+  UTC (RDS/CI default) OR write the value as `now() AT TIME ZONE 'UTC'`.
 - RLS coverage gate: `rls.e2e-spec.ts` ends with a meta-test that introspects
   `pg_class`/`information_schema` for every table that has a `schoolId` column AND
   `relrowsecurity=true`, and FAILS if any is missing a cross-tenant deny case (or
@@ -1614,14 +1619,9 @@ Still in the in-memory step-2 transport only (NOT the durable bridge): the live
 turn timers / 15s countdown / hard-disconnect handling for actively-played
 sockets.
 
-**FULL-STACK VERIFIED end-to-end (2026-06-27) against a real Postgres 18 (UTC)
-— a SNAPSHOT OF THAT DATE.** migrate deploy, every RLS file clean under
-`ON_ERROR_STOP=1`, seed, the whole api suite, game-engine, typecheck and a web
-production build. Every COUNT it carried has since rotted, which is what a number
-typed into prose does; what keeps coverage honest is the GATE, not this
-paragraph: `rls.e2e-spec.ts` introspects `pg_class` for every table carrying a
-`schoolId` and fails if one lacks a cross-tenant case, so the set under test is
-COMPUTED. `ultimate_participant` is still the one documented exemption.
+**FULL-STACK VERIFIED end-to-end (2026-06-27) — a SNAPSHOT OF THAT DATE**, whose
+counts have rotted; coverage is kept honest by the COMPUTED gate in
+`rls.e2e-spec.ts` (every `schoolId` table needs a cross-tenant case), not prose.
 // GOTCHA from that run: a winner's cracking guess NECESSARILY equals the secret
 and legitimately shows in the move log, so `not.toContain(secret)` over the whole
 view was wrong — assert the UN-cracked secret never leaks and the stored column

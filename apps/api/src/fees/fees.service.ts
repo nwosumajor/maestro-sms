@@ -13,7 +13,6 @@ import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
 import { Prisma } from "@sms/db";
 import {
@@ -42,6 +41,7 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { dateWindow } from "../common/status-filter";
 import { netPaidByInvoice } from "./net-paid";
 import { invoiceStatusForNet } from "./net-paid";
+import { nextInvoiceNumber } from "./invoice-number";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -202,7 +202,8 @@ export class FeesService {
         data: {
           schoolId: p.schoolId,
           studentId: input.studentId,
-          reference: input.reference?.trim() || this.genReference(),
+          // The school's own sequence (decision D5) unless staff typed one.
+          reference: input.reference?.trim() || (await nextInvoiceNumber(tx, p.schoolId)),
           status: "DRAFT",
           // An explicit currency still wins — a school may raise a bill in a
           // currency other than its own, and invoices carry their own per row.
@@ -1503,10 +1504,6 @@ export class FeesService {
     if (!Number.isInteger(n) || n < 0) {
       throw new BadRequestException(`${field} must be a non-negative integer (minor units)`);
     }
-  }
-
-  private genReference(): string {
-    return `INV-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
   }
 
   private money(minor: number, currency: string): string {

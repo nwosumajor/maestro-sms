@@ -29,6 +29,7 @@
 // line item, because it predates fines being billed at all.
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { LibraryService } from "../../src/library/library.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -78,6 +79,8 @@ function makeService(opts: {
       aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 0 } }),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    // Every invoice writer numbers from the school sequence (invoice-number.ts).
+    $queryRaw: invoiceSequenceQueryRaw(),
     school: { findFirst: jest.fn().mockResolvedValue({ currency: "NGN" }) },
     parentChild: { findMany: jest.fn().mockResolvedValue([{ parentId: "mum-1" }]) },
     libraryBook: { findFirstOrThrow: jest.fn().mockResolvedValue({ title: "SEED Reader 37" }) },

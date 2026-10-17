@@ -14,6 +14,7 @@
 //   pupil renews their own, returns  -> fine NGN 0.00
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { LibraryService } from "../../src/library/library.service";
 
 const DAY = 86_400_000;
@@ -126,6 +127,8 @@ function returnable(opts: { carried: number; sinceDue: number }) {
       findFirstOrThrow: async () => ({ title: "Probe Reader", barcode: "P1" }),
       update: async () => ({}),
     },
+    // Every invoice writer numbers from the school sequence (invoice-number.ts).
+    $queryRaw: invoiceSequenceQueryRaw(),
     school: { findFirst: async () => ({ libraryFinePerDayMinor: 5_000, currency: "NGN" }) },
     user: { findFirst: async () => ({ id: "stu1", name: "Demo Student" }) },
     invoice: { findFirst: async () => null, create: async () => ({ id: "inv1" }), update: async () => ({}) },

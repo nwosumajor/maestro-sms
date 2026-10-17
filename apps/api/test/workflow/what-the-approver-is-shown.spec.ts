@@ -38,6 +38,8 @@ const MUST_SUMMARISE = [
   // Where the school's fees settle, and how large a payment may be before a
   // second signature: the approver must read the account / the figure.
   "src/fees/money-control.service.ts",
+  // What every family will be billed this term: the approver reads the totals.
+  "src/fees/fee-schedule.service.ts",
 ];
 
 /**

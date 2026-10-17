@@ -1,4 +1,5 @@
 import type { InvoiceDetailDto, Serialized } from "@sms/types";
+import { inFinanceReadScope } from "@sms/types";
 import { hasPermission } from "@/lib/permissions";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -107,6 +108,16 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           <div>
             <h1 className="font-mono text-xl font-semibold tracking-tight">{inv.reference}</h1>
             <p className="mt-1 text-sm text-muted-foreground">Due {shortDate(inv.dueDate, region)}</p>
+            <p className="mt-1 flex flex-wrap gap-3 text-sm">
+              {/* A DRAFT is not a bill: the API refuses its PDF to a family, so
+                  the link is offered to them only once it is issued. */}
+              {(inv.status !== "DRAFT" || inFinanceReadScope(user.roles)) && (
+                <a className="underline" href={`/api/sms/invoices/${inv.id}/document.pdf`}>Download invoice (PDF)</a>
+              )}
+              {inv.scheduleId && inFinanceReadScope(user.roles) && (
+                <Link className="text-muted-foreground underline" href={`/fees/schedules/${inv.scheduleId}`}>From a fee schedule</Link>
+              )}
+            </p>
           </div>
           <div className="flex items-center gap-2">
             {inv.overdue && <Badge variant="destructive">Overdue</Badge>}

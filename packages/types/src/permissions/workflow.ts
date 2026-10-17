@@ -50,6 +50,14 @@ export const WORKFLOW_PERMISSIONS = {
    * countersign the rules about countersigning.
    */
   MONEY_CONTROL_REVIEW: "fee.approve",
+  /**
+   * Approve a FEE SCHEDULE before it can generate a single invoice. The money
+   * checker authority (`fee.approve`, non-elevatable) — what every family will
+   * be billed is a money decision, decided by the people who countersign
+   * payments. Reusing it rather than minting a third approval key keeps ONE
+   * permission for the review route to admit.
+   */
+  FEE_SCHEDULE_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -159,6 +167,14 @@ export const CBT_ANSWER_RELEASE_CHAIN: WorkflowStage[] = [
  */
 export const MONEY_CONTROL_CHAIN: WorkflowStage[] = [
   { key: "FINANCE_SENIOR", label: "Principal / school admin (fee approver)", permission: WORKFLOW_PERMISSIONS.MONEY_CONTROL_REVIEW },
+];
+
+/** Fee schedule approval: ONE fee approver who is not the person who submitted
+ *  it (engine-enforced). Bursar, principal and school_admin all hold
+ *  `fee.approve`, so the stage can be satisfied in a school with any one of
+ *  them plus whoever wrote the schedule. */
+export const FEE_SCHEDULE_APPROVAL_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.FEE_SCHEDULE_REVIEW },
 ];
 
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
@@ -275,6 +291,7 @@ export const WORKFLOW_TYPES = [
   "STAFF_ATTENDANCE_AMENDMENT",
   "STUDENT_EXIT",
   "MONEY_CONTROL_CHANGE",
+  "FEE_SCHEDULE_APPROVAL",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -362,6 +379,11 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   // by the fees endpoints only (systemOnly), approved by a different fee
   // approver, applied by the finalized hook in FeesModule.
   MONEY_CONTROL_CHANGE: { label: "Money control change", selfService: false, systemOnly: true },
+  // A FEE SCHEDULE (stage 2) — what a term costs and who pays which part.
+  // Raised by POST /fees/schedules/:id/submit (systemOnly), approved by a
+  // different fee approver, finalised by FeeScheduleService's hook. NOT the
+  // older FEE_SCHEDULE type, which is the hostel/transport fee RUN.
+  FEE_SCHEDULE_APPROVAL: { label: "Fee schedule approval", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },

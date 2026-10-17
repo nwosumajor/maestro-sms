@@ -594,6 +594,28 @@ payments on a dev database, which left their invoices PAID.
 4. **Re-run the check** (button on the same page, or wait for 04:40) and confirm
    the row is gone.
 
+#### A fee schedule's invoice generation failed or stopped half way
+
+Publishing a fee schedule (`/fees/schedules/<id>`) bills pupils in chunks, each
+its own transaction, and records a **generation run** on the schedule page:
+billed / not billed / failed, with every pupil not billed named and why.
+
+- **It is always safe to run it again** ("Bill anyone not yet billed"). At most
+  one live invoice per pupil per schedule is a database constraint
+  (`invoice_schedule_lineage_student_live_key`), so a repeat bills only who is
+  missing. Do NOT raise the missing bills by hand first — that is how a family
+  gets two.
+- **"being generated right now"** refuses a second run while one is RUNNING. A
+  run whose process died is treated as stale after 10 minutes without progress;
+  the next run marks it FAILED ("Interrupted") and finishes the job.
+- **`failed` > 0** names the chunk's error per pupil (commonly a busy pool — 503
+  — on a very large school). Run it again once the load has passed.
+- A pupil listed as **"their invoice from this version was cancelled"** is not
+  re-billed on purpose: cancelling was a decision. Raise their bill by hand, or
+  publish a new version of the schedule, which may bill them.
+- To check from SQL (as the app role, inside the tenant):
+  `SELECT status, created, skipped, failed, error FROM fee_generation_run WHERE "scheduleId" = '<id>' ORDER BY "startedAt" DESC;`
+
 ### 5.7 Nobody can log in
 
 Work outward from the smallest scope:

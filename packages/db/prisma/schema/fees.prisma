@@ -101,6 +101,17 @@ model Invoice {
   /// before the reason was recorded.
   cancelledAt        DateTime?
   cancellationReason String?
+  /// The period the bill is for (stage 2). Set on generated invoices; null on
+  /// a one-off bill raised by hand.
+  academicSessionId  String?   @db.Uuid
+  termId             String?   @db.Uuid
+  /// The schedule VERSION that generated it, that schedule's lineage (shared by
+  /// every version) and the run. NO TWO LIVE INVOICES share (lineage, student):
+  /// a partial unique index in migration 20270602000000 makes duplicate
+  /// generation impossible rather than merely checked.
+  scheduleId         String?   @db.Uuid
+  scheduleLineageId  String?   @db.Uuid
+  generationRunId    String?   @db.Uuid
   notes       String?
   /// Staff who created it (DB FK to user; audit field, no Prisma relation).
   createdById String        @db.Uuid
@@ -118,6 +129,8 @@ model Invoice {
   @@index([schoolId])
   @@index([schoolId, studentId])
   @@index([schoolId, status])
+  @@index([scheduleId])
+  @@index([generationRunId])
   @@map("invoice")
   // Serves the paged finance list (ORDER BY createdAt DESC, id DESC) and its
   // keyset cursor. Without it the list scanned every invoice the school had
@@ -143,6 +156,14 @@ model InvoiceLineItem {
   /// tuition: folding unattributed history into the academic figure would make
   /// a wrong number that nobody could see. The report shows it as its own row.
   source String?
+
+  /// SNAPSHOTS from the schedule item that raised this line (stage 2) — the
+  /// item may change in a later version; what this family was billed may not.
+  feeScheduleItemId  String?  @db.Uuid
+  /// Lower settles first when a payment is allocated (stage 5). Null = the
+  /// default order (a hand-raised line).
+  allocationPriority Int?
+  refundable         Boolean  @default(true)
 
   createdAt DateTime @default(now())
 

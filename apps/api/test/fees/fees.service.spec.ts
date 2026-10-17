@@ -4,6 +4,7 @@
 // In-memory fakes (no DB / Redis).
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { FeesService } from "../../src/fees/fees.service";
 import { notificationsStub } from "../support/notifications-stub";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -77,7 +78,8 @@ function makeService(f: Fakes) {
     // not meant to: the arithmetic is proven against a real Postgres in
     // finance-report.e2e-spec.ts. What the unit case below asserts is the SCOPE
     // decision in front of it, so an empty result set is the right stub.
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    // The invoice-number sequence is modelled; any other raw query answers [].
+    $queryRaw: invoiceSequenceQueryRaw(),
     parentChild: {
       findFirst: jest.fn().mockResolvedValue(f.parentLink ?? null),
       findMany: jest.fn().mockResolvedValue(f.parentChildMany ?? []),
