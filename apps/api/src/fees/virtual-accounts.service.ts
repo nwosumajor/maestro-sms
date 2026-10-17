@@ -1,4 +1,5 @@
 import { PAYMENT_CHANNELS, formatMoney } from "@sms/types";
+import { FINANCE_OFFICE_ROLES, inFinanceReadScope } from "@sms/types";
 // =============================================================================
 // VirtualAccountsService — per-student dedicated NUBAN (bank-transfer fees)
 // =============================================================================
@@ -152,7 +153,9 @@ export class VirtualAccountsService {
     if (p.userId === studentId) return true;
     const link = await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } });
     if (link) return true;
-    return p.roles.some((r) => ["accountant", "school_admin", "principal", "teacher", "super_admin"].includes(r));
+    // The finance read scope, plus a TEACHER (who may tell a family the
+    // account number). No super_admin: no standing scope over a school's data.
+    return inFinanceReadScope(p.roles) || p.roles.includes("teacher");
   }
 
   /**
@@ -183,7 +186,7 @@ export class VirtualAccountsService {
       });
       if (inv) return { invoiceId: inv.id, finance: [] as string[] };
       const finance = await tx.userRole.findMany({
-        where: { role: { name: { in: ["accountant", "school_admin"] } } },
+        where: { role: { name: { in: [...FINANCE_OFFICE_ROLES] } } },
         select: { userId: true },
         distinct: ["userId"],
       });

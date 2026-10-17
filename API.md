@@ -521,7 +521,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | POST | `/invoices/:id/pay/confirm` | 🔑 `fee.read` · 📦 `fees` | Verify-on-return: confirm a charge against the gateway if the webhook was lost (idempotent) |
 | POST | `/invoices/:id/pay/init` | 🔑 `fee.read` · 📦 `fees` | Start hosted checkout — Paystack (NGN) or Stripe (USD invoices) |
 | GET | `/invoices/:id/payments` | 🔑 `fee.read` · 📦 `fees` | Record / list payments |
-| POST | `/invoices/:id/payments` | 🔑 `fee.manage` · 📦 `fees` | Record / list payments |
+| POST | `/invoices/:id/payments` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Record / list payments |
 | GET | `/invoices/:id/plan` | 🔑 `fee.read` · 📦 `fees` | Installment plan (tranches must sum to total; states derived from payments) |
 | PUT | `/invoices/:id/plan` | 🔑 `fee.manage` · 📦 `fees` | Installment plan (tranches must sum to total; states derived from payments) |
 | POST | `/invoices/issue-bulk` | 🔑 `fee.manage` · 📦 `fees` | Issue many drafts at once — the batch end of a fee run. |

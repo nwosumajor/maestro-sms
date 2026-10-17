@@ -1,4 +1,5 @@
 import { PAYMENT_CHANNELS, formatMoney } from "@sms/types";
+import { FINANCE_READ_ROLES } from "@sms/types";
 // =============================================================================
 // PaymentPlansService — installment schedules + the student credit ledger
 // =============================================================================
@@ -57,7 +58,8 @@ import { invoiceStatusForNet } from "./net-paid";
 // gated, time limited and audited against the operator by name. This set was the
 // last survivor of the 31 that were removed, missed because it is a plain array
 // while the gate only matched `new Set([...])`.
-const STAFF_WIDE = ["accountant", "school_admin", "principal"];
+// The finance read scope (shared); it left out board and junior_admin.
+const STAFF_WIDE: readonly string[] = FINANCE_READ_ROLES;
 
 /**
  * The currency a ledger entry is in. NULL means the school's own currency:

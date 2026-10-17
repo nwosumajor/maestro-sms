@@ -10,8 +10,10 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     group: "Money",
     modules: ["fees"],
     roles: [
-      { role: "Bursar / accountant (fee.manage)", does: "Fee items, invoices, payments, plans, adjustments, settlement, reports, disputes." },
-      { role: "Approver (fee.approve)", does: "The second signature on large payments, every refund and every discount or waiver." },
+      { role: "Bursar / accountant (fee.manage)", does: "Fee items, invoices, payments, plans, adjustments, settlement, reports, disputes; cancels an invoice only with a reason and only while nothing is paid on it." },
+      { role: "Approver (fee.approve — bursar, principal, school admin)", does: "The second signature on large payments, every refund, every cashier entry and every discount or waiver." },
+      { role: "Cashier (fee.payment.record)", does: "Records payments taken at the desk; every one waits for an approver; never records refunds." },
+      { role: "Auditor (fee.read + security.audit.read)", does: "Reads every invoice, payment, report and the audit log; changes nothing and cannot request elevation." },
       { role: "Guardian / pupil", does: "Sees and pays their own invoices — card, bank transfer to a dedicated account, or mobile money; prepays credit." },
     ],
     summary:

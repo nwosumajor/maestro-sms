@@ -18,6 +18,7 @@
 // =============================================================================
 
 import { ConflictException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import { FINANCE_OFFICE_ROLES } from "@sms/types";
 import { Prisma } from "@sms/db";
 import type {
   LedgerIntegrityResult,
@@ -48,7 +49,8 @@ export const DEFAULT_LEDGER_INTEGRITY_CRON = "40 4 * * *";
 export const LEDGER_MISMATCH_PAGE = 50;
 
 /** Finance roles at a school — told when the platform corrects one of its labels. */
-const FINANCE_ROLES = ["accountant", "school_admin", "principal"];
+// The finance office — the ONE shared definition (@sms/types).
+const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
 
 /**
  * The judged set, in SQL. The CASE is `invoiceStatusForNet` written for

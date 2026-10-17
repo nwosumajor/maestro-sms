@@ -1097,6 +1097,19 @@ export class WorkflowService {
         }
       }
 
+      // A SINGLE-STAGE request is decided on `workflow.review` itself, and the
+      // engine now says so rather than relying on the route: the review route
+      // also admits a STAGE permission (`fee.approve`, so a bursar can decide a
+      // money-control stage named for it), and without this a bursar could
+      // decide any unstaged request at all — an admin appointment among them.
+      if (
+        !isStaged &&
+        (action === "APPROVE" || action === "REJECT" || action === "REQUEST_REVISION") &&
+        !p.permissions.includes(WORKFLOW_PERMISSIONS.REVIEW)
+      ) {
+        throw new ForbiddenException("You are not a reviewer for this request");
+      }
+
       // SENDING BACK IS A DECISION TOO (finding F68). It resets the chain to
       // stage one and DISCARDS every approval already recorded, so it needs the
       // same authority as approving or rejecting at this stage — before, any

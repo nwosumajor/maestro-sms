@@ -16,6 +16,7 @@ import {
 import { dateTime, money, regionOf, shortDate, titleCase } from "@/lib/format";
 import { RecordPaymentForm } from "@/components/fees/RecordPaymentForm";
 import { InvoiceActions } from "@/components/fees/InvoiceActions";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PayOnlineButton } from "@/components/fees/PayOnlineButton";
 import { MobileMoneyButton } from "@/components/fees/MobileMoneyButton";
 import { VerifyPaymentBanner } from "@/components/fees/VerifyPaymentBanner";
@@ -43,6 +44,10 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   if (!inv) notFound();
   const canManage = hasPermission(user.permissions, "fee.manage");
   const canApprove = hasPermission(user.permissions, "fee.approve");
+  // A cashier records payments (`fee.payment.record`) without managing fees;
+  // everything they record waits for a fee.approve holder.
+  const recordOnly = !canManage && hasPermission(user.permissions, "fee.payment.record");
+  const canRecord = canManage || recordOnly;
   const [virtualAccount, plan, adjustments, credit, payAvailability] = await Promise.all([
     apiGet<Serialized<VirtualAccountDto>>(`/students/${inv.studentId}/virtual-account`),
     apiGet<Serialized<PaymentPlanDto>>(`/invoices/${inv.id}/plan`),
@@ -55,7 +60,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   ]);
   const overpaidMinor = Math.max(0, inv.amountPaidMinor - inv.totalMinor);
   // Payments when there's a balance; refunds even on a PAID invoice. Not DRAFT/CANCELLED.
-  const payable = canManage && inv.status !== "CANCELLED" && inv.status !== "DRAFT";
+  const payable = canRecord && inv.status !== "CANCELLED" && inv.status !== "DRAFT";
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="fees" permissions={user.permissions}>
@@ -106,9 +111,25 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           <div className="flex items-center gap-2">
             {inv.overdue && <Badge variant="destructive">Overdue</Badge>}
             <Badge>{titleCase(inv.status)}</Badge>
-            {canManage && <InvoiceActions invoiceId={inv.id} status={inv.status} />}
+            {canManage && (
+              <InvoiceActions
+                invoiceId={inv.id}
+                status={inv.status}
+                amountPaidMinor={inv.amountPaidMinor}
+                pendingApprovalMinor={inv.pendingApprovalMinor}
+              />
+            )}
           </div>
         </div>
+
+        {inv.status === "CANCELLED" && (
+          <Alert>
+            <AlertTitle>Cancelled{inv.cancelledAt ? ` on ${shortDate(inv.cancelledAt, region)}` : ""}</AlertTitle>
+            <AlertDescription>
+              {inv.cancellationReason ?? "This invoice was cancelled before the reason was recorded."}
+            </AlertDescription>
+          </Alert>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-3">
           <Card>
@@ -206,10 +227,13 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Record a payment</CardTitle>
-              <CardDescription>Outstanding balance: {money(inv.balanceMinor, inv.currency)}</CardDescription>
+              <CardDescription>
+                Outstanding balance: {money(inv.balanceMinor, inv.currency)}
+                {recordOnly && " · Every payment you record waits for a second person (the bursar or a finance approver) before it reduces the balance."}
+              </CardDescription>
             </CardHeader>
             <CardContent>
-              <RecordPaymentForm invoiceId={inv.id} balanceMinor={inv.balanceMinor} currency={inv.currency} />
+              <RecordPaymentForm invoiceId={inv.id} balanceMinor={inv.balanceMinor} currency={inv.currency} allowRefund={canManage} />
             </CardContent>
           </Card>
         )}

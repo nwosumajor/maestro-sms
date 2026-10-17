@@ -10,6 +10,7 @@
 // =============================================================================
 
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
+import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
@@ -59,13 +60,7 @@ const INVOICE_PAGE_MAX = 200;
 // a refund needs fee.approve, which junior_admin deliberately does NOT hold — so
 // the maker-checker split survives untouched: junior_admin records, and a
 // different person with fee.approve releases anything over the threshold.
-const BILLING_WIDE_ROLES = new Set([
-  "accountant",
-  "school_admin",
-  "principal",
-  "board",
-  "junior_admin",
-]);
+const BILLING_WIDE_ROLES = new Set<string>(FINANCE_READ_ROLES);
 
 export interface FeeItemInput {
   name: string;
@@ -469,13 +464,38 @@ export class FeesService {
     return { issued: issued.map((i) => i.id), skipped };
   }
 
-  async cancelInvoice(p: Principal, id: string) {
+  async cancelInvoice(p: Principal, id: string, reason: string) {
+    const why = (reason ?? "").trim();
+    if (why.length < 3) throw new BadRequestException("Say why the invoice is being cancelled.");
     const { updated, wasAnnounced } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // Locked like every other writer that reads an invoice's money and then
+      // changes it, so a payment cannot land between the check and the cancel.
+      await tx.$executeRaw`SELECT id FROM "invoice" WHERE id = ${id}::uuid FOR UPDATE`;
       const inv = await tx.invoice.findFirst({ where: { id } });
       if (!inv) throw new NotFoundException("Invoice not found");
+      if (inv.status === "CANCELLED") throw new BadRequestException("This invoice is already cancelled.");
       if (inv.status === "PAID") throw new BadRequestException("Cannot cancel a paid invoice");
-      const row = await tx.invoice.update({ where: { id }, data: { status: "CANCELLED" } });
-      await this.log(tx, p, "fee.invoice.cancel", "invoice", id);
+      // NO CANCELLING A BILL THAT HOLDS MONEY (finding F-1). Only PAID was
+      // refused, so a PART-PAID invoice could be cancelled by one person with
+      // its money left recorded against a cancelled bill — not credited, not
+      // refunded, not flagged, and visible nowhere a family would look. Money
+      // awaiting approval counts: it is committed against this invoice. The way
+      // out is a refund, which a second person approves; once the net paid is
+      // zero, the bill can be withdrawn.
+      const paid = await this.paidMinor(tx, id);
+      const pending = await this.pendingMinor(tx, id);
+      if (paid !== 0 || pending !== 0) {
+        throw new BadRequestException(
+          pending !== 0
+            ? "A payment on this invoice is waiting for approval. Approve or reject it first — an invoice holding money cannot be cancelled."
+            : "Money has been paid against this invoice. Record a refund for it first (a second person approves it); once nothing is paid, the invoice can be cancelled.",
+        );
+      }
+      const row = await tx.invoice.update({
+        where: { id },
+        data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: why.slice(0, 500) },
+      });
+      await this.log(tx, p, "fee.invoice.cancel", "invoice", id, { reason: why.slice(0, 500), previousStatus: inv.status });
       // RETRACT ONLY WHAT WAS SENT, AND ONLY ONCE.
       //
       // Issuing is what emails the family; a DRAFT is where a bursar assembles a
@@ -488,7 +508,9 @@ export class FeesService {
       // Cancel twice sent the family two identical withdrawals. Caught by the
       // live probe re-running, not by reading — the same duplicate-alert defect
       // the register beside it has just been fixed for.
-      return { updated: row, wasAnnounced: inv.status !== "DRAFT" && inv.status !== "CANCELLED" };
+      // A second press is now refused above ("already cancelled"), so the
+      // transition is the only thing left to key the notice on.
+      return { updated: row, wasAnnounced: inv.status !== "DRAFT" };
     });
 
     // A BILL WITHDRAWN IS WITHDRAWN OUT LOUD.
@@ -506,10 +528,11 @@ export class FeesService {
         // keep the demand and miss the cancellation.
         type: "INVOICE_ISSUED",
         title: "Invoice cancelled",
-        // Deliberately says nothing about money ALREADY PAID: a part-paid
-        // invoice can be cancelled, and whether that becomes a credit or a
-        // refund is a decision made elsewhere. Promising an outcome here would
-        // be a statement the ledger has not made.
+        // An invoice holding money can no longer be cancelled (F-1) — any
+        // payment was refunded first, and the family was told about that
+        // refund. The sentence below is for money still IN FLIGHT: a transfer
+        // the school has not recorded yet. It promises no outcome, because the
+        // ledger has not made one.
         body: `Invoice ${updated.reference} for ${this.money(updated.totalMinor, updated.currency)} has been cancelled by the school and is no longer due. If you have already paid it, please contact the school office.`,
         data: { invoiceId: updated.id, reference: updated.reference },
       });
@@ -1050,6 +1073,16 @@ export class FeesService {
   async recordPayment(p: Principal, invoiceId: string, input: PaymentInput) {
     if (input.amountMinor <= 0) throw new BadRequestException("amountMinor must be > 0");
     const kind = input.kind ?? "PAYMENT";
+    // A RECORD-ONLY holder (the cashier: `fee.payment.record` without
+    // `fee.manage`) takes money; they do not give it back and they never post.
+    // A refund is the finance office's act, and every payment they record waits
+    // for a different person with `fee.approve` — whatever its size.
+    const recordOnly =
+      p.permissions.includes(FEES_PERMISSIONS.FEE_PAYMENT_RECORD) &&
+      !p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE);
+    if (recordOnly && kind === "REFUND") {
+      throw new ForbiddenException("A cashier records payments received. Refunds are recorded by the finance office.");
+    }
 
     const result = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       // Serialize concurrent recorders on THIS invoice by locking its row for
@@ -1090,12 +1123,14 @@ export class FeesService {
         configuredMinor: school?.paymentApprovalThresholdMinor,
         currency: school?.currency,
       });
-      const needsApproval = paymentNeedsApproval({
-        kind,
-        amountMinor: input.amountMinor,
-        recentPostedMinor: recent._sum.amountMinor ?? 0,
-        thresholdMinor,
-      });
+      const needsApproval =
+        recordOnly ||
+        paymentNeedsApproval({
+          kind,
+          amountMinor: input.amountMinor,
+          recentPostedMinor: recent._sum.amountMinor ?? 0,
+          thresholdMinor,
+        });
       if (inv.status === "DRAFT") throw new BadRequestException("Issue the invoice before recording payment");
       if (inv.status === "CANCELLED") throw new BadRequestException("Invoice is cancelled");
       if (inv.status === "PAID" && kind === "PAYMENT") {

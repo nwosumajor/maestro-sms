@@ -30,6 +30,7 @@
 // =============================================================================
 
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { FINANCE_OFFICE_ROLES } from "@sms/types";
 import { DISPUTE_ALERT_THRESHOLD, DISPUTE_ALERT_WINDOW_DAYS, formatMoney, schoolDateString } from "@sms/types";
 import type { DisputeStatus, PaymentDisputeDto, PaymentDisputePageDto } from "@sms/types";
 import {
@@ -50,7 +51,8 @@ import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { SchoolRegionService } from "../foundation/school-region.service";
 
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
-const FINANCE_ROLES = ["accountant", "school_admin", "principal"];
+// The finance office — the ONE shared definition (@sms/types).
+const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
 
 /** One dispute event, gateway-normalized. */
 interface NormalizedDispute {

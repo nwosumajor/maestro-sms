@@ -325,12 +325,38 @@ export default async function HelpPage() {
           />
         )}
 
+        {/* The cashier: records money taken at the desk, and nothing else. */}
+        {can("fee.payment.record") && !can("fee.manage") && (
+          <Guide
+            title="Cashier — taking payments"
+            description="Recording the money families bring to the desk."
+            steps={[
+              { title: "Record what you take", body: "Fees: find the pupil's invoice (or search their name at the top), open it and use Record a payment — the amount, the method (cash, POS, transfer) and the receipt or teller reference. Record exactly what was handed over." },
+              { title: "Every payment waits for a second person", body: "Nothing you record reduces a balance on its own. Each payment waits until the bursar or a finance approver confirms it — and that can never be you. Until then it shows as awaiting approval, so tell the family the payment is received and being confirmed, not that the invoice is settled." },
+              { title: "Refunds are not yours", body: "A refund is recorded by the finance office. If a family asks for money back, send them to the bursar or accountant." },
+            ]}
+          />
+        )}
+
+        {/* The auditor: reads everything financial; changes nothing. */}
+        {can("fee.read") && can("security.audit.read") && !can("fee.manage") && !can("fee.payment.record") && (
+          <Guide
+            title="Auditor — reviewing the books"
+            description="Reading every financial record without being able to change one."
+            steps={[
+              { title: "Read-only, by design", body: "You can open every invoice, payment, receipt and finance report in the school, and the audit log — and change none of them. There is no request for extra access either: an auditor who could be lent the power to edit would be auditing their own work." },
+              { title: "Where to look", body: "Fees for every invoice and its payment history; Fees → Finance reports for receivables ageing and collection; Reports → Audit log for who did what, and when. A cancelled invoice states when and why it was cancelled." },
+            ]}
+          />
+        )}
+
         {(can("fee.approve") || (can("fee.manage") && !can("rbac.manage"))) && (
           <Guide
             title="Finance — fees, approvals & settlement"
             description="Collecting, controlling and reconciling school money."
             steps={[
               { title: "Issue and track invoices", body: "Fees: build fee items, raise invoices, and follow DRAFT → ISSUED → PARTIALLY PAID → PAID. Parents can pay any invoice online by card (USD invoices route through the international card gateway automatically)." },
+              { title: "Cancelling an invoice", body: "Cancel asks why, and the reason is shown on the invoice afterwards. An invoice that money has been paid against cannot be cancelled — record a refund first (a second person approves it); once nothing is paid it can be withdrawn. The family is told the bill is withdrawn." },
               { title: "Mobile money, where your country has it", body: "On the invoice page a parent can pay from their phone \u2014 M-Pesa in Kenya and Tanzania, MTN MoMo in Ghana, Uganda, Cameroon, C\u00f4te d\u2019Ivoire, Rwanda and Zambia, Airtel Money in Kenya, Uganda and Tanzania. The rails offered follow YOUR school\u2019s country; nothing is shown where it would not work. The prompt goes to their handset, so the screen waits for them to approve it rather than claiming success." },
               { title: "Why a payment can be refused outright", body: "An invoice is only ever settled in the currency it was raised in. If a gateway cannot handle that currency it refuses the charge and says so, instead of quietly billing in its own \u2014 which would take the right number of the wrong money and mark the invoice paid. If card is refused, mobile money usually covers the same country." },
               { title: "Understand maker-checker", body: "Payments of ₦50,000+ and ALL refunds post as pending until a DIFFERENT staff member with approval rights confirms them — you cannot approve your own entry. Discounts and waivers work the same way: request one on the invoice page and a different approver confirms it before the total changes. This protects you as much as the school." },

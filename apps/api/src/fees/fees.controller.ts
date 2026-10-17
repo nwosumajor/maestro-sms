@@ -55,6 +55,8 @@ const invoiceSchema = z.object({
 const issueBulkSchema = z.object({
   ids: z.array(z.string().uuid()).min(1).max(500),
 });
+// WHY an invoice is withdrawn is part of the record (finding F-1).
+const cancelSchema = z.object({ reason: z.string().trim().min(3).max(500) });
 const paymentSchema = z.object({
   amountMinor: z.number().int().min(1),
   method: z.enum(PAYMENT_METHODS),
@@ -500,13 +502,19 @@ export class FeesController {
 
   @Post("invoices/:id/cancel")
   @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
-  cancel(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
-    return this.fees.cancelInvoice(p, id);
+  cancel(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(cancelSchema)) body: z.infer<typeof cancelSchema>,
+  ) {
+    return this.fees.cancelInvoice(p, id, body.reason);
   }
 
   // --- payments ---
   @Post("invoices/:id/payments")
-  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  // Either opens the route; the service decides what a record-only holder
+  // (the cashier) gets — always a pending payment, never a refund.
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)
   recordPayment(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,

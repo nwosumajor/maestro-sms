@@ -15,7 +15,7 @@
  */
 import { FeesService } from "../../src/fees/fees.service";
 
-function makeService(status: string) {
+function makeService(status: string, money: { paid?: number; pending?: number } = {}) {
   const enqueue = jest.fn().mockResolvedValue(undefined);
   // `enqueueMany` is on every real NotificationService; it fans into the same
   // spy so the assertions below still ask what the family was TOLD.
@@ -33,10 +33,12 @@ function makeService(status: string) {
     id: "inv-1", reference: "INV-1", status,
     studentId: "stu-1", totalMinor: 5000000, currency: "NGN",
   };
+  const update = jest.fn().mockResolvedValue({ ...invoice, status: "CANCELLED" });
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(1),
     invoice: {
       findFirst: jest.fn().mockResolvedValue(invoice),
-      update: jest.fn().mockResolvedValue({ ...invoice, status: "CANCELLED" }),
+      update,
     },
     parentChild: { findMany: jest.fn().mockResolvedValue([{ parentId: "mum-1" }]) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
@@ -48,9 +50,11 @@ function makeService(status: string) {
     notifications: { enqueue, enqueueMany },
     logger: { error: jest.fn() },
     log: jest.fn().mockResolvedValue(undefined),
+    paidMinor: jest.fn().mockResolvedValue(money.paid ?? 0),
+    pendingMinor: jest.fn().mockResolvedValue(money.pending ?? 0),
     ctx: () => ({ schoolId: "sch-1", userId: "staff-1" }),
   });
-  return { svc, enqueue };
+  return { svc, enqueue, update, log: (svc as unknown as { log: jest.Mock }).log };
 }
 
 const P = { schoolId: "sch-1", userId: "staff-1" } as never;
@@ -58,22 +62,40 @@ const P = { schoolId: "sch-1", userId: "staff-1" } as never;
 describe("a bill withdrawn in silence", () => {
   it("tells the family when an issued invoice is cancelled", async () => {
     const { svc, enqueue } = makeService("ISSUED");
-    await svc.cancelInvoice(P, "inv-1");
+    await svc.cancelInvoice(P, "inv-1", "Billed in error");
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(enqueue.mock.calls[0][1].title).toBe("Invoice cancelled");
     expect(enqueue.mock.calls[0][1].body).toMatch(/no longer due/);
   });
 
-  it("tells them for a part-paid invoice too, without promising an outcome", async () => {
-    // A part-paid invoice can be cancelled. Whether the money already paid
-    // becomes a credit or a refund is decided elsewhere, so the message must not
-    // state one — it points them at the office instead.
-    const { svc, enqueue } = makeService("PARTIALLY_PAID");
-    await svc.cancelInvoice(P, "inv-1");
-    expect(enqueue).toHaveBeenCalledTimes(1);
-    const body = enqueue.mock.calls[0][1].body as string;
-    expect(body).toMatch(/already paid it, please contact the school office/i);
-    expect(body).not.toMatch(/refund(ed)?\b/i);
+  it("REFUSES a part-paid invoice, naming the way out — the money must not be stranded (F-1)", async () => {
+    // This used to be allowed, and the money paid stayed recorded against a
+    // cancelled bill: not credited, not refunded, not flagged.
+    const { svc, enqueue, update } = makeService("PARTIALLY_PAID", { paid: 1_000_000 });
+    await expect(svc.cancelInvoice(P, "inv-1", "Billed in error")).rejects.toThrow(/Record a refund for it first/);
+    expect(update).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("refuses while a payment waits for approval — that money is committed too", async () => {
+    const { svc, update } = makeService("ISSUED", { pending: 500_000 });
+    await expect(svc.cancelInvoice(P, "inv-1", "Billed in error")).rejects.toThrow(/waiting for approval/);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("allows it once a refund has brought the net paid back to zero", async () => {
+    const { svc, update } = makeService("ISSUED", { paid: 0 });
+    await svc.cancelInvoice(P, "inv-1", "Billed in error");
+    expect(update).toHaveBeenCalled();
+  });
+
+  it("needs a reason, and records it with the time", async () => {
+    const { svc, update, log } = makeService("ISSUED");
+    await expect(svc.cancelInvoice(P, "inv-1", "  ")).rejects.toThrow(/Say why/);
+    await svc.cancelInvoice(P, "inv-1", "Pupil withdrew before term");
+    expect(update.mock.calls[0][0].data).toMatchObject({ status: "CANCELLED", cancellationReason: "Pupil withdrew before term" });
+    expect(update.mock.calls[0][0].data.cancelledAt).toBeInstanceOf(Date);
+    expect(log.mock.calls[0][5]).toMatchObject({ reason: "Pupil withdrew before term", previousStatus: "ISSUED" });
   });
 
   it("stays silent for a DRAFT, which the family was never told about", async () => {
@@ -81,32 +103,31 @@ describe("a bill withdrawn in silence", () => {
     // "your invoice is cancelled" for a bill they never heard of would be the
     // first they knew of any of it.
     const { svc, enqueue } = makeService("DRAFT");
-    await svc.cancelInvoice(P, "inv-1");
+    await svc.cancelInvoice(P, "inv-1", "Billed in error");
     expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("does not withdraw the same bill twice", async () => {
-    // Cancelling is not blocked on an already-CANCELLED invoice, so the notice
-    // keys on the TRANSITION, not the outcome. Pressing Cancel twice sent two
-    // identical withdrawals — found by a live probe re-running, which is the
-    // same duplicate-alert defect the register beside it was just fixed for.
-    const { svc, enqueue } = makeService("CANCELLED");
-    await svc.cancelInvoice(P, "inv-1");
+    // Pressing Cancel twice used to send two identical withdrawals. A second
+    // cancel is now refused outright, and still tells nobody anything.
+    const { svc, enqueue, update } = makeService("CANCELLED");
+    await expect(svc.cancelInvoice(P, "inv-1", "Billed in error")).rejects.toThrow(/already cancelled/);
     expect(enqueue).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("rides the essential invoice type so it cannot be muted", async () => {
     // A family that switched billing mail off would otherwise keep the demand
     // and never receive the cancellation.
     const { svc, enqueue } = makeService("ISSUED");
-    await svc.cancelInvoice(P, "inv-1");
+    await svc.cancelInvoice(P, "inv-1", "Billed in error");
     expect(enqueue.mock.calls[0][1].type).toBe("INVOICE_ISSUED");
   });
 
   it("still refuses to cancel a paid invoice", async () => {
     // Magnitude: the cases above would pass against a method that did nothing.
     const { svc, enqueue } = makeService("PAID");
-    await expect(svc.cancelInvoice(P, "inv-1")).rejects.toThrow(/paid invoice/i);
+    await expect(svc.cancelInvoice(P, "inv-1", "Billed in error")).rejects.toThrow(/paid invoice/i);
     expect(enqueue).not.toHaveBeenCalled();
   });
 });

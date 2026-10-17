@@ -217,6 +217,26 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   // The accountant owns Fees/Billing.
   accountant: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
   ],
+  // FINANCE TIER (decision D2 in docs/plans/INVOICE-PAYMENT-EXTENSION.md).
+  //
+  // BURSAR — the finance office's own APPROVER: everything the accountant does
+  // plus `fee.approve`, the second signature on large payments, refunds and
+  // adjustments. Without it, a school whose finance approvals sat only with the
+  // principal and school_admin could not separate money decisions from every
+  // other decision those two make.
+  bursar: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "fee.approve", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
+  ],
+  // CASHIER — takes money at the desk and records it. `fee.payment.record` only:
+  // every payment a cashier records waits for a `fee.approve` holder, a cashier
+  // can never approve one, and cannot raise invoices or record refunds.
+  cashier: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.payment.record", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read",
+  ],
+  // AUDITOR — reads every finance record and the audit trail; mutates NOTHING.
+  // Deliberately no `security.elevation.request`: an auditor who could ask to
+  // be lent `fee.manage` is an auditor who could end up changing what they
+  // audit. No `workflow.create` for the same reason.
+  auditor: ["directory.people.read", "hr.self", "notification.read", "fee.read", "billing.read", "security.audit.read", "document.read", "message.read", "message.send", "event.read", "announcement.read",
+  ],
   hr_clerk: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "security.elevation.request", "hr.read", "hr.write", "hr.attendance.read", "hr.attendance.amend", "hr.kiosk.display", "message.read", "message.send", "event.read", "announcement.read", "student.import", "parent.import", "class.read", "enrollment.read", "document.read",],
   // HR Manager: owns leave/salary/payroll + is the HR (stage-2) approver of the
   // staff-request chain. Salary maker-checker still needs TWO distinct managers.

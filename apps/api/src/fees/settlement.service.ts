@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
+import { FINANCE_OFFICE_ROLES } from "@sms/types";
 import { formatMoney } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
@@ -30,7 +31,8 @@ import { invoiceStatusForNet } from "./net-paid";
 
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
-const FINANCE_ROLES = ["accountant", "school_admin", "principal"];
+// The finance office — the ONE shared definition (@sms/types).
+const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
 
 
 /**
@@ -370,7 +372,8 @@ export class InvoiceSettlementService {
       let financeRecipients: string[] = [];
       if (paid > inv.totalMinor) {
         const finance = await tx.userRole.findMany({
-          where: { role: { name: { in: ["accountant", "school_admin"] } } },
+          // The finance office — it left out the principal here alone.
+          where: { role: { name: { in: FINANCE_ROLES } } },
           select: { userId: true },
           distinct: ["userId"],
         });

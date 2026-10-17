@@ -15,10 +15,14 @@ export function RecordPaymentForm({
   invoiceId,
   balanceMinor,
   currency,
+  allowRefund = true,
 }: {
   invoiceId: string;
   balanceMinor: number;
   currency: string;
+  /** False for a cashier: they record money received; the API refuses them a
+   *  refund, so the option is not offered. */
+  allowRefund?: boolean;
 }) {
   const router = useRouter();
   // toMajor/toMinor ask the CURRENCY how many minor units it has. Dividing and
@@ -100,6 +104,7 @@ export function RecordPaymentForm({
           ))}
         </select>
       </div>
+      {allowRefund && (
       <div className="space-y-1.5">
         <Label htmlFor="kind">Type</Label>
         <select
@@ -112,6 +117,7 @@ export function RecordPaymentForm({
           <option value="REFUND">Refund</option>
         </select>
       </div>
+      )}
       <Button type="submit" disabled={busy}>
         {busy ? "Recording…" : `${kind === "REFUND" ? "Refund" : "Record"} ${money(toMinor(parseFloat(amountMajor || "0"), currency), currency)}`}
       </Button>

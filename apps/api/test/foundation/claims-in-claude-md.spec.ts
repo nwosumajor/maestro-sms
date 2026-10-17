@@ -44,7 +44,7 @@ describe("the RBAC paragraph", () => {
   });
 
   it("states the right total", () => {
-    const words: Record<number, string> = { 17: "SEVENTEEN", 18: "EIGHTEEN", 19: "NINETEEN", 20: "TWENTY" };
+    const words: Record<number, string> = { 17: "SEVENTEEN", 18: "EIGHTEEN", 19: "NINETEEN", 20: "TWENTY", 21: "TWENTY-ONE", 22: "TWENTY-TWO" };
     const expected = words[ROLES.length];
     expect([ROLES.length, expected]).not.toEqual([ROLES.length, undefined]);
     expect(DOC).toContain(`${expected} roles in all`);

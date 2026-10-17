@@ -420,6 +420,10 @@ async function main() {
   const headDriver = await mkUser("headdriver@demo.school", "Demo Head Driver");
   const librarian = await mkUser("librarian@demo.school", "Demo Librarian");
   const juniorAdmin = await mkUser("junioradmin@demo.school", "Demo Junior Admin");
+  // The finance tier (docs/plans/INVOICE-PAYMENT-EXTENSION.md, decision D2).
+  const bursar = await mkUser("bursar@demo.school", "Demo Bursar");
+  const cashier = await mkUser("cashier@demo.school", "Demo Cashier");
+  const auditor = await mkUser("auditor@demo.school", "Demo Auditor");
   // owner/managerAdmin are created in the PLATFORM section above (they exist in
   // production too); only school-scoped demo roles are assigned here.
   for (const [userId, roleId] of [
@@ -440,6 +444,9 @@ async function main() {
     [headDriver.id, await roleByName("head_driver")],
     [librarian.id, await roleByName("librarian")],
     [juniorAdmin.id, await roleByName("junior_admin")],
+    [bursar.id, await roleByName("bursar")],
+    [cashier.id, await roleByName("cashier")],
+    [auditor.id, await roleByName("auditor")],
   ] as const) {
     // A role row must be scoped to the org the user actually BELONGS to — login
     // resolves roles for the user's own school, so a mismatch silently yields
