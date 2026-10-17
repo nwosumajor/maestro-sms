@@ -35,7 +35,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
         title: "Bill",
         steps: [
           { who: "Bursar", text: "Maintain the fee catalogue.", routes: ["GET /fees/items", "POST /fees/items", "PATCH /fees/items/:id"] },
-          { who: "Bursar", text: "Raise invoices (in the school's own currency) as DRAFT, issue them one by one or in bulk — families are notified on issue; cancel one raised in error.", routes: ["GET /invoices", "POST /invoices", "GET /invoices/:id", "POST /invoices/:id/issue", "POST /invoices/issue-bulk", "POST /invoices/:id/cancel", "GET /invoices/summary"] },
+          { who: "Bursar", text: "Raise invoices (in the school's own currency) as DRAFT, issue them one by one or in bulk — families are notified on issue; cancel one raised in error.", routes: ["GET /invoices", "POST /invoices", "GET /invoices/:id", "POST /invoices/:id/issue", "POST /invoices/issue-bulk", "POST /invoices/:id/cancel", "GET /invoices/summary", "GET /fees/pupils"] },
           { who: "Bursar", text: "A payment plan: instalments that must sum exactly to the total; their states follow the payments actually posted.", routes: ["GET /invoices/:id/plan", "PUT /invoices/:id/plan"] },
           { who: "Bursar → approver", text: "Request a discount or waiver; a DIFFERENT person decides it, and approval posts a negative line capped at what is outstanding.", routes: ["GET /invoices/:id/adjustments", "POST /invoices/:id/adjustments", "POST /fees/adjustments/:id/decide"] },
         ],

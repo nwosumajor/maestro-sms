@@ -146,6 +146,31 @@ export class WorkflowService {
    * grant need not come with `workflow.review`, and a stage-holder must be able
    * to open its own door); and anyone who has already decided a stage.
    */
+  /**
+   * `canReadRequest`, as a WHERE clause, for a caller who is not a general
+   * reviewer. The current stage lives inside the `stages` JSON at the index
+   * `currentStage`, which Prisma cannot address — so the ids awaiting one of
+   * the caller's permissions come from one raw query (RLS confines it to the
+   * tenant; PENDING_REVIEW only, so it is bounded by live work, not history).
+   */
+  private async stageHolderScope(tx: TenantTx, p: Principal): Promise<Prisma.WorkflowRequestWhereInput> {
+    const perms = [...new Set(p.permissions)];
+    const awaiting = perms.length
+      ? await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "workflow_request"
+          WHERE state = 'PENDING_REVIEW'
+            AND jsonb_typeof(stages) = 'array'
+            AND (stages -> "currentStage") ->> 'permission' = ANY(${perms}::text[])`
+      : [];
+    return {
+      OR: [
+        { initiatorId: p.userId },
+        ...(awaiting.length ? [{ id: { in: awaiting.map((r) => r.id) } }] : []),
+        { approvals: { array_contains: [{ approverId: p.userId }] } },
+      ],
+    };
+  }
+
   private canReadRequest(p: Principal, req: { initiatorId: string; stages: unknown; currentStage: number; approvals: unknown }): boolean {
     if (req.initiatorId === p.userId || this.isReviewer(p)) return true;
     const stages = (req.stages as WorkflowStage[] | null) ?? [];
@@ -408,8 +433,18 @@ export class WorkflowService {
     // Pure read → replica path (Phase 1). scale: reviewers see the whole tenant's
     // requests, which grows without bound over time — cap to the most-recent page.
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      // Reviewers/board see all in-tenant; everyone else sees only what they raised.
-      const scope = this.isReviewer(p) ? {} : { initiatorId: p.userId };
+      // Reviewers/board see all in-tenant. Everyone else sees what `canReadRequest`
+      // lets them open — and nothing narrower: what they RAISED, every pending
+      // request whose CURRENT stage they hold, and every request they already
+      // decided a stage of.
+      //
+      // This read `{ initiatorId }` alone, so a stage holder without
+      // `workflow.review` — the bursar, whose `fee.approve` IS the stage on the
+      // money-control and fee-schedule chains — had a queue that never showed
+      // them the requests waiting on them: decidable by id through the API, and
+      // invisible on the one screen that offers the decision. A stage-holder must
+      // open its own door, and first it has to be able to SEE it.
+      const scope = this.isReviewer(p) ? {} : await this.stageHolderScope(tx, p);
       const q = opts.q?.trim();
       const where = {
         ...scope,

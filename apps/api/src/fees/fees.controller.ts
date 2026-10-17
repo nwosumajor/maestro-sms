@@ -390,6 +390,13 @@ export class FeesController {
     );
   }
 
+  /** Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). */
+  @Get("fees/pupils")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  pupils(@CurrentPrincipal() p: Principal): Promise<Array<{ id: string; name: string }>> {
+    return this.fees.billablePupils(p);
+  }
+
   // --- fee catalog (manage) ---
   @Get("fees/items")
   @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)

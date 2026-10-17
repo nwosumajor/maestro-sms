@@ -42,7 +42,10 @@ describe("the workflow inbox asks the engine", () => {
     // `awaitingMe`, which is the answer a transition table cannot give.
     expect(src).toContain('"VETO" in legal');
     expect(src).toContain('"SUBMIT" in legal');
-    expect(src).toMatch(/canReview && w\.awaitingMe/);
+    expect(src).toMatch(/if \(w\.awaitingMe\)/);
+    // And NOT re-gated on the generic workflow.review: that hid Approve from the
+    // bursar, whose `fee.approve` IS the stage on the money chains.
+    expect(src).not.toMatch(/canReview && w\.awaitingMe/);
   });
 
   it("adds no state condition of its own on top of it", () => {

@@ -21305,9 +21305,27 @@ Finance stage 2 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md`).
 // GOTCHA: the schedule editor could not be built on `/academic/sessions` or
 // `/students`: both need `class.read`, which the accountant and bursar — the
 // people who write schedules — do not hold. `GET /fees/schedules/options` is one
-// finance-scoped read. The SAME gap leaves the "raise an invoice" form on /fees
-// hidden from accountants (it renders only when `/students` answers); recorded,
-// not fixed here.
+// finance-scoped read. The SAME gap hid the "raise an invoice" form on /fees from
+// both (it renders only when its pupil list answers); it now reads
+// `GET /fees/pupils` (`fee.manage`, ON_ROLL_STUDENT).
+- **The bursar could approve nothing from a screen** (stage 1's promise, broken
+  until now). The workflow list scoped a non-reviewer to what they RAISED, and
+  the inbox drew Approve only for `workflow.review` — so the bursar, whose
+  `fee.approve` IS the stage on the money-control and fee-schedule chains, had
+  requests the API let them decide and no screen showing them. The list now
+  admits exactly what `canReadRequest` does (raised, current stage held — one
+  raw query on `stages -> "currentStage"` — or already decided), and the buttons
+  follow the server's `awaitingMe` alone. Both money chains now link the
+  approver to what they are approving. Mutation-validated in `money-controls.e2e`.
+- **Bursar ≠ accountant + nothing, in two role sets.** Documents' and
+  analytics' school-wide sets listed `accountant` and not `bursar` (dead
+  grants: an empty vault, an empty "family" analytics view). Analytics now
+  spreads `FINANCE_READ_ROLES`, so cashier and auditor — offered the nav on
+  `fee.read` — get the school aggregate too.
+// GOTCHA: `a-money-total-says-what-currency-it-is` judges a `.reduce` "scoped"
+// by a fixed window of nearby lines, so inserting an unrelated method ABOVE two
+// old sums made them offenders. Moved rather than exempted; the window is the
+// gate's weakness, recorded here.
 // GOTCHA: `document_sequence` was first keyed `(schoolId, kind)` with no `id`,
 // and the RLS coverage case reads `WHERE id = $1` — a surrogate id plus a
 // unique key keeps one shape for every tenant table.

@@ -538,7 +538,7 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - **No `GROUP` eligibility kind** — there is no pupil-group entity to evaluate it against; a rule that matched nothing would be a control that governs nothing. **No `effectiveFrom/To`** — a schedule carries the due date its bills need.
 - **No separate run page** — runs (counts, every pupil not billed with the reason, resume = run again) are on the schedule page; `GET /fees/generation-runs/:id` was dropped as a route no screen called.
 - **`allocationPriority` is stored and snapshotted onto lines, but has no control** until allocation (stage 5) gives it a meaning.
-- Found, not fixed: the /fees "raise an invoice" form is hidden from accountants and bursars (it renders only when `/students` answers, which needs `class.read`).
+- Fixed in review: the /fees "raise an invoice" form was hidden from accountants and bursars (`/students` needs `class.read`) — now `GET /fees/pupils`; and the bursar could not SEE or approve money-control / fee-schedule requests in the Approvals inbox (list scoped to own requests, buttons gated on `workflow.review`) — the list now follows `canReadRequest`, the buttons `awaitingMe`. Documents and analytics now treat the bursar like the accountant.
 ---
 
 ## 16. Definition of done (adapted)

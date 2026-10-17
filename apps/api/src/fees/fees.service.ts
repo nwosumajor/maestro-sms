@@ -42,6 +42,7 @@ import { dateWindow } from "../common/status-filter";
 import { netPaidByInvoice } from "./net-paid";
 import { invoiceStatusForNet } from "./net-paid";
 import { nextInvoiceNumber } from "./invoice-number";
+import { ON_ROLL_STUDENT } from "../common/student-scope";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -234,6 +235,20 @@ export class FeesService {
       });
       return this.loadInvoice(tx, invoice.id);
     });
+  }
+
+  /**
+   * Every pupil ON ROLL, by name — who a bill can be raised to.
+   *
+   * The /fees "raise an invoice" form took its picker from `GET /students`,
+   * which needs `class.read`: the accountant and bursar — the people who raise
+   * invoices — do not hold it, so the form never rendered for them at all.
+   * Gated like the form itself (`fee.manage`), on the one ON-ROLL definition.
+   */
+  async billablePupils(p: Principal): Promise<Array<{ id: string; name: string }>> {
+    return this.db.runAsTenantReadOnly(this.ctx(p), (tx) =>
+      tx.user.findMany({ where: ON_ROLL_STUDENT, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
+    );
   }
 
   /** Send payment reminders to guardians of students with OUTSTANDING invoices

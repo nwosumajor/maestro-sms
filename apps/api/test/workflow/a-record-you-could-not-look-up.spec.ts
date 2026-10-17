@@ -36,6 +36,9 @@ function makeService(rows: Array<Record<string, unknown>>) {
     workflowAttachment: { findMany: async () => [], groupBy: async () => [], count: async () => 0 },
 
     workflowRequest: { findMany, count },
+    // The stage-holder scope asks which PENDING requests sit at a stage the
+    // caller holds. A tagged template; nothing awaits anybody in this fixture.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     user: { findMany: jest.fn().mockResolvedValue([]) },
     // The list also asks who could decide each pending stage, to say which
     // requests are stranded. Nobody holds anything in this fixture, which these
@@ -155,6 +158,13 @@ describe("who may see what", () => {
       { schoolId: "A", userId: "teacher", roles: [], permissions: [WORKFLOW_PERMISSIONS.READ] },
       { type: "LEAVE", q: "anything" },
     );
-    expect(where()).toMatchObject({ initiatorId: "teacher" });
+    // What `canReadRequest` admits and nothing more: what they raised, or a
+    // request they already decided a stage of. Nothing awaits this teacher's
+    // permissions, so there is no third branch — and the filters stay ANDed on.
+    expect(where()).toMatchObject({
+      type: "LEAVE",
+      title: { contains: "anything" },
+      OR: [{ initiatorId: "teacher" }, { approvals: { array_contains: [{ approverId: "teacher" }] } }],
+    });
   });
 });

@@ -2861,6 +2861,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Payments awaiting maker-checker approval"
  },
  {
+  "method": "GET",
+  "path": "/fees/pupils",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read)."
+ },
+ {
   "method": "POST",
   "path": "/fees/reconciliation/run",
   "dir": "fees",

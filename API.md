@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **970 routes across 92 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **971 routes across 92 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -505,6 +505,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **970 routes across 92
 | GET | `/fees/numbering` | 🔑 `fee.read` · 📦 `fees` | Numbering |
 | PUT | `/fees/numbering` | 🔑 `fee.schedule.write` · 📦 `fees` | Set Numbering |
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
+| GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |

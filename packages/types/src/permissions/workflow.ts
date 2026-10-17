@@ -503,6 +503,14 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
     case "CBT_EXAM_PUBLISH":
     case "CBT_ANSWER_RELEASE":
       return "/cbt";
+    case "FEE_SCHEDULE_APPROVAL": {
+      // Every item, rule and the live preview — what the approver is signing.
+      const scheduleId = id(pl.scheduleId);
+      return scheduleId ? `/fees/schedules/${scheduleId}` : null;
+    }
+    case "MONEY_CONTROL_CHANGE":
+      // The settlement account and the money-policy card the change would alter.
+      return "/fees/reports";
     default:
       return null;
   }

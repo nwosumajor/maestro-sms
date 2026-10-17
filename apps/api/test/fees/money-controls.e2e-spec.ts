@@ -104,6 +104,12 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
     const requestId = (out as { requestId: string }).requestId;
     expect(await threshold()).toBe(5_000_000);
     await expect(workflow.review(principal(MAKER) as never, requestId, "APPROVE")).rejects.toBeDefined();
+    // A STAGE holder without workflow.review — the bursar — must SEE what waits
+    // on them: the queue used to list only what a non-reviewer had raised.
+    const bursar = { schoolId: SA, userId: CHECKER, roles: ["bursar"], permissions: ["fee.approve", "workflow.read"] };
+    const queue = await workflow.listRequests(bursar as never, { mine: true });
+    expect(queue.items.map((i) => i.id)).toContain(requestId);
+    expect(queue.items.find((i) => i.id === requestId)?.awaitingMe).toBe(true);
     expect(await threshold()).toBe(5_000_000);
     await workflow.review(principal(CHECKER) as never, requestId, "APPROVE");
     expect(await threshold()).toBe(900_000_000);

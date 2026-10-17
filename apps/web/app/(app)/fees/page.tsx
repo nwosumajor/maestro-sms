@@ -39,7 +39,9 @@ export default async function FeesPage({
   const canApprove = hasPermission(user.permissions, "fee.approve");
   const [students, feeItems] = canManage
     ? await Promise.all([
-        apiGet<{ id: string; name: string }[]>("/students"),
+        // Finance-scoped: `/students` needs class.read, which the accountant and
+        // bursar do not hold — the form was hidden from exactly its users.
+        apiGet<{ id: string; name: string }[]>("/fees/pupils"),
         apiGet<{ id: string; name: string; amountMinor: number; currency: string }[]>("/fees/items"),
       ])
     : [null, null];

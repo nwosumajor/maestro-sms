@@ -62,6 +62,9 @@ const STAFF_WIDE_ROLES = new Set([
   "school_admin",
   "principal",
   "accountant",
+  // The bursar holds every grant the accountant does (plus fee.approve); left
+  // out, `document.read` was a dead grant — an empty vault for the finance head.
+  "bursar",
   "board",
   "junior_admin",
 ]);

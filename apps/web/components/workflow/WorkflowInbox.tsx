@@ -65,7 +65,6 @@ export function WorkflowInbox({
   const router = useRouter();
   const has = (p: string) => permissions.includes(p);
   const canCreate = has(WORKFLOW_PERMISSIONS.CREATE);
-  const canReview = has(WORKFLOW_PERMISSIONS.REVIEW);
   const canVeto = has(WORKFLOW_PERMISSIONS.VETO);
   /** Keep the filters when moving between pages — losing them on page 2 makes
    *  the register unsearchable again the moment a search matches more than one
@@ -213,7 +212,12 @@ export function WorkflowInbox({
     // you already acted on an earlier stage, and by whether the stage is routed
     // to somebody else. A school_admin met "You are not the Principal (final)
     // approver" on a row this page had just invited them to approve.
-    if (canReview && w.awaitingMe) {
+    //
+    // And NOT gated on `workflow.review` at all: that left the bursar — whose
+    // `fee.approve` IS the stage on the money-control and fee-schedule chains,
+    // and who deliberately does not hold `workflow.review` — with rows the API
+    // let them decide and no buttons to decide them with.
+    if (w.awaitingMe) {
       out.push({
         action: "APPROVE",
         label: "Approve",
