@@ -3381,6 +3381,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Apply credit balance to an invoice (APPLIED entry + POSTED CREDIT payment)"
  },
  {
+  "method": "GET",
+  "path": "/invoices/:id/attempts",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Every online payment attempt on the invoice (family or finance scope)."
+ },
+ {
   "method": "POST",
   "path": "/invoices/:id/cancel",
   "dir": "fees",
@@ -3549,6 +3562,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Outstanding / collected / overdue over the caller's VISIBLE set — one SQL aggregate, never a sum of the page currently on screen."
+ },
+ {
+  "method": "GET",
+  "path": "/operator/gateway-events",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Deliveries needing attention (FAILED or stuck) by default, oldest first."
+ },
+ {
+  "method": "POST",
+  "path": "/operator/gateway-events/:id/replay",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher."
  },
  {
   "method": "POST",

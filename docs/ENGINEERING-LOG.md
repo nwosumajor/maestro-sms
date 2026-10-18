@@ -21452,3 +21452,77 @@ field gate cannot see query parameters.
 // naming the fix. After refreshing the local demo accounts it rendered every
 // route for every role (four not checked under the rate limit, and SAID so).
 // A gate that cannot be let in must say so, not report the doorway as a room.
+
+### A checkout nobody recorded, and a webhook whose failure was a log line
+Finance stage 4 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §5.4, §6.3, §6.6).
+- **The checkout was not recorded until money arrived.** `initInvoicePayment`
+  minted `PAY-<id>-<ms>`, sent it to Paystack or Stripe and stored nothing. A
+  double click, a second tab or a retry after a slow page opened ANOTHER live
+  checkout — two ways for one family to pay one bill twice — and a provider
+  that timed out left no trace. Now a `payment_attempt` is written BEFORE the
+  provider is asked; an `Idempotency-Key` (the pay button sends one per
+  intention) returns the same attempt; a still-open checkout for the same
+  amount is handed back; settlement marks it SUCCEEDED in the posting
+  transaction. The reference was already shared by the event, the payment and
+  the receipt, so it is the correlation id end to end — no second id to keep in
+  step.
+// GOTCHA: **a race test that passes with the guard REMOVED is not a race
+// test.** Two simultaneous `initInvoicePayment` calls opened one checkout with
+// the advisory lock in place — and still one with it deleted, because the two
+// transactions happened not to overlap. The rule now lives in a partial unique
+// index (one CREATED attempt per invoice+payer), proven by a raw INSERT that
+// fails 23505, and the P2002 is the same 409 the read gives. A CREATED row left
+// by a process that died is closed (FAILED) by the next opener, or the index
+// would block that payer for ever — and that path is mutation-validated too.
+- **The webhook log was evidence and nothing else.** A dispatch that threw was
+  a 500 to the gateway and a line in a log; when the retries ran out, a paid
+  invoice sat unposted with nothing on any screen. `gateway_event` now records
+  RECEIVED → PROCESSING → PROCESSED | FAILED with the reason, de-duplicates on
+  the provider's event identity (a processed redelivery is not run again), and
+  an operator REPLAYS a failed or stuck one through the webhook's own
+  dispatcher at `/operator/gateway-events`. The Stripe dispatch moved out of
+  `BillingController` so the webhook and the replay share one.
+// GOTCHA: **an UPDATE under RLS must also pass the SELECT policy.** The first
+// draft granted the app role UPDATE on the processing columns with an
+// `USING (true)` policy — and the webhook, which runs with NO tenant GUC, would
+// have matched no rows, because the tenant SELECT policy still applies to an
+// UPDATE that filters. Widening SELECT to make it work would have exposed every
+// school's events. Two SECURITY DEFINER functions instead (`receive`/`finish`,
+// plus `claim` for replay): the app role can record an OUTCOME and its UPDATE
+// on the evidence is a 42501 (tested).
+// GOTCHA: Paystack sends NO event id. `<event>:<object id>` is stable across
+// retries of one event — but `charge.dispute.remind` legitimately repeats for
+// one dispute with a new deadline, and collapsing those would silently drop
+// the later ones. Disputes add the payload hash: an identical redelivery still
+// matches; a different reminder does not. Too loose loses an event; too tight
+// only reprocesses one, which settlement's idempotency absorbs — so ambiguity
+// errs tight.
+// GOTCHA: the entrypoint marks an RLS file applied when its LAST policy exists.
+// 118 creates functions as well as policies, so the policies go LAST — a run
+// that dies in a function is re-applied, not skipped.
+- **Measured at platform scale before calling it done** — 3,000,000
+  deliveries over two years (2,000 failed, 50 stuck), 900,000 attempts over
+  300,000 invoices. The webhook path is ~6 ms new or redelivered, flat; a
+  checkout opens in ~50 ms and a second click is handed back in ~25 ms; an
+  invoice's attempts list in ~12 ms. One fix: the inbox's work queue walked the
+  general `receivedAt` index and skipped ~75,000 processed rows per page —
+  83 ms and growing with traffic. A PARTIAL index over unresolved rows only
+  (migration 20270604000001: 136 kB against 214 MB) serves it in 5 ms; the
+  default view went 90 -> 13 ms. The Processed tab is bounded to 30 days: it
+  grows with a month's traffic, never with years.
+// GOTCHA: the first EXPLAIN blamed the COUNT (45 ms) — a cold cache; warm, it
+// was 5 ms. The real cost was the PAGE, ordered by `receivedAt` with a
+// predicate the index could not serve. Run a plan twice before believing it.
+// GOTCHA: the test container's /dev/shm is Docker's 64 MB default, and a
+// multi-million-row INSERT or CREATE INDEX with parallel workers dies with
+// "could not resize shared memory segment". Seed in chunks with
+// `max_parallel_workers_per_gather = 0` / `max_parallel_maintenance_workers = 0`.
+- **Retention would have erased the evidence of an unposted payment.** The
+  730-day purge deleted every delivery past the window, including a FAILED one
+  nobody replayed — possibly the only record that a payer was charged and
+  nothing posted. Unresolved deliveries are now kept until resolved; processed
+  and evidence-only rows age out as before (still never scoped by school, so
+  orphans go too).
+- Not in this stage, deliberately: folding `mobile_money_intent` into attempts
+  (D7) — three wire-tested rails and a recovery sweep deserve their own review —
+  and attempts for subscription / admission / credits / prepay checkouts.

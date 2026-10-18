@@ -479,10 +479,24 @@ landed, it is a webhook problem — carry on below.
 **The gateway almost never loses a payment — the webhook does.** There is a
 designed recovery path; use it before touching the ledger by hand.
 
+**Start from the invoice.** Its "Online payment attempts" card shows every
+card checkout opened on it (recorded BEFORE the gateway was asked): who, how
+much, and whether money arrived, is awaited, was abandoned or could not start.
+No attempt at all means the payer never got a checkout from us.
+
 ```bash
-# 1. Was the webhook received at all? gateway_event logs every VERIFIED webhook
-#    BEFORE dispatch, so absence here means it never arrived.
-#    SELECT * FROM gateway_event WHERE reference = '<gateway-ref>';
+# 0. The attempt, by invoice — its reference is shared by the webhook event, the
+#    payment and the receipt (one id end to end).
+#    SELECT reference, status, "failureReason", "createdAt" FROM payment_attempt
+#     WHERE "invoiceId" = '<invoice-id>' ORDER BY "createdAt" DESC;
+
+# 1. Was the webhook received, and what became of it? gateway_event records
+#    every VERIFIED card webhook BEFORE dispatch, with its outcome:
+#    PROCESSED, FAILED (with the reason), or stuck in PROCESSING (the process
+#    died). Absence means it never arrived.
+#    SELECT status, "attemptCount", "failureReason" FROM gateway_event WHERE reference = '<gateway-ref>';
+#    A FAILED or stuck one: /operator/gateway-events → Replay. It runs the
+#    webhook's own dispatcher; settlement is idempotent, so it cannot double-post.
 
 # 2. Reconcile — lists the gateway's settled charges over a 3-day window and
 #    posts anything missing from the ledger. Idempotent; safe to re-run.
@@ -491,7 +505,9 @@ curl -X POST "$APP_URL/api/fees/reconciliation/run" -H "Authorization: Bearer <s
 
 | Symptom | Cause | Action |
 |---|---|---|
-| Paid, invoice unchanged | Webhook lost | Run reconciliation ↑ |
+| Paid, invoice unchanged, event FAILED in the webhook inbox | Dispatch threw (database blip, a bug) | Read the reason; fix if it is ours; **Replay** at `/operator/gateway-events` |
+| Paid, invoice unchanged, no event at all | Webhook lost | Run reconciliation ↑ |
+| "A payment for this invoice is already being started" (409) | A second click while the first checkout was opening | Not a bug — wait a moment; the next click hands back the same checkout |
 | Paid twice, credited once | **Correct** — idempotent on gateway reference | Explain; refund the duplicate |
 | Bank transfer unallocated | No open invoice | Landed as student CREDIT; finance notified |
 | Payment stuck pending | At or above the SCHOOL's own approval threshold, a second approver is required | Not a bug — see below |

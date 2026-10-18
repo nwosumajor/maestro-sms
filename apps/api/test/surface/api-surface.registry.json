@@ -3916,6 +3916,18 @@
     "GET /security/audit/actors": {
       "kind": "ui",
       "note": "reviewed: components/security/AuditLog.tsx \u2014 the audit log's by-person picker"
+    },
+    "GET /invoices/:p/attempts": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/[id]/page.tsx \u2014 Online payment attempts card"
+    },
+    "GET /operator/gateway-events": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/operator/gateway-events/page.tsx \u2014 the webhook inbox"
+    },
+    "POST /operator/gateway-events/:p/replay": {
+      "kind": "ui",
+      "note": "reviewed: components/operator/ReplayEventButton.tsx"
     }
   }
 }

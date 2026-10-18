@@ -66,6 +66,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Bursar", text: "Record a cash, transfer or cheque payment — at or above the school's threshold, and every refund, it waits for a second signature and does not move the balance yet.", routes: ["GET /invoices/:id/payments", "POST /invoices/:id/payments"] },
           { who: "Approver", text: "Work the queue oldest first; approve or reject (the person who recorded it cannot).", routes: ["GET /fees/payments/pending", "POST /payments/:id/approve", "POST /payments/:id/reject"] },
           { who: "Anyone who can see it", text: "A numbered receipt PDF for every posted payment, and the invoice itself as a PDF (a draft only to staff).", routes: ["GET /payments/:id/receipt.pdf", "GET /invoices/:id/document.pdf"] },
+          { who: "Guardian / bursar", text: "Every online checkout opened on the invoice — who started it, for how much, and whether money arrived, is still awaited, was abandoned or could not start. A checkout is recorded before the gateway is asked, and a second click hands back the same one instead of opening another.", routes: ["POST /invoices/:id/pay/init", "GET /invoices/:id/attempts"] },
         ],
       },
       {
@@ -73,6 +74,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
         steps: [
           { who: "Bursar", text: "Request the settlement bank (resolved by the gateway, the name confirmed) — it takes effect only when a DIFFERENT fee approver approves it under Approvals, and every fee approver is told — and choose who bears the convenience fee.", routes: ["GET /fees/settlement", "PUT /fees/settlement", "GET /fees/settlement/banks", "POST /fees/settlement/resolve", "PUT /fees/settlement/fee-bearer"] },
           { who: "System", text: "Reconcile the gateway's settled charges against the ledger daily and post any webhook that was lost; recover stranded mobile-money payments hourly.", routes: ["POST /fees/reconciliation/run", "POST /payments/mobile-money/recovery/run"] },
+          { who: "Operator", text: "The webhook inbox: every card-gateway delivery is recorded with what became of it (processed, or failed and why); a redelivery of one already processed is not run again. Replay a failed or stuck one through the webhook's own path — a payment already recorded is never recorded twice.", routes: ["GET /operator/gateway-events", "POST /operator/gateway-events/:id/replay"] },
           { who: "Bursar", text: "Card disputes: see each with its evidence deadline, respond.", routes: ["GET /fees/disputes", "GET /fees/disputes/:id", "POST /fees/disputes/:id/respond"] },
         ],
       },

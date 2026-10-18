@@ -46,6 +46,9 @@ const INVOICE = "1e7f0a4c-0000-4000-8000-000000000002";
 function make(active: boolean) {
   const created: Array<Record<string, unknown>> = [];
   const tx = {
+    // Settlement marks the checkout attempt that became this payment (stage 4),
+    // by reference; none was opened here, so it matches nothing.
+    paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },
     // Settlement now locks the invoice row before reading it (SELECT ... FOR
     // UPDATE), so a real TenantTx answers `$executeRaw`. A double missing a
     // method every real client has fails as a CODE fault and says nothing about

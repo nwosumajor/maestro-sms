@@ -26,6 +26,10 @@ async function proxy(req: NextRequest, ctx: { params: { path: string[] } }) {
   // Forward a step-up re-auth token for sensitive routes (the API verifies it).
   const stepup = req.headers.get("x-stepup");
   if (stepup) headers["x-stepup"] = stepup;
+  // A retried mutation names itself so the API can answer it ONCE (stage 4:
+  // a payment checkout is never opened twice for one click).
+  const idem = req.headers.get("idempotency-key");
+  if (idem) headers["Idempotency-Key"] = idem;
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     // Pass the ORIGINAL content type through and forward RAW BYTES, matching the

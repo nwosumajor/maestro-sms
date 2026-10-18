@@ -48,6 +48,8 @@ const ALWAYS_ON: Record<string, string> = {
   NotificationController: "The inbox. Every module notifies through it, including the ones telling a school its subscription lapsed.",
   AdminController: "The admin dashboard and RBAC. A school must be able to manage its own people at any tier.",
   OperatorController: "The platform owner's console. It manages subscriptions and cannot depend on one.",
+  GatewayInboxController:
+    "The platform's webhook inbox (operator, cross-tenant). A delivery belongs to no school until resolved, and the platform's own org is not a school on a plan.",
   LegalController: "Records that a school accepted the terms — a precondition of using the product, not a feature of it.",
   PublicAttestationController:
     "Checking a report card already in someone's hands. Gating it on the school's " +

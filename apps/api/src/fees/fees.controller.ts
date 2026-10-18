@@ -7,6 +7,7 @@ import type { RawBodyRequest } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { FEES_PERMISSIONS, INVOICE_STATUSES, PAYMENT_METHODS } from "@sms/types";
+import type { PaymentAttemptDto } from "@sms/types";
 import type { CreditBalanceDto, FeeItemDto, FeeReportDto, InvoiceAdjustmentDto, InvoiceDetailDto, InvoicePageDto, InvoiceSummaryDto, LateFeeConfigDto, PaymentPlanDto, PendingPaymentDto, PendingPaymentPageDto, SettlementAccountDto, VirtualAccountDto, FeeSourceReportDto } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
@@ -139,8 +140,19 @@ export class FeesController {
   /** Start a hosted checkout for the invoice's balance; returns the pay URL. */
   @Post("invoices/:id/pay/init")
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)
-  payInit(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
-    return this.gateway.initInvoicePayment(p, id);
+  payInit(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Headers("idempotency-key") key?: string) {
+    // The SAME key returns the SAME attempt (stage 4). Bounded and plain, or
+    // refused: it is stored and compared, never interpreted.
+    const k = key?.trim();
+    if (k && !/^[A-Za-z0-9_-]{8,100}$/.test(k)) throw new BadRequestException("Idempotency-Key must be 8–100 letters, digits, - or _");
+    return this.gateway.initInvoicePayment(p, id, { idempotencyKey: k || undefined });
+  }
+
+  /** Every online payment attempt on the invoice (family or finance scope). */
+  @Get("invoices/:id/attempts")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  attempts(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<{ items: PaymentAttemptDto[]; total: number }> {
+    return this.gateway.listAttempts(p, id);
   }
 
   // --- adjustments (maker-checker discounts/waivers) ---

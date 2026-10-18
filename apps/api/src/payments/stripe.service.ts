@@ -21,6 +21,8 @@ const SIGNATURE_TOLERANCE_SECONDS = 5 * 60;
 
 /** The slice of a Stripe webhook event we consume. */
 export interface StripeEvent {
+  /** `evt_…` — stable across Stripe's retries; the inbox de-duplicates on it. */
+  id?: string;
   type: string;
   data: {
     object: {

@@ -562,3 +562,66 @@ model PlatformSettlementRelease {
   @@index([schoolId, releasedAt])
   @@map("platform_settlement_release")
 }
+
+// =============================================================================
+// PaymentAttempt — what WE asked a card gateway for, BEFORE asking (stage 4)
+// =============================================================================
+// Plan §5.4 / §6.3. A hosted checkout was opened with a reference minted on the
+// fly and nothing stored: a double click opened two live checkouts, a provider
+// timeout left no trace, and "I paid but it shows unpaid" had nothing to look
+// up but the gateway's own dashboard. An attempt is written BEFORE the provider
+// is called and carries the reference every later record shares — the webhook
+// event, the payment row and its receipt — which makes the reference the
+// correlation id from end to end.
+//
+// Mobile money keeps its own `mobile_money_intent` for now (D7 is a separate,
+// wire-tested change). RLS 118; no DELETE: an attempt is a record of an
+// instruction given to a payment provider.
+// =============================================================================
+model PaymentAttempt {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// OUR reference — sent to the provider, echoed by its webhook, stored on the
+  /// payment it settles. Globally unique.
+  reference      String  @unique
+  /// The client's Idempotency-Key, when it sent one: the same key returns the
+  /// same attempt instead of opening a second checkout.
+  idempotencyKey String?
+  invoiceId      String  @db.Uuid
+  /// Who started it (DB FK to user).
+  payerId        String  @db.Uuid
+  /// PAYSTACK | STRIPE
+  provider       String
+  currency       String
+  /// The invoice balance this attempt is for (the ledger credit if it settles).
+  invoiceAmountMinor Int
+  /// What the card is charged — the invoice amount plus any payer-borne fee.
+  chargedMinor       Int
+  platformFeeMinor   Int     @default(0)
+
+  /// CREATED → PENDING → SUCCEEDED | FAILED. PENDING NEVER auto-fails: one past
+  /// `expiresAt` is shown as abandoned, and still settles if the money arrives.
+  status           String    @default("CREATED")
+  authorizationUrl String?
+  failureReason    String?
+  /// When the hosted checkout stops accepting payment (provider's own window).
+  expiresAt        DateTime?
+  /// The payment it settled into (DB FK; set in the settlement transaction).
+  paymentId        String?   @db.Uuid
+  settledAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, idempotencyKey])
+  @@index([schoolId])
+  @@index([schoolId, invoiceId, createdAt(sort: Desc)])
+  // FK enforcement (no schoolId to lead with).
+  @@index([invoiceId])
+  @@index([payerId])
+  @@index([paymentId])
+  @@map("payment_attempt")
+}

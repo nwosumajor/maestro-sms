@@ -12,16 +12,24 @@
 // disabled path and signature verification are testable.
 // =============================================================================
 
+import { payloadHash, paystackEventId } from "../payments/webhook-event-id";
 import { MoneyControlService } from "./money-control.service";
 import { inFinanceOffice } from "@sms/types";
-import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
+
+/** How long an opened checkout is handed back instead of opening another. */
+const ATTEMPT_REUSE_MS = 30 * 60_000;
+/** A CREATED attempt older than this belongs to a process that died. */
+const STALE_OPENING_MS = 2 * 60_000;
+const OPENING_NOW = "A payment for this invoice is already being started — wait a moment, then try again";
 import { PLATFORM_FEE_BEARERS, computePlatformFeeMinor, isPlatformFeeBearer,
   PAYMENT_CHANNELS,
   pickCardRail,
   paystackCountry,
   paystackSettlementBlocker,
 } from "@sms/types";
-import type { InvoicePayInitDto, PlatformFeeBearer, SettlementAccountDto } from "@sms/types";
+import type { InvoicePayInitDto, PaymentAttemptDto, PlatformFeeBearer, SettlementAccountDto } from "@sms/types";
+import { inFinanceReadScope } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -131,7 +139,7 @@ export class PaymentGatewayService {
     return this.channels.availabilityFor(currency);
   }
 
-  async initInvoicePayment(p: Principal, invoiceId: string): Promise<InvoicePayInitDto> {
+  async initInvoicePayment(p: Principal, invoiceId: string, opts: { idempotencyKey?: string } = {}): Promise<InvoicePayInitDto> {
     const { email, balance, reference, subaccount, feeBearerOverride, currency } = await this.db.runAsTenant(
       this.ctx(p),
       async (tx) => {
@@ -222,7 +230,7 @@ export class PaymentGatewayService {
         throw new ServiceUnavailableException("USD payments are not configured");
       }
       const base = publicWebUrl();
-      const { authorizationUrl } = await this.stripe.createCheckoutSession({
+      return this.withAttempt(p, { invoiceId, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey }, () => this.stripe.createCheckoutSession({
         email,
         amountMinor: balance,
         reference,
@@ -238,8 +246,7 @@ export class PaymentGatewayService {
         // confirms the session directly (USD verify-on-return, layer 1).
         successUrl: `${base}/fees/${invoiceId}?stripe=1&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${base}/fees/${invoiceId}?canceled=1`,
-      });
-      return { authorizationUrl, reference, invoiceAmountMinor: balance, feeMinor: 0, chargedMinor: balance };
+      }));
     }
 
     if (!this.paystack.isConfigured()) {
@@ -262,7 +269,7 @@ export class PaymentGatewayService {
       feeBearerOverride && isPlatformFeeBearer(feeBearerOverride) ? feeBearerOverride : cfg.bearer;
     const chargedMinor = bearer === PLATFORM_FEE_BEARERS.PARENT ? balance + feeMinor : balance;
 
-    const { authorizationUrl } = await this.paystack.initialize({
+    return this.withAttempt(p, { invoiceId, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey }, () => this.paystack.initialize({
       email,
       amountMinor: chargedMinor,
       // The INVOICE's currency. Anything Paystack cannot settle is refused by the
@@ -309,8 +316,162 @@ export class PaymentGatewayService {
       subaccount: splitTo,
       bearer: "subaccount",
       transactionChargeMinor: feeMinor,
+    }));
+  }
+
+  /**
+   * RECORD THE ATTEMPT BEFORE ASKING THE PROVIDER (stage 4), and never open a
+   * second live checkout for the same payment.
+   *
+   * There was no record of a checkout until money arrived: a reference minted
+   * on the fly went to the gateway and nowhere else. A double click, a second
+   * tab or a retry after a slow page opened ANOTHER live checkout — two ways
+   * for one family to pay one bill twice — and a provider that timed out left
+   * no trace at all. Now, under a lock per (invoice, payer):
+   *   1. the same Idempotency-Key returns the same attempt, never a second;
+   *   2. a still-open checkout for the same amount is HANDED BACK;
+   *   3. one still being opened (a concurrent click) is refused with 409;
+   *   4. otherwise an attempt is written CREATED, the provider is asked, and
+   *      the attempt becomes PENDING with its URL — or FAILED with the reason.
+   * It settles to SUCCEEDED in the settlement transaction, by reference.
+   */
+  private async withAttempt(
+    p: Principal,
+    a: {
+      invoiceId: string;
+      provider: "PAYSTACK" | "STRIPE";
+      currency: string;
+      balance: number;
+      chargedMinor: number;
+      feeMinor: number;
+      reference: string;
+      idempotencyKey?: string;
+    },
+    open: () => Promise<{ authorizationUrl: string }>,
+  ): Promise<InvoicePayInitDto> {
+    const dto = (x: { id: string; reference: string; authorizationUrl: string; invoiceAmountMinor: number; platformFeeMinor: number; chargedMinor: number }, reused: boolean): InvoicePayInitDto => ({
+      authorizationUrl: x.authorizationUrl,
+      reference: x.reference,
+      invoiceAmountMinor: x.invoiceAmountMinor,
+      feeMinor: x.platformFeeMinor,
+      chargedMinor: x.chargedMinor,
+      attemptId: x.id,
+      reused,
     });
-    return { authorizationUrl, reference, invoiceAmountMinor: balance, feeMinor, chargedMinor };
+    const decided = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // One opener at a time per (invoice, payer): two clicks queue here, and
+      // the second finds the first's attempt instead of racing it.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"pay-attempt:" + a.invoiceId + ":" + p.userId}))`;
+      const now = new Date();
+      if (a.idempotencyKey) {
+        const same = await tx.paymentAttempt.findFirst({ where: { idempotencyKey: a.idempotencyKey } });
+        if (same) {
+          if (same.invoiceId !== a.invoiceId || same.payerId !== p.userId) {
+            throw new ConflictException("This request key was already used for a different payment");
+          }
+          if (same.status === "PENDING" && same.authorizationUrl) return { kind: "reuse" as const, dto: dto({ ...same, authorizationUrl: same.authorizationUrl }, true) };
+          if (same.status === "SUCCEEDED") throw new ConflictException("This payment has already been completed");
+          if (same.status === "CREATED") throw new ConflictException("This payment is still being started — wait a moment, then try again");
+          throw new ServiceUnavailableException(same.failureReason ?? "This payment could not be started — try again");
+        }
+      }
+      const open = await tx.paymentAttempt.findFirst({
+        where: {
+          invoiceId: a.invoiceId,
+          payerId: p.userId,
+          provider: a.provider,
+          currency: a.currency,
+          invoiceAmountMinor: a.balance,
+          chargedMinor: a.chargedMinor,
+          status: "PENDING",
+          expiresAt: { gt: now },
+          authorizationUrl: { not: null },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (open) return { kind: "reuse" as const, dto: dto({ ...open, authorizationUrl: open.authorizationUrl! }, true) };
+      const starting = await tx.paymentAttempt.findFirst({
+        where: { invoiceId: a.invoiceId, payerId: p.userId, status: "CREATED" },
+        select: { id: true, createdAt: true },
+      });
+      if (starting && starting.createdAt.getTime() > now.getTime() - STALE_OPENING_MS) throw new ConflictException(OPENING_NOW);
+      // One left by a process that died between asking the provider and
+      // recording the answer: nobody got a link from it, so it is closed and
+      // a new one opened. (It still settles if money somehow arrives — see
+      // the settlement's attempt update.)
+      if (starting) {
+        await tx.paymentAttempt.updateMany({
+          where: { id: starting.id, status: "CREATED" },
+          data: { status: "FAILED", failureReason: "Never completed — the server stopped while opening the checkout" },
+        });
+      }
+      const created = await tx.paymentAttempt
+        .create({
+        data: {
+          schoolId: p.schoolId,
+          reference: a.reference,
+          idempotencyKey: a.idempotencyKey ?? null,
+          invoiceId: a.invoiceId,
+          payerId: p.userId,
+          provider: a.provider,
+          currency: a.currency,
+          invoiceAmountMinor: a.balance,
+          chargedMinor: a.chargedMinor,
+          platformFeeMinor: a.feeMinor,
+        },
+        select: { id: true },
+      })
+        .catch((e: unknown) => {
+          // The one-opening index (or the idempotency key) caught a racing
+          // click — the SAME answer the read above gives, never a 500.
+          if ((e as { code?: string }).code === "P2002") throw new ConflictException(OPENING_NOW);
+          throw e;
+        });
+      await this.audit.record(
+        {
+          actorId: p.userId,
+          action: "fee.payment.attempt",
+          entity: "payment_attempt",
+          entityId: created.id,
+          schoolId: p.schoolId,
+          metadata: { invoiceId: a.invoiceId, reference: a.reference, provider: a.provider, chargedMinor: a.chargedMinor, currency: a.currency },
+        },
+        tx,
+      );
+      return { kind: "new" as const, attemptId: created.id };
+    });
+    if (decided.kind === "reuse") return decided.dto;
+
+    let authorizationUrl: string;
+    try {
+      ({ authorizationUrl } = await open());
+    } catch (err) {
+      await this.db.runAsTenant(this.ctx(p), (tx) =>
+        tx.paymentAttempt.updateMany({
+          where: { id: decided.attemptId, status: "CREATED" },
+          data: { status: "FAILED", failureReason: String((err as Error)?.message ?? err).slice(0, 500) },
+        }),
+      );
+      throw err;
+    }
+    await this.db.runAsTenant(this.ctx(p), (tx) =>
+      tx.paymentAttempt.updateMany({
+        where: { id: decided.attemptId, status: "CREATED" },
+        // How long we hand this checkout back instead of opening another, and
+        // after which the screen calls it abandoned. Shorter than either
+        // provider's own window, so a handed-back link is never a dead one.
+        data: { status: "PENDING", authorizationUrl, expiresAt: new Date(Date.now() + ATTEMPT_REUSE_MS) },
+      }),
+    );
+    return {
+      authorizationUrl,
+      reference: a.reference,
+      invoiceAmountMinor: a.balance,
+      feeMinor: a.feeMinor,
+      chargedMinor: a.chargedMinor,
+      attemptId: decided.attemptId,
+      reused: false,
+    };
   }
 
   /** The school's fee-settlement posture (never the full account number). */
@@ -553,16 +714,32 @@ export class PaymentGatewayService {
   async handleWebhook(rawBody: Buffer | undefined, signature: string | undefined): Promise<{ ok: boolean }> {
     const event = this.paystack.verify(rawBody, signature);
     if (!event) return { ok: true }; // disabled / nothing to do
-    // Log EVERY verified event before dispatch (append-only evidence — even
-    // events downstream drops). Best-effort; never blocks processing.
+    // THE INBOX (stage 4): every verified event is recorded BEFORE dispatch
+    // (append-only evidence — even events downstream drops), CLAIMED so a
+    // redelivery of one already processed is not run again, and its outcome is
+    // recorded, so a dispatch that throws is a FAILED event an operator can see
+    // and replay rather than a line in a log.
     const evtMeta = (event.data.metadata ?? event.data.transaction?.metadata ?? {}) as { schoolId?: string };
-    await this.gatewayEvents.record({
-      gateway: "PAYSTACK",
-      eventType: event.event,
-      reference: event.data.reference ?? event.data.transaction?.reference ?? null,
-      schoolId: evtMeta.schoolId ?? null,
-      payload: event,
-    });
+    return this.gatewayEvents.process(
+      {
+        gateway: "PAYSTACK",
+        eventType: event.event,
+        reference: event.data.reference ?? event.data.transaction?.reference ?? null,
+        schoolId: evtMeta.schoolId ?? null,
+        payload: event,
+        providerEventId: paystackEventId(event, payloadHash(event)),
+      },
+      () => this.dispatchPaystack(event),
+    );
+  }
+
+  /**
+   * Route ONE verified Paystack event to whatever it concerns. Called by the
+   * webhook above and by an operator's REPLAY of a stored event (which was
+   * verified when it arrived) — one dispatcher, so a replay cannot take a path
+   * the original delivery would not have.
+   */
+  async dispatchPaystack(event: PaystackEvent): Promise<{ ok: boolean }> {
     // Dispute events first: their `data` is a DISPUTE (no metadata.kind) — the
     // tenant is resolved from the disputed transaction inside DisputesService.
     if (event.event.startsWith("charge.dispute.")) return this.disputes.applyDisputeEvent(event);
@@ -704,6 +881,52 @@ export class PaymentGatewayService {
       note: "Online (Paystack) · confirmed on return",
     });
     return { status: outcome === "posted" ? "posted" : outcome === "duplicate" ? "already_recorded" : "not_settled" };
+  }
+
+  /**
+   * Every online payment attempt on an invoice, newest first (stage 4) — the
+   * answer to "I paid but it shows unpaid": was a checkout opened, by whom,
+   * for how much, and did money arrive. Seen by whoever can see the invoice:
+   * the finance read scope, or the pupil and their guardians (404 otherwise).
+   * Bounded by what one invoice attracts — a handful of clicks — and capped
+   * anyway, saying so.
+   */
+  async listAttempts(p: Principal, invoiceId: string): Promise<{ items: PaymentAttemptDto[]; total: number }> {
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const inv = await tx.invoice.findFirst({ where: { id: invoiceId }, select: { studentId: true } });
+      if (!inv) throw new NotFoundException("Invoice not found");
+      const family =
+        p.userId === inv.studentId ||
+        !!(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId: inv.studentId }, select: { id: true } }));
+      if (!family && !inFinanceReadScope(p.roles)) throw new NotFoundException("Invoice not found");
+      const [rows, total] = await Promise.all([
+        tx.paymentAttempt.findMany({ where: { invoiceId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 }),
+        tx.paymentAttempt.count({ where: { invoiceId } }),
+      ]);
+      const payers = rows.length
+        ? await tx.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.payerId))] } }, select: { id: true, name: true } })
+        : [];
+      const name = new Map(payers.map((u) => [u.id, u.name]));
+      const now = Date.now();
+      return {
+        total,
+        items: rows.map((r) => ({
+          id: r.id,
+          reference: r.reference,
+          provider: r.provider,
+          currency: r.currency,
+          invoiceAmountMinor: r.invoiceAmountMinor,
+          chargedMinor: r.chargedMinor,
+          status: r.status as PaymentAttemptDto["status"],
+          abandoned: r.status === "PENDING" && !!r.expiresAt && r.expiresAt.getTime() < now,
+          failureReason: r.failureReason,
+          payerName: name.get(r.payerId) ?? null,
+          paymentId: r.paymentId,
+          createdAt: r.createdAt,
+          settledAt: r.settledAt,
+        })),
+      };
+    });
   }
 
   private async canPay(tx: import("../integrity/integrity.foundation").TenantTx, p: Principal, studentId: string): Promise<boolean> {

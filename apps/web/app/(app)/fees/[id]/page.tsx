@@ -25,7 +25,7 @@ import { VirtualAccountCard } from "@/components/fees/VirtualAccountCard";
 import { PaymentPlanCard } from "@/components/fees/PaymentPlanCard";
 import { AdjustmentsPanel } from "@/components/fees/AdjustmentsPanel";
 import { CreditPanel } from "@/components/fees/CreditPanel";
-import type { CreditBalanceDto, InvoiceAdjustmentDto, PaymentPlanDto, VirtualAccountDto } from "@sms/types";
+import type { CreditBalanceDto, InvoiceAdjustmentDto, PaymentAttemptDto, PaymentPlanDto, VirtualAccountDto } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   // everything they record waits for a fee.approve holder.
   const recordOnly = !canManage && hasPermission(user.permissions, "fee.payment.record");
   const canRecord = canManage || recordOnly;
-  const [virtualAccount, plan, adjustments, credit, payAvailability] = await Promise.all([
+  const [virtualAccount, plan, adjustments, credit, payAvailability, attempts] = await Promise.all([
     apiGet<Serialized<VirtualAccountDto>>(`/students/${inv.studentId}/virtual-account`),
     apiGet<Serialized<PaymentPlanDto>>(`/invoices/${inv.id}/plan`),
     canManage ? apiGet<Serialized<InvoiceAdjustmentDto>[]>(`/invoices/${inv.id}/adjustments`) : Promise.resolve(null),
@@ -58,6 +58,9 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     // invoice actually be paid online right now? Answered before the payer is
     // shown a button, rather than after they click one.
     apiGet<{ available: boolean; reason: string | null }>(`/invoices/${inv.id}/pay/availability`),
+    // Every online checkout opened on this bill (stage 4) — the answer to "I
+    // paid but it shows unpaid", for the family and the finance office alike.
+    apiGet<{ items: Serialized<PaymentAttemptDto>[]; total: number }>(`/invoices/${inv.id}/attempts`),
   ]);
   const overpaidMinor = Math.max(0, inv.amountPaidMinor - inv.totalMinor);
   // Payments when there's a balance; refunds even on a PAID invoice. Not DRAFT/CANCELLED.
@@ -218,6 +221,58 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             )}
           </CardContent>
         </Card>
+
+        {attempts === null ? (
+          <p className="text-sm text-muted-foreground">Online payment attempts could not be loaded — reload to try again.</p>
+        ) : attempts.items.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Online payment attempts</CardTitle>
+              <CardDescription>
+                Every card checkout opened for this invoice. A checkout left unfinished is shown as abandoned — if money was taken
+                anyway, it is still recorded the moment it arrives.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto p-0">
+              <table className="w-full min-w-[36rem] text-sm">
+                <thead className="border-b text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">Started</th>
+                    <th className="px-4 py-2 font-medium">By</th>
+                    <th className="px-4 py-2 font-medium">Amount</th>
+                    <th className="px-4 py-2 font-medium">Outcome</th>
+                    <th className="px-4 py-2 font-medium">Reference</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {attempts.items.map((a) => (
+                    <tr key={a.id} className="border-b border-border last:border-0">
+                      <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">{dateTime(a.createdAt, region)}</td>
+                      <td className="px-4 py-2">{a.payerName ?? "—"}</td>
+                      <td className="px-4 py-2">{money(a.chargedMinor, a.currency)} <span className="text-xs text-muted-foreground">via {titleCase(a.provider)}</span></td>
+                      <td className="px-4 py-2">
+                        {a.status === "SUCCEEDED" ? (
+                          <Badge>Paid</Badge>
+                        ) : a.status === "FAILED" ? (
+                          <span title={a.failureReason ?? undefined}><Badge variant="destructive">Could not start</Badge></span>
+                        ) : a.abandoned ? (
+                          <Badge variant="secondary">Abandoned</Badge>
+                        ) : (
+                          <Badge variant="secondary">Awaiting payment</Badge>
+                        )}
+                        {a.status === "FAILED" && a.failureReason && <div className="mt-1 text-xs text-muted-foreground">{a.failureReason}</div>}
+                      </td>
+                      <td className="px-4 py-2 font-mono text-xs text-muted-foreground">{a.reference}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {attempts.total > attempts.items.length && (
+                <p className="px-4 py-2 text-xs text-muted-foreground">Showing the {attempts.items.length} most recent of {attempts.total}.</p>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {inv.balanceMinor > 0 && inv.status !== "CANCELLED" && (
           <Card>

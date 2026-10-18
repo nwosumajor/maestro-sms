@@ -402,8 +402,15 @@ export class IntegrityRetentionService {
     if (!client) return { gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, jobRuns: 0 };
 
     const cutoff = new Date(Date.now() - GATEWAY_EVENT_RETENTION_DAYS * 86_400_000);
-    // Every event past the window, INCLUDING the school-less ones.
-    const events = await client.gatewayEvent.deleteMany({ where: { receivedAt: { lt: cutoff } } });
+    // Every event past the window, INCLUDING the school-less ones — EXCEPT a
+    // delivery the webhook inbox still holds as unresolved (FAILED, or stuck
+    // mid-processing). That row may be the only record that a payer was charged
+    // and nothing was posted; purging it on a schedule would erase the evidence
+    // before anybody replayed it. Evidence-only rows (status null) and
+    // processed ones age out as before.
+    const events = await client.gatewayEvent.deleteMany({
+      where: { receivedAt: { lt: cutoff }, OR: [{ status: null }, { status: "PROCESSED" }] },
+    });
 
     // Keep the newest N versions of each piece of content. One statement rather
     // than a row-by-row loop: the ranking is what makes it a per-item cap, and

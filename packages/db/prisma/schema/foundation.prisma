@@ -242,6 +242,7 @@ model School {
   feeGenerationRuns    FeeGenerationRun[]
   documentSequences    DocumentSequence[]
   studentDiscounts     StudentDiscount[]
+  paymentAttempts      PaymentAttempt[]
 
   // Document Vault relations
   documents Document[]
