@@ -35,6 +35,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { dateWindow } from "../common/status-filter";
+import { isIsoDay } from "../common/calendar-day";
 
 const MAX_MINUTES = 480; // an elevation can last at most 8 hours
 // A HANDOVER covers absence — a trip, a term of leave — so it is measured in days
@@ -104,9 +105,10 @@ export class SecurityService {
       // UTC midnight, while every row is DISPLAYED in the school's time — so in
       // Lagos an action at 00:30 on the 26th was filed under the 25th, and a
       // Toronto day was five hours out. A timestamp is an instant and is kept.
-      const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-      const fromDay = f.from?.trim() && DATE_ONLY.test(f.from.trim()) ? f.from.trim() : null;
-      const toDay = f.to?.trim() && DATE_ONLY.test(f.to.trim()) ? f.to.trim() : null;
+      // (`dateWindow` above has already refused anything that is not a real
+      // date or timestamp; this only asks which of the two it was.)
+      const fromDay = f.from?.trim() && isIsoDay(f.from.trim()) ? f.from.trim() : null;
+      const toDay = f.to?.trim() && isIsoDay(f.to.trim()) ? f.to.trim() : null;
       let tz = "UTC";
       if (fromDay || toDay) {
         const school = await tx.school.findFirst({
