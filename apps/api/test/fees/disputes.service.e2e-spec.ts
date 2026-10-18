@@ -15,6 +15,7 @@
 // singleton) + TEST_ADMIN_URL (superuser, to seed). Skips otherwise.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -122,8 +123,8 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
       [invoiceId, SA, STAFF],
     );
     await admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,reference,"recordedById")
-       VALUES ($1,$2,$3,50000,'CARD',$4,$5)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,reference,"recordedById")
+       VALUES ($1,$2,$3,50000,'CARD',$4,$5)`),
       [paymentId, SA, invoiceId, REF, STAFF],
     );
 
@@ -139,7 +140,7 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment_dispute", "notification_delivery", "notification", "audit_log", "payment", "invoice", "user_role"]) {
+    for (const t of ["payment_dispute", "notification_delivery", "notification", "audit_log", "payment_allocation", "payment", "invoice", "user_role"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = ANY($1)`, [[SA, SB]]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = ANY($1)`, [[SA, SB]]);

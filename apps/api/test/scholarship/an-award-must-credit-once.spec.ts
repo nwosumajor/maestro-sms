@@ -28,6 +28,7 @@
 // reason.
 // =============================================================================
 
+import { withAllocations } from "../support/allocations-from-payments";
 import { BadRequestException } from "@nestjs/common";
 import { ScholarshipAdminService } from "../../src/scholarship/scholarship-admin.service";
 
@@ -38,7 +39,7 @@ function make(opts: { existingPayments?: Array<Record<string, unknown>>; claimCo
   const created: Array<Record<string, unknown>> = [];
   const db = {
     invoice: {
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: jest.fn().mockResolvedValue(withAllocations({
         // `currency` is NOT NULL DEFAULT 'NGN' on the invoice table, so a row
         // without one models something the database cannot produce. It was
         // missing here, and the currency guard added later (see
@@ -46,7 +47,7 @@ function make(opts: { existingPayments?: Array<Record<string, unknown>>; claimCo
         // the award's currency" and refused to post — failing closed, which is
         // the right behaviour and broke only this fixture.
         id: "inv-1", currency: "NGN", totalMinor: 1_000_000, payments: opts.existingPayments ?? [],
-      }),
+      })),
       update: jest.fn().mockResolvedValue({}),
     },
     payment: {

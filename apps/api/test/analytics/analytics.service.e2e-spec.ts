@@ -21,6 +21,7 @@
 // singleton) + TEST_ADMIN_URL (superuser, to seed). Skips otherwise.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -142,8 +143,8 @@ d("AnalyticsService.overview grade-band aggregate (real Postgres)", () => {
     ];
     for (const pay of payments) {
       await admin.query(
-        `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById")
-         VALUES ($1,$2,$3,$4,'CASH',$5,$6,$7)`,
+        withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById")
+         VALUES ($1,$2,$3,$4,'CASH',$5,$6,$7)`),
         [randomUUID(), SA, invoiceIds[pay.inv], pay.amount, pay.kind, pay.status, STAFF],
       );
     }
@@ -153,7 +154,7 @@ d("AnalyticsService.overview grade-band aggregate (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["attendance_record", "attendance_session", "term", "academic_session", "class", "payment", "invoice", "grade", "submission", "assessment", "parent_child", "student_profile"]) {
+    for (const t of ["attendance_record", "attendance_session", "term", "academic_session", "class", "payment_allocation", "payment", "invoice", "grade", "submission", "assessment", "parent_child", "student_profile"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

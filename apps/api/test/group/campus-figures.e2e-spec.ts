@@ -32,6 +32,7 @@
 // `pnpm --filter @sms/api test:db` supplies it.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { randomUUID } from "node:crypto";
 import { ensureRoles } from "../support/ensure-roles";
 import { Pool } from "pg";
@@ -114,8 +115,8 @@ d("group console figures (real Postgres)", () => {
     );
   const payment = (school: string, inv: string, by: string, amount: number, kind: string, paidAt: Date, status = "POSTED") =>
     admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById",kind,status,"paidAt")
-       VALUES ($1,$2,$3,$4,'CASH',$5,$6::"PaymentKind",$7::"PaymentStatus",$8::timestamp)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById",kind,status,"paidAt")
+       VALUES ($1,$2,$3,$4,'CASH',$5,$6::"PaymentKind",$7::"PaymentStatus",$8::timestamp)`),
       // Written as UTC wall-clock text: the column has no zone, and a Date
       // parameter would be re-read through this session's.
       [randomUUID(), school, inv, amount, by, kind, status, paidAt.toISOString().slice(0, 23)],
@@ -302,6 +303,8 @@ d("group console figures (real Postgres)", () => {
     await admin.query(`DELETE FROM school_group WHERE id = ANY($1)`, [[GROUP, DOOMED]]);
     await admin.query(`DELETE FROM attendance_record WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM attendance_session WHERE "schoolId" = ANY($1)`, ids);
+    await admin.query(`DELETE FROM payment_allocation WHERE "paymentId" IN (SELECT id FROM payment WHERE "schoolId" = ANY($1))`, ids);
+
     await admin.query(`DELETE FROM payment WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM invoice WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM enrollment WHERE "schoolId" = ANY($1)`, ids);

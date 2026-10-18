@@ -27,7 +27,7 @@ import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { NotificationService } from "../notifications/notification.service";
 import { SchoolStatusService } from "../foundation/school-status.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
-import { invoiceStatusForNet } from "./net-paid";
+import { allocatePayment, invoiceStatusForNet, netPaidMinor } from "./net-paid";
 
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
@@ -350,18 +350,14 @@ export class InvoiceSettlementService {
       // mobile money) simply matches nothing here. A FAILED attempt is matched
       // too: init failing does not prove no checkout opened, and money that
       // arrives is the truth.
+      // Apply its money to the invoice (stage 5) — the deferred trigger refuses
+      // the commit of a POSTED payment that is not fully allocated.
+      await allocatePayment(tx, { id: paymentId, schoolId, invoiceId, amountMinor: input.creditMinor, kind: "PAYMENT" }, inv.createdById);
       const attempts = await tx.paymentAttempt.updateMany({
         where: { reference: input.reference, status: { in: ["CREATED", "PENDING", "FAILED"] } },
         data: { status: "SUCCEEDED", paymentId, settledAt: new Date(), failureReason: null },
       });
-      const posted = await tx.payment.findMany({
-        where: { invoiceId, status: "POSTED" },
-        select: { amountMinor: true, kind: true },
-      });
-      const paid = posted.reduce(
-        (n: number, x: { amountMinor: number; kind: string }) => n + (x.kind === "REFUND" ? -x.amountMinor : x.amountMinor),
-        0,
-      );
+      const paid = await netPaidMinor(tx, invoiceId);
       const status = invoiceStatusForNet(paid, inv.totalMinor);
       await tx.invoice.update({ where: { id: invoiceId }, data: { status } });
       await this.audit.record(

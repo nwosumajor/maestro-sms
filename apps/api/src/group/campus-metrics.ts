@@ -52,6 +52,7 @@ import {
 } from "@sms/types";
 import type { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { onRollOnDaySql } from "../attendance/roll";
+import { netPaidByInvoiceSql } from "../fees/net-paid";
 
 export type PrivilegedClient = NonNullable<PrivilegedDatabaseService["client"]>;
 
@@ -448,13 +449,8 @@ export async function campusBalances(
     -- UNCORRELATED, as the finance report's is: an IN (SELECT … billable) here
     -- nested-loops the payment index once per invoice (measured there at 2.4 s
     -- against 0.57 s on ten years of a school).
-    net AS (
-      SELECT p."invoiceId",
-             SUM(CASE WHEN p.kind = 'REFUND' THEN -p."amountMinor"::numeric ELSE p."amountMinor"::numeric END) AS paid
-        FROM payment p
-       WHERE p."schoolId" = ANY(${idList}) AND p.status = 'POSTED'
-       GROUP BY 1
-    ),
+    -- What each invoice has been PAID — its allocations (stage 5), signed.
+    net AS (${netPaidByInvoiceSql(Prisma.sql`a."schoolId" = ANY(${idList})`)}),
     bal AS (
       SELECT b."schoolId", b.currency,
              GREATEST(b."totalMinor" - COALESCE(n.paid, 0), 0) AS balance,

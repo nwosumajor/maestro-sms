@@ -116,7 +116,10 @@ describe("the report", () => {
   });
 
   it("treats a REFUND as subtracting, like the invoice balance does", () => {
-    expect(src).toMatch(/kind = 'REFUND' THEN -pm\."amountMinor"/);
+    // From stage 5 "paid" is the ONE allocation definition (signed rows, a
+    // refund negative) — the report must use it, not a fresh sum over payments.
+    expect(src).toMatch(/netPaidByInvoiceSql\(\)/);
+    expect(src).not.toMatch(/FROM "payment" pm/);
   });
 
   it("counts money paid against a bill the apportionment cannot reach", () => {

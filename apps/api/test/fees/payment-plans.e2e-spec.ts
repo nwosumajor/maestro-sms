@@ -11,6 +11,7 @@
 // singleton) + TEST_ADMIN_URL (superuser, to seed). Skips otherwise.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -68,12 +69,12 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
     }
     // The overpaid invoice: 30k posted against a 20k bill.
     await admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,30000,'CASH',$4)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,30000,'CASH',$4)`),
       [randomUUID(), SA, overpaidInvoice, STAFF],
     );
     // A partial payment on the plan invoice: covers tranche 1 (30k) only.
     await admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,30000,'CASH',$4)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,30000,'CASH',$4)`),
       [randomUUID(), SA, planInvoice, STAFF],
     );
 
@@ -91,7 +92,7 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
     for (const t of [
       "student_credit_entry",
       "invoice_installment",
-      "payment",
+      "payment_allocation", "payment",
       "invoice",
       "notification_delivery",
       "notification",

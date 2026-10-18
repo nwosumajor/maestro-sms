@@ -31,6 +31,7 @@
 // payment schedule the family never agreed to.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { PaymentPlansService } from "../../src/fees/payment-plans.service";
 import { notificationsStub } from "../support/notifications-stub";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -41,6 +42,9 @@ function make(opts: {
   payments?: Array<{ amountMinor: number; kind: string }>;
 }) {
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     invoice: {
       findFirst: jest.fn().mockResolvedValue({ studentId: "stu-1", totalMinor: opts.invoiceTotal }),
     },

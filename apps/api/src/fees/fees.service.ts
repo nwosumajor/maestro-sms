@@ -39,7 +39,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { PaystackService } from "../payments/paystack.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { dateWindow } from "../common/status-filter";
-import { netPaidByInvoice } from "./net-paid";
+import { allocatePayment, netPaidByInvoice, netPaidByInvoiceSql, netPaidMinor } from "./net-paid";
 import { invoiceStatusForNet } from "./net-paid";
 import { nextInvoiceNumber } from "./invoice-number";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
@@ -678,12 +678,8 @@ export class FeesService {
           GROUP BY 1
         ),
         paid AS (
-          -- A REFUND subtracts, exactly as the invoice balance treats it.
-          SELECT pm."invoiceId",
-                 SUM(CASE WHEN pm.kind = 'REFUND' THEN -pm."amountMinor"::numeric ELSE pm."amountMinor"::numeric END) AS paid_total
-          FROM "payment" pm
-          WHERE pm.status = 'POSTED'
-          GROUP BY 1
+          -- What each invoice has been PAID: its allocations (stage 5), signed.
+          SELECT x."invoiceId", x.paid::numeric AS paid_total FROM (${netPaidByInvoiceSql()}) x
         ),
         apportioned AS (
           SELECT i.currency,
@@ -820,13 +816,7 @@ export class FeesService {
           SELECT id, currency, "totalMinor", "dueDate" FROM "invoice"
           WHERE status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')
         ),
-        net AS (
-          SELECT p."invoiceId",
-                 SUM(CASE WHEN p.kind = 'REFUND' THEN -p."amountMinor" ELSE p."amountMinor" END) AS paid
-            FROM "payment" p
-           WHERE p.status = 'POSTED'
-           GROUP BY p."invoiceId"
-        ),
+        net AS (${netPaidByInvoiceSql()}),
         bal AS (
           SELECT b.currency,
                  b."totalMinor",
@@ -1044,7 +1034,7 @@ export class FeesService {
       // selects is storage and write amplification on the two hottest tables in
       // the product — the same conclusion as the three trigram indexes dropped
       // in 20261228000000. Neither is added.
-      const paidScope = wide ? Prisma.sql`` : Prisma.sql` AND p."invoiceId" IN (SELECT id FROM billable)`;
+      const paidScope = wide ? undefined : Prisma.sql`a."invoiceId" IN (SELECT id FROM billable)`;
       // GROUPED BY CURRENCY — one extra column on the same scan.
       const rows = (await tx.$queryRaw`
         WITH billable AS (
@@ -1053,11 +1043,7 @@ export class FeesService {
           WHERE i.status IN ('ISSUED', 'PARTIALLY_PAID', 'PAID')
           ${studentFilter}
         ), paid AS (
-          SELECT p."invoiceId",
-                 SUM(CASE WHEN p.kind = 'REFUND' THEN -p."amountMinor" ELSE p."amountMinor" END) AS amt
-          FROM payment p
-          WHERE p.status = 'POSTED'${paidScope}
-          GROUP BY p."invoiceId"
+          SELECT x."invoiceId", x.paid AS amt FROM (${netPaidByInvoiceSql(paidScope)}) x
         )
         SELECT
           b.currency,
@@ -1218,6 +1204,10 @@ export class FeesService {
           recordedById: p.userId,
         },
       });
+      // Posted now: apply its money to the invoice, in this transaction (the
+      // deferred trigger refuses the commit otherwise). A payment waiting for
+      // approval moves nothing yet — it is allocated when it is approved.
+      if (!needsApproval) await allocatePayment(tx, payment, p.userId);
 
       let invoice = inv;
       const netAfter = kind === "REFUND" ? paid - input.amountMinor : paid + input.amountMinor;
@@ -1323,6 +1313,10 @@ export class FeesService {
         data: { status: "POSTED", approvedById: p.userId },
       });
       if (claimed.count === 0) throw new BadRequestException("Payment is not pending");
+      // Approved is the moment the money lands: allocate it NOW, before the
+      // balance below is read, so that read includes it — as it always did when
+      // "paid" was a sum over POSTED payments.
+      await allocatePayment(tx, pay, p.userId);
       const inv = await tx.invoice.findFirst({ where: { id: pay.invoiceId } });
       if (!inv) throw new NotFoundException("Invoice not found");
       const net = await this.paidMinor(tx, pay.invoiceId);
@@ -1570,22 +1564,16 @@ export class FeesService {
     );
   }
 
+  /** What this invoice has been paid — its allocations (the one definition). */
   private async paidMinor(tx: TenantTx, invoiceId: string): Promise<number> {
-    const posted = await tx.payment.findMany({
-      where: { invoiceId, status: "POSTED" },
-      select: { amountMinor: true, kind: true },
-    });
-    return posted.reduce(
-      (n: number, pmt: { amountMinor: number; kind: string }) =>
-        n + (pmt.kind === "REFUND" ? -pmt.amountMinor : pmt.amountMinor),
-      0,
-    );
+    return netPaidMinor(tx, invoiceId);
   }
 
   private async loadInvoice(tx: TenantTx, id: string) {
     return tx.invoice.findFirst({
       where: { id },
-      include: { lineItems: true, payments: { orderBy: { paidAt: "desc" } } },
+      // Allocations, not payments, are what this invoice has been PAID (stage 5).
+      include: { lineItems: true, payments: { orderBy: { paidAt: "desc" } }, allocations: { select: { amountMinor: true } } },
     });
   }
 
@@ -1595,11 +1583,13 @@ export class FeesService {
       status: string;
       dueDate: Date;
       payments: { amountMinor: number; kind: string; status: string }[];
+      allocations: { amountMinor: number }[];
     },
   >(inv: T) {
-    const amountPaidMinor = inv.payments
-      .filter((pmt) => pmt.status === "POSTED")
-      .reduce((n, pmt) => n + (pmt.kind === "REFUND" ? -pmt.amountMinor : pmt.amountMinor), 0);
+    // What the invoice has been PAID is the signed sum of the money APPLIED to
+    // it — not of the payment rows that name it (stage 5: one payment can be
+    // spread over several invoices, or moved by reversal).
+    const amountPaidMinor = inv.allocations.reduce((n, a) => n + a.amountMinor, 0);
     const pendingApprovalMinor = inv.payments
       .filter((pmt) => pmt.status === "PENDING_APPROVAL")
       .reduce((n, pmt) => n + pmt.amountMinor, 0);

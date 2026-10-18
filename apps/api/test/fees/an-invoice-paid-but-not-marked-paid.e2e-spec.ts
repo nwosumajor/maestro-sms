@@ -18,6 +18,7 @@
 // Run: `pnpm --filter @sms/api test:db -- an-invoice-paid-but-not-marked-paid`.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -64,8 +65,8 @@ d("an invoice paid from two paths at once (real Postgres)", () => {
       [INVOICE, SA, STUDENT, HALF * 2, RECORDER],
     );
     await admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById","createdAt")
-       VALUES ($1,$2,$3,$4,'CASH','PAYMENT','PENDING_APPROVAL',$5,now())`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById","createdAt")
+       VALUES ($1,$2,$3,$4,'CASH','PAYMENT','PENDING_APPROVAL',$5,now())`),
       [PENDING, SA, INVOICE, HALF, RECORDER],
     );
 
@@ -82,7 +83,7 @@ d("an invoice paid from two paths at once (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
+    for (const t of ["payment_allocation", "payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]).catch(async () => {
         await admin.query(`DELETE FROM ${t} WHERE id = $1`, [SA]).catch(() => undefined);
       });

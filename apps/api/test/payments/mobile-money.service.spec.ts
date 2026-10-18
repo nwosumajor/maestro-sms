@@ -12,6 +12,7 @@
 //   4. NO SILENT FALLBACK. A payer who chose mobile money never gets a card page.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { MobileMoneyService } from "../../src/payments/mobile-money.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -34,6 +35,9 @@ const INTENT = {
 function makeService(over: Record<string, unknown> = {}) {
   const intentUpdate = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...INTENT, ...data }));
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     invoice: {
       findFirst: jest.fn().mockResolvedValue(
         (over.invoice as unknown) ?? { id: "inv-1", totalMinor: 50_000, currency: "KES", status: "ISSUED", studentId: "st-1" },

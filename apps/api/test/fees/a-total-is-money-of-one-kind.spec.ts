@@ -32,6 +32,7 @@
 // school's own currency leads and every other is reported beside it.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -77,8 +78,8 @@ d("the headline figures on /fees and /admin (real Postgres)", () => {
     const usd = await inv("TS-USD", 20_000, "USD", true); //  $200, overdue
     for (const [invoiceId, amount] of [[ghs, 40_000], [usd, 5_000]] as const) {
       await admin.query(
-        `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById")
-         VALUES ($1,$2,$3,$4,'CASH','PAYMENT','POSTED',$5)`,
+        withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,"recordedById")
+         VALUES ($1,$2,$3,$4,'CASH','PAYMENT','POSTED',$5)`),
         [randomUUID(), SA, invoiceId, amount, STAFF],
       );
     }
@@ -95,7 +96,7 @@ d("the headline figures on /fees and /admin (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
+    for (const t of ["payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [SA]);
     await admin.end();
@@ -160,7 +161,7 @@ d("the headline figures on /fees and /admin (real Postgres)", () => {
       expect(s.byCurrency.map((b) => b.currency)).toEqual(["GHS", "USD"]);
       expect(s.byCurrency[1].outstandingMinor).toBe(7_500);
     } finally {
-      for (const t of ["payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [EMPTY]);
+      for (const t of ["payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [EMPTY]);
       await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [EMPTY]);
       await admin.query(`DELETE FROM school WHERE id = $1`, [EMPTY]);
     }

@@ -21526,3 +21526,60 @@ Finance stage 4 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §5.4, §6.3, §6.6).
 - Not in this stage, deliberately: folding `mobile_money_intent` into attempts
   (D7) — three wire-tested rails and a recovery sweep deserve their own review —
   and attempts for subscription / admission / credits / prepay checkouts.
+
+### "Paid" moves from payments to allocations, and the numbers are proven not to
+Finance stage 5a (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §4.1). A payment
+named exactly one invoice, so "paid" was a signed sum over POSTED payments —
+which cannot express one payment settling three invoices, or money moved from
+one to another. `payment_allocation` is where money WENT; from here "paid" is
+the sum of an invoice's allocations. Split from the features that use it (5b)
+on purpose: a change of definition and a feature in one PR make a moved number
+indistinguishable from a bug.
+- **One definition, five copies removed.** The signed-sum-over-POSTED-payments
+  CTE had been hand-copied into the finance report, the ageing, the source
+  report, analytics, campus ageing and ledger integrity — plus Node-side
+  reduces in five services. Now `netPaidMinor` / `netPaidByInvoice` /
+  `netPaidByInvoiceSql` (a filterable SQL fragment for the reports).
+- **Received vs applied is the distinction to keep.** Collections by date,
+  take-rate revenue, held funds, the journal, the cumulative-recording
+  threshold and the pending queue are about MONEY RECEIVED and stay on
+  payments; balances, statuses, ageing and outstanding are about money APPLIED
+  and read allocations. While every payment names one invoice the two agree,
+  so a wrong choice is invisible until the day they don't — which is why each
+  site was classified rather than swept.
+- **The invariant is at the database.** A DEFERRED constraint trigger refuses
+  at commit a POSTED payment whose allocations do not sum to its signed amount,
+  any allocation on a payment that is not POSTED, and an allocation onto an
+  invoice of another currency or school. Mutation-validated (drop the trigger:
+  three invariant tests fail). A source gate counts writers against
+  allocations per file and names a new one that forgets (mutation-validated on
+  the library fine).
+- Measured on three schools x 150,000 invoices (ten years), ~650,000 payments
+  and their allocations, one in ten paid invoices refunded: the old and new
+  definitions disagree on 0 of 405,000 invoices; the core per-invoice aggregate
+  is 95 ms new against 100 ms old (the covering index `allocation_invoice_net_idx`
+  does what `payment_posted_invoice_net_idx` did); one invoice 0.6 ms both ways;
+  the finance report 283 ms, the invoice page 5 ms.
+- Proven equal: an e2e drives record → approve → refund through the real
+  service and compares both definitions; on the local demo database the
+  migration's backfill turned 23 posted payments into 23 allocations and 0 of
+  12 invoices with money differ.
+// GOTCHA: **PL/pgSQL does not short-circuit `AND`.** `IF TG_TABLE_NAME =
+// 'payment_allocation' AND EXISTS (… NEW."paymentId" …)` is planned as one
+// expression, so on a PAYMENT row it touched a field the row does not have and
+// every payment insert failed: `record "new" has no field "paymentId"`. Nest the
+// IFs. The first e2e run found it; no unit test could have.
+// GOTCHA: **a trigger reading through RLS cannot see what it must refuse.** As
+// SECURITY INVOKER the cross-school check joined the target invoice under the
+// caller's policy — another school's invoice is invisible, the join finds
+// nothing, and the check passes the very row it exists for. SECURITY DEFINER
+// (it only reads and raises).
+// GOTCHA: the privileged scholarship client writes WITHOUT a transaction, so a
+// posted payment commits — and is refused — before any following allocation
+// statement runs. A nested create (`allocations: { create: … }`) makes the two
+// one statement.
+// GOTCHA: rewriting fixtures with a regex that put `"payment_allocation"`
+// before every `"payment",` also edited a mock-table list, an RLS case tuple
+// and the NO_DELETE privilege list — three different meanings of one token.
+// Read every hit of a mechanical edit; the privilege gate and the type checker
+// caught two of the three.

@@ -46,7 +46,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
-import { netPaidMinor } from "./net-paid";
+import { allocatePayment, netPaidMinor } from "./net-paid";
 import { NotificationService } from "../notifications/notification.service";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
@@ -475,7 +475,7 @@ export class PaymentPlansService {
           createdById: p.userId,
         },
       });
-      await tx.payment.create({
+      const applied = await tx.payment.create({
         data: {
           schoolId: p.schoolId,
           invoiceId,
@@ -487,6 +487,7 @@ export class PaymentPlansService {
           recordedById: p.userId,
         },
       });
+      await allocatePayment(tx, applied, p.userId);
       const newPaid = paid + apply;
       await tx.invoice.update({
         where: { id: invoiceId },
@@ -520,7 +521,7 @@ export class PaymentPlansService {
       const paid = await this.paidMinor(tx, invoiceId);
       const excess = paid - inv.totalMinor;
       if (excess <= 0) throw new BadRequestException("Invoice is not overpaid");
-      await tx.payment.create({
+      const moved = await tx.payment.create({
         data: {
           schoolId: p.schoolId,
           invoiceId,
@@ -532,6 +533,8 @@ export class PaymentPlansService {
           recordedById: p.userId,
         },
       });
+      // A refund's allocation is negative: the excess leaves this invoice.
+      await allocatePayment(tx, moved, p.userId);
       await tx.studentCreditEntry.create({
         data: {
           schoolId: p.schoolId,

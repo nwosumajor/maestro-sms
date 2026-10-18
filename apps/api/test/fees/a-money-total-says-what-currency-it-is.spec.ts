@@ -342,8 +342,12 @@ describe("every Node-side sum over per-row money", () => {
       reason: "the bills ONE fee schedule would raise — net and gross; a schedule has one currency, every bill it generates is in it, and a standing discount in any other currency is filtered out before pricing",
     },
     "fees/fees.service.ts": {
+      count: 2,
+      reason: "ONE invoice's allocations (paid) and its pending payments; an allocation lands only on an invoice of the payment's own currency (the stage-5 trigger refuses otherwise), so there is only one",
+    },
+    "scholarship/scholarship-admin.service.ts": {
       count: 1,
-      reason: "payments of ONE invoice; a payment inherits its invoice's currency, so there is only one",
+      reason: "ONE invoice's allocations — what it has been paid, in its own currency (the stage-5 trigger refuses a cross-currency allocation)",
     },
     "fees/payment-plans.service.ts": {
       count: 1,

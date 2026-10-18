@@ -13,6 +13,7 @@
 // school had already taken.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
@@ -28,6 +29,9 @@ function makeService(loan: Record<string, unknown> | null, line: { invoiceId: st
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
   const paymentCreate = jest.fn().mockResolvedValue({});
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     // payFine CLAIMS the settlement with a conditional updateMany now (#252),
     // so the Payment is posted only by the caller that wins it.
     bookLoan: {

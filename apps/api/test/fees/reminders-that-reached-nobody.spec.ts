@@ -26,6 +26,7 @@
 // a guardian.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -81,6 +82,9 @@ function compareBy(orderBy: unknown) {
 function makeService(invoices: Inv[], linkedFor: string[] = []) {
   const enqueued: Array<{ recipients: string[]; type: string }> = [];
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     invoice: {
       // HONOURS `orderBy` AND `take`. The previous double returned the whole
       // fixture whatever was asked for, which is why nothing here could see

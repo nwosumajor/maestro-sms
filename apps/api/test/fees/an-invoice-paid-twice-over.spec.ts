@@ -25,6 +25,7 @@
 // moment the balance has to hold. Verified live for both.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { BadRequestException } from "@nestjs/common";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -38,6 +39,9 @@ function harness(opts: { totalMinor: number; payments: Row[]; thresholdMinor?: n
   const rows = [...opts.payments];
   const invoice = { id: "inv-1", totalMinor: opts.totalMinor, status: "ISSUED", currency: "GBP", studentId: "stu-1" };
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     // HONOURS `where.status`. A double returning the same rows whatever the
     // status asked for cannot tell POSTED from PENDING — which is precisely the
     // distinction this fix turns on.

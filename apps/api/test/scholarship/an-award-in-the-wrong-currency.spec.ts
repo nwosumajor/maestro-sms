@@ -33,6 +33,7 @@
 // posted.
 // =============================================================================
 
+import { withAllocations } from "../support/allocations-from-payments";
 import { ScholarshipAdminService } from "../../src/scholarship/scholarship-admin.service";
 
 const P = { schoolId: "PLAT", userId: "owner-1", roles: ["super_admin"], permissions: ["scholarship.admin"] } as never;
@@ -67,7 +68,7 @@ function make(invoiceCurrency: string | null) {
       findFirst: jest.fn().mockResolvedValue(
         invoiceCurrency === null
           ? null
-          : { id: "inv-1", totalMinor: 9_000_000, currency: invoiceCurrency, payments: [] },
+          : withAllocations({ id: "inv-1", totalMinor: 9_000_000, currency: invoiceCurrency, payments: [] }),
       ),
       update: jest.fn().mockResolvedValue({}),
     },

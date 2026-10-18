@@ -25,44 +25,99 @@
 // is taken on.
 // =============================================================================
 
+import { Prisma } from "@sms/db";
 import type { TenantTx } from "../integrity/integrity.foundation";
+
+// =============================================================================
+// FROM STAGE 5 ON, "PAID" IS THE SUM OF AN INVOICE'S ALLOCATIONS.
+// =============================================================================
+// A payment is money RECEIVED; an allocation is that money APPLIED to an
+// invoice (`payment_allocation`, signed: refunds and reversals negative). The
+// per-invoice figure is therefore a plain SUM — no refund sign to remember, no
+// status to filter (only a POSTED payment has allocations; a deferred trigger
+// guarantees it) — and it stays right when one payment settles several
+// invoices or is moved by reversal, which a sum over payments cannot express.
+//
+// What still reads PAYMENTS, deliberately: money RECEIVED — collections by
+// date, cash in a till, funds held by the platform, the journal. That is a
+// question about the payment, and a payment split across three invoices was
+// still one receipt of money.
+// =============================================================================
 
 type PaymentRow = { amountMinor: number; kind: string };
 
-/** Net of a set of already-loaded payment rows. POSTED filtering is the caller's. */
+/** Net of a set of already-loaded PAYMENT rows (money received, signed).
+ *  For what an INVOICE has been paid, use `netPaidMinor` / `netPaidByInvoice`. */
 export function netPaidOf(rows: readonly PaymentRow[]): number {
   return rows.reduce((n, p) => n + (p.kind === "REFUND" ? -p.amountMinor : p.amountMinor), 0);
 }
 
-/** Net paid on ONE invoice: POSTED payments minus POSTED refunds. */
+/** Net paid on ONE invoice: the signed sum of its allocations. */
 export async function netPaidMinor(tx: TenantTx, invoiceId: string): Promise<number> {
-  const posted = (await tx.payment.findMany({
-    where: { invoiceId, status: "POSTED" },
-    select: { amountMinor: true, kind: true },
-  })) as PaymentRow[];
-  return netPaidOf(posted);
+  const r = await tx.paymentAllocation.aggregate({ where: { invoiceId }, _sum: { amountMinor: true } });
+  return r._sum.amountMinor ?? 0;
 }
 
 /**
  * Net paid per invoice for a whole set of invoices — the batched form, for the
- * screens that price many pupils at once.
- *
- * A `groupBy` would be one round trip instead of one, and cannot express the
- * refund sign; this is the trade, and it is the correct number.
+ * screens that price many pupils at once. `where` filters allocations by the
+ * invoice they land on (`{ invoiceId: { in: ids } }`, `{ invoice: { … } }`).
+ * One grouped query: the sign is already in the rows.
  */
 export async function netPaidByInvoice(
   tx: TenantTx,
-  where: Record<string, unknown>,
+  where: Prisma.PaymentAllocationWhereInput,
 ): Promise<Map<string, number>> {
-  const rows = (await tx.payment.findMany({
-    where: { ...where, status: "POSTED" },
-    select: { invoiceId: true, amountMinor: true, kind: true },
-  })) as Array<PaymentRow & { invoiceId: string }>;
-  const out = new Map<string, number>();
-  for (const r of rows) {
-    out.set(r.invoiceId, (out.get(r.invoiceId) ?? 0) + (r.kind === "REFUND" ? -r.amountMinor : r.amountMinor));
-  }
-  return out;
+  const rows = await tx.paymentAllocation.groupBy({ by: ["invoiceId"], where, _sum: { amountMinor: true } });
+  return new Map(rows.map((r) => [r.invoiceId, r._sum.amountMinor ?? 0]));
+}
+
+/**
+ * The ONE raw-SQL definition of "net paid per invoice", for the reports that
+ * aggregate in the database. Use as a CTE body:
+ *
+ *   WITH paid AS (${netPaidByInvoiceSql()}) SELECT … LEFT JOIN paid …
+ *
+ * Columns: "invoiceId", paid (bigint, signed minor units). RLS confines it to
+ * the tenant; `invoiceFilter` narrows it further — a condition on
+ * `a."invoiceId"`, e.g. Prisma.sql`a."invoiceId" IN (SELECT id FROM billable)`.
+ * It was copied into five reports as a signed sum over POSTED PAYMENTS — right
+ * only while every payment named exactly one invoice.
+ */
+export function netPaidByInvoiceSql(invoiceFilter?: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`SELECT a."invoiceId", SUM(a."amountMinor") AS paid FROM "payment_allocation" a ${
+    invoiceFilter ? Prisma.sql`WHERE ${invoiceFilter}` : Prisma.empty
+  } GROUP BY a."invoiceId"`;
+}
+
+/**
+ * Apply a POSTED payment's money — the ONE writer of allocations.
+ *
+ * Every path that makes a payment POSTED calls this in the SAME transaction;
+ * the deferred trigger refuses the commit otherwise. `lines` default to the
+ * whole payment against the invoice it names, signed as every balance has
+ * always treated it (a REFUND subtracts) — which is every payment until
+ * stage 5b allocates across invoices.
+ */
+export async function allocatePayment(
+  tx: TenantTx,
+  payment: { id: string; schoolId: string; invoiceId: string; amountMinor: number; kind: string },
+  allocatedById: string,
+  opts: { lines?: Array<{ invoiceId: string; amountMinor: number }>; reason?: string } = {},
+): Promise<void> {
+  const signed = payment.kind === "REFUND" ? -payment.amountMinor : payment.amountMinor;
+  const lines = (opts.lines ?? [{ invoiceId: payment.invoiceId, amountMinor: signed }]).filter((l) => l.amountMinor !== 0);
+  if (lines.length === 0) return;
+  await tx.paymentAllocation.createMany({
+    data: lines.map((l) => ({
+      schoolId: payment.schoolId,
+      paymentId: payment.id,
+      invoiceId: l.invoiceId,
+      amountMinor: l.amountMinor,
+      allocatedById,
+      reason: opts.reason ?? null,
+    })),
+  });
 }
 
 /**

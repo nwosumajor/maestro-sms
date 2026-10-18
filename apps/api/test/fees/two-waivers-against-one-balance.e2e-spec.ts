@@ -84,7 +84,7 @@ d("two adjustments against one balance (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["invoice_adjustment", "payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
+    for (const t of ["invoice_adjustment", "payment_allocation", "payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]).catch(async () => {
         await admin.query(`DELETE FROM ${t} WHERE id = $1`, [SA]).catch(() => undefined);
       });

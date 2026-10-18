@@ -12,6 +12,7 @@
 // singleton) + TEST_ADMIN_URL (superuser, to seed). Skips otherwise.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { inflateSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
@@ -106,7 +107,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
       );
     }
     await admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,reference,"recordedById") VALUES ($1,$2,$3,25000,'CASH','FO-PAY-1',$4)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,reference,"recordedById") VALUES ($1,$2,$3,25000,'CASH','FO-PAY-1',$4)`),
       [paymentId, SA, adjInvoice, MAKER],
     );
 
@@ -130,7 +131,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
   afterAll(async () => {
     for (const t of [
       "invoice_adjustment",
-      "payment",
+      "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       // An approved adjustment draws a credit-note number (stage 3, D3).

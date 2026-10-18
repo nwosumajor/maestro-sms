@@ -12,6 +12,7 @@
 // historical payment would silently stop being owed.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { InvoiceSettlementService } from "../../src/fees/settlement.service";
 
 const SCHOOL = "11111111-1111-1111-1111-111111111111";
@@ -20,6 +21,9 @@ const INVOICE = "22222222-2222-2222-2222-222222222222";
 function makeService(opts: { subaccount?: string | null }) {
   const created: Array<Record<string, unknown>> = [];
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     // Settlement marks the checkout attempt that became this payment (stage 4),
     // by reference; none was opened here, so it matches nothing.
     paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },

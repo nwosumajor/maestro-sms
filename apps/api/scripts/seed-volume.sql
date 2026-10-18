@@ -184,6 +184,14 @@ SELECT gen_random_uuid(), c.school_id, i.id, i."totalMinor",
 FROM cfg c JOIN invoice i ON i."schoolId" = c.school_id AND i.reference LIKE 'VOL-%'
 WHERE i.status = 'PAID';
 
+-- Every POSTED payment is applied to its invoice (finance stage 5): the
+-- deferred trigger refuses the COMMIT of a posted payment with no allocation.
+INSERT INTO payment_allocation (id, "schoolId", "paymentId", "invoiceId", "amountMinor", "allocatedById")
+SELECT gen_random_uuid(), pm."schoolId", pm.id, pm."invoiceId", pm."amountMinor", pm."recordedById"
+FROM payment pm
+WHERE pm.reference LIKE 'VOLPAY-%'
+  AND NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a."paymentId" = pm.id);
+
 -- --- notifications: the inbox every user opens on every page load -----------
 INSERT INTO notification (id, "schoolId", "recipientId", type, title, body, "readAt", "createdAt", "updatedAt")
 SELECT gen_random_uuid(), c.school_id, vs.id,

@@ -21,6 +21,7 @@
 // position is free for whoever should have had it.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { ScholarshipAdminService } from "../../src/scholarship/scholarship-admin.service";
 
@@ -35,6 +36,9 @@ function make(over: { status?: string; paymentId?: string | null; otherPayments?
   };
   const credit = { id: "pay-award", invoiceId: "inv-1", amountMinor: 500_000 };
   const db = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     scholarshipApplication: {
       findFirst: jest.fn().mockResolvedValue(app),
       findMany: jest.fn().mockResolvedValue([app]),
