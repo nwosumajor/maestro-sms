@@ -43,7 +43,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { dateWindow } from "../common/status-filter";
-import { netPaidMinor } from "../fees/net-paid";
+import { allocatePayment, netPaidMinor } from "../fees/net-paid";
 import { invoiceStatusForNet } from "../fees/net-paid";
 
 type Json = Record<string, string>;
@@ -643,7 +643,7 @@ export class LibraryService {
         line = await findLine();
       }
       if (line) {
-        await tx.payment.create({
+        const finePaid = await tx.payment.create({
           data: {
             schoolId: p.schoolId,
             invoiceId: line.invoiceId,
@@ -655,6 +655,7 @@ export class LibraryService {
             reference: `FINE-${loanId.slice(0, 8).toUpperCase()}`,
           },
         });
+        await allocatePayment(tx, finePaid, p.userId);
         await this.settleInvoiceIfPaid(tx, line.invoiceId);
         paidCurrency =
           (await tx.invoice.findFirst({ where: { id: line.invoiceId }, select: { currency: true } }))?.currency ??

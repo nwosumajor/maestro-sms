@@ -243,6 +243,7 @@ model School {
   documentSequences    DocumentSequence[]
   studentDiscounts     StudentDiscount[]
   paymentAttempts      PaymentAttempt[]
+  paymentAllocations   PaymentAllocation[]
 
   // Document Vault relations
   documents Document[]

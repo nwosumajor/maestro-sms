@@ -19,7 +19,7 @@
 // for, and the number a leaver's transcript decision is taken on.
 // =============================================================================
 
-import { netPaidByInvoice, netPaidMinor, netPaidOf } from "../../src/fees/net-paid";
+import { allocatePayment, netPaidByInvoice, netPaidMinor, netPaidOf } from "../../src/fees/net-paid";
 
 const ROWS = [
   { amountMinor: 300, kind: "PAYMENT" },
@@ -38,49 +38,55 @@ describe("what an invoice has actually been paid", () => {
     expect(500 - addedPositive).toBe(100);
   });
 
-  it("asks the database only for POSTED rows", async () => {
+  // FROM STAGE 5, "paid" is the sum of an invoice's ALLOCATIONS. The two
+  // properties above still hold, by construction rather than by filter: a
+  // refund's allocation is NEGATIVE (so the sum subtracts it), and only a
+  // POSTED payment can have allocations at all — a deferred trigger refuses the
+  // commit otherwise (payment-allocations.e2e-spec proves it on Postgres).
+
+  it("sums the invoice's allocations — the sign is in the rows, no status to forget", async () => {
     let seen: Record<string, unknown> = {};
     const tx = {
-      payment: {
-        findMany: async (a: { where: Record<string, unknown> }) => {
+      paymentAllocation: {
+        aggregate: async (a: { where: Record<string, unknown> }) => {
           seen = a.where;
-          return ROWS;
+          return { _sum: { amountMinor: 300 - 100 } }; // a payment and a refund, signed
         },
       },
     };
-    await netPaidMinor(tx as never, "inv-1");
-    // PENDING_APPROVAL is precisely what maker-checker creates, and it must not
-    // move a balance until somebody has approved it.
-    expect(seen).toMatchObject({ invoiceId: "inv-1", status: "POSTED" });
+    expect(await netPaidMinor(tx as never, "inv-1")).toBe(200);
+    expect(seen).toEqual({ invoiceId: "inv-1" });
   });
 
-  it("nets per invoice when pricing many at once", async () => {
+  it("nets per invoice when pricing many at once, in ONE grouped query", async () => {
+    let seen: Record<string, unknown> = {};
     const tx = {
-      payment: {
-        findMany: async () => [
-          { invoiceId: "a", amountMinor: 300, kind: "PAYMENT" },
-          { invoiceId: "a", amountMinor: 100, kind: "REFUND" },
-          { invoiceId: "b", amountMinor: 50, kind: "PAYMENT" },
-        ],
+      paymentAllocation: {
+        groupBy: async (a: { by: string[]; where: Record<string, unknown> }) => {
+          seen = a.where;
+          expect(a.by).toEqual(["invoiceId"]);
+          return [
+            { invoiceId: "a", _sum: { amountMinor: 200 } },
+            { invoiceId: "b", _sum: { amountMinor: 50 } },
+          ];
+        },
       },
     };
     const byInvoice = await netPaidByInvoice(tx as never, { invoice: { studentId: "s" } });
     expect(byInvoice.get("a")).toBe(200);
     expect(byInvoice.get("b")).toBe(50);
+    expect(seen).toEqual({ invoice: { studentId: "s" } });
   });
 
-  it("keeps the POSTED filter even when the caller supplies its own where", async () => {
-    let seen: Record<string, unknown> = {};
-    const tx = {
-      payment: {
-        findMany: async (a: { where: Record<string, unknown> }) => {
-          seen = a.where;
-          return [];
-        },
-      },
-    };
-    await netPaidByInvoice(tx as never, { invoice: { studentId: "s" } });
-    expect(seen).toMatchObject({ status: "POSTED", invoice: { studentId: "s" } });
+  it("the writer applies a REFUND as a negative allocation, and a payment as a positive one", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    const tx = { paymentAllocation: { createMany: async (a: { data: Array<Record<string, unknown>> }) => { written.push(...a.data); return { count: a.data.length }; } } };
+    await allocatePayment(tx as never, { id: "p1", schoolId: "s", invoiceId: "inv", amountMinor: 300, kind: "PAYMENT" }, "u");
+    await allocatePayment(tx as never, { id: "p2", schoolId: "s", invoiceId: "inv", amountMinor: 100, kind: "REFUND" }, "u");
+    expect(written.map((w) => [w.paymentId, w.invoiceId, w.amountMinor])).toEqual([
+      ["p1", "inv", 300],
+      ["p2", "inv", -100],
+    ]);
   });
 
   it("a refund alone leaves a NEGATIVE net, not a clamped zero", () => {

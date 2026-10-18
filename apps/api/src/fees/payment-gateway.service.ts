@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { payloadHash, paystackEventId } from "../payments/webhook-event-id";
+import { netPaidMinor } from "./net-paid";
 import { MoneyControlService } from "./money-control.service";
 import { inFinanceOffice } from "@sms/types";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
@@ -175,9 +176,7 @@ export class PaymentGatewayService {
                 : "This invoice is not open for payment",
           );
         }
-        const posted = await tx.payment.findMany({ where: { invoiceId, status: "POSTED" }, select: { amountMinor: true, kind: true } });
-        const paid = posted.reduce((n: number, x: { amountMinor: number; kind: string }) => n + (x.kind === "REFUND" ? -x.amountMinor : x.amountMinor), 0);
-        const balance = inv.totalMinor - paid;
+        const balance = inv.totalMinor - (await netPaidMinor(tx, invoiceId));
         if (balance <= 0) throw new ForbiddenException("Nothing to pay");
         const user = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
         // The school's settlement subaccount (global registry, readable in-tenant):

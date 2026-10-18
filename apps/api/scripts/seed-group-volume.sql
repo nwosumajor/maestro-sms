@@ -142,6 +142,13 @@ SELECT gen_random_uuid(), i.school_id, i.id,
        'PAYMENT', 'POSTED', i.due - 20, i.due - 20
   FROM vinv i WHERE i.roll < 97;
 
+-- Every POSTED payment is applied to its invoice (finance stage 5): the
+-- deferred trigger refuses the COMMIT of a posted payment with no allocation.
+INSERT INTO payment_allocation (id, "schoolId", "paymentId", "invoiceId", "amountMinor", "allocatedById")
+SELECT gen_random_uuid(), pm."schoolId", pm.id, pm."invoiceId", pm."amountMinor", pm."recordedById"
+  FROM payment pm JOIN vinv i ON i.id = pm."invoiceId"
+ WHERE NOT EXISTS (SELECT 1 FROM payment_allocation a WHERE a."paymentId" = pm.id);
+
 -- --- a year of registers: every class, every school day, every pupil marked ----------
 CREATE TEMP TABLE vday AS
 SELECT DISTINCT t.school_id, d::date AS d

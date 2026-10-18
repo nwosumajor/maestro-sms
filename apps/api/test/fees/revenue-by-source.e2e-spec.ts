@@ -10,6 +10,7 @@
 // Needs TEST_DATABASE_URL + TEST_ADMIN_URL. Skips otherwise.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -77,8 +78,8 @@ d("FeesService.revenueBySource (real Postgres)", () => {
       );
     const pay = async (invoiceId: string, amount: number, kind = "PAYMENT", status = "POSTED") =>
       admin.query(
-        `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,reference,"recordedById")
-         VALUES ($1,$2,$3,$4,'CASH',$5::"PaymentKind",$6::"PaymentStatus",$7,$8)`,
+        withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,kind,status,reference,"recordedById")
+         VALUES ($1,$2,$3,$4,'CASH',$5::"PaymentKind",$6::"PaymentStatus",$7,$8)`),
         [randomUUID(), SA, invoiceId, amount, kind, status, "RBS-" + randomUUID().slice(0, 8), STAFF],
       );
 
@@ -112,7 +113,7 @@ d("FeesService.revenueBySource (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment", "invoice_line_item", "invoice", "audit_log"]) {
+    for (const t of ["payment_allocation", "payment", "invoice_line_item", "invoice", "audit_log"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

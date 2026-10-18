@@ -124,6 +124,7 @@ model Invoice {
   payments     Payment[]
   installments InvoiceInstallment[]
   adjustments  InvoiceAdjustment[]
+  allocations  PaymentAllocation[]
 
   @@unique([schoolId, reference])
   @@index([schoolId])
@@ -231,8 +232,9 @@ model Payment {
 
   createdAt DateTime @default(now())
 
-  school  School  @relation(fields: [schoolId], references: [id])
-  invoice Invoice @relation(fields: [invoiceId], references: [id])
+  school      School              @relation(fields: [schoolId], references: [id])
+  invoice     Invoice             @relation(fields: [invoiceId], references: [id])
+  allocations PaymentAllocation[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -624,4 +626,54 @@ model PaymentAttempt {
   @@index([payerId])
   @@index([paymentId])
   @@map("payment_attempt")
+}
+
+// =============================================================================
+// PaymentAllocation — where a payment's money WENT (finance stage 5)
+// =============================================================================
+// Plan §4.1, the one structural change. A payment is money RECEIVED once; an
+// allocation is that money APPLIED to an invoice. "How much of this invoice is
+// paid" is the signed sum of its allocations — never of payments — so one
+// payment can settle several invoices, and money can be moved by a REVERSAL
+// row plus a new allocation, never by editing either.
+//
+// THE INVARIANT, at the database: when a transaction commits, a POSTED
+// payment's allocations sum to its signed amount (REFUND negative) and any
+// other payment has none. A deferred constraint trigger (migration
+// 20270605000000) enforces it, so a writer that forgets to allocate fails its
+// own transaction instead of silently skewing a balance.
+//
+// APPEND-ONLY (rls/119: INSERT + SELECT, no UPDATE or DELETE).
+// =============================================================================
+model PaymentAllocation {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  paymentId   String  @db.Uuid
+  invoiceId   String  @db.Uuid
+  /// SIGNED minor units, in the invoice's currency: a payment's allocation is
+  /// positive, a refund's negative, and a REVERSAL negates the row it names.
+  amountMinor Int
+  /// The allocation this one reverses (stage 5b: reallocation, cancellation).
+  reversesId  String? @db.Uuid
+  reason      String?
+  /// Who applied it (DB FK to user; the system actor for gateway money).
+  allocatedById String @db.Uuid
+
+  createdAt DateTime @default(now())
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([schoolId])
+  @@index([schoolId, invoiceId])
+  // FK enforcement (no schoolId to lead with), and "this payment's allocations".
+  @@index([paymentId])
+  @@index([invoiceId])
+  /// NOTE: also a COVERING index allocation_invoice_net_idx — ("invoiceId")
+  /// INCLUDE ("schoolId", "amountMinor") — in migration 20270605000000: every
+  /// "net paid per invoice" aggregate is served from it, as
+  /// payment_posted_invoice_net_idx served them before.
+  @@map("payment_allocation")
 }

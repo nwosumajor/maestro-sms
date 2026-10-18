@@ -19,6 +19,7 @@
 // test:db` supplies it.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { randomUUID } from "node:crypto";
 import { ensureRoles } from "../support/ensure-roles";
 import { Pool } from "pg";
@@ -84,8 +85,8 @@ d("ledger integrity (real Postgres)", () => {
     );
   const payment = (school: string, inv: string, by: string, amount: number, kind = "PAYMENT", status = "POSTED") =>
     admin.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById",kind,status)
-       VALUES ($1,$2,$3,$4,'CASH',$5,$6::"PaymentKind",$7::"PaymentStatus")`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById",kind,status)
+       VALUES ($1,$2,$3,$4,'CASH',$5,$6::"PaymentKind",$7::"PaymentStatus")`),
       [randomUUID(), school, inv, amount, by, kind, status],
     );
 
@@ -146,6 +147,8 @@ d("ledger integrity (real Postgres)", () => {
 
   afterAll(async () => {
     const ids = [[S1, S2]];
+    await admin.query(`DELETE FROM payment_allocation WHERE "paymentId" IN (SELECT id FROM payment WHERE "schoolId" = ANY($1))`, ids);
+
     await admin.query(`DELETE FROM payment WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM invoice WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM user_role WHERE "schoolId" = ANY($1)`, ids);

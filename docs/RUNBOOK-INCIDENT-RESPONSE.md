@@ -490,6 +490,14 @@ No attempt at all means the payer never got a checkout from us.
 #    SELECT reference, status, "failureReason", "createdAt" FROM payment_attempt
 #     WHERE "invoiceId" = '<invoice-id>' ORDER BY "createdAt" DESC;
 
+# 0b. Where the money WENT. An invoice's "paid" is the sum of its allocations
+#     (stage 5), not of the payments that name it — one payment can be spread
+#     over several invoices. Both sides:
+#    SELECT a."paymentId", a."amountMinor", a."reversesId", a.reason, a."createdAt"
+#      FROM payment_allocation a WHERE a."invoiceId" = '<invoice-id>' ORDER BY a."createdAt";
+#    A posted payment with no allocation cannot exist (a deferred trigger
+#    refuses the commit), so "paid but not showing" is never a missing row here.
+
 # 1. Was the webhook received, and what became of it? gateway_event records
 #    every VERIFIED card webhook BEFORE dispatch, with its outcome:
 #    PROCESSED, FAILED (with the reason), or stuck in PROCESSING (the process

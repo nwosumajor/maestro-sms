@@ -1046,17 +1046,16 @@ export class ScholarshipAdminService {
             reference: `SCHOLARSHIP-REVERSAL:${id}`,
             note: `Scholarship award taken back: ${reason}`,
             recordedById: p.userId,
+            // A refund's allocation is NEGATIVE — in the same statement, as the
+            // award's was (privileged client, no surrounding transaction).
+            allocations: { create: [{ schoolId: app.schoolId, invoiceId: credit.invoiceId, amountMinor: -credit.amountMinor, allocatedById: p.userId }] },
           },
         });
         refunded = credit.amountMinor;
         // The invoice owes again. Recomputed from the ledger rather than assumed,
         // because other payments may have landed since the award.
-        const posted = (await db.payment.findMany({
-          where: { invoiceId: credit.invoiceId, status: "POSTED" },
-          select: { amountMinor: true, kind: true },
-        })) as Array<{ amountMinor: number; kind: string }>;
         const invoice = await db.invoice.findFirst({ where: { id: credit.invoiceId }, select: { totalMinor: true } });
-        const net = posted.reduce((sum, x) => sum + (x.kind === "REFUND" ? -x.amountMinor : x.amountMinor), 0);
+        const net = (await db.paymentAllocation.aggregate({ where: { invoiceId: credit.invoiceId }, _sum: { amountMinor: true } }))._sum.amountMinor ?? 0;
         await db.invoice.update({
           where: { id: credit.invoiceId },
           data: { status: invoiceStatusForNet(net, invoice?.totalMinor ?? 0) },
@@ -2494,7 +2493,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
   ): Promise<DisbursementOutcome> {
     const invoice = await db.invoice.findFirst({
       where: { schoolId, studentId, status: { in: ["ISSUED", "PARTIALLY_PAID"] } },
-      include: { payments: true },
+      include: { payments: true, allocations: { select: { amountMinor: true } } },
       orderBy: { createdAt: "desc" },
     });
     // NO OPEN INVOICE IS NOT A DEAD END — it is the ordinary case.
@@ -2555,9 +2554,8 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
     );
     const outstanding = credited[reversed.length];
     if (outstanding) return { ok: true, kind: "INVOICE", paymentId: outstanding.id, amountMinor: outstanding.amountMinor };
-    const paid = invoice.payments
-      .filter((pay) => pay.status === "POSTED")
-      .reduce((s, pay) => s + (pay.kind === "REFUND" ? -pay.amountMinor : pay.amountMinor), 0);
+    // What the invoice has been PAID — its allocations (stage 5).
+    const paid = invoice.allocations.reduce((s, a) => s + a.amountMinor, 0);
     const balance = Math.max(0, invoice.totalMinor - paid);
     if (balance <= 0) return { ok: false, reason: "nothing_outstanding" };
     const credit = Math.min(awardMinor, balance);
@@ -2572,6 +2570,10 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
         reference: `SCHOLARSHIP:${applicationId}`,
         note: "Platform-sponsored scholarship credit",
         recordedById: actorId,
+        // Applied to the invoice in the SAME statement: this is the privileged
+        // client with no transaction around it, and the deferred trigger checks
+        // a POSTED payment's allocations when its statement commits (stage 5).
+        allocations: { create: [{ schoolId, invoiceId: invoice.id, amountMinor: credit, allocatedById: actorId }] },
       },
     });
     const newPaid = paid + credit;

@@ -37,7 +37,7 @@ import {
   type Principal,
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
-import { invoiceStatusForNet } from "./net-paid";
+import { invoiceStatusForNet, netPaidByInvoiceSql } from "./net-paid";
 
 export const LEDGER_INTEGRITY_QUEUE = "ledger-integrity";
 export const LEDGER_INTEGRITY_JOB = "ledger-integrity-sweep";
@@ -63,16 +63,12 @@ const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
  */
 function judgedSql(schoolId?: string): Prisma.Sql {
   const scope = schoolId ? Prisma.sql`AND i."schoolId" = ${schoolId}::uuid` : Prisma.empty;
-  const payScope = schoolId ? Prisma.sql`AND p."schoolId" = ${schoolId}::uuid` : Prisma.empty;
+  const payScope = schoolId ? Prisma.sql`a."schoolId" = ${schoolId}::uuid` : undefined;
   return Prisma.sql`
     WITH net AS (
-      -- Uncorrelated, as the finance report's is: one aggregate over payments,
-      -- not an index probe per invoice.
-      SELECT p."invoiceId",
-             SUM(CASE WHEN p.kind = 'REFUND' THEN -p."amountMinor"::numeric ELSE p."amountMinor"::numeric END) AS paid
-        FROM payment p
-       WHERE p.status = 'POSTED' ${payScope}
-       GROUP BY 1
+      -- What each invoice has been PAID: its allocations (stage 5). Uncorrelated,
+      -- as the finance report's is — one aggregate, not a probe per invoice.
+      ${netPaidByInvoiceSql(payScope)}
     ),
     judged AS (
       SELECT i.id, i."schoolId", i.reference, i.currency, i."totalMinor", i."updatedAt",
@@ -253,11 +249,8 @@ export class LedgerIntegrityService {
     if (!["ISSUED", "PARTIALLY_PAID", "PAID"].includes(invoice.status)) {
       throw new ConflictException(`A ${invoice.status} invoice is not a bill whose status follows its payments.`);
     }
-    const payments = await client.payment.findMany({
-      where: { invoiceId, status: "POSTED" },
-      select: { amountMinor: true, kind: true },
-    });
-    const net = payments.reduce((n, x) => n + (x.kind === "REFUND" ? -x.amountMinor : x.amountMinor), 0);
+    // The money APPLIED to it — its allocations, the one definition of paid.
+    const net = (await client.paymentAllocation.aggregate({ where: { invoiceId }, _sum: { amountMinor: true } }))._sum.amountMinor ?? 0;
     const to = invoiceStatusForNet(net, invoice.totalMinor);
     if (to === invoice.status) {
       throw new ConflictException("This invoice's status already agrees with its payments.");

@@ -30,6 +30,7 @@
 // says which of "no credit" and "no credit in THIS currency" it is.
 // =============================================================================
 
+import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
@@ -109,7 +110,7 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
     // Two guardians both paid the $100 invoice: $200 posted against it.
     for (const _ of [0, 1]) {
       await admin.query(
-        `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,10000,'CARD',$4)`,
+        withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,10000,'CARD',$4)`),
         [randomUUID(), SA, usdOverpaid, STAFF],
       );
     }
@@ -127,7 +128,7 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["student_credit_entry", "invoice_installment", "payment", "invoice", "notification_delivery", "notification", "audit_log"]) {
+    for (const t of ["student_credit_entry", "invoice_installment", "payment_allocation", "payment", "invoice", "notification_delivery", "notification", "audit_log"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

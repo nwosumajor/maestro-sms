@@ -14,6 +14,7 @@
 // not, because nothing downstream ever revisits a settled invoice.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { InvoiceSettlementService } from "../../src/fees/settlement.service";
 import type { TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -22,6 +23,9 @@ const SCHOOL = "s-1";
 function makeService(invoiceCurrency = "GHS") {
   const created: Array<Record<string, unknown>> = [];
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     // Settlement marks the checkout attempt that became this payment (stage 4),
     // by reference; none was opened here, so it matches nothing.
     paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },

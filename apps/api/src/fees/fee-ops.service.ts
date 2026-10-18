@@ -62,7 +62,7 @@ import { currencyDecimals, formatMoney, resolveRegion, schoolDateString, schoolT
 import { BrandingService } from "../branding/branding.service";
 import { dateWindow } from "../common/status-filter";
 import { createPdfDocument } from "../common/pdf-document";
-import { invoiceStatusForNet } from "./net-paid";
+import { invoiceStatusForNet, netPaidMinor } from "./net-paid";
 import { nextCreditNoteNumber } from "./invoice-number";
 
 export const FEE_OPS_QUEUE = "fee-ops";
@@ -133,15 +133,9 @@ export class FeeOpsService {
     };
   }
 
+  /** What the invoice has been paid — its allocations (the one definition). */
   private async paidMinor(tx: TenantTx, invoiceId: string): Promise<number> {
-    const posted = await tx.payment.findMany({
-      where: { invoiceId, status: "POSTED" },
-      select: { amountMinor: true, kind: true },
-    });
-    return posted.reduce(
-      (n: number, x: { amountMinor: number; kind: string }) => n + (x.kind === "REFUND" ? -x.amountMinor : x.amountMinor),
-      0,
-    );
+    return netPaidMinor(tx, invoiceId);
   }
 
   // ---------------------------------------------------------------------------

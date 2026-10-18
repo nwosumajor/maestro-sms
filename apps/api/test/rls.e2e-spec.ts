@@ -11,6 +11,7 @@
 // Both must be set, or the suite skips (it must run in CI, never false-pass).
 // =============================================================================
 
+import { withAllocation } from "./support/posted-payment";
 import { Pool, type PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 
@@ -62,6 +63,8 @@ d("RLS cross-tenant isolation", () => {
   const studentDiscountA = randomUUID();
   // Payment attempts (rls/118, finance stage 4).
   const paymentAttemptA = randomUUID();
+  // Payment allocations (rls/119, finance stage 5).
+  const allocationA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -361,9 +364,12 @@ const documentSubmissionA = randomUUID();
       [lineItemA, A, invoiceA],
     );
     await a.query(
-      `INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,50000,'CASH',$4)`,
+      withAllocation(`INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,"recordedById") VALUES ($1,$2,$3,50000,'CASH',$4)`),
       [paymentA, A, invoiceA, userA],
     );
+    // The payment's allocation was written in the same statement; give it a
+    // known id so the cross-tenant case below can name it.
+    await a.query(`UPDATE payment_allocation SET id = $1 WHERE "paymentId" = $2`, [allocationA, paymentA]);
     // Gateway chargeback/dispute against that payment.
     await a.query(
       `INSERT INTO payment_dispute (id,"schoolId","gatewayDisputeId","transactionReference","paymentId","invoiceId","amountMinor","updatedAt")
@@ -1465,7 +1471,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "payment",
+      "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1544,6 +1550,7 @@ const documentSubmissionA = randomUUID();
     ["document_sequence", docSequenceA],
     ["student_discount", studentDiscountA],
     ["payment_attempt", paymentAttemptA],
+    ["payment_allocation", allocationA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2002,6 +2009,8 @@ const documentSubmissionA = randomUUID();
   it("the app role's privileges match the documented posture (least privilege)", async () => {
     // APPEND_ONLY: written once, never changed or removed.
     const APPEND_ONLY = [
+      // Where a payment's money went: moved only by a reversal row, never edited (stage 5).
+      "payment_allocation",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role

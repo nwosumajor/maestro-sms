@@ -8,6 +8,7 @@
  * The rules are unchanged — same recipients, same wording, same best-effort
  * isolation. What is pinned here is that the WORK does not grow one-per-person.
  */
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -23,6 +24,9 @@ function makeService(bills: number, guardiansPer = 2) {
   const links = invoices.flatMap((inv) =>
     Array.from({ length: guardiansPer }, (_, g) => ({ studentId: inv.studentId, parentId: `${inv.studentId}-p${g}` })));
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     invoice: {
       findMany: jest.fn(() => { calls.push("invoice.findMany"); return Promise.resolve(invoices); }),
       // Counted, not walked: the count is one query and must not be mistaken

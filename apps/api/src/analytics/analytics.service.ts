@@ -26,6 +26,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { dateWindow } from "../common/status-filter";
+import { netPaidByInvoiceSql } from "../fees/net-paid";
 
 /** One row of the fees aggregate — one per CURRENCY, computed in Postgres. */
 interface FeeAggRow {
@@ -290,11 +291,8 @@ export class AnalyticsService {
             AND COALESCE("issuedAt", "createdAt") >= ${period.from}
             AND COALESCE("issuedAt", "createdAt") <= ${period.to}
           ), net AS (
-            SELECT p."invoiceId",
-                   SUM(CASE WHEN p.kind = 'REFUND' THEN -p."amountMinor" ELSE p."amountMinor" END) AS paid
-              FROM "payment" p
-             WHERE p.status = 'POSTED' AND p."invoiceId" IN (SELECT id FROM billable)
-             GROUP BY p."invoiceId"
+            -- What each billed invoice has been PAID — its allocations (stage 5).
+            ${netPaidByInvoiceSql(Prisma.sql`a."invoiceId" IN (SELECT id FROM billable)`)}
           )
           SELECT
             b.currency,

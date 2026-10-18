@@ -37,6 +37,7 @@
 // suspension lasts as long as it lasts.
 // =============================================================================
 
+import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { InvoiceSettlementService } from "../../src/fees/settlement.service";
 import type { TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -46,6 +47,9 @@ const INVOICE = "1e7f0a4c-0000-4000-8000-000000000002";
 function make(active: boolean) {
   const created: Array<Record<string, unknown>> = [];
   const tx = {
+    // "Paid" is the sum of allocations (stage 5) — derived from this double's
+    // own payment rows, the contract the deferred trigger enforces.
+    get paymentAllocation() { return allocationsFromPayments(this); },
     // Settlement marks the checkout attempt that became this payment (stage 4),
     // by reference; none was opened here, so it matches nothing.
     paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },
