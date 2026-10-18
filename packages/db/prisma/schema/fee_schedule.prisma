@@ -319,7 +319,11 @@ model StudentDiscount {
   category FeeCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
 
   @@index([schoolId])
+  // The register filtered by status, and UNFILTERED: without the second, page
+  // 1 of "All" sorted every discount the school ever agreed to show 25 —
+  // measured 25 ms at 30,000 (ten years of a 2,000-pupil school), growing.
   @@index([schoolId, status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([schoolId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([schoolId, studentId])
   // FK enforcement (an FK check supplies no schoolId to lead with).
   @@index([studentId])

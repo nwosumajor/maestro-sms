@@ -308,6 +308,27 @@ d("standing discounts + credit notes (real Postgres)", () => {
     expect(told).not.toMatch(/is due on/);
   });
 
+  it("searching by name is one SQL join — paged, counted, and a typed % is a character, not a wildcard", async () => {
+    const ada = await discounts.list(maker as never, { q: "ada" });
+    expect(ada.total).toBe(1);
+    expect(ada.items.map((x) => x.studentName)).toEqual(["Ada"]);
+    // Combined with the status filter, on the same predicate as the total.
+    expect((await discounts.list(maker as never, { q: "ada", status: "ACTIVE" })).total).toBe(0); // Ada's was ended
+    expect((await discounts.list(maker as never, { q: "%" })).total).toBe(0);
+    expect((await discounts.list(maker as never, { q: "_" })).total).toBe(0);
+    // The register's tab counts are the whole school's, whatever the filter.
+    expect(ada.counts.ENDED).toBeGreaterThanOrEqual(1);
+  });
+
+  it("the pupil picker searches the roll on the server, capped, with the total", async () => {
+    const r = await discounts.searchPupils(maker as never, "o");
+    expect(r.items.map((x) => x.name).sort()).toEqual(["Bola", "Chidi", "Dayo"].filter((n) => n.toLowerCase().includes("o")).sort());
+    expect(r.total).toBe(r.items.length);
+    expect(await discounts.searchPupils(maker as never, "  ")).toEqual({ items: [], total: 0 });
+    // Staff are not pupils.
+    expect((await discounts.searchPupils(maker as never, "Okon")).total).toBe(0);
+  });
+
   it("a parent holding fee.read cannot see the school's discounts (404, not 403)", async () => {
     await expect(discounts.list(parent as never, {})).rejects.toMatchObject({ status: 404 });
   });

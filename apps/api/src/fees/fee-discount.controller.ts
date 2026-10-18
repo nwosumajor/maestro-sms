@@ -12,6 +12,7 @@ import {
   MODULES,
   STUDENT_DISCOUNT_STATUSES,
   STUDENT_DISCOUNT_TYPES,
+  type DiscountPupilSearchDto,
   type StudentDiscountDto,
   type StudentDiscountOptionsDto,
   type StudentDiscountPageDto,
@@ -64,6 +65,13 @@ export class FeeDiscountController {
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)
   options(@CurrentPrincipal() p: Principal): Promise<StudentDiscountOptionsDto> {
     return this.discounts.options(p);
+  }
+
+  /** The request form's pupil picker — searched, capped, with the total. */
+  @Get("pupils")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  pupils(@CurrentPrincipal() p: Principal, @Query("q") q?: string): Promise<DiscountPupilSearchDto> {
+    return this.discounts.searchPupils(p, (q ?? "").slice(0, 100));
   }
 
   @Post()

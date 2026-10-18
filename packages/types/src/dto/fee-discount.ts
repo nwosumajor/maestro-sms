@@ -55,12 +55,19 @@ export interface StudentDiscountPageDto {
   counts: Record<StudentDiscountStatusValue, number>;
 }
 
-/** Everything the request form offers, in one finance-scoped read. */
+/** Pupils on roll matching a name — the request form's picker. Searched on
+ *  the server and capped, with the TOTAL, so "not on roll" and "one of the
+ *  ones not shown" never read alike. */
+export interface DiscountPupilSearchDto {
+  items: Array<{ id: string; name: string }>;
+  total: number;
+}
+
+/** Everything the request form offers, in one finance-scoped read. (Pupils
+ *  are searched, not listed: see `DiscountPupilSearchDto`.) */
 export interface StudentDiscountOptionsDto {
   sessions: Array<{ id: string; name: string; isCurrent: boolean; terms: Array<{ id: string; name: string; isCurrent: boolean }> }>;
   categories: Array<{ id: string; name: string; active: boolean }>;
-  /** Pupils ON ROLL — who a discount can be for. */
-  pupils: Array<{ id: string; name: string }>;
   /** Current staff — for a staff-child discount whose staff member has no
    *  guardian link to the pupil. The general user directory needs
    *  `class.write`, which the finance roles do not hold. */

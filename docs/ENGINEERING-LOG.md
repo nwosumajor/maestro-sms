@@ -21384,6 +21384,31 @@ hand, each one a separate maker-checker decision. Now it is agreed once.
 // shared `$queryRaw` double read the values by position. It now keys its
 // counter by (school, kind), or invoices and credit notes would have shared a
 // count in every spec that uses it.
+- **Measured at ten years before calling it done** — one 2,000-pupil school
+  with 15,000 pupils ever enrolled, 30,000 discounts over ten sessions and
+  200,000 invoice lines, BESIDE 300,000 other schools' discounts, through the
+  real services as the app role under RLS, plan cache warm. Three fixes:
+  (1) the register's unfiltered page sorted every discount ever agreed (the
+  only ordered index led with `status`): 25 ms -> 0.1 ms with
+  `(schoolId, createdAt DESC, id DESC)` (migration 20270603000001); (2) the
+  name search resolved every matching pupil EVER ENROLLED into `studentId IN
+  (…)` — a list that grows with every year's leavers, shipped twice — now ONE
+  join, paged and counted in SQL, with `%`/`_` escaped; (3) the request form
+  carried the whole roll on every page load; its picker now searches the
+  server (20 + a total). Register page 1: 73 ms -> 16 ms; status tabs 3–6 ms
+  (index-only); schedule preview pricing 2,000 bills 95 ms.
+// GOTCHA: the first measurement put only THIS school's rows in the table, so
+// "schoolId = me" matched everything and the planner chose a seq scan for the
+// status counts — 25 ms that production would never see. With other schools
+// present the same query is an index-only scan. A volume test with one tenant
+// measures a platform that does not exist.
+// GOTCHA: under RLS, `enum_eq` and `texticlike` are NOT leakproof, so a status
+// or ILIKE predicate is never an index CONDITION for the app role — the
+// tenant-leading index is what carries it, and a name search reads the
+// school's user rows (28 ms at 15,000 ever enrolled). A trigram index on
+// `user.name` cannot help the app role — verified on a 200,000-row RLS probe:
+// the owner's plan uses the GIN index, the app role's the tenant index plus a
+// Filter on `~~*`. Platform-wide, recorded, not changed here.
 - **Found on the way: the unified approvals feed never showed one.**
   `PendingApprovalsService.feeAdjustments` filtered `status: "PENDING"`; an
   adjustment is written `"PENDING_APPROVAL"`. Every waiting discount or waiver
@@ -21395,3 +21420,35 @@ hand, each one a separate maker-checker decision. Now it is agreed once.
 // because five HR feeds share the exact `where` text — and two of those are
 // enums, which is the only reason the compiler noticed. The HR ones really are
 // "PENDING". Check what each model is WRITTEN as before "correcting" a sibling.
+
+### An audit log the manual called searchable, and a smoke that rendered nothing
+Asked whether the audit log pages and filters by date, person, record and
+action, and whether it matches the manual. The API had most of it — `from`,
+`to`, `actorId`, `action`, `entity`, keyset paging — and the SCREEN had six
+quick action-prefix links and nothing else, while /help called it "the
+searchable log" and the manual's weekly checklist said "review the audit log".
+Three fields the API accepted were reachable by editing a URL only, and the
+field gate cannot see query parameters.
+- **The screen now filters** by date (from/to), person (a server-searched
+  picker over the whole school, capped with a total), action (contains),
+  record type, and ONE RECORD's whole history (click the record id); the URL
+  is the filter, so a query is a bookmark and Load more keeps it. Each row
+  names the record and links the actor to their own trail.
+- **A date means the SCHOOL's day.** `dateWindow` cut a date-only value at
+  UTC midnight while every row is DISPLAYED in the school's time, so a Lagos
+  action at 00:30 on the 26th sat under the 25th and a Toronto day was four or
+  five hours out. Now `schoolMidnight` from the day to the next day's
+  midnight (`lt`, so the whole `to` day is in); a timestamp is kept as sent.
+  Mutation-validated (Lagos and Toronto cases).
+- `actorId` that is not a uuid is a 400 naming the field, not a database error.
+- Help, the auditor's guide, the manual's checklist and `/reference` now say
+  what the screen does.
+// GOTCHA, and the bigger one: **the route smoke "passed" while rendering
+// nothing.** The demo passwords were past the 30-day forced reset, so every
+// page answered 307 to /account/password — and `classify` counts any 3xx as
+// "ok" (rightly, for a permission redirect). Twenty roles, 118 routes each,
+// "ROUTE SMOKE PASSED", not one page drawn. It now asks /dashboard once per
+// role and refuses to count a role held at the password-reset or MFA door,
+// naming the fix. After refreshing the local demo accounts it rendered every
+// route for every role (four not checked under the rate limit, and SAID so).
+// A gate that cannot be let in must say so, not report the doorway as a room.

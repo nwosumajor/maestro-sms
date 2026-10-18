@@ -3908,6 +3908,14 @@
     "GET /fees/credit-notes/:p/document.pdf": {
       "kind": "ui",
       "note": "reviewed: components/fees/AdjustmentsPanel.tsx \u2014 the credit-note number links its PDF"
+    },
+    "GET /fees/discounts/pupils": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 the request form's server-searched pupil picker"
+    },
+    "GET /security/audit/actors": {
+      "kind": "ui",
+      "note": "reviewed: components/security/AuditLog.tsx \u2014 the audit log's by-person picker"
     }
   }
 }

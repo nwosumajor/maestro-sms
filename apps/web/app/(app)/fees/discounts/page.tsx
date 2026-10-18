@@ -118,7 +118,9 @@ export default async function FeeDiscountsPage({
             ) : list.items.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">{status || q ? "No discounts match." : "No standing discounts yet."}</p>
             ) : (
-              <table className="w-full text-sm">
+              // Six columns do not fit a phone: the TABLE scrolls, never the page.
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[44rem] text-sm">
                 <thead className="border-b text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2 font-medium">Pupil</th>
@@ -162,6 +164,7 @@ export default async function FeeDiscountsPage({
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </CardContent>
         </Card>

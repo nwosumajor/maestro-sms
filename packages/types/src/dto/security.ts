@@ -46,8 +46,18 @@ export interface AuditLogRowDto {
   action: string;
   entity: string;
   entityId: string;
+  /** Who did it — so the screen can narrow to that person's actions. */
+  actorId: string;
   actorName: string;
   createdAt: Date;
+}
+
+/** People matching a name, for the audit log's "by person" filter — capped,
+ *  with the total, so a short list never pretends to be everyone. Any member
+ *  of the school (staff, pupil or guardian): all of them appear as actors. */
+export interface AuditActorSearchDto {
+  items: Array<{ id: string; name: string }>;
+  total: number;
 }
 
 /** A page of audit rows + an opaque keyset cursor for the next page (null when

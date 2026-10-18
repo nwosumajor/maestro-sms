@@ -7,6 +7,7 @@ import {
   STUDENT_DISCOUNT_PRICING,
   STUDENT_DISCOUNT_TYPES,
   studentDiscountProblems,
+  type DiscountPupilSearchDto,
   type Serialized,
   type StudentDiscountDto,
   type StudentDiscountOptionsDto,
@@ -15,11 +16,13 @@ import {
 import { useFormat } from "@/components/shell/RegionProvider";
 import { minorFrom } from "@/lib/format";
 import { readApiError } from "@/lib/api-error";
+import { readJson } from "@/lib/read-json";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+// `block`: a select is inline, so without it the label above shares its line.
+const selectCls = "block h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 async function send(path: string, body: unknown): Promise<Response> {
   return fetch(`/api/sms/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -62,11 +65,30 @@ export function StudentDiscountRequestForm({ options }: { options: Serialized<St
 
   const pricing = STUDENT_DISCOUNT_PRICING[type];
   const mode = pricing === "EITHER" ? priceBy : pricing;
-  const matches = React.useMemo(() => {
-    const q = pupilQuery.trim().toLowerCase();
-    if (!q) return [];
-    return options.pupils.filter((p) => p.name.toLowerCase().includes(q));
-  }, [pupilQuery, options.pupils]);
+  // Searched ON THE SERVER, 250 ms after typing stops: the form used to carry
+  // the whole roll on every page load. The server caps the answer and says how
+  // many matched, so a short list never pretends to be everyone.
+  const [found, setFound] = React.useState<Serialized<DiscountPupilSearchDto> | null>(null);
+  React.useEffect(() => {
+    const q = pupilQuery.trim();
+    if (!q) {
+      setFound(null);
+      return;
+    }
+    const ctl = new AbortController();
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/sms/fees/discounts/pupils?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
+        if (res.ok) setFound(await readJson<Serialized<DiscountPupilSearchDto>>(res));
+      } catch {
+        /* aborted by the next keystroke */
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [pupilQuery]);
 
   if (options.sessions.length === 0) {
     return <p className="text-sm text-muted-foreground">A discount belongs to an academic session, and this school has none yet — add one under Calendar first.</p>;
@@ -117,12 +139,12 @@ export function StudentDiscountRequestForm({ options }: { options: Serialized<St
         ) : (
           <>
             <Input id="sd-pupil" value={pupilQuery} onChange={(e) => setPupilQuery(e.target.value)} placeholder="Type a name" className="w-72" />
-            {pupilQuery.trim() && (
+            {pupilQuery.trim() && found && (
               <ul className="max-h-48 w-72 overflow-auto rounded-md border text-sm">
-                {matches.length === 0 ? (
+                {found.items.length === 0 ? (
                   <li className="px-3 py-1.5 text-muted-foreground">No pupil on roll matches.</li>
                 ) : (
-                  matches.slice(0, 50).map((p) => (
+                  found.items.map((p) => (
                     <li key={p.id}>
                       <button type="button" className="w-full px-3 py-1.5 text-left hover:bg-muted" onClick={() => { setPupil(p); setPupilQuery(""); }}>
                         {p.name}
@@ -130,7 +152,11 @@ export function StudentDiscountRequestForm({ options }: { options: Serialized<St
                     </li>
                   ))
                 )}
-                {matches.length > 50 && <li className="px-3 py-1.5 text-xs text-muted-foreground">{matches.length - 50} more — keep typing to narrow.</li>}
+                {found.total > found.items.length && (
+                  <li className="px-3 py-1.5 text-xs text-muted-foreground">
+                    {found.total - found.items.length} more match — keep typing to narrow.
+                  </li>
+                )}
               </ul>
             )}
           </>

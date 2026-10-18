@@ -10,7 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+// `block`: a select is inline, so without it the label above shares its line.
+const selectCls = "block h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 async function send(method: string, path: string, body?: unknown): Promise<Response> {
   return fetch(`/api/sms/${path}`, {

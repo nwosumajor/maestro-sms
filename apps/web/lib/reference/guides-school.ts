@@ -59,7 +59,7 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
       {
         title: "Oversight",
         steps: [
-          { who: "Security reviewer", text: "The audit log, anomaly signals, and who holds what (once a term).", routes: ["GET /security/audit", "GET /security/anomalies", "GET /security/recertification"] },
+          { who: "Security reviewer", text: "The audit log — newest first, paged, filtered by the school's days, a person, an action, a record type, or one record's whole history — anomaly signals, and who holds what (once a term).", routes: ["GET /security/audit", "GET /security/audit/actors", "GET /security/anomalies", "GET /security/recertification"] },
           { who: "Requester → approver", text: "Request temporary access (a different person approves; it expires); a senior may hand over a duty they already hold; either can be revoked.", routes: ["GET /security/elevation", "POST /security/elevation/request", "POST /security/elevation/:id/approve", "POST /security/elevation/delegate", "POST /security/elevation/:id/revoke"] },
         ],
       },

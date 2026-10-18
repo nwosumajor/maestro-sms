@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
-import type { AuditLogPageDto, PrivilegeGrantDto, RecertificationDto, SecurityAnomaliesDto } from "@sms/types";
+import { BadRequestException, Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import type { AuditActorSearchDto, AuditLogPageDto, PrivilegeGrantDto, RecertificationDto, SecurityAnomaliesDto } from "@sms/types";
 import { z } from "zod";
 import { SECURITY_PERMISSIONS } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
@@ -39,20 +39,34 @@ export class SecurityController {
     @Query("actorId") actorId?: string,
     @Query("action") action?: string,
     @Query("entity") entity?: string,
+    @Query("entityId") entityId?: string,
     @Query("from") from?: string,
     @Query("to") to?: string,
     @Query("limit") limit?: string,
     @Query("cursor") cursor?: string,
   ): Promise<AuditLogPageDto> {
+    // A person filter names a USER: anything else is a 400 saying so, not a
+    // database error about uuid syntax.
+    if (actorId && !z.string().uuid().safeParse(actorId).success) {
+      throw new BadRequestException("actorId must be a user id");
+    }
     return this.security.listAudit(p, {
       actorId,
       action,
       entity,
+      entityId: entityId?.trim() ? entityId.trim().slice(0, 100) : undefined,
       from,
       to,
       limit: boundedInt(limit, { field: "limit" }),
       cursor,
     });
+  }
+
+  /** The "by person" filter's picker: people in this school matching a name. */
+  @Get("audit/actors")
+  @RequirePermission(SECURITY_PERMISSIONS.AUDIT_READ)
+  auditActors(@CurrentPrincipal() p: Principal, @Query("q") q?: string): Promise<AuditActorSearchDto> {
+    return this.security.searchAuditActors(p, (q ?? "").slice(0, 100));
   }
 
   /** Access recertification snapshot (roles->perms, users->roles, elevations). */

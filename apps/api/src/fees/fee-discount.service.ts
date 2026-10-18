@@ -35,6 +35,7 @@ import {
   formatMoney,
   inFinanceReadScope,
   studentDiscountProblems,
+  type DiscountPupilSearchDto,
   type StudentDiscountDto,
   type StudentDiscountOptionsDto,
   type StudentDiscountPageDto,
@@ -55,9 +56,11 @@ import { WorkflowHooksService, type FinalizedRequest } from "../workflow/workflo
 import { NotificationService } from "../notifications/notification.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
-import { EVER_ENROLLED_STUDENT, ON_ROLL_STUDENT } from "../common/student-scope";
+import { ON_ROLL_STUDENT } from "../common/student-scope";
 
 const PAGE_SIZE = 25;
+/** Pupils a picker search returns; the total says how many more matched. */
+const PICKER_LIMIT = 20;
 
 /** A current member of THIS school's staff: active, holding a role that is not
  *  pupil, guardian or platform (`NON_SCHOOL_STAFF_ROLE_NAMES`, by exclusion so
@@ -135,7 +138,7 @@ export class FeeDiscountService {
     this.assertCanSee(p);
     const { currency } = await this.region.forSchool(p.schoolId);
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const [sessions, categories, pupils, staff] = await Promise.all([
+      const [sessions, categories, staff] = await Promise.all([
         tx.academicSession.findMany({
           orderBy: [{ startDate: { sort: "desc", nulls: "last" } }, { name: "desc" }],
           select: {
@@ -146,10 +149,28 @@ export class FeeDiscountService {
           },
         }),
         tx.feeCategory.findMany({ orderBy: { name: "asc" }, select: { id: true, name: true, active: true } }),
-        tx.user.findMany({ where: ON_ROLL_STUDENT, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
         tx.user.findMany({ where: STAFF_MEMBER, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
       ]);
-      return { sessions, categories, pupils, staff, currency };
+      return { sessions, categories, staff, currency };
+    });
+  }
+
+  /**
+   * Pupils ON ROLL matching a name, for the request form — at most
+   * PICKER_LIMIT, with the total. The form used to receive the whole roll on
+   * every page load; this is one bounded query per search instead.
+   */
+  async searchPupils(p: Principal, q: string): Promise<DiscountPupilSearchDto> {
+    this.assertCanSee(p);
+    const term = q.trim();
+    if (term.length < 1) return { items: [], total: 0 };
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const where: Prisma.UserWhereInput = { ...ON_ROLL_STUDENT, name: { contains: term, mode: "insensitive" } };
+      const [items, total] = await Promise.all([
+        tx.user.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: PICKER_LIMIT, select: { id: true, name: true } }),
+        tx.user.count({ where }),
+      ]);
+      return { items, total };
     });
   }
 
@@ -170,31 +191,48 @@ export class FeeDiscountService {
       if (opts.status) where.status = opts.status;
       if (opts.studentId) where.studentId = opts.studentId;
       const q = opts.q?.trim();
+      const include = { session: { select: { name: true } }, term: { select: { name: true } }, category: { select: { name: true } } };
+      const grouped = tx.studentDiscount.groupBy({ by: ["status"], _count: { _all: true } });
+      let total: number;
+      let rows: DiscountRow[];
       if (q) {
-        // The pupil's name lives on `user` (no Prisma relation here, to keep
-        // User lean): resolve the matching pupils first, inside the tenant.
-        const matches = await tx.user.findMany({
-          // EVER enrolled: a leaver's discounts are still part of the record.
-          where: { name: { contains: q, mode: "insensitive" }, ...EVER_ENROLLED_STUDENT },
-          select: { id: true },
-        });
-        where.studentId = opts.studentId
-          ? matches.some((m) => m.id === opts.studentId) ? opts.studentId : { in: [] }
-          : { in: matches.map((m) => m.id) };
+        // SEARCH BY NAME AS ONE JOIN, never as a list of ids. The pupil's name
+        // lives on `user` (no Prisma relation, to keep User lean), and the first
+        // version resolved every matching pupil EVER ENROLLED and sent them back
+        // as `studentId IN (…)` — a list that grows with every year's leavers,
+        // so a one-letter search at year ten shipped thousands of uuids twice
+        // (the count and the page). The page and its total come from the same
+        // predicate, in the database.
+        const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+        const cond = Prisma.sql`
+          FROM "student_discount" d JOIN "user" u ON u.id = d."studentId"
+          WHERE u.name ILIKE ${like}
+            ${opts.status ? Prisma.sql`AND d.status = ${opts.status}::"StudentDiscountStatus"` : Prisma.empty}
+            ${opts.studentId ? Prisma.sql`AND d."studentId" = ${opts.studentId}::uuid` : Prisma.empty}`;
+        const [counted, ids] = await Promise.all([
+          tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n ${cond}`,
+          tx.$queryRaw<Array<{ id: string }>>`SELECT d.id ${cond} ORDER BY d."createdAt" DESC, d.id DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+        ]);
+        total = counted[0]?.n ?? 0;
+        const byId = new Map(
+          (await tx.studentDiscount.findMany({ where: { id: { in: ids.map((r) => r.id) } }, include })).map((r) => [r.id, r]),
+        );
+        rows = ids.map((r) => byId.get(r.id)).filter((r): r is DiscountRow => !!r);
+      } else {
+        [total, rows] = await Promise.all([
+          tx.studentDiscount.count({ where }),
+          tx.studentDiscount.findMany({
+            where,
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            skip: (page - 1) * PAGE_SIZE,
+            take: PAGE_SIZE,
+            include,
+          }),
+        ]);
       }
-      const [total, rows, grouped] = await Promise.all([
-        tx.studentDiscount.count({ where }),
-        tx.studentDiscount.findMany({
-          where,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          skip: (page - 1) * PAGE_SIZE,
-          take: PAGE_SIZE,
-          include: { session: { select: { name: true } }, term: { select: { name: true } }, category: { select: { name: true } } },
-        }),
-        tx.studentDiscount.groupBy({ by: ["status"], _count: { _all: true } }),
-      ]);
+      const groups = await grouped;
       const counts = Object.fromEntries(STUDENT_DISCOUNT_STATUSES.map((s) => [s, 0])) as Record<StudentDiscountStatusValue, number>;
-      for (const g of grouped) counts[g.status as StudentDiscountStatusValue] = g._count._all;
+      for (const g of groups) counts[g.status as StudentDiscountStatusValue] = g._count._all;
       return { items: await this.toDtos(tx, p, rows), total, page, pageSize: PAGE_SIZE, counts };
     });
   }

@@ -159,6 +159,20 @@ async function main() {
     if (cookieBytes > COOKIE_BUDGET_BYTES) {
       bad.push(`session cookie is ${cookieBytes} bytes (> ${COOKIE_BUDGET_BYTES} budget) — the cookie is re-inflating; see route-smoke guardrail note`);
     }
+    // A SIGNED-IN USER HELD AT THE DOOR RENDERS NOTHING. The 30-day forced
+    // password reset (and the MFA-enrolment hold) redirect EVERY page to
+    // /account, and a redirect classifies as "ok" — so with the demo passwords
+    // past 30 days this tool reported "all 118 routes ok" for twenty roles
+    // while rendering not one page. Ask once, before the loop, and refuse to
+    // count a role that was never let in.
+    const door = await client.get("/dashboard");
+    const heldAt = door.status >= 300 && door.status < 400 ? (door.headers.get("location") ?? "") : "";
+    if (/\/account(\/password)?(\?|$)/.test(heldAt.replace(/^https?:\/\/[^/]+/, ""))) {
+      bad.push(`NOT CHECKED — every page redirects to ${heldAt} (forced password reset or MFA enrolment). Reset the demo accounts' passwordChangedAt, or the run checks nothing.`);
+      failures.push({ email, bad });
+      console.log(`✗ ${email}: held at ${heldAt} — no page was rendered`);
+      continue;
+    }
     for (const route of routes) {
       const url = fill(route, ids);
       // RETRY ONCE ON FAILURE — this is what separates a defect from a 429.

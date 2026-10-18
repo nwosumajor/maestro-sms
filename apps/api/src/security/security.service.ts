@@ -12,7 +12,15 @@ import { isSuperAdminUser, lockActive, recordCredentialFailure } from "../auth/l
 import { holdersOf } from "../common/approvers";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import bcrypt from "bcryptjs";
-import { NON_STAFF_ROLE_NAMES, SECURITY_PERMISSIONS, isElevatable, type AuditLogPageDto } from "@sms/types";
+import {
+  NON_STAFF_ROLE_NAMES,
+  SECURITY_PERMISSIONS,
+  isElevatable,
+  resolveRegion,
+  schoolMidnight,
+  type AuditActorSearchDto,
+  type AuditLogPageDto,
+} from "@sms/types";
 import { generateSecret, otpauthUri, verifyTotp } from "../auth/totp";
 import { signStepUp } from "../auth/stepup";
 import { GrantAbsenceCache } from "../foundation/grant-absence-cache.service";
@@ -39,6 +47,8 @@ export interface AuditFilter {
   actorId?: string;
   action?: string;
   entity?: string;
+  /** One record's history: every action on (entity, entityId). */
+  entityId?: string;
   from?: string;
   to?: string;
   limit?: number;
@@ -86,13 +96,35 @@ export class SecurityService {
       if (f.actorId) where.actorId = f.actorId;
       if (f.action) where.action = { contains: f.action };
       if (f.entity) where.entity = f.entity;
+      if (f.entityId) where.entityId = f.entityId;
       // `new Date(f.from)` unguarded answered 500 to `?from=abc` — a typo in a
       // bookmarked audit query became a Sentry alert with a stack trace.
       const window = dateWindow(f.from, f.to);
-      if (window.from || window.to) {
+      // A DATE means the SCHOOL's day. `dateWindow` cuts a date-only value at
+      // UTC midnight, while every row is DISPLAYED in the school's time — so in
+      // Lagos an action at 00:30 on the 26th was filed under the 25th, and a
+      // Toronto day was five hours out. A timestamp is an instant and is kept.
+      const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+      const fromDay = f.from?.trim() && DATE_ONLY.test(f.from.trim()) ? f.from.trim() : null;
+      const toDay = f.to?.trim() && DATE_ONLY.test(f.to.trim()) ? f.to.trim() : null;
+      let tz = "UTC";
+      if (fromDay || toDay) {
+        const school = await tx.school.findFirst({
+          where: { id: p.schoolId },
+          select: { country: true, timezone: true, locale: true, currency: true, complianceRegime: true },
+        });
+        tz = resolveRegion(school ?? {}).timezone;
+      }
+      const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+      const gte = fromDay ? schoolMidnight(fromDay, tz) : window.from;
+      // The whole of the `to` day: strictly before the next day's midnight.
+      const lt = toDay ? schoolMidnight(nextDay(toDay), tz) : undefined;
+      const lte = toDay ? undefined : window.to;
+      if (gte || lt || lte) {
         where.createdAt = {
-          ...(window.from ? { gte: window.from } : {}),
-          ...(window.to ? { lte: window.to } : {}),
+          ...(gte ? { gte } : {}),
+          ...(lt ? { lt } : {}),
+          ...(lte ? { lte } : {}),
         };
       }
       const pageSize = Math.min(Math.max(f.limit ?? 50, 1), 200);
@@ -117,12 +149,31 @@ export class SecurityService {
         action: r.action,
         entity: r.entity,
         entityId: r.entityId,
+        actorId: r.actorId,
         actorName: name.get(r.actorId) ?? "system",
         createdAt: r.createdAt,
       }));
       // A full page implies there may be more — hand back the last row's key.
       const nextCursor = rows.length === pageSize ? encodeAuditCursor(rows[rows.length - 1]) : null;
       return { entries, nextCursor };
+    });
+  }
+
+  /**
+   * People in this school matching a name — the audit log's "by person"
+   * picker. Anyone can be an actor (staff, pupils signing in, guardians
+   * paying), so it is not narrowed to staff. Capped, with the total.
+   */
+  async searchAuditActors(p: Principal, q: string): Promise<AuditActorSearchDto> {
+    const term = q.trim();
+    if (!term) return { items: [], total: 0 };
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const where = { schoolId: p.schoolId, name: { contains: term, mode: "insensitive" as const } };
+      const [items, total] = await Promise.all([
+        tx.user.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: 20, select: { id: true, name: true } }),
+        tx.user.count({ where }),
+      ]);
+      return { items, total };
     });
   }
 
