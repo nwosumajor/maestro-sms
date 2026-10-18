@@ -45,6 +45,19 @@ export const FEES_PERMISSIONS = {
    * refund, raise an invoice or approve anything.
    */
   FEE_PAYMENT_RECORD: "fee.payment.record",
+  /**
+   * Write and PUBLISH fee schedules (stage 2): categories, schedules, items,
+   * eligibility rules, submit for approval, publish, generate invoices.
+   *
+   * The finance office's CONFIGURATION tier — accountant, bursar, principal,
+   * school_admin; deliberately not junior_admin, who records fees but does not
+   * set what the school charges. Approving a schedule is NOT this permission:
+   * it is `fee.approve` (a different person, engine-enforced), because what
+   * every family is billed is a money decision like any other. Publishing has
+   * no permission of its own on purpose — only an APPROVED schedule can be
+   * published, so the control is the approval, not a third key.
+   */
+  FEE_SCHEDULE_WRITE: "fee.schedule.write",
 } as const;
 
 /**

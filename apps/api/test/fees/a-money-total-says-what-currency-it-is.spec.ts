@@ -337,6 +337,10 @@ describe("every Node-side sum over per-row money", () => {
    * payslip — so there is no second currency for them to be in.
    */
   const ALLOWED_REDUCE: Record<string, { count: number; reason: string }> = {
+    "fees/fee-schedule.service.ts": {
+      count: 1,
+      reason: "the bills ONE fee schedule would raise; a schedule has one currency and every bill it generates is in it",
+    },
     "fees/fees.service.ts": {
       count: 1,
       reason: "payments of ONE invoice; a payment inherits its invoice's currency, so there is only one",

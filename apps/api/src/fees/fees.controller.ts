@@ -200,6 +200,16 @@ export class FeesController {
     res.send(buffer);
   }
 
+  /** The invoice itself as a PDF (family/staff scoped; a DRAFT is staff-only). */
+  @Get("invoices/:id/document.pdf")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  async invoiceDocument(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Res() res: Response) {
+    const { buffer, filename } = await this.feeOps.invoicePdf(p, id);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFilename(filename)}"`);
+    res.send(buffer);
+  }
+
   /** Posted-payments journal CSV for a date range (fee.manage; audited). */
   @Get("fees/export/journal.csv")
   @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
@@ -378,6 +388,13 @@ export class FeesController {
     return this.jobRuns.record("fees.ops", "MANUAL", () =>
       this.fees.sendFeeReminders(p, { overdueOnly: overdueOnly === "true" }),
     );
+  }
+
+  /** Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). */
+  @Get("fees/pupils")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  pupils(@CurrentPrincipal() p: Principal): Promise<Array<{ id: string; name: string }>> {
+    return this.fees.billablePupils(p);
   }
 
   // --- fee catalog (manage) ---

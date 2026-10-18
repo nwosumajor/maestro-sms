@@ -2667,6 +2667,45 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/categories",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List Categories"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/categories",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Create Category"
+ },
+ {
+  "method": "PATCH",
+  "path": "/fees/categories/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Update Category"
+ },
+ {
+  "method": "GET",
   "path": "/fees/disputes",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2784,6 +2823,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/numbering",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Numbering"
+ },
+ {
+  "method": "PUT",
+  "path": "/fees/numbering",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Set Numbering"
+ },
+ {
+  "method": "GET",
   "path": "/fees/payments/pending",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2794,6 +2859,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Payments awaiting maker-checker approval"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/pupils",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read)."
  },
  {
   "method": "POST",
@@ -2846,6 +2924,227 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "What each part of the school brought in — hostel, transport, library and academic fees, separated, per currency. `fee.manage`, like the finance report it sits beside: this is revenue by department, not a family's own…"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/schedules",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — schedules"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Create — schedules"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/schedules/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Get — schedules"
+ },
+ {
+  "method": "PATCH",
+  "path": "/fees/schedules/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Update — schedules"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/generate",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Generate"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/items",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Add Item"
+ },
+ {
+  "method": "PATCH",
+  "path": "/fees/schedules/:id/items/:itemId",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Update Item"
+ },
+ {
+  "method": "DELETE",
+  "path": "/fees/schedules/:id/items/:itemId",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Remove Item"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/new-version",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "New Version"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/schedules/:id/preview",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Preview"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/publish",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Publish"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/reopen",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Reopen"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/rules",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Add Rule"
+ },
+ {
+  "method": "DELETE",
+  "path": "/fees/schedules/:id/rules/:ruleId",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Remove Rule"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/submit",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Submit"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/schedules/:id/take-back",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.schedule.write"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Take Back"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/schedules/options",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Declared BEFORE `schedules/:id`, or Express would read \"options\" as an id."
  },
  {
   "method": "GET",
@@ -3002,6 +3301,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Cancel an invoice"
+ },
+ {
+  "method": "GET",
+  "path": "/invoices/:id/document.pdf",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The invoice itself as a PDF (family/staff scoped; a DRAFT is staff-only)."
  },
  {
   "method": "POST",
@@ -12159,7 +12471,8 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "dir": "workflow",
   "section": "Approval workflow engine",
   "permissions": [
-   "workflow.review"
+   "workflow.review",
+   "fee.approve"
   ],
   "module": "workflow",
   "stepUp": false,

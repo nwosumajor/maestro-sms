@@ -13,7 +13,6 @@ import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
 import { Prisma } from "@sms/db";
 import {
@@ -42,6 +41,8 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { dateWindow } from "../common/status-filter";
 import { netPaidByInvoice } from "./net-paid";
 import { invoiceStatusForNet } from "./net-paid";
+import { nextInvoiceNumber } from "./invoice-number";
+import { ON_ROLL_STUDENT } from "../common/student-scope";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -202,7 +203,8 @@ export class FeesService {
         data: {
           schoolId: p.schoolId,
           studentId: input.studentId,
-          reference: input.reference?.trim() || this.genReference(),
+          // The school's own sequence (decision D5) unless staff typed one.
+          reference: input.reference?.trim() || (await nextInvoiceNumber(tx, p.schoolId)),
           status: "DRAFT",
           // An explicit currency still wins — a school may raise a bill in a
           // currency other than its own, and invoices carry their own per row.
@@ -233,6 +235,20 @@ export class FeesService {
       });
       return this.loadInvoice(tx, invoice.id);
     });
+  }
+
+  /**
+   * Every pupil ON ROLL, by name — who a bill can be raised to.
+   *
+   * The /fees "raise an invoice" form took its picker from `GET /students`,
+   * which needs `class.read`: the accountant and bursar — the people who raise
+   * invoices — do not hold it, so the form never rendered for them at all.
+   * Gated like the form itself (`fee.manage`), on the one ON-ROLL definition.
+   */
+  async billablePupils(p: Principal): Promise<Array<{ id: string; name: string }>> {
+    return this.db.runAsTenantReadOnly(this.ctx(p), (tx) =>
+      tx.user.findMany({ where: ON_ROLL_STUDENT, orderBy: [{ name: "asc" }, { id: "asc" }], select: { id: true, name: true } }),
+    );
   }
 
   /** Send payment reminders to guardians of students with OUTSTANDING invoices
@@ -1503,10 +1519,6 @@ export class FeesService {
     if (!Number.isInteger(n) || n < 0) {
       throw new BadRequestException(`${field} must be a non-negative integer (minor units)`);
     }
-  }
-
-  private genReference(): string {
-    return `INV-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
   }
 
   private money(minor: number, currency: string): string {

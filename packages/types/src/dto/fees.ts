@@ -80,6 +80,9 @@ export interface InvoiceDetailDto {
    *  cancelled before the reason was recorded. */
   cancelledAt: Date | null;
   cancellationReason: string | null;
+  /** The fee schedule VERSION that generated it (stage 2); null on a bill
+   *  raised by hand or by a hostel/transport/library run. */
+  scheduleId: string | null;
   lineItems: InvoiceLineItemDto[];
   payments: InvoicePaymentDto[];
 }

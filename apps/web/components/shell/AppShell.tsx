@@ -157,8 +157,8 @@ const NAV: {
 }[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboardIcon, href: "/dashboard" },
   // `fee.read` is exactly the set of roles the analytics view actually serves:
-  // school-wide staff (school_admin/principal/accountant/board/junior_admin) get
-  // the school aggregate, parents/students get their family view. Roles WITHOUT
+  // school-wide staff (school_admin/principal/board/junior_admin and the whole
+  // finance read scope) get the school aggregate, parents/students their family view. Roles WITHOUT
   // it (teacher, HR, warden, driver, librarian) would only ever see an empty
   // "family" scope, so the link is hidden from them rather than showing zeros.
   { key: "analytics", label: "Analytics", icon: BarChart3Icon, href: "/analytics", perm: "fee.read", module: MODULES.ANALYTICS },

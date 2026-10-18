@@ -45,8 +45,11 @@ describe("a fine is money of one kind", () => {
   it("raises a new invoice in that same currency when none matches", () => {
     // The fine is a NEW charge and must land somewhere — unlike the late-fee
     // sweep, where nothing matching means there is nothing to do.
-    const at = SRC.indexOf("reference: `FINE-");
-    expect(SRC.slice(at - 400, at + 400)).toMatch(/currency:\s*schoolCurrency/);
+    // Anchored on the CREATE, not on how its number is spelled — that moved to
+    // the school's invoice sequence (finance stage 2) and is not the property.
+    const at = SRC.indexOf("invoice = await tx.invoice.create({");
+    expect(at).toBeGreaterThan(-1);
+    expect(SRC.slice(at, SRC.indexOf("});", at))).toMatch(/currency:\s*schoolCurrency/);
   });
 
   it("resolves the school currency once, not twice with different fallbacks", () => {

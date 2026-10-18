@@ -21266,3 +21266,66 @@ Finance stage 1 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md`).
 // GOTCHA: the board had the finance read scope and NO LINK to the finance
 // reports — the tiles were gated on `fee.manage`. A scope with no route to it
 // is a dead grant shaped like a missing feature.
+
+### Fee schedules: one approved definition, one bill per pupil, never two
+
+Finance stage 2 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md`).
+- **A term's fees had no definition — only invoices.** A bursar raised every
+  bill by hand, or ran the hostel/transport runs, and nothing said what a term
+  COST or who should pay which part. A `fee_schedule` (categories, items,
+  eligibility rules, a session/term and due date) is now written once, approved
+  by a DIFFERENT fee approver (`FEE_SCHEDULE_APPROVAL`, `fee.approve`), and
+  published into one invoice per eligible pupil by a chunked, restartable run.
+  Eligibility is ONE pure function (`chargesForPupil`) shared by the preview,
+  the approver's summary and the generation, so the three cannot disagree.
+- **Duplicate generation is impossible, not checked.** A partial unique index —
+  at most one non-cancelled invoice per (schedule LINEAGE, pupil) — keyed on the
+  lineage so version 2 never re-bills a pupil version 1 already billed. The
+  service checks first only so it can REPORT the skip; the index is what makes a
+  race or a resumed run harmless (`createMany … skipDuplicates`, then the run
+  counts what actually landed, never what it iterated).
+- **The approver approves what they saw.** The request carries a hash of every
+  priced or targeted field at submission; the finalized hook recomputes it and
+  refuses (rolling the approval back) if anything moved. A submitted schedule's
+  items and rules are also frozen AT THE DATABASE — the 116 policies require the
+  parent to be DRAFT for INSERT/UPDATE/DELETE — so the freeze holds if a service
+  forgets. Mutation-validated: dropping the hash check fails the approval test,
+  dropping the already-billed skip fails the re-run test.
+- **Four numbering schemes on one family's bills.** A hand-raised invoice was
+  `INV-<base36>-<hex>`, hostel `HOSTEL-<ms>-<5>`, transport `TRANSPORT-…`, a
+  library fine `FINE-…`. All four writers now draw from ONE per-school,
+  per-year sequence (`INV-2026-000123`, decision D5) reserved by a single atomic
+  upsert, the year being the SCHOOL's.
+- **Sibling sweep:** the hostel and transport runs appended their lines to ANY
+  draft the pupil held and a library fine to any open bill — so either would
+  have silently changed the total of a schedule-generated invoice nobody
+  approved at that figure. All three now skip a bill with a `scheduleId`.
+- **A family had a receipt and no bill.** `GET /invoices/:id/document.pdf` —
+  scoped as the invoice page, a DRAFT staff-only, audited.
+// GOTCHA: the schedule editor could not be built on `/academic/sessions` or
+// `/students`: both need `class.read`, which the accountant and bursar — the
+// people who write schedules — do not hold. `GET /fees/schedules/options` is one
+// finance-scoped read. The SAME gap hid the "raise an invoice" form on /fees from
+// both (it renders only when its pupil list answers); it now reads
+// `GET /fees/pupils` (`fee.manage`, ON_ROLL_STUDENT).
+- **The bursar could approve nothing from a screen** (stage 1's promise, broken
+  until now). The workflow list scoped a non-reviewer to what they RAISED, and
+  the inbox drew Approve only for `workflow.review` — so the bursar, whose
+  `fee.approve` IS the stage on the money-control and fee-schedule chains, had
+  requests the API let them decide and no screen showing them. The list now
+  admits exactly what `canReadRequest` does (raised, current stage held — one
+  raw query on `stages -> "currentStage"` — or already decided), and the buttons
+  follow the server's `awaitingMe` alone. Both money chains now link the
+  approver to what they are approving. Mutation-validated in `money-controls.e2e`.
+- **Bursar ≠ accountant + nothing, in two role sets.** Documents' and
+  analytics' school-wide sets listed `accountant` and not `bursar` (dead
+  grants: an empty vault, an empty "family" analytics view). Analytics now
+  spreads `FINANCE_READ_ROLES`, so cashier and auditor — offered the nav on
+  `fee.read` — get the school aggregate too.
+// GOTCHA: `a-money-total-says-what-currency-it-is` judges a `.reduce` "scoped"
+// by a fixed window of nearby lines, so inserting an unrelated method ABOVE two
+// old sums made them offenders. Moved rather than exempted; the window is the
+// gate's weakness, recorded here.
+// GOTCHA: `document_sequence` was first keyed `(schoolId, kind)` with no `id`,
+// and the RLS coverage case reads `WHERE id = $1` — a surrogate id plus a
+// unique key keeps one shape for every tenant table.

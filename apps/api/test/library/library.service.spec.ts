@@ -2,6 +2,7 @@
 // LibraryService — issue/availability/fine/self-scope unit tests
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { LibraryService } from "../../src/library/library.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -60,6 +61,8 @@ function makeTx(over: Record<string, unknown> = {}) {
       update: jest.fn().mockResolvedValue({}),
     },
     payment: { create: jest.fn().mockResolvedValue({}), aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 0 } }) },
+    // Every invoice writer numbers from the school sequence (invoice-number.ts).
+    $queryRaw: invoiceSequenceQueryRaw(),
     school: { findFirst: jest.fn().mockResolvedValue({ currency: "NGN" }) },
   } as unknown as TenantTx;
   return { tx, calls };

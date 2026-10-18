@@ -73,6 +73,14 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "DELETE /fees/schedules/:p/items/:p": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "DELETE /fees/schedules/:p/rules/:p": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
     "DELETE /guardians/:p/:p": {
       "kind": "ui",
       "note": "reviewed: components/sis/UnlinkGuardian.tsx, on the GuardianLinks card of the pupil's record \u2014 the card that shows a wrong link is where it is undone"
@@ -96,10 +104,6 @@
     "DELETE /hr/components/:p": {
       "kind": "ui",
       "note": "reviewed: reached from components/hr/CompensationPanel.tsx"
-    },
-    "POST /hr/components/:p/decide": {
-      "kind": "ui",
-      "note": "reviewed: reached from components/hr/CompensationPanel.tsx (Approve / Reject on a pending pay change)"
     },
     "DELETE /hr/duty/:p": {
       "kind": "ui",
@@ -685,6 +689,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /fees/categories": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "GET /fees/disputes": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -705,6 +713,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /fees/numbering": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "GET /fees/payments/pending": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -716,6 +728,22 @@
     "GET /fees/revenue-by-source": {
       "kind": "ui",
       "note": "Revenue separated by department \u2014 RevenueBySource on /fees/reports"
+    },
+    "GET /fees/schedules": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/schedules/page.tsx \u2014 the schedules list, filtered by status and paged (built from a query string)"
+    },
+    "GET /fees/schedules/:p": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/schedules/:p/preview": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/schedules/options": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
     },
     "GET /fees/settlement": {
       "kind": "ui",
@@ -1006,6 +1034,10 @@
       "note": "referenced by a literal path in apps/web"
     },
     "GET /invoices/:p/adjustments": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
+    "GET /invoices/:p/document.pdf": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
@@ -1785,9 +1817,21 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "PATCH /fees/categories/:p": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/FeeScheduleSetup.tsx \u2014 Deactivate / Reactivate on the fee categories card"
+    },
     "PATCH /fees/items/:p": {
       "kind": "ui",
       "note": "reviewed: a call in components/fees/FeesAdmin.tsx builds this path"
+    },
+    "PATCH /fees/schedules/:p": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
+    "PATCH /fees/schedules/:p/items/:p": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
     },
     "PATCH /operator/groups/:p": {
       "kind": "ui",
@@ -2349,6 +2393,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "POST /fees/categories": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "POST /fees/disputes/:p/respond": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -2364,6 +2412,42 @@
     "POST /fees/reminders/run": {
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
+    },
+    "POST /fees/schedules": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/FeeScheduleSetup.tsx \u2014 Create draft on the New schedule card"
+    },
+    "POST /fees/schedules/:p/generate": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/items": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/new-version": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/publish": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/reopen": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/rules": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/submit": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
+    },
+    "POST /fees/schedules/:p/take-back": {
+      "kind": "ui",
+      "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
     },
     "POST /fees/settlement/resolve": {
       "kind": "ui",
@@ -2516,6 +2600,10 @@
     "POST /hr/attendance/mark": {
       "kind": "ui",
       "note": "reviewed: reached from components/hr/AttendanceAdmin.tsx"
+    },
+    "POST /hr/components/:p/decide": {
+      "kind": "ui",
+      "note": "reviewed: reached from components/hr/CompensationPanel.tsx (Approve / Reject on a pending pay change)"
     },
     "POST /hr/disciplinary/:p/entries": {
       "kind": "ui",
@@ -3549,6 +3637,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "PUT /fees/numbering": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "PUT /fees/settlement": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3788,6 +3880,10 @@
     "PUT /ultimate/consent": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/pupils": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/page.tsx \u2014 the raise-an-invoice pupil picker (finance roles lack class.read)"
     }
   }
 }

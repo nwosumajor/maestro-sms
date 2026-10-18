@@ -39,7 +39,9 @@ export default async function FeesPage({
   const canApprove = hasPermission(user.permissions, "fee.approve");
   const [students, feeItems] = canManage
     ? await Promise.all([
-        apiGet<{ id: string; name: string }[]>("/students"),
+        // Finance-scoped: `/students` needs class.read, which the accountant and
+        // bursar do not hold — the form was hidden from exactly its users.
+        apiGet<{ id: string; name: string }[]>("/fees/pupils"),
         apiGet<{ id: string; name: string; amountMinor: number; currency: string }[]>("/fees/items"),
       ])
     : [null, null];
@@ -58,9 +60,14 @@ export default async function FeesPage({
           {/* Every role that sees the whole school's billing sees its reports —
               the board and the auditor had the scope and no route to them. */}
           {inFinanceReadScope(user.roles) && (
-            <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
-              Finance reports →
-            </Link>
+            <div className="flex flex-wrap gap-4">
+              <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
+                Fee schedules →
+              </Link>
+              <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
+                Finance reports →
+              </Link>
+            </div>
           )}
         </div>
 

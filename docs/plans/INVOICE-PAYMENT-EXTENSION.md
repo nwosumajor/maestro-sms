@@ -1,6 +1,6 @@
 # Invoice & Payment Process Flow — Extension Plan
 
-**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stage 1 in progress · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
+**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stage 1 merged (#237), stage 2 in progress · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
 **Scope:** extend the existing Fees / Payments modules of MAESTRO-SMS to the process flow the source document specifies. Nothing here is built yet. Decisions marked **[DECIDE]** need your answer before work starts.
 
 ---
@@ -528,8 +528,17 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - The finance role sets were not one set but **ten hand-kept copies in two meanings** (who *sees* all billing vs. who *runs* the finance office), already drifted: search omitted junior_admin, the receipt download omitted board and junior_admin, two "tell finance" lists omitted the principal, five inline copies still granted super_admin. Stage 1 therefore adds two shared constants (`FINANCE_READ_ROLES`, `FINANCE_OFFICE_ROLES`) rather than a third copy.
 - Correlation IDs move from stage 1 to **stage 4**: there is no request-scoped context in the API today, and the webhook inbox is where a correlation id first earns its keep (one id from provider event → attempt → payment → receipt). Pure calculation helpers likewise land with the stage that first uses them (2, 3, 5), so none ships unused.
 
-**Stage 1 — this PR.** Roles bursar / cashier / auditor (seeded, demo accounts, help, manual, `/reference`); permission `fee.payment.record` (a record-only holder's payment always waits for approval, and cannot be a refund); the ten role-set copies replaced by the two shared constants, with a gate against an eleventh; **F-1 interim fix** — cancel needs a reason (stored + shown), is refused while any money is paid or pending, and the cancel control says why instead of failing silently; `/fees` links finance reports for every role in the read scope (board and auditor had the scope and no link).
+**Stage 1 — merged (#237).** Roles bursar / cashier / auditor (seeded, demo accounts, help, manual, `/reference`); permission `fee.payment.record` (a record-only holder's payment always waits for approval, and cannot be a refund); the ten role-set copies replaced by the two shared constants, with a gate against an eleventh; **F-1 interim fix** — cancel needs a reason (stored + shown), is refused while any money is paid or pending, and the cancel control says why instead of failing silently; `/fees` links finance reports for every role in the read scope (board and auditor had the scope and no link).
 
+
+**Stage 2 — this PR.** Fee categories, schedules (versioned by lineage), items, eligibility rules (CLASS / LEVEL / STREAM / BOARDING / ROUTE / NEW_STUDENT / STUDENT), live preview, maker-checker approval through the workflow engine, publish, and a restartable chunked generation run; per-school yearly invoice numbering (D5) used by all four invoice writers; the invoice PDF. Deviations from the plan, each deliberate:
+- **No `fee.schedule.approve` / `fee.schedule.publish`.** Approval is a `FEE_SCHEDULE_APPROVAL` stage on `fee.approve` (the money checker, already non-elevatable and already admitted by the review route); a third approval key would have been one more door for the route to open. Publishing needs `fee.schedule.write` and an APPROVED schedule — the control is the approval.
+- **Uniqueness is on the schedule LINEAGE, not `(schedule, version, term)`.** A per-version key would let version 2 bill every pupil version 1 already billed. The partial index excludes CANCELLED, so cancelling a v1 bill and publishing v2 is the correction path; a re-run of the SAME version does not re-bill a pupil whose bill from it was cancelled.
+- **The approver approves what was submitted:** a content hash in the request payload, re-checked by the finalized hook — not in the plan, added because "approve then edit" was otherwise possible between submission and decision.
+- **No `GROUP` eligibility kind** — there is no pupil-group entity to evaluate it against; a rule that matched nothing would be a control that governs nothing. **No `effectiveFrom/To`** — a schedule carries the due date its bills need.
+- **No separate run page** — runs (counts, every pupil not billed with the reason, resume = run again) are on the schedule page; `GET /fees/generation-runs/:id` was dropped as a route no screen called.
+- **`allocationPriority` is stored and snapshotted onto lines, but has no control** until allocation (stage 5) gives it a meaning.
+- Fixed in review: the /fees "raise an invoice" form was hidden from accountants and bursars (`/students` needs `class.read`) — now `GET /fees/pupils`; and the bursar could not SEE or approve money-control / fee-schedule requests in the Approvals inbox (list scoped to own requests, buttons gated on `workflow.review`) — the list now follows `canReadRequest`, the buttons `awaitingMe`. Documents and analytics now treat the bursar like the accountant.
 ---
 
 ## 16. Definition of done (adapted)

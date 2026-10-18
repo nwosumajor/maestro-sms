@@ -9,6 +9,7 @@
 // All mutations audited.
 // =============================================================================
 
+import { nextInvoiceNumber } from "../fees/invoice-number";
 import { isHhmm, normaliseHhmm } from "../common/time-of-day";
 import { ConflictException, BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
@@ -987,14 +988,17 @@ export class TransportService {
           continue;
         }
         billed.add(a.passengerId);
-        let invoice = await tx.invoice.findFirst({ where: { studentId: a.passengerId, status: "DRAFT" } });
+        // A bill GENERATED FROM A FEE SCHEDULE is never reused: its total is what
+        // the approved schedule says, and appending a charge here would change a
+        // bill nobody approved (and that the schedule's report names as v1's).
+        let invoice = await tx.invoice.findFirst({ where: { studentId: a.passengerId, status: "DRAFT", scheduleId: null } });
         if (!invoice) {
           invoice = await tx.invoice.create({
             data: {
               schoolId,
               studentId: a.passengerId,
               createdById: actorId,
-              reference: `TRANSPORT-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+              reference: await nextInvoiceNumber(tx, schoolId),
               status: "DRAFT",
               totalMinor: 0,
               currency: schoolCurrency,

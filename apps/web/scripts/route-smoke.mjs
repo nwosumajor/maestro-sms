@@ -111,6 +111,7 @@ function fill(route, ids) {
     .replace("/assessments/[assessmentId]", `/assessments/${ids.assessmentId}`)
     .replace(/\/classes\/\[id\]/, `/classes/${ids.classId}`)
     .replace("/content/[id]", `/content/${DUMMY_UUID}`)
+    .replace("/fees/schedules/[id]", `/fees/schedules/${DUMMY_UUID}`)
     .replace("/fees/[id]", `/fees/${ids.invoiceId}`)
     .replace("/hr/staff/[userId]", `/hr/staff/${ids.userId}`)
     // Game detail pages: a syntactically valid but non-existent id — a healthy

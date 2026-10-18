@@ -7,6 +7,7 @@
 // ever crosses a tenant or a family boundary.
 // =============================================================================
 
+import { FINANCE_READ_ROLES } from "@sms/types";
 import { Inject, Injectable , Optional } from "@nestjs/common";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 import { csvCell } from "../common/csv";
@@ -62,7 +63,12 @@ interface GradeBandRow {
 // belongs here so it sees the school aggregate instead of an empty "family" view
 // (mirrors attendance's SCHOOL_WIDE_ROLES, and closes the same dead-grant gap the
 // SIS pass fixed). Roles NOT here (teacher, HR, warden…) get no analytics nav.
-const STAFF_WIDE = new Set(["school_admin", "principal", "accountant", "board", "junior_admin"]);
+// Plus the WHOLE finance read scope (accountant, bursar, cashier, auditor …),
+// from the one definition rather than a copy: the nav offers Analytics on
+// `fee.read`, and every finance role added since this list was written — the
+// bursar, cashier and auditor — was shown an empty "family" view of its own
+// school. Aggregates only; each of them already sees every invoice.
+const STAFF_WIDE = new Set<string>(["school_admin", "principal", "board", "junior_admin", ...FINANCE_READ_ROLES]);
 
 @Injectable()
 export class AnalyticsService {

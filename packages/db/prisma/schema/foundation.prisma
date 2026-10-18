@@ -235,6 +235,12 @@ model School {
   invoiceInstallments  InvoiceInstallment[]
   studentCreditEntries StudentCreditEntry[]
   invoiceAdjustments   InvoiceAdjustment[]
+  feeCategories        FeeCategory[]
+  feeSchedules         FeeSchedule[]
+  feeScheduleItems     FeeScheduleItem[]
+  feeEligibilityRules  FeeEligibilityRule[]
+  feeGenerationRuns    FeeGenerationRun[]
+  documentSequences    DocumentSequence[]
 
   // Document Vault relations
   documents Document[]

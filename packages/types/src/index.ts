@@ -79,6 +79,8 @@ export * from "./permissions/catalogue";
 export * from "./dto/common";
 export * from "./dto/scholarship";
 export * from "./dto/fees";
+export * from "./dto/fee-schedule";
+export * from "./fee-schedule";
 export * from "./dto/lms";
 export * from "./dto/lms-content";
 export * from "./dto/attendance";

@@ -28,6 +28,7 @@
 // date asserts nothing about where the book is.
 // =============================================================================
 
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { ForbiddenException } from "@nestjs/common";
 import { LibraryService } from "../../src/library/library.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -71,6 +72,8 @@ function makeService() {
     },
     invoiceLineItem: { findFirst: jest.fn(async () => null), create: jest.fn(async () => ({})) },
     invoice: { findFirst: jest.fn(async () => null), create: jest.fn(async () => ({ id: "inv-1" })), update: jest.fn(async () => ({})) },
+    // Every invoice writer numbers from the school sequence (invoice-number.ts).
+    $queryRaw: invoiceSequenceQueryRaw(),
     school: { findFirst: jest.fn(async () => ({ currency: "NGN" })) },
     user: { findFirst: jest.fn(async () => ({ id: "pupil-1", name: "Pupil" })), findMany: jest.fn(async () => []) },
     auditLog: { create: jest.fn(async () => ({})) },

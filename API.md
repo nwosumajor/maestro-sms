@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **971 routes across 92 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -221,7 +221,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | GET | `/workflows/:id/attachments/:attachmentId/url` | 🔑 `workflow.read` · 🔑 `hr.self` · 📦 `workflow` | A short-lived link to open one file inline — audited. |
 | POST | `/workflows/:id/attachments/confirm` | 🔑 `workflow.create` · 🔑 `hr.self` · 📦 `workflow` | Record the file once the server has read it (arrived, fits, is the type it claims). |
 | POST | `/workflows/:id/attachments/presign` | 🔑 `workflow.create` · 🔑 `hr.self` · 📦 `workflow` | Where to PUT a file for this request (the initiator, before submission or after a revision request). |
-| POST | `/workflows/:id/review` | 🔑 `workflow.review` · 📦 `workflow` | Approve/advance a stage (separation of duties) |
+| POST | `/workflows/:id/review` | 🔑 `workflow.review` · 🔑 `fee.approve` · 📦 `workflow` | Approve/advance a stage (separation of duties) |
 | POST | `/workflows/:id/submit` | 🔑 `workflow.create` · 📦 `workflow` | Submit for review |
 | POST | `/workflows/:id/veto` | 🔑 `workflow.veto` · 📦 `workflow` | Board veto |
 | GET | `/workflows/approvers` | 🔑 `workflow.create` · 📦 `workflow` | Senior staff the caller may route approval stages to. |
@@ -491,6 +491,9 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
 | POST | `/fees/adjustments/:id/decide` | 🔑 `fee.approve` · 📦 `fees` | Approve/reject an adjustment (must differ from the requester) |
+| GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
+| POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
+| PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
 | GET | `/fees/disputes` | 🔑 `fee.manage` · 📦 `fees` | List — disputes |
 | GET | `/fees/disputes/:id` | 🔑 `fee.manage` · 📦 `fees` | Get — disputes |
 | POST | `/fees/disputes/:id/respond` | 🔑 `fee.manage` · 📦 `fees` | Record the school's evidence response on an OPEN dispute |
@@ -499,11 +502,31 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | PATCH | `/fees/items/:id` | 🔑 `fee.manage` · 📦 `fees` | Edit a fee item |
 | GET | `/fees/late-fee-config` | 🔑 `fee.manage` · 📦 `fees` | Per-school automatic late-fee policy (flat + grace days) |
 | PUT | `/fees/late-fee-config` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Per-school automatic late-fee policy (flat + grace days) |
+| GET | `/fees/numbering` | 🔑 `fee.read` · 📦 `fees` | Numbering |
+| PUT | `/fees/numbering` | 🔑 `fee.schedule.write` · 📦 `fees` | Set Numbering |
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
+| GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |
 | GET | `/fees/revenue-by-source` | 🔑 `fee.manage` · 📦 `fees` | What each part of the school brought in — hostel, transport, library and academic fees, separated, per currency. `fee.manage`, like the finance report it sits beside: this is revenue by department, not a family's own… |
+| GET | `/fees/schedules` | 🔑 `fee.read` · 📦 `fees` | List — schedules |
+| POST | `/fees/schedules` | 🔑 `fee.schedule.write` · 📦 `fees` | Create — schedules |
+| GET | `/fees/schedules/:id` | 🔑 `fee.read` · 📦 `fees` | Get — schedules |
+| PATCH | `/fees/schedules/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update — schedules |
+| POST | `/fees/schedules/:id/generate` | 🔑 `fee.schedule.write` · 📦 `fees` | Generate |
+| POST | `/fees/schedules/:id/items` | 🔑 `fee.schedule.write` · 📦 `fees` | Add Item |
+| PATCH | `/fees/schedules/:id/items/:itemId` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Item |
+| DELETE | `/fees/schedules/:id/items/:itemId` | 🔑 `fee.schedule.write` · 📦 `fees` | Remove Item |
+| POST | `/fees/schedules/:id/new-version` | 🔑 `fee.schedule.write` · 📦 `fees` | New Version |
+| GET | `/fees/schedules/:id/preview` | 🔑 `fee.read` · 📦 `fees` | Preview |
+| POST | `/fees/schedules/:id/publish` | 🔑 `fee.schedule.write` · 📦 `fees` | Publish |
+| POST | `/fees/schedules/:id/reopen` | 🔑 `fee.schedule.write` · 📦 `fees` | Reopen |
+| POST | `/fees/schedules/:id/rules` | 🔑 `fee.schedule.write` · 📦 `fees` | Add Rule |
+| DELETE | `/fees/schedules/:id/rules/:ruleId` | 🔑 `fee.schedule.write` · 📦 `fees` | Remove Rule |
+| POST | `/fees/schedules/:id/submit` | 🔑 `fee.schedule.write` · 📦 `fees` | Submit |
+| POST | `/fees/schedules/:id/take-back` | 🔑 `fee.schedule.write` · 📦 `fees` | Take Back |
+| GET | `/fees/schedules/options` | 🔑 `fee.read` · 📦 `fees` | Declared BEFORE `schedules/:id`, or Express would read "options" as an id. |
 | GET | `/fees/settlement` | 🔑 `fee.manage` · 📦 `fees` | The school's fee-settlement posture (bank display fields, never the full account number). |
 | PUT | `/fees/settlement` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Set the school's settlement bank (creates the Paystack subaccount; every fee charge then splits to the school's own account). |
 | GET | `/fees/settlement/banks` | 🔑 `fee.manage` · 📦 `fees` | Banks the gateway can settle to, for the settlement picker. |
@@ -515,6 +538,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **947 routes across 91
 | GET · POST | `/invoices/:id/adjustments` | 🔑 `fee.manage` · 📦 `fees` | List / request a discount-waiver (maker-checker) |
 | POST | `/invoices/:id/apply-credit` | 🔑 `fee.manage` · 📦 `fees` | Apply credit balance to an invoice (APPLIED entry + POSTED CREDIT payment) |
 | POST | `/invoices/:id/cancel` | 🔑 `fee.manage` · 📦 `fees` | Cancel an invoice |
+| GET | `/invoices/:id/document.pdf` | 🔑 `fee.read` · 📦 `fees` | The invoice itself as a PDF (family/staff scoped; a DRAFT is staff-only). |
 | POST | `/invoices/:id/issue` | 🔑 `fee.manage` · 📦 `fees` | Issue a DRAFT invoice |
 | POST | `/invoices/:id/overpayment-to-credit` | 🔑 `fee.manage` · 📦 `fees` | Move overpaid excess to credit (double-entry: system REFUND + OVERPAYMENT) |
 | GET | `/invoices/:id/pay/availability` | 🔑 `fee.read` · 📦 `fees` | PRE-FLIGHT: can this invoice be paid online right now? |

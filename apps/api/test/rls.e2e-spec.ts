@@ -51,6 +51,13 @@ d("RLS cross-tenant isolation", () => {
   const installmentA = randomUUID();
   const creditEntryA = randomUUID();
   const adjustmentA = randomUUID();
+  // Fee schedules (rls/116, finance stage 2).
+  const feeCategoryA = randomUUID();
+  const feeScheduleA = randomUUID();
+  const feeScheduleItemA = randomUUID();
+  const feeRuleA = randomUUID();
+  const feeRunA = randomUUID();
+  const docSequenceA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -760,6 +767,29 @@ const documentSubmissionA = randomUUID();
       `INSERT INTO term (id,"schoolId","sessionId",name,sequence,"updatedAt") VALUES ($1,$2,$3,'First Term',1,now())`,
       [termA, A, sessionA],
     );
+    // Fee schedule tree (rls/116) — FKs to session/term, so seeded after them.
+    await a.query(`INSERT INTO fee_category (id,"schoolId",code,name,"updatedAt") VALUES ($1,$2,'TUITION','Tuition',now())`, [feeCategoryA, A]);
+    await a.query(
+      `INSERT INTO fee_schedule (id,"schoolId",name,"sessionId","termId",currency,"dueDate","lineageId","createdById","updatedAt")
+       VALUES ($1,$2,'Term fees',$3,$4,'NGN','2026-01-15',$1,$5,now())`,
+      [feeScheduleA, A, sessionA, termA, userA],
+    );
+    await a.query(
+      `INSERT INTO fee_schedule_item (id,"schoolId","scheduleId","categoryId",name,"amountMinor") VALUES ($1,$2,$3,$4,'Tuition',5000000)`,
+      [feeScheduleItemA, A, feeScheduleA, feeCategoryA],
+    );
+    await a.query(
+      `INSERT INTO fee_eligibility_rule (id,"schoolId","scheduleId","scheduleItemId",kind) VALUES ($1,$2,$3,$4,'BOARDING')`,
+      [feeRuleA, A, feeScheduleA, feeScheduleItemA],
+    );
+    await a.query(
+      `INSERT INTO fee_generation_run (id,"schoolId","scheduleId","startedById") VALUES ($1,$2,$3,$4)`,
+      [feeRunA, A, feeScheduleA, userA],
+    );
+    await a.query(
+      `INSERT INTO document_sequence (id,"schoolId",kind,year,"updatedAt") VALUES ($1,$2,'INVOICE',2026,now())`,
+      [docSequenceA, A],
+    );
     // Subject syllabus (the term scheme of work) + one week under it. Placed
     // AFTER term: it FKs to term as well as to class, subject and user.
     await a.query(
@@ -1289,6 +1319,13 @@ const documentSubmissionA = randomUUID();
       // first leaves the plan behind and the next run collides on it.
       "subject_syllabus_item",
       "subject_syllabus",
+      // Fee schedules FK to session/term (and each other) -> children first.
+      "document_sequence",
+      "fee_eligibility_rule",
+      "fee_schedule_item",
+      "fee_generation_run",
+      "fee_schedule",
+      "fee_category",
       "term",
       "academic_session",
       // class_subject_teacher references class + subject + user -> purge first;
@@ -1482,6 +1519,12 @@ const documentSubmissionA = randomUUID();
     ["invoice_installment", installmentA],
     ["student_credit_entry", creditEntryA],
     ["invoice_adjustment", adjustmentA],
+    ["fee_category", feeCategoryA],
+    ["fee_schedule", feeScheduleA],
+    ["fee_schedule_item", feeScheduleItemA],
+    ["fee_eligibility_rule", feeRuleA],
+    ["fee_generation_run", feeRunA],
+    ["document_sequence", docSequenceA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],

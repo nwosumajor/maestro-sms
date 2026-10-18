@@ -1,0 +1,241 @@
+// =============================================================================
+// Fee schedules — a versioned, approved definition that GENERATES invoices
+// =============================================================================
+// Plan: docs/plans/INVOICE-PAYMENT-EXTENSION.md §5.1, stage 2.
+//
+// A school states once what a term costs and who pays which part: categories
+// (tuition, boarding, PTA levy …), a schedule for a session/term, its items,
+// and eligibility rules. A DIFFERENT fee approver approves it (a workflow
+// request, FEE_SCHEDULE_APPROVAL), and publishing it GENERATES one invoice per
+// eligible pupil in a restartable, chunked run. Invoices remain the unit a
+// family sees; each generated one links back to its schedule.
+//
+// RECORDS ARE CORRECTED, NEVER EDITED: a schedule is editable only while it is
+// a DRAFT. Changing a PUBLISHED one creates version + 1 (same `lineageId`) and
+// archives the old one — a family's bill always names the version it came from.
+//
+// All tenant-scoped (non-null schoolId, RLS file 116). No DELETE grant on any
+// of these: a draft item or rule is removed by its own route, which is the ONE
+// exception (see 116_fee_schedule_rls.sql), because a draft is not yet a
+// record anybody was billed on.
+// =============================================================================
+
+enum FeeScheduleStatus {
+  DRAFT
+  UNDER_REVIEW
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+/// Who an item (or the whole schedule) applies to. Evaluated against the
+/// school's own live records at preview/generation time — never a hand-kept
+/// member list.
+enum FeeEligibilityKind {
+  /// Pupils with an ACTIVE enrolment in this class (value = class id).
+  CLASS
+  /// Pupils in any class at this level (value = the level number, e.g. "7").
+  LEVEL
+  /// Pupils in any class of this stream (value = stream name, e.g. "Science").
+  STREAM
+  /// Pupils with an ACTIVE hostel allocation (value unused).
+  BOARDING
+  /// Pupils with an ACTIVE transport assignment, optionally on one route
+  /// (value = route id, or null for any route).
+  ROUTE
+  /// Pupils whose FIRST enrolment began on or after the session's start date.
+  NEW_STUDENT
+  /// One named pupil (value = student id).
+  STUDENT
+}
+
+enum FeeGenerationRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// A heading money is reported under (tuition, boarding, levies …).
+model FeeCategory {
+  id       String  @id @default(uuid()) @db.Uuid
+  schoolId String  @db.Uuid
+  /// Short stable code, upper-case (e.g. "TUITION"). Unique per school.
+  code     String
+  name     String
+  active   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School            @relation(fields: [schoolId], references: [id])
+  items  FeeScheduleItem[]
+
+  @@unique([schoolId, code])
+  @@index([schoolId])
+  @@map("fee_category")
+}
+
+model FeeSchedule {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  name        String
+  description String?
+  /// The session the charges belong to, and optionally one term of it.
+  sessionId   String   @db.Uuid
+  termId      String?  @db.Uuid
+  currency    String
+  /// The due date stamped on every invoice this schedule generates.
+  dueDate     DateTime @db.Date
+
+  status       FeeScheduleStatus @default(DRAFT)
+  version      Int               @default(1)
+  /// The id of version 1 of this schedule; shared by every later version. The
+  /// generated-invoice uniqueness is keyed on it, so a pupil billed under v1
+  /// is never billed again by v2.
+  lineageId    String            @db.Uuid
+  /// The version this one replaced (null for version 1).
+  supersedesId String?           @db.Uuid
+
+  createdById       String    @db.Uuid
+  /// The FEE_SCHEDULE_APPROVAL workflow request deciding the CURRENT submission.
+  approvalRequestId String?   @db.Uuid
+  submittedAt       DateTime?
+  approvedAt        DateTime?
+  approvedById      String?   @db.Uuid
+  publishedAt       DateTime?
+  publishedById     String?   @db.Uuid
+  archivedAt        DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school  School               @relation(fields: [schoolId], references: [id])
+  session AcademicSession      @relation(fields: [sessionId], references: [id])
+  term    Term?                @relation(fields: [termId], references: [id], onDelete: Restrict)
+  items   FeeScheduleItem[]
+  rules   FeeEligibilityRule[]
+  runs    FeeGenerationRun[]
+
+  @@unique([schoolId, lineageId, version])
+  @@unique([schoolId, name, version])
+  @@index([schoolId])
+  @@index([schoolId, status])
+  @@index([sessionId])
+  @@index([termId])
+  @@map("fee_schedule")
+}
+
+model FeeScheduleItem {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  scheduleId         String  @db.Uuid
+  categoryId         String  @db.Uuid
+  name               String
+  amountMinor        Int
+  /// A MANDATORY item with no rules of its own is charged to everyone the
+  /// schedule reaches. An OPTIONAL item is charged ONLY to pupils its own
+  /// rules name, so it must have at least one (submit refuses otherwise).
+  mandatory          Boolean @default(true)
+  /// Snapshotted onto the invoice line; refunds read it (stage 7).
+  refundable         Boolean @default(true)
+  /// Lower is settled first when a payment is allocated (stage 5).
+  allocationPriority Int     @default(100)
+  sortOrder          Int     @default(0)
+
+  createdAt DateTime @default(now())
+
+  school   School               @relation(fields: [schoolId], references: [id])
+  schedule FeeSchedule          @relation(fields: [scheduleId], references: [id])
+  category FeeCategory          @relation(fields: [categoryId], references: [id])
+  rules    FeeEligibilityRule[]
+
+  @@index([schoolId])
+  @@index([scheduleId])
+  @@index([categoryId])
+  @@map("fee_schedule_item")
+}
+
+/// A rule with NO item narrows the whole schedule (who it reaches at all);
+/// a rule ON an item narrows that item. Several rules at one level are OR'd.
+model FeeEligibilityRule {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  scheduleId     String             @db.Uuid
+  scheduleItemId String?            @db.Uuid
+  kind           FeeEligibilityKind
+  value          String?
+
+  createdAt DateTime @default(now())
+
+  school   School           @relation(fields: [schoolId], references: [id])
+  schedule FeeSchedule      @relation(fields: [scheduleId], references: [id])
+  item     FeeScheduleItem? @relation(fields: [scheduleItemId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@index([scheduleId])
+  @@index([scheduleItemId])
+  @@map("fee_eligibility_rule")
+}
+
+/// One attempt to generate a published schedule's invoices. RESTARTABLE: each
+/// chunk commits on its own and the invoice uniqueness makes a re-run skip
+/// whoever was already billed, so a run that died half way is finished by
+/// running again — never by guessing which half took.
+model FeeGenerationRun {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  scheduleId    String                 @db.Uuid
+  status        FeeGenerationRunStatus @default(RUNNING)
+  /// Whether generated invoices were ISSUED (families told) or left as DRAFTs.
+  issue         Boolean                @default(false)
+  studentsTotal Int                    @default(0)
+  created       Int                    @default(0)
+  skipped       Int                    @default(0)
+  failed        Int                    @default(0)
+  /// [{ studentId, name, reason }] — every pupil NOT billed and why, capped
+  /// (the counts above are exact; the list says when it was cut short).
+  skippedDetail Json                   @default("[]")
+  failedDetail  Json                   @default("[]")
+  error         String?
+
+  startedById String    @db.Uuid
+  startedAt   DateTime  @default(now())
+  /// Touched after every committed chunk. A RUNNING run whose heartbeat is
+  /// stale died with its process; the next run marks it FAILED and finishes
+  /// the job (the invoice uniqueness makes that safe).
+  heartbeatAt DateTime  @default(now())
+  finishedAt  DateTime?
+
+  school   School      @relation(fields: [schoolId], references: [id])
+  schedule FeeSchedule @relation(fields: [scheduleId], references: [id])
+
+  @@index([schoolId])
+  @@index([scheduleId, startedAt(sort: Desc)])
+  @@map("fee_generation_run")
+}
+
+/// Per-school document numbering (decision D5): `INV-2026-000123`. One row per
+/// (school, kind); the counter restarts each calendar year at the SCHOOL's
+/// date. Reserved in blocks with one atomic upsert, so two writers can never
+/// draw the same number and a 1,200-invoice run takes one round trip.
+model DocumentSequence {
+  id        String @id @default(uuid()) @db.Uuid
+  schoolId  String @db.Uuid
+  /// "INVOICE" today; receipts and credit notes join in stages 3 and 6.
+  kind      String
+  prefix    String @default("INV")
+  year      Int
+  /// The next number to hand out.
+  nextValue Int    @default(1)
+
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, kind])
+  @@map("document_sequence")
+}

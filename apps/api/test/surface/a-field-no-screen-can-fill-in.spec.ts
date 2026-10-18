@@ -57,6 +57,8 @@ const API_ONLY: Record<string, string> = {
  * deleted, so it cannot outlive the gap it records.
  */
 const AWAITING_A_SCREEN: Record<string, string> = {
+  allocationPriority:
+    "a fee-schedule item's settle-first order cannot be set from the editor — deliberately until payment ALLOCATION lands (finance stage 5): before then it orders nothing, and a control that governs nothing is worse than one that is missing",
   completedAt: "a checklist item cannot be back-dated to when it was actually done",
   documentId: "a checklist item cannot be linked to the document that satisfies it",
   feeItemId: "an invoice line cannot be linked to its fee-catalogue item",
