@@ -64,6 +64,9 @@ export default async function FeesPage({
               <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
                 Fee schedules →
               </Link>
+              <Link href="/fees/discounts" className="text-sm text-muted-foreground hover:underline">
+                Discounts →
+              </Link>
               <Link href="/fees/reports" className="text-sm text-muted-foreground hover:underline">
                 Finance reports →
               </Link>

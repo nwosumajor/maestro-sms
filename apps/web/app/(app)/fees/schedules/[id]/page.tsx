@@ -72,10 +72,19 @@ export default async function FeeScheduleDetailPage({ params }: { params: { id: 
             <CardContent className="space-y-3 text-sm">
               <div className="grid gap-3 sm:grid-cols-4">
                 <div><div className="text-2xl font-semibold tabular-nums">{preview.toBill}</div><div className="text-muted-foreground">would get a new bill</div></div>
-                <div><div className="text-2xl font-semibold tabular-nums">{m(preview.totalMinor)}</div><div className="text-muted-foreground">in total</div></div>
+                <div><div className="text-2xl font-semibold tabular-nums">{m(preview.totalMinor)}</div><div className="text-muted-foreground">{preview.discountMinor > 0 ? "in total, after discounts" : "in total"}</div></div>
                 <div><div className="text-2xl font-semibold tabular-nums">{preview.alreadyBilled}</div><div className="text-muted-foreground">already billed from this schedule</div></div>
                 <div><div className="text-2xl font-semibold tabular-nums">{preview.inScope}</div><div className="text-muted-foreground">of {preview.onRoll} on roll are in scope</div></div>
               </div>
+              {preview.discountMinor > 0 && (
+                <p className="text-muted-foreground">
+                  {m(preview.grossMinor)} before {m(preview.discountMinor)} of approved standing discounts on {preview.discountedPupils} pupil(s)&apos;
+                  bills — each shows as its own line. <Link href="/fees/discounts?status=ACTIVE" className="underline">See the discounts</Link>
+                </p>
+              )}
+              {preview.discountNotes.map((n) => (
+                <p key={n} className="text-amber-600 dark:text-amber-400">{n}</p>
+              ))}
               {preview.previouslyCancelled > 0 && (
                 <p className="text-muted-foreground">{preview.previouslyCancelled} pupil(s) had their bill from this version cancelled and will not be billed again automatically.</p>
               )}
@@ -96,7 +105,7 @@ export default async function FeeScheduleDetailPage({ params }: { params: { id: 
                 <details>
                   <summary className="cursor-pointer text-xs text-muted-foreground">The first {preview.sample.length} of {preview.toBill} pupils it would bill</summary>
                   <ul className="mt-2 space-y-0.5 text-xs">
-                    {preview.sample.map((p) => <li key={p.studentId}>{p.name}{p.className ? ` (${p.className})` : ""} — {m(p.totalMinor)}</li>)}
+                    {preview.sample.map((p) => <li key={p.studentId}>{p.name}{p.className ? ` (${p.className})` : ""} — {m(p.totalMinor)}{p.discountMinor > 0 ? ` (after ${m(p.discountMinor)} discount)` : ""}</li>)}
                   </ul>
                 </details>
               )}

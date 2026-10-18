@@ -67,8 +67,9 @@ model FeeCategory {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  school School            @relation(fields: [schoolId], references: [id])
-  items  FeeScheduleItem[]
+  school    School            @relation(fields: [schoolId], references: [id])
+  items     FeeScheduleItem[]
+  discounts StudentDiscount[]
 
   @@unique([schoolId, code])
   @@index([schoolId])
@@ -225,7 +226,7 @@ model FeeGenerationRun {
 model DocumentSequence {
   id        String @id @default(uuid()) @db.Uuid
   schoolId  String @db.Uuid
-  /// "INVOICE" today; receipts and credit notes join in stages 3 and 6.
+  /// "INVOICE" | "CREDIT_NOTE"; receipts join in stage 6.
   kind      String
   prefix    String @default("INV")
   year      Int
@@ -238,4 +239,96 @@ model DocumentSequence {
 
   @@unique([schoolId, kind])
   @@map("document_sequence")
+}
+
+// =============================================================================
+// Standing discounts (finance stage 3) — plan §5.3
+// =============================================================================
+// A discount that belongs to a PUPIL for a period, applied to every bill a fee
+// schedule generates for them in it. Maker-checker through the workflow engine
+// (STUDENT_DISCOUNT_APPROVAL, a different fee approver); applied only once
+// ACTIVE, and only at generation — a bill already raised is corrected by a
+// credit note, never re-priced. Ending one stops it applying to bills not yet
+// raised. The rows ARE the history: no DELETE grant (rls/117).
+// =============================================================================
+
+enum StudentDiscountType {
+  /// An amount off each bill.
+  FIXED
+  /// A percentage of each line it reaches (basis points).
+  PERCENT
+  /// Verified when requested: the pupil shares a guardian with another pupil on roll.
+  SIBLING
+  SCHOLARSHIP
+  /// Verified when requested: a guardian of the pupil is a member of staff.
+  STAFF_CHILD
+  /// The whole of every line it reaches.
+  WAIVER
+}
+
+enum StudentDiscountStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  /// Withdrawn by finance before it was decided.
+  WITHDRAWN
+  /// Was ACTIVE; stopped applying to bills raised after `endedAt`.
+  ENDED
+}
+
+model StudentDiscount {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// The pupil (DB FK to user; no Prisma relation — keeps User lean).
+  studentId    String              @db.Uuid
+  discountType StudentDiscountType
+  /// Exactly one of amount / percent, by type (`studentDiscountProblems`);
+  /// both null for a WAIVER. Percent is BASIS POINTS — no floats.
+  amountMinor    Int?
+  percentBp      Int?
+  /// Caps a percentage discount per bill.
+  maxAmountMinor Int?
+  /// The currency `amountMinor`/`maxAmountMinor` are in. Applied only to bills
+  /// in this currency — there is no FX rate in this platform.
+  currency       String
+  /// Null = every item on the bill; else only lines filed under this category.
+  categoryId     String?             @db.Uuid
+  /// The period it covers: the session, and optionally one term of it.
+  sessionId      String              @db.Uuid
+  termId         String?             @db.Uuid
+  reason         String
+  /// What the request was checked against when raised (sibling / staff link).
+  evidence       String?
+
+  status            StudentDiscountStatus @default(PENDING_APPROVAL)
+  requestedById     String                @db.Uuid
+  approvalRequestId String?               @db.Uuid
+  approvedById      String?               @db.Uuid
+  approvedAt        DateTime?
+  endedAt           DateTime?
+  endedById         String?               @db.Uuid
+  endReason         String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school   School          @relation(fields: [schoolId], references: [id])
+  session  AcademicSession @relation(fields: [sessionId], references: [id])
+  term     Term?           @relation(fields: [termId], references: [id], onDelete: Restrict)
+  category FeeCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  // The register filtered by status, and UNFILTERED: without the second, page
+  // 1 of "All" sorted every discount the school ever agreed to show 25 —
+  // measured 25 ms at 30,000 (ten years of a 2,000-pupil school), growing.
+  @@index([schoolId, status, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([schoolId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([schoolId, studentId])
+  // FK enforcement (an FK check supplies no schoolId to lead with).
+  @@index([studentId])
+  @@index([sessionId])
+  @@index([termId])
+  @@index([categoryId])
+  @@map("student_discount")
 }

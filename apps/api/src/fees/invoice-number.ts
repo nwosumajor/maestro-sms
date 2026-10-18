@@ -20,7 +20,7 @@
 // names every pupil it skipped, so a gap is always explained.
 // =============================================================================
 
-import { DEFAULT_DOCUMENT_PREFIX, formatDocumentNumber, resolveRegion, schoolToday } from "@sms/types";
+import { DEFAULT_DOCUMENT_PREFIX, formatDocumentNumber, resolveRegion, schoolToday, type DocumentSequenceKind } from "@sms/types";
 import type { TenantTx } from "../integrity/integrity.foundation";
 
 /** The school's current calendar year. */
@@ -32,13 +32,18 @@ async function schoolYear(tx: TenantTx, schoolId: string): Promise<number> {
   return schoolToday(resolveRegion(school ?? {}).timezone).getUTCFullYear();
 }
 
-/** Reserve `count` consecutive invoice numbers for this school, in order. */
-export async function reserveInvoiceNumbers(tx: TenantTx, schoolId: string, count: number): Promise<string[]> {
+/**
+ * Reserve `count` consecutive numbers of one document KIND for this school, in
+ * order. Invoices and credit notes (stage 3) each keep their own sequence —
+ * a credit note is not an invoice, and sharing a counter would leave gaps in
+ * both that nobody could explain.
+ */
+export async function reserveDocumentNumbers(tx: TenantTx, schoolId: string, kind: DocumentSequenceKind, count: number): Promise<string[]> {
   if (count <= 0) return [];
   const year = await schoolYear(tx, schoolId);
   const rows = await tx.$queryRaw<Array<{ prefix: string; year: number; nextValue: number }>>`
     INSERT INTO "document_sequence" ("id", "schoolId", "kind", "prefix", "year", "nextValue", "updatedAt")
-    VALUES (gen_random_uuid(), ${schoolId}::uuid, 'INVOICE', ${DEFAULT_DOCUMENT_PREFIX.INVOICE}, ${year}, ${1 + count}, now())
+    VALUES (gen_random_uuid(), ${schoolId}::uuid, ${kind}, ${DEFAULT_DOCUMENT_PREFIX[kind]}, ${year}, ${1 + count}, now())
     ON CONFLICT ("schoolId", "kind") DO UPDATE SET
       "nextValue" = CASE WHEN "document_sequence".year = EXCLUDED.year
                          THEN "document_sequence"."nextValue" + ${count}
@@ -49,6 +54,16 @@ export async function reserveInvoiceNumbers(tx: TenantTx, schoolId: string, coun
   const row = rows[0];
   const first = Number(row.nextValue) - count;
   return Array.from({ length: count }, (_, i) => formatDocumentNumber(row.prefix, Number(row.year), first + i));
+}
+
+/** Reserve `count` consecutive invoice numbers for this school, in order. */
+export function reserveInvoiceNumbers(tx: TenantTx, schoolId: string, count: number): Promise<string[]> {
+  return reserveDocumentNumbers(tx, schoolId, "INVOICE", count);
+}
+
+/** One credit-note number — taken when a second person APPROVES the note. */
+export async function nextCreditNoteNumber(tx: TenantTx, schoolId: string): Promise<string> {
+  return (await reserveDocumentNumbers(tx, schoolId, "CREDIT_NOTE", 1))[0];
 }
 
 /** One number — the hand-raised bill, the hostel/transport run, a library fine. */

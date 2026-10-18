@@ -241,6 +241,7 @@ model School {
   feeEligibilityRules  FeeEligibilityRule[]
   feeGenerationRuns    FeeGenerationRun[]
   documentSequences    DocumentSequence[]
+  studentDiscounts     StudentDiscount[]
 
   // Document Vault relations
   documents Document[]

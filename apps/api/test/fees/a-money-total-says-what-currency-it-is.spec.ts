@@ -338,8 +338,8 @@ describe("every Node-side sum over per-row money", () => {
    */
   const ALLOWED_REDUCE: Record<string, { count: number; reason: string }> = {
     "fees/fee-schedule.service.ts": {
-      count: 1,
-      reason: "the bills ONE fee schedule would raise; a schedule has one currency and every bill it generates is in it",
+      count: 2,
+      reason: "the bills ONE fee schedule would raise — net and gross; a schedule has one currency, every bill it generates is in it, and a standing discount in any other currency is filtered out before pricing",
     },
     "fees/fees.service.ts": {
       count: 1,

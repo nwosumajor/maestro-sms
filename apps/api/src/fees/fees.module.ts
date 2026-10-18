@@ -5,6 +5,8 @@ import { BullModule } from "@nestjs/bullmq";
 import { FeesController } from "./fees.controller";
 import { FeeScheduleController } from "./fee-schedule.controller";
 import { FeeScheduleService } from "./fee-schedule.service";
+import { FeeDiscountController } from "./fee-discount.controller";
+import { FeeDiscountService } from "./fee-discount.service";
 import { FeesService } from "./fees.service";
 import { PaymentGatewayService } from "./payment-gateway.service";
 import { DisputesModule } from "./disputes.module";
@@ -49,7 +51,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -59,6 +61,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     MoneyControlService,
     // Fee schedules (stage 2): FEE_SCHEDULE_APPROVAL requests finalised by a hook.
     FeeScheduleService,
+    // Standing discounts (stage 3): STUDENT_DISCOUNT_APPROVAL, same pattern.
+    FeeDiscountService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

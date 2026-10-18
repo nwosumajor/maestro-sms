@@ -100,7 +100,9 @@ export default async function FeeSchedulesPage({
             ) : list.items.length === 0 ? (
               <p className="p-4 text-sm text-muted-foreground">{status ? "No schedules with this status." : "No fee schedules yet."}</p>
             ) : (
-              <table className="w-full text-sm">
+              // Five columns do not fit a phone: the TABLE scrolls, never the page.
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[40rem] text-sm">
                 <thead className="border-b text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="px-4 py-2 font-medium">Schedule</th>
@@ -125,6 +127,7 @@ export default async function FeeSchedulesPage({
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
           </CardContent>
         </Card>

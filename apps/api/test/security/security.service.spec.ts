@@ -244,3 +244,66 @@ describe("SecurityService recertification scope", () => {
     expect(r.baselineAccountsExcluded).toBe(0);
   });
 });
+
+// =============================================================================
+// THE AUDIT LOG FILTERS BY THE SCHOOL'S DAYS, AND BY ONE RECORD
+// =============================================================================
+// Rows are DISPLAYED in the school's time; a date filter cut at UTC midnight
+// filed a Lagos action at 00:30 on the 26th under the 25th, and was five hours
+// out for a Toronto school. A date means the school's day; a record id narrows
+// to one record's whole history.
+// =============================================================================
+
+describe("SecurityService.listAudit filters", () => {
+  const reader = principal("admin", ["security.audit.read"]);
+  const auditDouble = (tz: string | null) => {
+    const { service, tx } = makeService();
+    const findMany = jest.fn().mockResolvedValue([]);
+    (tx as unknown as { auditLog: { findMany: jest.Mock } }).auditLog.findMany = findMany;
+    (tx as unknown as { school: unknown }).school = {
+      findFirst: jest.fn().mockResolvedValue({ country: tz === "America/Toronto" ? "CA" : "NG", timezone: tz, locale: null, currency: null, complianceRegime: null }),
+    };
+    return { service, findMany };
+  };
+
+  it("a date-only window is the SCHOOL's days — from its midnight to the next day's", async () => {
+    const { service, findMany } = auditDouble("Africa/Lagos");
+    await service.listAudit(reader, { from: "2026-08-26", to: "2026-08-26" });
+    const created = findMany.mock.calls[0][0].where.createdAt;
+    // Lagos is UTC+1: its 26th runs 25th 23:00Z → 26th 23:00Z.
+    expect(created.gte.toISOString()).toBe("2026-08-25T23:00:00.000Z");
+    expect(created.lt.toISOString()).toBe("2026-08-26T23:00:00.000Z");
+    expect(created.lte).toBeUndefined();
+  });
+
+  it("follows the school, not the server — Toronto in summer is UTC−4", async () => {
+    const { service, findMany } = auditDouble("America/Toronto");
+    await service.listAudit(reader, { from: "2026-07-01" });
+    expect(findMany.mock.calls[0][0].where.createdAt.gte.toISOString()).toBe("2026-07-01T04:00:00.000Z");
+  });
+
+  it("a timestamp is an instant and is kept as sent", async () => {
+    const { service, findMany } = auditDouble("Africa/Lagos");
+    await service.listAudit(reader, { to: "2026-08-26T10:15:00.000Z" });
+    expect(findMany.mock.calls[0][0].where.createdAt).toEqual({ lte: new Date("2026-08-26T10:15:00.000Z") });
+  });
+
+  it("narrows to one record's history, and carries the actor id on each row", async () => {
+    const { service, findMany } = auditDouble(null);
+    findMany.mockResolvedValue([{ id: "a-1", actorId: "u-1", action: "fee.invoice.issue", entity: "invoice", entityId: "inv-9", createdAt: new Date() }]);
+    const page = await service.listAudit(reader, { entity: "invoice", entityId: "inv-9" });
+    expect(findMany.mock.calls[0][0].where).toMatchObject({ entity: "invoice", entityId: "inv-9" });
+    expect(page.entries[0]).toMatchObject({ actorId: "u-1", actorName: "Alice", entityId: "inv-9" });
+  });
+
+  it("the person picker searches this school by name, capped, with the total", async () => {
+    const { service, tx } = makeService();
+    const user = (tx as unknown as { user: { findMany: jest.Mock; count?: jest.Mock } }).user;
+    user.count = jest.fn().mockResolvedValue(45);
+    (service as unknown as { db: { runAsTenantReadOnly: unknown } }).db.runAsTenantReadOnly = (_c: unknown, fn: (t: TenantTx) => unknown) => fn(tx);
+    const r = await service.searchAuditActors(reader, "ada");
+    expect(user.findMany.mock.calls.at(-1)[0]).toMatchObject({ where: { schoolId: "school-A", name: { contains: "ada" } }, take: 20 });
+    expect(r.total).toBe(45);
+    expect(await service.searchAuditActors(reader, "  ")).toEqual({ items: [], total: 0 });
+  });
+});

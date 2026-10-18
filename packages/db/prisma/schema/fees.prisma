@@ -164,6 +164,9 @@ model InvoiceLineItem {
   /// default order (a hand-raised line).
   allocationPriority Int?
   refundable         Boolean  @default(true)
+  /// The standing discount this NEGATIVE line applies (stage 3; DB FK). One
+  /// line per discount per bill, under source ADJUSTMENT like a credit note.
+  studentDiscountId  String?  @db.Uuid
 
   createdAt DateTime @default(now())
 
@@ -176,6 +179,8 @@ model InvoiceLineItem {
   // (schoolId, invoiceId) composite serves the app and cannot serve the FK
   // checker, which supplies no schoolId.
   @@index([invoiceId])
+  // FK enforcement, and "how many bills has this discount reached".
+  @@index([studentDiscountId])
   @@map("invoice_line_item")
 }
 
@@ -433,6 +438,10 @@ model InvoiceAdjustment {
   status        String  @default("PENDING_APPROVAL")
   requestedById String  @db.Uuid
   approvedById  String? @db.Uuid
+  /// Decision D3 — the approved adjustment IS the credit note, numbered from
+  /// the school's own sequence (`CN-2026-000014`) at the moment of approval.
+  creditNoteNumber String?
+  approvedAt       DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -440,6 +449,7 @@ model InvoiceAdjustment {
   school  School  @relation(fields: [schoolId], references: [id])
   invoice Invoice @relation(fields: [invoiceId], references: [id])
 
+  @@unique([schoolId, creditNoteNumber])
   @@index([schoolId])
   @@index([schoolId, invoiceId])
   @@index([schoolId, status])

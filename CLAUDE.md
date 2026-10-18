@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **454 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **456 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -601,7 +601,7 @@ RLS 71–75, an RLS-e2e case for every new tenant table.
 - Editable only as a DRAFT — RLS too. A published schedule is superseded by a new VERSION (same `lineageId`).
 - **At most one live invoice per (lineage, pupil)** is a partial unique index; every pupil not billed is named on the run. `chargesForPupil` is the ONE eligibility rule.
 - Every invoice writer numbers from `reserveInvoiceNumbers` (per school, per SCHOOL year, D5), and none appends to a schedule-generated bill.
-
+- **Stage 3 — standing discounts + credit notes** (`fee-discount.*`, rls/117, `/fees/discounts`): a pupil's discount is requested on `fee.manage`, approved by a DIFFERENT `fee.approve` holder, and applied ONLY at generation by the one rule `discountsForBill` (basis points; its own negative line naming the type, never the reason); SIBLING/STAFF_CHILD are verified at request; an approved adjustment IS the credit note, numbered from its own `CREDIT_NOTE` sequence.
 ## Project structure
 - Monorepo (Turborepo + pnpm workspaces).
   - `apps/web` — Next.js + Auth.js
@@ -923,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **454 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **456 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.

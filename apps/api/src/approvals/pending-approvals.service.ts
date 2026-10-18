@@ -127,7 +127,10 @@ export class PendingApprovalsService {
 
   private async feeAdjustments(tx: TenantTx, p: Principal): Promise<RawItem[]> {
     const rows = await tx.invoiceAdjustment.findMany({
-      where: { status: "PENDING", requestedById: { not: p.userId } },
+      // "PENDING_APPROVAL" is what an adjustment is WRITTEN as. This read
+      // "PENDING", a status no adjustment has ever carried, so a waiting
+      // discount or waiver never once appeared in the unified inbox.
+      where: { status: "PENDING_APPROVAL", requestedById: { not: p.userId } },
       orderBy: { createdAt: "desc" },
       take: CAP,
       select: { id: true, kind: true, amountMinor: true, reason: true, requestedById: true, createdAt: true, invoiceId: true },
@@ -137,7 +140,7 @@ export class PendingApprovalsService {
       source: "FEE_ADJUSTMENT",
       label: `${r.kind === "WAIVER" ? "Waiver" : "Discount"} — ${r.reason}`,
       amountMinor: r.amountMinor,
-      href: `/fees/invoices/${r.invoiceId}`,
+      href: `/fees/${r.invoiceId}`, // the invoice page — `/fees/invoices/<id>` is not a route
       inline: false,
       createdAt: r.createdAt,
       requesterId: r.requestedById,
@@ -156,7 +159,7 @@ export class PendingApprovalsService {
       source: "FEE_PAYMENT",
       label: r.kind === "REFUND" ? "Refund awaiting approval" : "Large payment awaiting approval",
       amountMinor: r.amountMinor,
-      href: `/fees/invoices/${r.invoiceId}`,
+      href: `/fees/${r.invoiceId}`, // the invoice page — `/fees/invoices/<id>` is not a route
       inline: false,
       createdAt: r.paidAt,
       requesterId: r.recordedById,

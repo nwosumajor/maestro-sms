@@ -191,6 +191,7 @@ apply_rls packages/db/prisma/rls/113_staff_attendance_event_rls.sql staff_attend
 apply_rls packages/db/prisma/rls/114_workflow_attachment_rls.sql workflow_attachment_delete
 apply_rls packages/db/prisma/rls/115_pending_upload_rls.sql pending_upload_delete
 apply_rls packages/db/prisma/rls/116_fee_schedule_rls.sql document_sequence_update
+apply_rls packages/db/prisma/rls/117_student_discount_rls.sql student_discount_update
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then

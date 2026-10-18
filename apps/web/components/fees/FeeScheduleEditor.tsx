@@ -22,7 +22,8 @@ import { useFormat } from "@/components/shell/RegionProvider";
 
 type Detail = Serialized<FeeScheduleDetailDto>;
 type Options = Serialized<FeeScheduleOptionsDto>;
-const selectCls = "h-9 rounded-md border border-input bg-background px-2 text-sm";
+// `block`: a select is inline, so without it the label above shares its line.
+const selectCls = "block h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 /** One request at a time, the server's reason on failure, a refresh on success. */
 function useAction() {

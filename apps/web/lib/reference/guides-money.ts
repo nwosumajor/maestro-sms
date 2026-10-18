@@ -14,6 +14,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       { role: "Approver (fee.approve — bursar, principal, school admin)", does: "The second signature on large payments, every refund, every cashier entry and every discount or waiver." },
       { role: "Cashier (fee.payment.record)", does: "Records payments taken at the desk; every one waits for an approver; never records refunds." },
       { role: "Auditor (fee.read + security.audit.read)", does: "Reads every invoice, payment, report and the audit log; changes nothing and cannot request elevation." },
+      { role: "Discount requester (fee.manage)", does: "Requests a pupil's standing discount and ends one; a fee approver approves it." },
       { role: "Schedule writer (fee.schedule.write — accountant, bursar, principal, school admin)", does: "Writes fee schedules (items, who pays each), submits them for approval, publishes them and generates the term's invoices; sets the invoice-number prefix." },
       { role: "Guardian / pupil", does: "Sees and pays their own invoices — card, bank transfer to a dedicated account, or mobile money; prepays credit." },
     ],
@@ -28,7 +29,16 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Schedule writer", text: "Draft a schedule for a session or term with its due date; add items (required, or optional and charged only to whom its rules name) and rules on who it reaches — a class, a level, a stream, boarders, a transport route, new pupils, one pupil. Editable only while a draft.", routes: ["GET /fees/schedules", "POST /fees/schedules", "GET /fees/schedules/:id", "PATCH /fees/schedules/:id", "POST /fees/schedules/:id/items", "PATCH /fees/schedules/:id/items/:itemId", "DELETE /fees/schedules/:id/items/:itemId", "POST /fees/schedules/:id/rules", "DELETE /fees/schedules/:id/rules/:ruleId"] },
           { who: "Schedule writer", text: "Preview what publishing would do from live records — who would be billed, how much, who is already billed — then submit it.", routes: ["GET /fees/schedules/:id/preview", "POST /fees/schedules/:id/submit"] },
           { who: "Fee approver", text: "Approve it under Approvals — a DIFFERENT person, and only exactly what was submitted: a schedule changed after submission refuses the approval. Sent back for revision, its writer takes it back to a draft.", routes: ["POST /workflows/:id/review", "POST /fees/schedules/:id/take-back", "POST /fees/schedules/:id/reopen"] },
-          { who: "Schedule writer", text: "Publish: one invoice per eligible pupil, numbered by the school's own sequence, issued (families told) or left as drafts. Run it again to bill pupils who joined since — nobody is ever billed twice. Change a published schedule by making a new version; publishing it archives the old one and bills only pupils the old one did not.", routes: ["POST /fees/schedules/:id/publish", "POST /fees/schedules/:id/generate", "POST /fees/schedules/:id/new-version", "GET /fees/numbering", "PUT /fees/numbering"] },
+          { who: "Schedule writer", text: "Publish: one invoice per eligible pupil, each carrying the pupil's approved standing discounts as their own lines, , numbered by the school's own sequence, issued (families told) or left as drafts. Run it again to bill pupils who joined since — nobody is ever billed twice. Change a published schedule by making a new version; publishing it archives the old one and bills only pupils the old one did not.", routes: ["POST /fees/schedules/:id/publish", "POST /fees/schedules/:id/generate", "POST /fees/schedules/:id/new-version", "GET /fees/numbering", "PUT /fees/numbering"] },
+        ],
+      },
+      {
+        title: "A pupil's standing discount",
+        steps: [
+          { who: "Bursar", text: "Request a sibling, scholarship, staff-child or general discount, or a waiver, for a pupil for a session or one term — an amount off each bill or a percentage (capped if you like), on every item or one category. A sibling discount is checked for a guardian shared with another pupil on roll, a staff-child one for a guardian on the staff (or a named staff member, flagged for the approver to confirm). The same discount cannot be live twice.", routes: ["GET /fees/discounts/options", "GET /fees/discounts/pupils", "POST /fees/discounts", "GET /fees/discounts"] },
+          { who: "Fee approver", text: "Approve it under Approvals — a DIFFERENT person, reading the terms, the period and what the request was checked against. The family is told it was agreed (not the reason).", routes: ["POST /workflows/:id/review"] },
+          { who: "Schedule writer", text: "Every bill a fee schedule generates for the pupil in that period carries it as its own line; bills already raised are not changed (correct those with a credit note).", routes: ["POST /fees/schedules/:id/publish", "POST /fees/schedules/:id/generate"] },
+          { who: "Bursar", text: "End it when it should stop — one person, since ending stops money being given away; or withdraw a request the approver sent back.", routes: ["POST /fees/discounts/:id/end", "POST /fees/discounts/:id/withdraw"] },
         ],
       },
       {
@@ -37,7 +47,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Bursar", text: "Maintain the fee catalogue.", routes: ["GET /fees/items", "POST /fees/items", "PATCH /fees/items/:id"] },
           { who: "Bursar", text: "Raise invoices (in the school's own currency) as DRAFT, issue them one by one or in bulk — families are notified on issue; cancel one raised in error.", routes: ["GET /invoices", "POST /invoices", "GET /invoices/:id", "POST /invoices/:id/issue", "POST /invoices/issue-bulk", "POST /invoices/:id/cancel", "GET /invoices/summary", "GET /fees/pupils"] },
           { who: "Bursar", text: "A payment plan: instalments that must sum exactly to the total; their states follow the payments actually posted.", routes: ["GET /invoices/:id/plan", "PUT /invoices/:id/plan"] },
-          { who: "Bursar → approver", text: "Request a discount or waiver; a DIFFERENT person decides it, and approval posts a negative line capped at what is outstanding.", routes: ["GET /invoices/:id/adjustments", "POST /invoices/:id/adjustments", "POST /fees/adjustments/:id/decide"] },
+          { who: "Bursar → approver", text: "Correct one issued bill with a discount or waiver; a DIFFERENT person decides it, and approval posts a negative line capped at what is outstanding and numbers it as a CREDIT NOTE from the school's own sequence (CN-2026-000014), printable by staff and the family.", routes: ["GET /invoices/:id/adjustments", "POST /invoices/:id/adjustments", "POST /fees/adjustments/:id/decide", "GET /fees/credit-notes/:id/document.pdf"] },
         ],
       },
       {
@@ -79,6 +89,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       "There is no exchange rate in the platform: a payment in another currency is refused, never converted.",
       "An unset approval threshold means EVERY payment is reviewed; an unset late fee or library fine means zero.",
       "At most one live invoice per pupil per fee schedule (every version of it) — a database constraint, so a re-run or a race cannot double-bill.",
+      "A standing discount is applied only when a schedule GENERATES a bill, never to a bill already raised; percentages are basis points, rounded down per line, and stacked discounts can never take a line below zero.",
     ],
   },
   {

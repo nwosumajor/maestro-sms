@@ -3884,6 +3884,38 @@
     "GET /fees/pupils": {
       "kind": "ui",
       "note": "reviewed: app/(app)/fees/page.tsx \u2014 the raise-an-invoice pupil picker (finance roles lack class.read)"
+    },
+    "GET /fees/discounts": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the discounts register"
+    },
+    "GET /fees/discounts/options": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the request form's pickers (finance roles lack class.read)"
+    },
+    "POST /fees/discounts": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Request discount"
+    },
+    "POST /fees/discounts/:p/end": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 End"
+    },
+    "POST /fees/discounts/:p/withdraw": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Withdraw (after a send-back)"
+    },
+    "GET /fees/credit-notes/:p/document.pdf": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/AdjustmentsPanel.tsx \u2014 the credit-note number links its PDF"
+    },
+    "GET /fees/discounts/pupils": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 the request form's server-searched pupil picker"
+    },
+    "GET /security/audit/actors": {
+      "kind": "ui",
+      "note": "reviewed: components/security/AuditLog.tsx \u2014 the audit log's by-person picker"
     }
   }
 }

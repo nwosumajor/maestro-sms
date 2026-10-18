@@ -133,6 +133,8 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
       "payment",
       "invoice_line_item",
       "invoice",
+      // An approved adjustment draws a credit-note number (stage 3, D3).
+      "document_sequence",
       "notification_delivery",
       "notification",
       "audit_log",
@@ -169,10 +171,13 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
     const inv = await admin.query(`SELECT "totalMinor",status FROM invoice WHERE id = $1`, [adjInvoice]);
     expect(inv.rows[0]).toMatchObject({ totalMinor: 80_000, status: "PARTIALLY_PAID" }); // 25k paid of 80k
     const line = await admin.query(
-      `SELECT "amountMinor" FROM invoice_line_item WHERE "invoiceId" = $1 AND description LIKE 'Discount%'`,
+      `SELECT "amountMinor", description FROM invoice_line_item WHERE "invoiceId" = $1 AND "amountMinor" < 0`,
       [adjInvoice],
     );
     expect((line.rows[0] as { amountMinor: number }).amountMinor).toBe(-20_000);
+    // The approved adjustment IS a credit note, and its line says which (D3).
+    expect(approved.creditNoteNumber).toMatch(/^CN-\d{4}-\d{6}$/);
+    expect((line.rows[0] as { description: string }).description).toMatch(new RegExp(`^Credit note ${approved.creditNoteNumber} — Discount:`));
     // Already decided -> 400.
     await expect(svc.decideAdjustment(checker(), adj.id, false)).rejects.toMatchObject({ status: 400 });
   });

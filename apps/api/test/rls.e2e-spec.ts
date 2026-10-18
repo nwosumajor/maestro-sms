@@ -58,6 +58,8 @@ d("RLS cross-tenant isolation", () => {
   const feeRuleA = randomUUID();
   const feeRunA = randomUUID();
   const docSequenceA = randomUUID();
+  // Standing discounts (rls/117, finance stage 3).
+  const studentDiscountA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -790,6 +792,11 @@ const documentSubmissionA = randomUUID();
       `INSERT INTO document_sequence (id,"schoolId",kind,year,"updatedAt") VALUES ($1,$2,'INVOICE',2026,now())`,
       [docSequenceA, A],
     );
+    await a.query(
+      `INSERT INTO student_discount (id,"schoolId","studentId","discountType","percentBp",currency,"sessionId",reason,"requestedById","updatedAt")
+       VALUES ($1,$2,$3,'PERCENT',1000,'NGN',$4,'rls case',$3,now())`,
+      [studentDiscountA, A, userA, sessionA],
+    );
     // Subject syllabus (the term scheme of work) + one week under it. Placed
     // AFTER term: it FKs to term as well as to class, subject and user.
     await a.query(
@@ -1321,6 +1328,7 @@ const documentSubmissionA = randomUUID();
       "subject_syllabus",
       // Fee schedules FK to session/term (and each other) -> children first.
       "document_sequence",
+      "student_discount",
       "fee_eligibility_rule",
       "fee_schedule_item",
       "fee_generation_run",
@@ -1525,6 +1533,7 @@ const documentSubmissionA = randomUUID();
     ["fee_eligibility_rule", feeRuleA],
     ["fee_generation_run", feeRunA],
     ["document_sequence", docSequenceA],
+    ["student_discount", studentDiscountA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],

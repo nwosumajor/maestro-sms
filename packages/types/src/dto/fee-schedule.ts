@@ -117,7 +117,10 @@ export interface FeeSchedulePreviewPupilDto {
   studentId: string;
   name: string;
   className: string | null;
+  /** What the bill will say is owed — after standing discounts. */
   totalMinor: number;
+  /** Standing discounts on this bill (stage 3). */
+  discountMinor: number;
   itemIds: string[];
 }
 
@@ -141,8 +144,17 @@ export interface FeeSchedulePreviewDto {
   previouslyCancelled: number;
   /** In scope, but no item applies to them. */
   nothingApplies: number;
-  /** Σ of the invoices that would be created. */
+  /** Σ of the invoices that would be created — NET of standing discounts. */
   totalMinor: number;
+  /** Σ before standing discounts. */
+  grossMinor: number;
+  /** Σ of approved standing discounts these bills would carry (stage 3). */
+  discountMinor: number;
+  /** Pupils whose bill carries at least one standing discount. */
+  discountedPupils: number;
+  /** Active discounts that will NOT be applied, and why (other currency, a
+   *  category with no line on the bill). Not problems — the schedule is fine. */
+  discountNotes: string[];
   perItem: Array<{ itemId: string; name: string; pupils: number; totalMinor: number }>;
   /** The first pupils who would be billed, by name — a sample, not the list. */
   sample: FeeSchedulePreviewPupilDto[];
