@@ -34,7 +34,7 @@ const LABEL: Record<(typeof FILTERS)[number], string> = {
   ATTENTION: "Needs attention",
   RECEIVED: "Received",
   PROCESSING: "Processing",
-  PROCESSED: "Processed",
+  PROCESSED: "Processed (30 days)",
   FAILED: "Failed",
 };
 

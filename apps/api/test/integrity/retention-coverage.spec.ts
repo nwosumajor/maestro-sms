@@ -186,8 +186,13 @@ describe("the platform-wide streams — not about pupils, still unbounded", () =
     const { svc, client } = makeService({});
     await svc.purgeAllSchools("SCHEDULED");
     const where = (client.gatewayEvent.deleteMany as jest.Mock).mock.calls[0][0].where;
-    expect(Object.keys(where)).toEqual(["receivedAt"]);
+    // Never tenant-bounded: no schoolId in the predicate, so orphans age out.
+    expect(where).not.toHaveProperty("schoolId");
     expect(where.receivedAt.lt).toBeInstanceOf(Date);
+    // …but a delivery the inbox still holds UNRESOLVED (FAILED, or stuck) is
+    // kept: it may be the only record that a payer was charged and nothing
+    // posted (stage 4). Evidence-only (null) and PROCESSED rows still go.
+    expect(where.OR).toEqual([{ status: null }, { status: "PROCESSED" }]);
     // Two years: past the ~540-day window a card scheme allows for a chargeback,
     // because the first question in a dispute is what the gateway told us.
     const days = Math.round((Date.now() - where.receivedAt.lt.getTime()) / 86_400_000);

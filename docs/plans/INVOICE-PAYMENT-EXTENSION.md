@@ -556,6 +556,7 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - **Status changes go through two SECURITY DEFINER functions** (`gateway_event_receive`, `gateway_event_finish`, plus `gateway_event_claim` for replays) rather than an UPDATE grant: the webhook runs with no tenant, so a plain UPDATE could only work by letting the app role SELECT every school's events. The functions touch processing columns only; the evidence stays immutable (tested: the app role's UPDATE is a 42501).
 - **No separate correlation-id column.** The gateway reference already travels from attempt to event to payment to receipt; a second id would be one more thing to keep in step.
 - **Abandoned is derived, never stored** (PENDING past its 30-minute window), because PENDING never auto-fails — a late charge still settles it.
+- **Measured at platform scale** (3M deliveries, 900k attempts): webhook ~6 ms flat; the inbox work queue needed a partial index over unresolved rows (83 → 5 ms); the Processed tab is bounded to 30 days. Retention now keeps an unresolved (FAILED/stuck) delivery until it is dealt with, instead of purging it at 730 days.
 
 ---
 

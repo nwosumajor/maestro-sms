@@ -21500,6 +21500,29 @@ Finance stage 4 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §5.4, §6.3, §6.6).
 // GOTCHA: the entrypoint marks an RLS file applied when its LAST policy exists.
 // 118 creates functions as well as policies, so the policies go LAST — a run
 // that dies in a function is re-applied, not skipped.
+- **Measured at platform scale before calling it done** — 3,000,000
+  deliveries over two years (2,000 failed, 50 stuck), 900,000 attempts over
+  300,000 invoices. The webhook path is ~6 ms new or redelivered, flat; a
+  checkout opens in ~50 ms and a second click is handed back in ~25 ms; an
+  invoice's attempts list in ~12 ms. One fix: the inbox's work queue walked the
+  general `receivedAt` index and skipped ~75,000 processed rows per page —
+  83 ms and growing with traffic. A PARTIAL index over unresolved rows only
+  (migration 20270604000001: 136 kB against 214 MB) serves it in 5 ms; the
+  default view went 90 -> 13 ms. The Processed tab is bounded to 30 days: it
+  grows with a month's traffic, never with years.
+// GOTCHA: the first EXPLAIN blamed the COUNT (45 ms) — a cold cache; warm, it
+// was 5 ms. The real cost was the PAGE, ordered by `receivedAt` with a
+// predicate the index could not serve. Run a plan twice before believing it.
+// GOTCHA: the test container's /dev/shm is Docker's 64 MB default, and a
+// multi-million-row INSERT or CREATE INDEX with parallel workers dies with
+// "could not resize shared memory segment". Seed in chunks with
+// `max_parallel_workers_per_gather = 0` / `max_parallel_maintenance_workers = 0`.
+- **Retention would have erased the evidence of an unposted payment.** The
+  730-day purge deleted every delivery past the window, including a FAILED one
+  nobody replayed — possibly the only record that a payer was charged and
+  nothing posted. Unresolved deliveries are now kept until resolved; processed
+  and evidence-only rows age out as before (still never scoped by school, so
+  orphans go too).
 - Not in this stage, deliberately: folding `mobile_money_intent` into attempts
   (D7) — three wire-tested rails and a recovery sweep deserve their own review —
   and attempts for subscription / admission / credits / prepay checkouts.

@@ -239,6 +239,21 @@ d("payment attempts + webhook inbox (real Postgres)", () => {
     await expect(inbox.replay(operator as never, failed.id)).rejects.toMatchObject({ status: 409 });
   });
 
+  it("the Processed tab looks back 30 days; the work queue keeps a FAILED delivery however old", async () => {
+    const old = (status: string, ref: string) =>
+      admin.query(
+        `INSERT INTO gateway_event (id,"schoolId",gateway,"eventType",reference,payload,"providerEventId",status,"lastAttemptAt","receivedAt")
+         VALUES (gen_random_uuid(),$1,'PAYSTACK','charge.success',$2,'{}'::jsonb,$3,$4,now() - interval '40 days',now() - interval '40 days')`,
+        [S, ref, "old:" + ref, status],
+      );
+    await old("PROCESSED", "OLD-PROCESSED-" + S);
+    await old("FAILED", "OLD-FAILED-" + S);
+    const processed = await inbox.list({ status: "PROCESSED" });
+    expect(processed.items.some((x) => x.reference === "OLD-PROCESSED-" + S)).toBe(false);
+    const attention = await inbox.list({});
+    expect(attention.items.some((x) => x.reference === "OLD-FAILED-" + S)).toBe(true);
+  });
+
   it("the app role records an OUTCOME and can never edit the EVIDENCE", async () => {
     const id = (await admin.query(`SELECT id FROM gateway_event WHERE "providerEventId" = 'charge.success:900001'`)).rows[0].id;
     await expect(app.query(`UPDATE gateway_event SET payload = '{}'::jsonb WHERE id = $1`, [id])).rejects.toMatchObject({ code: "42501" });

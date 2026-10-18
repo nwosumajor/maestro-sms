@@ -28,6 +28,11 @@ import { PaymentGatewayService } from "./payment-gateway.service";
 
 const PAGE_SIZE = 50;
 const STUCK_MS = 10 * 60_000;
+/** The PROCESSED tab looks back this far. Processed deliveries are the whole
+ *  two-year retention window — millions of rows at platform scale — and the
+ *  tab is for "did this one arrive?", not a census; the other tabs are the work
+ *  and are small by nature. */
+export const PROCESSED_WINDOW_DAYS = 30;
 
 @Injectable()
 export class GatewayInboxService {
@@ -60,6 +65,7 @@ export class GatewayInboxService {
     const where: Prisma.GatewayEventWhereInput = {
       ...(opts.gateway ? { gateway: opts.gateway } : {}),
       ...(!opts.status || opts.status === "ATTENTION" ? attention : { status: opts.status }),
+      ...(opts.status === "PROCESSED" ? { receivedAt: { gte: new Date(Date.now() - PROCESSED_WINDOW_DAYS * 86_400_000) } } : {}),
     };
     const [total, rows, failed, stuck] = await Promise.all([
       db.gatewayEvent.count({ where }),
