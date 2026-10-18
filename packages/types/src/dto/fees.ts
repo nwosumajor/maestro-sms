@@ -266,6 +266,34 @@ export interface InvoicePayInitDto {
   feeMinor: number;
   /** What the payer's card is actually charged. */
   chargedMinor: number;
+  /** The payment attempt recorded BEFORE the provider was asked (stage 4). */
+  attemptId: string;
+  /** True when a still-open checkout for the same payment was handed back
+   *  instead of opening a second one (a double click, a second tab, a retry
+   *  carrying the same Idempotency-Key). */
+  reused: boolean;
+}
+
+export const PAYMENT_ATTEMPT_STATUSES = ["CREATED", "PENDING", "SUCCEEDED", "FAILED"] as const;
+export type PaymentAttemptStatusValue = (typeof PAYMENT_ATTEMPT_STATUSES)[number];
+
+/** One online payment attempt on an invoice, as the invoice page shows it. */
+export interface PaymentAttemptDto {
+  id: string;
+  reference: string;
+  provider: string;
+  currency: string;
+  invoiceAmountMinor: number;
+  chargedMinor: number;
+  status: PaymentAttemptStatusValue;
+  /** DERIVED, never stored: a PENDING attempt past its window was abandoned
+   *  by the payer — it still settles if money arrives. */
+  abandoned: boolean;
+  failureReason: string | null;
+  payerName: string | null;
+  paymentId: string | null;
+  createdAt: Date;
+  settledAt: Date | null;
 }
 
 /** Gateway dispute lifecycle: OPEN -> RESPONDED (staff recorded evidence) ->
@@ -587,4 +615,39 @@ export interface AgentCommissionPageDto {
   pageSize: number;
   /** Still accrued, per currency, over the whole ledger. */
   owed: Array<{ currency: string; amountMinor: number; count: number }>;
+}
+
+export const GATEWAY_EVENT_STATUSES = ["RECEIVED", "PROCESSING", "PROCESSED", "FAILED"] as const;
+export type GatewayEventStatusValue = (typeof GATEWAY_EVENT_STATUSES)[number];
+
+/** One webhook delivery in the operator's inbox (stage 4). The PAYLOAD is not
+ *  sent: it can carry a payer's email and card details, and the decision an
+ *  operator takes needs the type, the reference, the outcome and the reason. */
+export interface GatewayEventRowDto {
+  id: string;
+  gateway: string;
+  eventType: string;
+  reference: string | null;
+  schoolId: string | null;
+  schoolName: string | null;
+  /** Null = evidence only (mobile money, pre-inbox) — never replayable. */
+  status: GatewayEventStatusValue | null;
+  /** True when a PROCESSING event has not been touched for ten minutes: its
+   *  process died, and it can be replayed. */
+  stuck: boolean;
+  attemptCount: number;
+  receivedAt: Date;
+  lastAttemptAt: Date | null;
+  processedAt: Date | null;
+  failureReason: string | null;
+}
+
+export interface GatewayEventPageDto {
+  items: GatewayEventRowDto[];
+  /** Matching the filter — not the page. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Over the whole inbox, independent of the filter. */
+  counts: { failed: number; stuck: number };
 }

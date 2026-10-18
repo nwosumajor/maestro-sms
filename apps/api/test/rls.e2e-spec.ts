@@ -60,6 +60,8 @@ d("RLS cross-tenant isolation", () => {
   const docSequenceA = randomUUID();
   // Standing discounts (rls/117, finance stage 3).
   const studentDiscountA = randomUUID();
+  // Payment attempts (rls/118, finance stage 4).
+  const paymentAttemptA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -797,6 +799,11 @@ const documentSubmissionA = randomUUID();
        VALUES ($1,$2,$3,'PERCENT',1000,'NGN',$4,'rls case',$3,now())`,
       [studentDiscountA, A, userA, sessionA],
     );
+    await a.query(
+      `INSERT INTO payment_attempt (id,"schoolId",reference,"invoiceId","payerId",provider,currency,"invoiceAmountMinor","chargedMinor","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,'PAYSTACK','NGN',1000,1000,now())`,
+      [paymentAttemptA, A, "RLS-ATT-" + paymentAttemptA, invoiceA, userA],
+    );
     // Subject syllabus (the term scheme of work) + one week under it. Placed
     // AFTER term: it FKs to term as well as to class, subject and user.
     await a.query(
@@ -1455,6 +1462,8 @@ const documentSubmissionA = randomUUID();
       "student_credit_entry",
       "invoice_installment",
       "invoice_adjustment",
+      // An attempt FKs to its invoice, its payer and the payment it became.
+      "payment_attempt",
       "payment_dispute",
       "payment",
       "invoice_line_item",
@@ -1534,6 +1543,7 @@ const documentSubmissionA = randomUUID();
     ["fee_generation_run", feeRunA],
     ["document_sequence", docSequenceA],
     ["student_discount", studentDiscountA],
+    ["payment_attempt", paymentAttemptA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],

@@ -22,6 +22,9 @@ const SCHOOL = "s-1";
 function makeService(invoiceCurrency = "GHS") {
   const created: Array<Record<string, unknown>> = [];
   const tx = {
+    // Settlement marks the checkout attempt that became this payment (stage 4),
+    // by reference; none was opened here, so it matches nothing.
+    paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },
     // Settlement now locks the invoice row before reading it (SELECT ... FOR
     // UPDATE), so a real TenantTx answers `$executeRaw`. A double missing a
     // method every real client has fails as a CODE fault and says nothing about
@@ -42,7 +45,7 @@ function makeService(invoiceCurrency = "GHS") {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         created.push(data);
-        return data;
+        return { id: `pay-${created.length}`, ...data }; // a created row always has an id
       }),
       findMany: jest.fn().mockResolvedValue([{ amountMinor: 500_000, kind: "PAYMENT" }]),
     },

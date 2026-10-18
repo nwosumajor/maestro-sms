@@ -139,7 +139,8 @@ describe("the Paystack webhook settles only a charge WE opened", () => {
     Object.assign(svc, {
       logger: quiet(),
       paystack: { verify: () => event },
-      gatewayEvents: { record: jest.fn() },
+      // The inbox records, claims and then runs the dispatch (stage 4).
+      gatewayEvents: { record: jest.fn(), process: jest.fn((_e: unknown, dispatch: () => Promise<unknown>) => dispatch()) },
       settlement: { applyOnlinePayment },
     });
     return { svc, applyOnlinePayment };

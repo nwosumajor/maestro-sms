@@ -7,6 +7,8 @@ import { FeeScheduleController } from "./fee-schedule.controller";
 import { FeeScheduleService } from "./fee-schedule.service";
 import { FeeDiscountController } from "./fee-discount.controller";
 import { FeeDiscountService } from "./fee-discount.service";
+import { GatewayInboxController } from "./gateway-inbox.controller";
+import { GatewayInboxService } from "./gateway-inbox.service";
 import { FeesService } from "./fees.service";
 import { PaymentGatewayService } from "./payment-gateway.service";
 import { DisputesModule } from "./disputes.module";
@@ -51,7 +53,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -63,6 +65,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     FeeScheduleService,
     // Standing discounts (stage 3): STUDENT_DISCOUNT_APPROVAL, same pattern.
     FeeDiscountService,
+    // The webhook inbox's operator view + replay (stage 4).
+    GatewayInboxService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

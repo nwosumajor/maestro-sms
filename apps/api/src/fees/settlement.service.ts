@@ -312,8 +312,10 @@ export class InvoiceSettlementService {
       // it is converted to the SAME "duplicate" the guard returns — otherwise
       // the race would be observable as a different outcome (a 409 to a gateway
       // that would then retry it again).
+      let paymentId: string;
       try {
-        await tx.payment.create({
+        ({ id: paymentId } = await tx.payment.create({
+          select: { id: true },
           data: {
             schoolId,
             invoiceId,
@@ -333,7 +335,7 @@ export class InvoiceSettlementService {
             note: input.note,
             recordedById: inv.createdById,
           },
-        });
+        }));
       } catch (e) {
         // P2002 on (invoiceId, reference) IS the duplicate the guard above is
         // for — the other delivery won. Same answer, same shape, so the race is
@@ -341,6 +343,17 @@ export class InvoiceSettlementService {
         if ((e as { code?: string }).code === "P2002") return "duplicate" as const;
         throw e;
       }
+      // THE ATTEMPT THIS SETTLES (stage 4), in the SAME transaction as the
+      // payment: the reference is what the checkout was opened with, so the
+      // attempt, the gateway event, the payment and its receipt now share one
+      // id. Any rail that opened no attempt (a dedicated-account transfer,
+      // mobile money) simply matches nothing here. A FAILED attempt is matched
+      // too: init failing does not prove no checkout opened, and money that
+      // arrives is the truth.
+      const attempts = await tx.paymentAttempt.updateMany({
+        where: { reference: input.reference, status: { in: ["CREATED", "PENDING", "FAILED"] } },
+        data: { status: "SUCCEEDED", paymentId, settledAt: new Date(), failureReason: null },
+      });
       const posted = await tx.payment.findMany({
         where: { invoiceId, status: "POSTED" },
         select: { amountMinor: true, kind: true },
@@ -358,7 +371,9 @@ export class InvoiceSettlementService {
           entity: "invoice",
           entityId: invoiceId,
           schoolId,
-          metadata: { reference: input.reference },
+          // The reference IS the correlation id: the gateway event, the attempt
+          // (when the checkout opened one) and this payment all carry it.
+          metadata: { reference: input.reference, paymentId, attemptSettled: attempts.count > 0 },
         },
         tx,
       );

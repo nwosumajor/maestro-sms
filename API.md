@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **979 routes across 93 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **982 routes across 94 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -545,6 +545,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **979 routes across 93
 | GET | `/invoices/:id` | 🔑 `fee.read` · 📦 `fees` | Get Invoice |
 | GET · POST | `/invoices/:id/adjustments` | 🔑 `fee.manage` · 📦 `fees` | List / request a discount-waiver (maker-checker) |
 | POST | `/invoices/:id/apply-credit` | 🔑 `fee.manage` · 📦 `fees` | Apply credit balance to an invoice (APPLIED entry + POSTED CREDIT payment) |
+| GET | `/invoices/:id/attempts` | 🔑 `fee.read` · 📦 `fees` | Every online payment attempt on the invoice (family or finance scope). |
 | POST | `/invoices/:id/cancel` | 🔑 `fee.manage` · 📦 `fees` | Cancel an invoice |
 | GET | `/invoices/:id/document.pdf` | 🔑 `fee.read` · 📦 `fees` | The invoice itself as a PDF (family/staff scoped; a DRAFT is staff-only). |
 | POST | `/invoices/:id/issue` | 🔑 `fee.manage` · 📦 `fees` | Issue a DRAFT invoice |
@@ -558,6 +559,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **979 routes across 93
 | PUT | `/invoices/:id/plan` | 🔑 `fee.manage` · 📦 `fees` | Installment plan (tranches must sum to total; states derived from payments) |
 | POST | `/invoices/issue-bulk` | 🔑 `fee.manage` · 📦 `fees` | Issue many drafts at once — the batch end of a fee run. |
 | GET | `/invoices/summary` | 🔑 `fee.read` · 📦 `fees` | Outstanding / collected / overdue over the caller's VISIBLE set — one SQL aggregate, never a sum of the page currently on screen. |
+| GET | `/operator/gateway-events` | 🔑 `fee.reconcile.run` | Deliveries needing attention (FAILED or stuck) by default, oldest first. |
+| POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |
 | GET | `/payments/:id/receipt.pdf` | 🔑 `fee.read` · 📦 `fees` | Numbered receipt PDF for a POSTED payment (family/staff scoped, audited) |
 | POST | `/payments/:id/reject` | 🔑 `fee.approve` · 📦 `fees` | Reject Payment |

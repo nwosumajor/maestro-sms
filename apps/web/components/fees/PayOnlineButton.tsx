@@ -29,10 +29,15 @@ export function PayOnlineButton({
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const unavailable = availability != null && !availability.available;
+  // ONE key per intention to pay: a double click, or a retry after a slow
+  // answer, sends the same key and gets the same checkout back — never a second
+  // one to pay the same bill through. A fresh key only after a failure.
+  const keyRef = React.useRef<string | null>(null);
 
   const pay = async () => {
     setBusy(true); setMsg(null);
-    const res = await fetch(`/api/sms/invoices/${invoiceId}/pay/init`, { method: "POST" });
+    keyRef.current ??= crypto.randomUUID();
+    const res = await fetch(`/api/sms/invoices/${invoiceId}/pay/init`, { method: "POST", headers: { "Idempotency-Key": keyRef.current } });
     if (res.ok) {
       const data = (await res.json()) as { authorizationUrl: string; feeMinor?: number; chargedMinor?: number };
       // Transparency before the redirect: when a payer-borne convenience fee
@@ -46,6 +51,7 @@ export function PayOnlineButton({
       return;
     }
     setBusy(false);
+    keyRef.current = null;
     setMsg(await readApiError(res, "Online payments are not configured for this school."));
   };
 

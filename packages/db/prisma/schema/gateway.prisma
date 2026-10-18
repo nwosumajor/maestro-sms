@@ -27,6 +27,28 @@ model GatewayEvent {
 
   receivedAt DateTime @default(now())
 
+  // --- THE INBOX (finance stage 4) -------------------------------------------
+  // The columns above are EVIDENCE and the app role can never change them. The
+  // ones below are PROCESSING state — the only columns the app role may UPDATE
+  // (a column-level grant in rls/118) — so a delivery's fate is recorded beside
+  // what was delivered without the record itself becoming editable.
+  /// The provider's own identity for the event, unique per gateway: Stripe's
+  /// `evt_…`; for Paystack (which sends no event id) `<event>:<object id>`, plus
+  /// the payload hash for dispute events, whose reminders legitimately repeat.
+  /// Null for mobile-money callbacks and rows from before the inbox: evidence only.
+  providerEventId String?
+  /// SHA-256 of the verified payload.
+  payloadHash     String?
+  /// RECEIVED → PROCESSING → PROCESSED | FAILED. Null = evidence only (not
+  /// managed by the inbox): mobile-money callbacks and pre-inbox rows.
+  status          String?
+  /// Deliveries of this event (the provider's retries) plus operator replays.
+  attemptCount    Int       @default(1)
+  lastAttemptAt   DateTime?
+  processedAt     DateTime?
+  /// Why the last processing failed — what an operator reads before replaying.
+  failureReason   String?
+
   // OPTIONAL relation, matching the nullable column above — this is the ONE
   // documented exception to Golden Rule #1's non-null schoolId, because the
   // verified webhook must be durably recorded BEFORE its tenant is known.
@@ -35,8 +57,11 @@ model GatewayEvent {
   // and it must survive independently of tenant lifecycle.
   school School? @relation(fields: [schoolId], references: [id])
 
+  @@unique([gateway, providerEventId])
   @@index([gateway, eventType])
   @@index([reference])
+  /// The operator's inbox: FAILED and stuck events, oldest first.
+  @@index([status, receivedAt])
   @@index([schoolId])
   /// The retention sweep filters on receivedAt alone (it must also reach the
   /// school-less events), and none of the other indexes serves that.

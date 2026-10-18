@@ -14,6 +14,7 @@ import { AddonPricingService } from "./addon-pricing.service";
 import { ReferralService } from "./referral.service";
 import { PlatformFeeService } from "./platform-fee.service";
 import { GrowthService } from "./growth.service";
+import { StripeWebhookService } from "./stripe-webhook.service";
 import { DisputesModule } from "../fees/disputes.module";
 import { SettlementModule } from "../fees/settlement.module";
 
@@ -44,12 +45,14 @@ import { SettlementModule } from "../fees/settlement.module";
     ReferralService,
     PlatformFeeService,
     GrowthService,
+    // The ONE Stripe dispatcher — the webhook and an operator's replay (stage 4).
+    StripeWebhookService,
     { provide: BILLING_DATABASE, useExisting: PrivilegedDatabaseService },
   ],
   // PlanPricingService is exported for the operator console (super_admin sets
   // tier prices, step-up gated) and the public pricing endpoint (landing page).
   // PlatformFeeService feeds the fees payment gateway (take-rate) + operator PUT.
   // GrowthService feeds operator promo/agent management + provisioning attribution.
-  exports: [BillingService, PlanPricingService, AddonPricingService, PlatformFeeService, GrowthService],
+  exports: [BillingService, PlanPricingService, AddonPricingService, PlatformFeeService, GrowthService, StripeWebhookService],
 })
 export class BillingModule {}
