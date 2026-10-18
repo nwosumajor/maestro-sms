@@ -403,6 +403,11 @@ export interface InvoiceAdjustmentDto {
   status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED";
   requestedById: string;
   approvedById: string | null;
+  /** The credit-note number it was given on approval (`CN-2026-000014`) —
+   *  decision D3: the adjustment IS the correction document. Null while
+   *  pending or when rejected. */
+  creditNoteNumber: string | null;
+  approvedAt: Date | null;
   createdAt: Date;
 }
 

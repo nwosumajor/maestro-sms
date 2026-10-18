@@ -58,6 +58,13 @@ export const WORKFLOW_PERMISSIONS = {
    * permission for the review route to admit.
    */
   FEE_SCHEDULE_REVIEW: "fee.approve",
+  /**
+   * Approve a STANDING DISCOUNT (stage 3) — a sibling, scholarship, staff-child
+   * or general discount, or a waiver, that every bill a schedule generates for
+   * the pupil will carry. Money given away is a money decision: the same
+   * checker authority, the same one permission for the review route to admit.
+   */
+  STUDENT_DISCOUNT_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -177,6 +184,12 @@ export const FEE_SCHEDULE_APPROVAL_CHAIN: WorkflowStage[] = [
   { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.FEE_SCHEDULE_REVIEW },
 ];
 
+/** Standing discount approval: ONE fee approver who is not the requester
+ *  (engine-enforced) — the same shape as a fee schedule's. */
+export const STUDENT_DISCOUNT_APPROVAL_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.STUDENT_DISCOUNT_REVIEW },
+];
+
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
  *  ONE senior approver — a head teacher, school admin or principal (a DIFFERENT
  *  person from the teacher, engine-enforced). Leadership edits such registers
@@ -292,6 +305,7 @@ export const WORKFLOW_TYPES = [
   "STUDENT_EXIT",
   "MONEY_CONTROL_CHANGE",
   "FEE_SCHEDULE_APPROVAL",
+  "STUDENT_DISCOUNT_APPROVAL",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -384,6 +398,11 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   // different fee approver, finalised by FeeScheduleService's hook. NOT the
   // older FEE_SCHEDULE type, which is the hostel/transport fee RUN.
   FEE_SCHEDULE_APPROVAL: { label: "Fee schedule approval", selfService: false, systemOnly: true },
+  // A STANDING DISCOUNT (stage 3) on one pupil, applied to every bill a fee
+  // schedule generates for them in its period. Raised by POST /fees/discounts
+  // (systemOnly), approved by a different fee approver, finalised by
+  // FeeDiscountService's hook.
+  STUDENT_DISCOUNT_APPROVAL: { label: "Standing discount", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
@@ -508,6 +527,9 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
       const scheduleId = id(pl.scheduleId);
       return scheduleId ? `/fees/schedules/${scheduleId}` : null;
     }
+    case "STUDENT_DISCOUNT_APPROVAL":
+      // The pupil's discounts, with this one and what it rests on.
+      return "/fees/discounts";
     case "MONEY_CONTROL_CHANGE":
       // The settlement account and the money-policy card the change would alter.
       return "/fees/reports";

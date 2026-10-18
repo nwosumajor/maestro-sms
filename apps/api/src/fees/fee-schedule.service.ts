@@ -19,6 +19,10 @@
 //     so it can REPORT the skip; the index is what makes a race harmless.
 //   - RESTARTABLE GENERATION: each chunk commits on its own; a re-run skips
 //     whoever is already billed. A run never claims more than it wrote.
+//   - STANDING DISCOUNTS (stage 3) are priced here, by `discountsForBill`, from
+//     the pupil's ACTIVE discounts for the bill's period — in the plan, so the
+//     preview, the approver's summary and the bills cannot disagree. Each one
+//     becomes its own NEGATIVE line (source ADJUSTMENT, linked to the discount).
 //   - Finance read scope sees schedules; anyone else gets 404 (a parent holds
 //     `fee.read` for their own bills, not for the school's price list).
 // =============================================================================
@@ -31,8 +35,11 @@ import {
   FEE_SCHEDULE_APPROVAL_CHAIN,
   FEES_PERMISSIONS,
   FEE_SOURCES,
+  STUDENT_DISCOUNT_LABELS,
   canTransitionFeeSchedule,
   chargesForPupil,
+  discountCoversPeriod,
+  discountsForBill,
   eligibilityRuleShapeProblem,
   feeScheduleProblems,
   formatMoney,
@@ -66,6 +73,7 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 import { peekInvoiceNumber, reserveInvoiceNumbers } from "./invoice-number";
+import { invoiceStatusForNet } from "./net-paid";
 
 const PAGE_SIZE = 25;
 /** Pupils written per transaction. Each pupil is an invoice, its lines and an
@@ -606,12 +614,17 @@ export class FeeScheduleService {
         previouslyCancelled: plan.previouslyCancelled.length,
         nothingApplies: plan.nothingApplies.length,
         totalMinor: plan.totalMinor,
+        grossMinor: plan.grossMinor,
+        discountMinor: plan.discountMinor,
+        discountedPupils: plan.toBill.filter((b) => b.discountMinor > 0).length,
+        discountNotes: plan.discountNotes,
         perItem: [...byItem.values()],
         sample: plan.toBill.slice(0, PREVIEW_SAMPLE).map((b) => ({
           studentId: b.studentId,
           name: b.name,
           className: b.className,
           totalMinor: b.totalMinor,
+          discountMinor: b.discountMinor,
           itemIds: b.items.map((i) => i.id),
         })),
         problems: this.problemsOf(s),
@@ -638,7 +651,11 @@ export class FeeScheduleService {
       const period = s.term ? `${s.term.name}, ${s.session.name}` : s.session.name;
       const summary =
         `Fee schedule "${s.name}" v${s.version} for ${period}: ${s.items.length} item(s), ` +
-        `${plan.toBill.length} pupil(s) would be billed ${formatMoney(total, s.currency)} in total, due ${s.dueDate.toISOString().slice(0, 10)}.`;
+        `${plan.toBill.length} pupil(s) would be billed ${formatMoney(total, s.currency)} in total` +
+        (plan.discountMinor > 0
+          ? ` (${formatMoney(plan.grossMinor, s.currency)} before ${formatMoney(plan.discountMinor, s.currency)} of approved standing discounts)`
+          : "") +
+        `, due ${s.dueDate.toISOString().slice(0, 10)}.`;
       // Claimed, so two people pressing Submit cannot raise two requests.
       if (!(await this.move(tx, id, "DRAFT", "UNDER_REVIEW", { submittedAt: new Date() }))) throw new ConflictException("This schedule was just submitted by someone else — reload it");
       const prior = s.approvalRequestId
@@ -859,7 +876,9 @@ export class FeeScheduleService {
                 schoolId: p.schoolId,
                 studentId: b.studentId,
                 reference,
-                status: opts.issue ? ("ISSUED" as const) : ("DRAFT" as const),
+                // A bill a waiver takes to zero owes nothing: PAID by the ONE
+                // rule, never an ISSUED bill reminded about for ever.
+                status: opts.issue ? invoiceStatusForNet(0, b.totalMinor) : ("DRAFT" as const),
                 issuedAt: opts.issue ? now : null,
                 currency: s.currency,
                 totalMinor: b.totalMinor,
@@ -879,8 +898,8 @@ export class FeeScheduleService {
             const missed = rows.filter((r) => !written.has(r.id));
             if (landed.length > 0) {
               await tx.invoiceLineItem.createMany({
-                data: landed.flatMap(({ b, id: invId }) =>
-                  b.items.map((it) => ({
+                data: landed.flatMap(({ b, id: invId }) => [
+                  ...b.items.map((it) => ({
                     schoolId: p.schoolId,
                     invoiceId: invId,
                     description: it.name,
@@ -891,7 +910,19 @@ export class FeeScheduleService {
                     allocationPriority: it.allocationPriority,
                     refundable: it.refundable,
                   })),
-                ),
+                  // Each standing discount its OWN negative line, under its own
+                  // source (never negative tuition), linked to the discount so
+                  // "which bills has it reached" is a query, not a guess.
+                  ...b.discounts.map((dl) => ({
+                    schoolId: p.schoolId,
+                    invoiceId: invId,
+                    description: dl.description,
+                    amountMinor: -dl.amountMinor,
+                    quantity: 1,
+                    source: FEE_SOURCES.ADJUSTMENT,
+                    studentDiscountId: dl.discountId,
+                  })),
+                ]),
               });
               for (const r of landed) {
                 await this.audit.record(
@@ -901,7 +932,15 @@ export class FeeScheduleService {
                     entity: "invoice",
                     entityId: r.id,
                     schoolId: p.schoolId,
-                    metadata: { studentId: r.b.studentId, totalMinor: r.b.totalMinor, scheduleId: s.id, generationRunId: runId, issued: opts.issue },
+                    metadata: {
+                      studentId: r.b.studentId,
+                      totalMinor: r.b.totalMinor,
+                      discountMinor: r.b.discountMinor,
+                      studentDiscountIds: r.b.discounts.map((dl) => dl.discountId),
+                      scheduleId: s.id,
+                      generationRunId: runId,
+                      issued: opts.issue,
+                    },
                   },
                   tx,
                 );
@@ -977,7 +1016,7 @@ export class FeeScheduleService {
    * so the approver, the preview and the bills cannot disagree.
    */
   private async plan(tx: TenantTx, s: LoadedSchedule) {
-    const [pupils, enrolments, firsts, boarders, riders, existing] = await Promise.all([
+    const [pupils, enrolments, firsts, boarders, riders, existing, standing] = await Promise.all([
       tx.user.findMany({ where: ON_ROLL_STUDENT, select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
       tx.enrollment.findMany({
         where: { status: "ACTIVE" },
@@ -987,6 +1026,24 @@ export class FeeScheduleService {
       tx.hostelAllocation.findMany({ where: { status: "ACTIVE" }, select: { studentId: true } }),
       tx.transportAssignment.findMany({ where: { status: "ACTIVE", passengerType: "STUDENT" }, select: { passengerId: true, routeId: true } }),
       tx.invoice.findMany({ where: { scheduleLineageId: s.lineageId }, select: { studentId: true, status: true, scheduleId: true } }),
+      // Oldest approved first: the order `discountsForBill` stacks them in.
+      tx.studentDiscount.findMany({
+        where: { status: "ACTIVE", sessionId: s.sessionId },
+        orderBy: [{ approvedAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          studentId: true,
+          discountType: true,
+          amountMinor: true,
+          percentBp: true,
+          maxAmountMinor: true,
+          categoryId: true,
+          currency: true,
+          termId: true,
+          sessionId: true,
+          category: { select: { name: true } },
+        },
+      }),
     ]);
     const facts = new Map<string, PupilFeeFacts & { className: string | null }>();
     for (const u of pupils) {
@@ -1020,7 +1077,37 @@ export class FeeScheduleService {
       items: s.items.map((i) => ({ ...i, rules: s.rules.filter((r) => r.scheduleItemId === i.id) })),
     };
     const ctx = { sessionStart: s.session.startDate };
-    const toBill: Array<{ studentId: string; name: string; className: string | null; totalMinor: number; items: typeof schedule.items }> = [];
+
+    // Standing discounts covering THIS bill's period, per pupil. One in another
+    // currency is never converted (there is no FX rate here) — it is counted
+    // and named in the preview instead of silently doing nothing.
+    const bill = { sessionId: s.sessionId, termId: s.termId };
+    const discountsOf = new Map<string, typeof standing>();
+    let wrongCurrency = 0;
+    for (const d of standing) {
+      if (!discountCoversPeriod(d, bill)) continue;
+      if (d.currency !== s.currency) {
+        wrongCurrency += 1;
+        continue;
+      }
+      const list = discountsOf.get(d.studentId) ?? [];
+      list.push(d);
+      discountsOf.set(d.studentId, list);
+    }
+    let unreached = 0;
+
+    type DiscountLine = { discountId: string; amountMinor: number; description: string };
+    const toBill: Array<{
+      studentId: string;
+      name: string;
+      className: string | null;
+      /** NET — what the bill will say is owed. */
+      totalMinor: number;
+      grossMinor: number;
+      discountMinor: number;
+      items: typeof schedule.items;
+      discounts: DiscountLine[];
+    }> = [];
     const alreadyBilled: Array<{ studentId: string; name: string }> = [];
     const previouslyCancelled: Array<{ studentId: string; name: string }> = [];
     const nothingApplies: Array<{ studentId: string; name: string }> = [];
@@ -1033,11 +1120,57 @@ export class FeeScheduleService {
       if (live.has(u.id)) alreadyBilled.push({ studentId: u.id, name: u.name });
       else if (cancelledHere.has(u.id)) previouslyCancelled.push({ studentId: u.id, name: u.name });
       else if (items.length === 0) nothingApplies.push({ studentId: u.id, name: u.name });
-      else toBill.push({ studentId: u.id, name: u.name, className: f.className, totalMinor: sumMinor(items), items });
+      else {
+        const own = discountsOf.get(u.id) ?? [];
+        const priced = discountsForBill(
+          items.map((it) => ({ id: it.id, categoryId: it.categoryId, amountMinor: it.amountMinor, allocationPriority: it.allocationPriority })),
+          own,
+        );
+        const discounts: DiscountLine[] = [];
+        priced.applied.forEach((a, k) => {
+          const d = own[k];
+          if (a.amountMinor <= 0) {
+            unreached += 1; // e.g. a boarding discount on a bill with no boarding line
+            return;
+          }
+          discounts.push({
+            discountId: d.id,
+            amountMinor: a.amountMinor,
+            description: STUDENT_DISCOUNT_LABELS[d.discountType] + (d.category ? ` (${d.category.name})` : ""),
+          });
+        });
+        toBill.push({
+          studentId: u.id,
+          name: u.name,
+          className: f.className,
+          totalMinor: priced.netMinor,
+          grossMinor: sumMinor(items),
+          discountMinor: priced.discountMinor,
+          items,
+          discounts,
+        });
+      }
     }
     // ONE currency: every bill a schedule raises is in the schedule's own.
     const totalMinor = toBill.reduce((n, b) => n + b.totalMinor, 0);
-    return { onRoll: pupils.length, inScope, toBill, totalMinor, alreadyBilled, previouslyCancelled, nothingApplies };
+    const grossMinor = toBill.reduce((n, b) => n + b.grossMinor, 0);
+    const discountNotes: string[] = [];
+    if (wrongCurrency > 0)
+      discountNotes.push(`${wrongCurrency} active discount(s) for this period are in another currency and will not be applied — there is no exchange rate here.`);
+    if (unreached > 0)
+      discountNotes.push(`${unreached} active discount(s) reach nothing on these bills (their category has no line on the schedule for that pupil).`);
+    return {
+      onRoll: pupils.length,
+      inScope,
+      toBill,
+      totalMinor,
+      grossMinor,
+      discountMinor: grossMinor - totalMinor,
+      discountNotes,
+      alreadyBilled,
+      previouslyCancelled,
+      nothingApplies,
+    };
   }
 
   private problemsOf(s: LoadedSchedule): string[] {

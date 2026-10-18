@@ -2706,6 +2706,84 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/credit-notes/:id/document.pdf",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A credit note (an APPROVED adjustment) as a PDF — scoped as its invoice."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/discounts",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — discounts"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/discounts",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Request"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/discounts/:id/end",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "End an active discount — it stops applying to bills generated after now."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/discounts/:id/withdraw",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Withdraw a request the approver sent back for revision."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/discounts/options",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Options"
+ },
+ {
+  "method": "GET",
   "path": "/fees/disputes",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

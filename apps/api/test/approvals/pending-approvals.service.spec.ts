@@ -8,6 +8,8 @@
 //      matching each module's requester != approver rule.
 // A caller holding nothing gets an empty list and touches no table.
 
+import { readFileSync, readdirSync } from "fs";
+import { join } from "path";
 import { PendingApprovalsService } from "../../src/approvals/pending-approvals.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -104,11 +106,11 @@ describe("PendingApprovalsService", () => {
       source: "FEE_PAYMENT",
       label: "Refund awaiting approval",
       amountMinor: 8500000,
-      href: "/fees/invoices/inv3",
+      href: "/fees/inv3", // the invoice page — `/fees/invoices/<id>` is not a route
       inline: false,
       detail: "requested by Bola",
     });
-    expect(res[1]).toMatchObject({ source: "FEE_ADJUSTMENT", label: "Waiver — Hardship", href: "/fees/invoices/inv9" });
+    expect(res[1]).toMatchObject({ source: "FEE_ADJUSTMENT", label: "Waiver — Hardship", href: "/fees/inv9" });
   });
 
   it("resolves requester names in ONE batched query, not per row (no N+1)", async () => {
@@ -131,5 +133,36 @@ describe("PendingApprovalsService", () => {
     // 25 rows, ONE user lookup — and it asks for the DEDUPED id set.
     expect(userFindMany).toHaveBeenCalledTimes(1);
     expect(userFindMany.mock.calls[0][0].where.id.in).toEqual(["other-1"]);
+  });
+
+  /**
+   * A FILTER ON A STATUS NOBODY WRITES ANSWERS NOTHING. The adjustment source
+   * read `status: "PENDING"` while every adjustment is written
+   * "PENDING_APPROVAL", so no waiting discount or waiver ever reached this
+   * inbox — and the double above ignores `where`, so nothing failed. For each
+   * source whose status is a plain String (an enum is checked by the
+   * compiler), the pending filter must be the status the schema WRITES.
+   */
+  it("reads each String-status source by the status its rows are written with", async () => {
+    const schemaDir = join(__dirname, "../../../../packages/db/prisma/schema");
+    const schema = readdirSync(schemaDir).filter((f) => f.endsWith(".prisma")).map((f) => readFileSync(join(schemaDir, f), "utf8")).join("\n");
+    const writtenAs = (model: string): string | null => {
+      const body = new RegExp(`model ${model} \\{([\\s\\S]*?)\\n\\}`).exec(schema)?.[1] ?? "";
+      return /\n\s*status\s+String\s+@default\("([A-Z_]+)"\)/.exec(body)?.[1] ?? null;
+    };
+    const STRING_STATUS: Array<[(typeof TABLES)[number], string]> = [
+      ["invoiceAdjustment", "InvoiceAdjustment"],
+      ["salaryChangeRequest", "SalaryChangeRequest"],
+      ["staffLoan", "StaffLoan"],
+      ["staffExit", "StaffExit"],
+      ["employmentChangeRequest", "EmploymentChangeRequest"],
+    ];
+    const { service, findMany } = makeService();
+    await service.listPending(principal(["fee.approve", "hr.salary.approve"]));
+    for (const [table, model] of STRING_STATUS) {
+      const expected = writtenAs(model);
+      expect({ model, expected: expected !== null }).toEqual({ model, expected: true }); // the parse found it
+      expect({ model, status: findMany[table].mock.calls[0][0].where.status }).toEqual({ model, status: expected });
+    }
   });
 });

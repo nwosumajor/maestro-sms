@@ -21329,3 +21329,69 @@ Finance stage 2 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md`).
 // GOTCHA: `document_sequence` was first keyed `(schoolId, kind)` with no `id`,
 // and the RLS coverage case reads `WHERE id = $1` — a surrogate id plus a
 // unique key keeps one shape for every tenant table.
+
+### Standing discounts, credit notes, and an approvals feed that never showed a waiver
+Finance stage 3 (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §5.3, D3). A
+discount a school agrees for a pupil — a sibling discount, a scholarship, a
+staff child's, a waiver — had to be re-typed as an adjustment on every bill, by
+hand, each one a separate maker-checker decision. Now it is agreed once.
+- **One pricing rule.** `discountsForBill` (`@sms/types`) is used by the
+  schedule preview, the approver's summary and the generation that writes the
+  bill — the reason `chargesForPupil` is one function. Basis points, never
+  floats; a percentage floors per line on the line's original amount; stacked
+  discounts each take from what is LEFT, so no line goes below zero; a fixed
+  amount is spread in settle-first order. A 2,000-case seeded property test
+  pins net = gross − Σ, nothing negative, nothing above face value.
+// GOTCHA: the first draft of that property test used a plain LCG and `x % n`.
+// A power-of-two LCG's low bits cycle (`x % 2` alternates), so the random
+// discounts almost never stacked, and the test PASSED against a mutation that
+// let two discounts take a bill below zero. Only the hand-written stacking case
+// caught it. mulberry32 catches it too. A random test is only as good as its
+// generator — mutation-validate it like anything else.
+- **Its own negative line, never a column.** Each applied discount is a line
+  (source ADJUSTMENT, `studentDiscountId`), the shape a credit note already
+  had, so every reader that sums lines stays right without being touched. The
+  line says the TYPE ("Sibling discount (Boarding)"), never the reason — the
+  reason may name a hardship and the bill is read by the whole family. The
+  e2e asserts every generated bill's lines add up to its header.
+- **A bill a waiver takes to zero is PAID**, by `invoiceStatusForNet`, not
+  ISSUED: an ISSUED zero bill is one the reminder sweep chases for ever.
+  SIBLING SWEEP: generation was right and both ISSUE paths were not — a run
+  left as drafts and issued later from /fees (`issueInvoice`,
+  `issueInvoices`) wrote a literal ISSUED and told the family "₦0.00 is due".
+  Both now take the one rule and say "nothing to pay". Mutation-validated.
+- **Verified, not computed.** A sibling discount needs a guardian shared with
+  another pupil ON ROLL; a staff-child one a guardian on the staff (or a named
+  staff member, which the evidence flags as NOT linked). What was found is
+  stored and is in the approver's summary. Not re-checked at generation: a
+  discount that vanished when an elder sibling left would be a charge nobody
+  decided. Ending it is the school's act, one person (it stops money being
+  given away); granting is always two.
+- **The same discount cannot be live twice** — a partial unique index over
+  (pupil, type, session, term, category) WHERE pending-or-active, with
+  COALESCE because NULL never equals NULL; the CHECK constraints refuse a
+  sibling discount with both an amount and a percentage. Closed rows are frozen
+  by rls/117 (UPDATE only on PENDING/ACTIVE). Mutation-validated: dropping the
+  discount lines from generation, and letting the hook approve a WITHDRAWN
+  discount, each fail a named test.
+- **Credit notes (D3).** The approved adjustment IS the credit note: numbered
+  from its own `CREDIT_NOTE` sequence at approval, inside the approval's
+  transaction (a refusal returns the number), with a PDF scoped as its invoice
+  and 404 until approved. Older approved adjustments are left UNNUMBERED — a
+  number invented now would claim a sequence nobody issued.
+// GOTCHA: `reserveInvoiceNumbers` became `reserveDocumentNumbers(kind)` with
+// the kind a BOUND parameter, which shifts every positional value — and the
+// shared `$queryRaw` double read the values by position. It now keys its
+// counter by (school, kind), or invoices and credit notes would have shared a
+// count in every spec that uses it.
+- **Found on the way: the unified approvals feed never showed one.**
+  `PendingApprovalsService.feeAdjustments` filtered `status: "PENDING"`; an
+  adjustment is written `"PENDING_APPROVAL"`. Every waiting discount or waiver
+  was missing from `/approvals/pending` for as long as the feed existed, and
+  both fee sources linked to `/fees/invoices/<id>`, not a route (the invoice
+  page is `/fees/<id>`). The `a-link-to-a-page-that-is-not-there` gate reads
+  WEB literals, and these hrefs are built in the API — so it could not see them.
+// GOTCHA: fixing it with a find-and-replace on that line rewrote SIX sources,
+// because five HR feeds share the exact `where` text — and two of those are
+// enums, which is the only reason the compiler noticed. The HR ones really are
+// "PENDING". Check what each model is WRITTEN as before "correcting" a sibling.

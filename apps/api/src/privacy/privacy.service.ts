@@ -115,6 +115,7 @@ export class PrivacyService {
       subjectSelections,
       guardians,
       credits,
+      discounts,
       virtualAccounts,
       consents,
       exemptions,
@@ -173,6 +174,11 @@ export class PrivacyService {
       tx.parentChild.findMany({ where: { studentId }, select: { id: true, parentId: true, createdAt: true } }),
       // Money held in their name, and the account number issued for them.
       tx.studentCreditEntry.findMany({ where: { studentId }, orderBy: { createdAt: "desc" } }),
+      // Discounts agreed for them (finance stage 3), WITH the reason and what
+      // the request was checked against — a decision about this pupil's money,
+      // held about them, which they are entitled to see in full even though
+      // the bill line names only the type.
+      tx.studentDiscount.findMany({ where: { studentId }, orderBy: { createdAt: "desc" } }),
       tx.studentVirtualAccount.findMany({
         where: { studentId },
         select: { id: true, bankName: true, accountNumber: true, createdAt: true },
@@ -261,6 +267,7 @@ export class PrivacyService {
       subjectSelections,
       guardians,
       credits,
+      discounts,
       virtualAccounts,
       consents,
       exemptions,
@@ -297,6 +304,7 @@ export class PrivacyService {
           "subjectSelections",
           "guardians",
           "credits",
+          "discounts",
           "virtualAccounts",
           "consents",
           "exemptions",

@@ -35,6 +35,7 @@ import { notificationsStub } from "../support/notifications-stub";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FeeOpsService } from "../../src/fees/fee-ops.service";
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
 const approver: Principal = {
@@ -54,6 +55,9 @@ function makeService(adj: { status: string; requestedById: string; amountMinor: 
     // service gaining a collaborator — the signal is reliable enough to
     // expect it whenever a guard is added.
     $executeRaw: jest.fn().mockResolvedValue(0),
+    // Approval numbers the credit note from the school's own sequence (D3).
+    $queryRaw: invoiceSequenceQueryRaw(),
+    school: { findFirst: jest.fn(async () => ({ country: "NG", timezone: null, locale: null, currency: "NGN", complianceRegime: null })) },
     invoiceAdjustment: {
       findFirst: jest.fn(async () => ({ ...state })),
       findFirstOrThrow: jest.fn(async () => ({ ...state })),
@@ -62,8 +66,10 @@ function makeService(adj: { status: string; requestedById: string; amountMinor: 
         state.status = a.data.status;
         return { count: 1 };
       }),
-      update: jest.fn(async (a: { data: { status: string } }) => {
-        state.status = a.data.status;
+      // MERGES what it is given, as Prisma does — an update that sets only the
+      // credit-note number must not blank the status.
+      update: jest.fn(async (a: { data: Record<string, unknown> }) => {
+        Object.assign(state, a.data);
         return { ...state };
       }),
     },

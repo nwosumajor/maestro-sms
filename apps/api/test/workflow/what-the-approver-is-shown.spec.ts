@@ -40,6 +40,9 @@ const MUST_SUMMARISE = [
   "src/fees/money-control.service.ts",
   // What every family will be billed this term: the approver reads the totals.
   "src/fees/fee-schedule.service.ts",
+  // Money a school gives away on every bill a pupil is raised: the approver
+  // reads the terms, the period and what the request was checked against.
+  "src/fees/fee-discount.service.ts",
 ];
 
 /**

@@ -19,7 +19,9 @@ const STATUS_STYLE: Record<string, string> = {
 
 // Maker-checker discounts/waivers: fee.manage requests, a DIFFERENT
 // fee.approve holder decides (the API enforces separation of duties — the
-// requester's own Decide click comes back 403 with a clear message).
+// requester's own Decide click comes back 403 with a clear message). An
+// approved one IS a credit note (decision D3): numbered from the school's own
+// sequence on approval, and printable.
 export function AdjustmentsPanel({
   invoiceId,
   currency,
@@ -70,9 +72,10 @@ export function AdjustmentsPanel({
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Discounts &amp; waivers</CardTitle>
+        <CardTitle className="text-base">Credit notes — discounts &amp; waivers on this bill</CardTitle>
         <CardDescription>
-          Formal, approvable reductions — requested here, approved by a different staff member with approval rights.
+          A correction to this invoice — requested here, approved by a different staff member with approval rights, and then
+          numbered as a credit note. A discount agreed for the whole term belongs under Fees → Discounts instead.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -81,7 +84,14 @@ export function AdjustmentsPanel({
             <tbody>
               {initial.map((a) => (
                 <tr key={a.id} className="border-b border-border last:border-0">
-                  <td className="py-2">{a.kind === "WAIVER" ? "Waiver" : "Discount"}</td>
+                  <td className="py-2">
+                    {a.kind === "WAIVER" ? "Waiver" : "Discount"}
+                    {a.status === "APPROVED" && (
+                      <a className="ml-2 font-mono text-xs underline" href={`/api/sms/fees/credit-notes/${a.id}/document.pdf`}>
+                        {a.creditNoteNumber ?? "PDF (unnumbered)"}
+                      </a>
+                    )}
+                  </td>
                   <td className="py-2 text-right">{money(a.amountMinor, currency)}</td>
                   <td className="max-w-[16rem] truncate py-2 pl-3 text-muted-foreground" title={a.reason}>
                     {a.reason}

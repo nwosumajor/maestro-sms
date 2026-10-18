@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **971 routes across 92 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **977 routes across 93 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -494,6 +494,12 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **971 routes across 92
 | GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
 | POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
 | PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
+| GET | `/fees/credit-notes/:id/document.pdf` | 🔑 `fee.read` · 📦 `fees` | A credit note (an APPROVED adjustment) as a PDF — scoped as its invoice. |
+| GET | `/fees/discounts` | 🔑 `fee.read` · 📦 `fees` | List — discounts |
+| POST | `/fees/discounts` | 🔑 `fee.manage` · 📦 `fees` | Request |
+| POST | `/fees/discounts/:id/end` | 🔑 `fee.manage` · 📦 `fees` | End an active discount — it stops applying to bills generated after now. |
+| POST | `/fees/discounts/:id/withdraw` | 🔑 `fee.manage` · 📦 `fees` | Withdraw a request the approver sent back for revision. |
+| GET | `/fees/discounts/options` | 🔑 `fee.read` · 📦 `fees` | Options |
 | GET | `/fees/disputes` | 🔑 `fee.manage` · 📦 `fees` | List — disputes |
 | GET | `/fees/disputes/:id` | 🔑 `fee.manage` · 📦 `fees` | Get — disputes |
 | POST | `/fees/disputes/:id/respond` | 🔑 `fee.manage` · 📦 `fees` | Record the school's evidence response on an OPEN dispute |

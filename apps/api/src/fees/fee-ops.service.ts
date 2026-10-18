@@ -63,6 +63,7 @@ import { BrandingService } from "../branding/branding.service";
 import { dateWindow } from "../common/status-filter";
 import { createPdfDocument } from "../common/pdf-document";
 import { invoiceStatusForNet } from "./net-paid";
+import { nextCreditNoteNumber } from "./invoice-number";
 
 export const FEE_OPS_QUEUE = "fee-ops";
 export const LATE_FEE_JOB = "fee-late-fee-sweep";
@@ -88,6 +89,8 @@ type AdjustmentRow = {
   status: string;
   requestedById: string;
   approvedById: string | null;
+  creditNoteNumber: string | null;
+  approvedAt: Date | null;
   createdAt: Date;
 };
 
@@ -124,6 +127,8 @@ export class FeeOpsService {
       status: a.status as InvoiceAdjustmentDto["status"],
       requestedById: a.requestedById,
       approvedById: a.approvedById,
+      creditNoteNumber: a.creditNoteNumber,
+      approvedAt: a.approvedAt,
       createdAt: a.createdAt,
     };
   }
@@ -281,11 +286,20 @@ export class FeeOpsService {
       if (row.amountMinor > inv.totalMinor - paid) {
         throw new BadRequestException("Adjustment now exceeds the outstanding balance");
       }
+      // DECISION D3 — THE APPROVED ADJUSTMENT IS THE CREDIT NOTE: numbered from
+      // the school's own CREDIT_NOTE sequence at the moment a second person
+      // approves it. Drawn inside this transaction, so a refusal below returns
+      // the number with everything else and the sequence has no gap to explain.
+      const creditNoteNumber = await nextCreditNoteNumber(tx, p.schoolId);
+      await tx.invoiceAdjustment.update({
+        where: { id: adjustmentId },
+        data: { creditNoteNumber, approvedAt: new Date() },
+      });
       await tx.invoiceLineItem.create({
         data: {
           schoolId: p.schoolId,
           invoiceId: row.invoiceId,
-          description: `${row.kind === "WAIVER" ? "Waiver" : "Discount"}: ${row.reason}`,
+          description: `Credit note ${creditNoteNumber} — ${row.kind === "WAIVER" ? "Waiver" : "Discount"}: ${row.reason}`,
           amountMinor: -row.amountMinor,
           quantity: 1,
           // Its OWN source, never the source it reduces. A waiver is not
@@ -318,7 +332,7 @@ export class FeeOpsService {
           entity: "invoice_adjustment",
           entityId: adjustmentId,
           schoolId: p.schoolId,
-          metadata: { invoiceId: row.invoiceId, amountMinor: row.amountMinor },
+          metadata: { invoiceId: row.invoiceId, amountMinor: row.amountMinor, creditNoteNumber },
         },
         tx,
       );
@@ -336,7 +350,7 @@ export class FeeOpsService {
         notice: {
           guardians,
           title: `${row.kind === "WAIVER" ? "Fee waiver" : "Discount"} applied`,
-          body: `Invoice ${inv.reference} was reduced by ${formatMoney(row.amountMinor, inv.currency)} (${row.reason}).`,
+          body: `Invoice ${inv.reference} was reduced by ${formatMoney(row.amountMinor, inv.currency)} (${row.reason}) — credit note ${creditNoteNumber}.`,
           invoiceId: row.invoiceId,
         },
       };
@@ -990,6 +1004,88 @@ export class FeeOpsService {
       doc.end();
     });
     return { buffer, filename: `${inv.reference}.pdf` };
+  }
+
+  /**
+   * A CREDIT NOTE as a document (decision D3): the approved adjustment, under
+   * the number it was given on approval. Scoped exactly as the invoice it
+   * corrects — the finance read scope, or the pupil and their guardians — and
+   * only once APPROVED: a request awaiting a second signature is not a
+   * document anybody may hold, so it is 404 to everyone, as is a rejection.
+   * Audited like the invoice itself.
+   */
+  async creditNotePdf(p: Principal, adjustmentId: string): Promise<{ buffer: Buffer; filename: string }> {
+    const data = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const adj = await tx.invoiceAdjustment.findFirst({ where: { id: adjustmentId } });
+      if (!adj || adj.status !== "APPROVED") throw new NotFoundException("Credit note not found");
+      const inv = await tx.invoice.findFirst({ where: { id: adj.invoiceId } });
+      if (!inv) throw new NotFoundException("Credit note not found");
+      const isStaff = inFinanceReadScope(p.roles);
+      const isFamily =
+        p.userId === inv.studentId ||
+        !!(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId: inv.studentId }, select: { id: true } }));
+      if (!isStaff && !isFamily) throw new NotFoundException("Credit note not found"); // 404-not-403
+      const [student, school, approver] = await Promise.all([
+        tx.user.findFirst({ where: { id: inv.studentId }, select: { name: true } }),
+        tx.school.findFirst({ where: { id: p.schoolId }, select: { name: true, country: true, timezone: true } }),
+        adj.approvedById ? tx.user.findFirst({ where: { id: adj.approvedById }, select: { name: true } }) : null,
+      ]);
+      await this.audit.record(
+        { actorId: p.userId, action: "fee.creditnote.document", entity: "invoice_adjustment", entityId: adj.id, schoolId: p.schoolId },
+        tx,
+      );
+      return {
+        adj,
+        inv,
+        studentName: student?.name ?? "Student",
+        schoolName: school?.name ?? "",
+        approverName: approver?.name ?? null,
+        timezone: resolveRegion(school ?? {}).timezone,
+      };
+    });
+
+    const logo = (await this.branding?.getLogoBytes(p.schoolId).catch(() => null)) ?? null;
+    const { adj, inv } = data;
+    const money = (minor: number) => formatMoneyPdf(minor, inv.currency);
+    // An adjustment approved before credit notes were numbered has no number,
+    // and one is NOT invented now — that would claim a sequence nobody issued.
+    const number = adj.creditNoteNumber;
+    const buffer = await new Promise<Buffer>((resolve, reject) => {
+      const doc = createPdfDocument({ size: "A4", margin: 48 });
+      const chunks: Buffer[] = [];
+      doc.on("data", (c: Buffer) => chunks.push(c));
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+      doc.on("error", reject);
+      if (logo) {
+        try {
+          doc.image(logo, doc.page.width / 2 - 26, 40, { fit: [52, 52], align: "center" });
+          doc.moveDown(3.5);
+        } catch {
+          /* a corrupt logo must not cost a family their document */
+        }
+      }
+      doc.fontSize(17).text(data.schoolName, { align: "center" });
+      doc.moveDown(0.3).fontSize(13).text("CREDIT NOTE", { align: "center" });
+      doc.moveDown();
+      doc.fontSize(10);
+      doc.text(number ? `Credit note no: ${number}` : "Credit note (approved before credit notes were numbered — unnumbered)");
+      // The day it was APPROVED, at the school — the day it took effect.
+      const decided = adj.approvedAt ?? adj.updatedAt;
+      doc.text(`Date: ${schoolDateString(data.timezone, decided)}`);
+      doc.text(`Against invoice: ${inv.reference}`);
+      doc.text(`Pupil: ${data.studentName}`);
+      doc.moveDown();
+      doc.fontSize(11).text(`${adj.kind === "WAIVER" ? "Waiver" : "Discount"}: ${adj.reason}`);
+      doc.moveDown(0.5);
+      doc.font("Helvetica-Bold").fontSize(12).text(`Amount credited: ${money(adj.amountMinor)}`);
+      doc.font("Helvetica").fontSize(10);
+      doc.moveDown();
+      doc.text(`This reduces invoice ${inv.reference} by the amount above. The invoice now totals ${money(inv.totalMinor)}.`);
+      if (data.approverName) doc.moveDown(0.5).text(`Approved by: ${data.approverName}`);
+      doc.moveDown(2).fontSize(8).fillColor("#666").text("Computer-generated credit note — valid without signature.", { align: "center" });
+      doc.end();
+    });
+    return { buffer, filename: `${number ?? `credit-note-${adj.id.slice(0, 8)}`}.pdf` };
   }
 
   /** Every POSTED payment in [from,to] as formula-guarded CSV (fee.manage). */

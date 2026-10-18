@@ -396,6 +396,14 @@ export class FeesService {
     return { reminded, invoices: targets.length, unreachable, backlog };
   }
 
+  /** What a family is told when a bill is issued — and NOT "₦0.00 is due"
+   *  when a waiver covered all of it. */
+  private issuedNotice(inv: { reference: string; totalMinor: number; currency: string; dueDate: Date }): string {
+    return inv.totalMinor <= 0
+      ? `Invoice ${inv.reference} has nothing to pay — it is fully covered by a discount or waiver.`
+      : `Invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)} is due on ${this.dateOnly(inv.dueDate)}.`;
+  }
+
   /** DRAFT -> ISSUED, then notify the student's guardians of the amount due. */
   async issueInvoice(p: Principal, id: string) {
     const invoice = await this.db.runAsTenant(this.ctx(p), async (tx) => {
@@ -404,9 +412,14 @@ export class FeesService {
       if (inv.status !== "DRAFT") {
         throw new BadRequestException(`Cannot issue an invoice that is ${inv.status}`);
       }
+      // By the ONE rule, not a literal ISSUED: a bill a standing waiver took to
+      // zero (stage 3) owes nothing and is PAID the moment it is issued — an
+      // ISSUED zero bill is one the reminder sweep would chase for ever. Net
+      // paid is 0 by rule, not by query: a DRAFT cannot take a payment
+      // (`only-an-issued-bill-is-payable`).
       const updated = await tx.invoice.update({
         where: { id },
-        data: { status: "ISSUED", issuedAt: new Date() },
+        data: { status: invoiceStatusForNet(0, inv.totalMinor), issuedAt: new Date() },
       });
       await this.log(tx, p, "fee.invoice.issue", "invoice", id);
       return updated;
@@ -415,7 +428,7 @@ export class FeesService {
     await this.notifyGuardians(p, invoice.studentId, {
       type: "INVOICE_ISSUED",
       title: "New invoice",
-      body: `Invoice ${invoice.reference} for ${this.money(invoice.totalMinor, invoice.currency)} is due on ${this.dateOnly(invoice.dueDate)}.`,
+      body: this.issuedNotice(invoice),
       data: { invoiceId: invoice.id, reference: invoice.reference },
     });
     return invoice;
@@ -463,7 +476,13 @@ export class FeesService {
           where: { id },
           select: { id: true, studentId: true, reference: true, totalMinor: true, currency: true, dueDate: true },
         });
-        if (inv) issued.push(inv);
+        if (inv) {
+          issued.push(inv);
+          // The same rule as the single issue: a zero bill is PAID, not ISSUED.
+          // (Net paid 0: it was a DRAFT a statement ago, and a draft takes no payment.)
+          const status = invoiceStatusForNet(0, inv.totalMinor);
+          if (status !== "ISSUED") await tx.invoice.update({ where: { id }, data: { status } });
+        }
         await this.log(tx, p, "fee.invoice.issue", "invoice", id, { bulk: true });
       }
     });
@@ -473,7 +492,7 @@ export class FeesService {
       await this.notifyGuardians(p, inv.studentId, {
         type: "INVOICE_ISSUED",
         title: "New invoice",
-        body: `Invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)} is due on ${this.dateOnly(inv.dueDate)}.`,
+        body: this.issuedNotice(inv),
         data: { invoiceId: inv.id, reference: inv.reference },
       });
     }
