@@ -276,7 +276,13 @@ model Payment {
   /// NULL references are unaffected: Postgres treats NULLs as distinct, so a
   /// manual payment with no gateway reference still inserts freely, and a bank
   /// slip covering two invoices differs by `invoiceId`.
-  @@unique([invoiceId, reference])
+  ///
+  /// PARTIAL since stage 6c (migration 20270609000001): `WHERE status <>
+  /// 'REJECTED'`, which Prisma cannot express, so it is no longer declared
+  /// here. A REJECTED payment held the key for ever, so a cashier whose slip
+  /// was rejected for a mistyped amount could never record the corrected one
+  /// against the same slip on the same bill. Gateway payments are never
+  /// REJECTED, so the webhook's idempotency is exactly what it was.
   /// NOTE: also a PARTIAL COVERING index, payment_posted_invoice_net_idx —
   /// ("invoiceId") INCLUDE ("schoolId", kind, "amountMinor") WHERE status =
   /// 'POSTED' — created in migration 20270401000000_payment_posted_net_cover.

@@ -74,6 +74,16 @@ export function PendingPayments({ page }: {
               <span className="text-xs text-muted-foreground" title={dateTime(p.createdAt)}>
                 waiting since {shortDate(p.createdAt)}
               </span>
+              {p.reference && <span className="font-mono text-xs text-muted-foreground">ref {p.reference}</span>}
+              {/* The second signature should SEE what the recorder was warned
+                  about: the same slip on another payment is usually the same money. */}
+              {p.referenceUsedBy && (
+                <span className="basis-full text-xs text-amber-700 dark:text-amber-400">
+                  Same reference already on {money(p.referenceUsedBy.amountMinor, p.referenceUsedBy.currency)} for{" "}
+                  {p.referenceUsedBy.studentName ?? "a pupil"} ({p.referenceUsedBy.invoiceReference}),{" "}
+                  {p.referenceUsedBy.status === "PENDING_APPROVAL" ? "also awaiting approval" : `paid ${shortDate(p.referenceUsedBy.paidAt)}`} — check it is not the same money.
+                </span>
+              )}
             </div>
             <div className="flex shrink-0 gap-2">
               <Button size="sm" disabled={busy === p.id} onClick={() => act(p.id, "approve")}>Approve</Button>

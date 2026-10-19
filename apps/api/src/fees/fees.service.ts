@@ -46,6 +46,7 @@ import { AllocationService, pendingCancellationOf } from "./allocation.service";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoices";
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
+import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -94,6 +95,9 @@ export interface PaymentInput {
   reference?: string | null;
   note?: string | null;
   paidAt?: string;
+  /** The recorder confirmed this is a different payment from the earlier one
+   *  carrying the same reference (stage 6c). */
+  confirmDuplicateReference?: boolean;
 }
 
 /** One page of the approver queue. Oldest first — a queue is worked from the
@@ -1215,6 +1219,10 @@ export class FeesService {
       if (kind === "REFUND" && input.amountMinor > refundable) {
         throw new BadRequestException(`Refund exceeds the amount paid ${refundable}`);
       }
+      // The same bank / teller reference already on another payment is, almost
+      // always, the same money recorded twice (stage 6c). A refund may cite
+      // the payment it returns, so only money received is checked.
+      const duplicateOf = kind === "PAYMENT" ? await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference) : null;
 
       const payment = await tx.payment.create({
         data: {
@@ -1224,7 +1232,7 @@ export class FeesService {
           method: input.method,
           kind,
           status: needsApproval ? "PENDING_APPROVAL" : "POSTED",
-          reference: input.reference ?? null,
+          reference: normaliseReference(input.reference),
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
@@ -1245,6 +1253,7 @@ export class FeesService {
         amountMinor: input.amountMinor,
         method: input.method,
         status: payment.status,
+        ...(duplicateOf ? { duplicateReferenceConfirmed: { reference: duplicateOf.reference, earlierPaymentId: duplicateOf.paymentId } } : {}),
       });
       return { payment, invoice, posted: !needsApproval, balanceAfter: inv.totalMinor - netAfter };
     });
@@ -1367,6 +1376,7 @@ export class FeesService {
           recentPostedMinor: recent._sum.amountMinor ?? 0,
           thresholdMinor: effectivePaymentApprovalThresholdMinor({ configuredMinor: school?.paymentApprovalThresholdMinor, currency: school?.currency }),
         });
+      const duplicateOf = await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference);
       const primaryId = plan.lines[0].invoiceId;
       const payment = await tx.payment.create({
         data: {
@@ -1376,7 +1386,7 @@ export class FeesService {
           method: input.method,
           kind: "PAYMENT",
           status: needsApproval ? "PENDING_APPROVAL" : "POSTED",
-          reference: input.reference ?? null,
+          reference: normaliseReference(input.reference),
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
@@ -1397,6 +1407,7 @@ export class FeesService {
         status: payment.status,
         lines: plan.lines,
         excessMinor: plan.excessMinor,
+        ...(duplicateOf ? { duplicateReferenceConfirmed: { reference: duplicateOf.reference, earlierPaymentId: duplicateOf.paymentId } } : {}),
       });
       const outstandingAfter = needsApproval ? null : (await openInvoicesOf(tx, studentId, input.currency)).reduce((n, i) => n + i.outstandingMinor, 0);
       return { payment, lines, excessMinor: plan.excessMinor, outstandingAfter };
@@ -1525,8 +1536,13 @@ export class FeesService {
         }),
         tx.payment.count({ where }),
       ]);
+      // ONE query for the page: each payment's reference, used anywhere else?
+      // Each row excludes only ITSELF, so two queued payments carrying the same
+      // slip each show the other — the likeliest duplicate of all.
+      const uses = await usesOfReferences(tx, items.map((i) => i.reference ?? "").filter(Boolean));
       return {
         items: items.map(({ invoice, allocationRequest, ...row }) => ({
+          referenceUsedBy: otherUse(uses, row.reference, row.id),
           ...row,
           currency: invoice.currency,
           invoiceReference: invoice.reference,

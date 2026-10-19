@@ -21945,3 +21945,45 @@ order exactly the between-reads case fails, and with the fix all three pass.
 // (`charge.success:900001`) are fixed, so concurrent copies collide on the
 // global unique key. A concurrency harness must give each copy its own keys,
 // or it tests the harness.
+
+### The same bank slip on two payments, a form that never sent the reference, and a rejected slip that held its key for ever (finance 6c, part 1)
+
+A transfer reference or teller-slip number identifies ONE movement of money.
+Keyed against two payments, it is almost always the same money recorded twice:
+two cashiers, a slip handed in twice, the bursar and the cashier both entering
+one transfer. The second record makes the school think it was paid twice.
+Nothing compared references across invoices.
+
+- `assertReferenceNotUsed` (`fees/duplicate-reference.ts`), at BOTH doors that
+  take a typed reference (one invoice; across invoices, 5b). A reference
+  already on a standing payment received (POSTED or awaiting approval) is
+  refused with 409 `DUPLICATE_REFERENCE`, naming the earlier payment (amount,
+  pupil, invoice, recorder). The comparison is trimmed and case-insensitive,
+  backed by an expression index (migration `20270609000000`). The recorder can
+  confirm it is a different payment; that is audited
+  (`duplicateReferenceConfirmed`), and the APPROVER sees the other payment
+  beside it in the queue. It is a warning, not a rule: banks reuse short codes
+  and parents write "fees" on every slip.
+- **The queue excludes only ITSELF.** Two queued payments carrying one slip
+  (two cashiers) each show the OTHER, which is the likeliest duplicate of all.
+  A first draft excluded the whole page and would have shown neither.
+- **The invoice page's payment form never sent a reference** (amount, method,
+  kind only). The API had always accepted one, so every payment recorded there
+  was unmatchable to a bank statement line, and the new check would have been
+  inert on that door: the field-no-screen-can-fill-in class. The field is there
+  now. The approver queue's DTO likewise never declared `reference`, although
+  it was on the wire.
+- **A REJECTED payment held `(invoiceId, reference)` for ever.** The stage-4
+  "one charge, one payment" key covered every row, so a cashier whose slip was
+  rejected for a mistyped amount could never record the corrected payment
+  against the same slip on the same bill. The key is now a partial unique index
+  (`WHERE status <> 'REJECTED'`, migration `20270609000001`). Gateway payments
+  are never REJECTED, so webhook idempotency is unchanged (one-charge suites
+  green). The schema gate that required `@@unique` now reads the property from
+  the last migration that defines the index; checked by widening the exclusion.
+Real-Postgres `a-slip-recorded-twice` (6 cases), mutation-validated four ways:
+the across door unchecked, case-sensitive matching, a row matching itself, and
+the full key restored.
+// GOTCHA: appending the index change to the migration the test DB had already
+// applied would have broken its recorded checksum. A migration that has run
+// anywhere is append-only: the change went into its own folder.

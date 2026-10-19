@@ -65,6 +65,8 @@ const paymentSchema = z.object({
   reference: z.string().max(128).nullish(),
   note: z.string().max(500).nullish(),
   paidAt: z.string().datetime().optional(),
+  /** Confirms a different payment from the earlier one with the same reference (6c). */
+  confirmDuplicateReference: z.boolean().optional(),
 });
 
 const resolveAccountSchema = z.object({

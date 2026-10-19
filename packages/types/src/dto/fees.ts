@@ -243,6 +243,11 @@ export interface PendingPaymentDto {
   /** Recorded across several of a pupil's invoices (stage 5b): where it goes
    *  is decided at approval — the approver opens the payment to see the ask. */
   across: boolean;
+  /** The bank / teller reference the recorder typed (it was always on the wire). */
+  reference: string | null;
+  /** Another payment already carrying the same reference (stage 6c) — the
+   *  recorder confirmed it is different; the approver decides. Null if none. */
+  referenceUsedBy: ReferenceUseDto | null;
 }
 
 /**
@@ -843,4 +848,22 @@ export interface PendingReceiptVoidDto {
   reason: string;
   requestedByName: string | null;
   requestedAt: Date;
+}
+
+/**
+ * Another payment that already carries the same bank / teller reference
+ * (stage 6c). Recording a second one is refused until the recorder confirms it
+ * is a different payment, and the approver is shown it beside the payment.
+ */
+export interface ReferenceUseDto {
+  paymentId: string;
+  reference: string;
+  amountMinor: number;
+  /** The invoice's currency — the amount is in it. */
+  currency: string;
+  paidAt: Date;
+  status: string;
+  invoiceReference: string;
+  studentName: string | null;
+  recordedByName: string | null;
 }

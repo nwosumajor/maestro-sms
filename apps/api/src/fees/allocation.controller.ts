@@ -40,6 +40,8 @@ const acrossSchema = z.object({
   invoiceIds: z.array(uuid).max(50).nullish(),
   /** The recorder's explicit yes to keeping any excess as the pupil's credit. */
   excessToCredit: z.boolean().optional(),
+  /** Confirms a different payment from the earlier one with the same reference (6c). */
+  confirmDuplicateReference: z.boolean().optional(),
 });
 const reallocateSchema = z.object({
   fromInvoiceId: uuid,

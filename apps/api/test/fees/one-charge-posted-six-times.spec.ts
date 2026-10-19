@@ -55,7 +55,34 @@ describe("one gateway charge posts once", () => {
   it("the DATABASE enforces it, not just a read-then-write check", () => {
     // The property: a uniqueness constraint on the pair the guard tests. At
     // READ COMMITTED nothing else can stop two concurrent inserts.
-    expect(paymentModel()).toMatch(/@@unique\(\[invoiceId,\s*reference\]\)/);
+    //
+    // Since stage 6c the constraint is PARTIAL (a REJECTED manual payment no
+    // longer holds the key), which Prisma cannot declare — so the property is
+    // read from the LAST migration that defines the index, wherever it is: a
+    // UNIQUE index on exactly (invoiceId, reference), excluding nothing but
+    // REJECTED payments. Gateway payments are never REJECTED, so every charge
+    // that settles is still covered.
+    const dir = join(__dirname, "../../../../packages/db/prisma/migrations");
+    const { readdirSync } = require("node:fs") as typeof import("node:fs");
+    const defining = readdirSync(dir)
+      .sort()
+      .map((d) => {
+        try {
+          return readFileSync(join(dir, d, "migration.sql"), "utf8");
+        } catch {
+          return "";
+        }
+      })
+      .filter((sql) => /CREATE UNIQUE INDEX\s+"payment_invoiceId_reference_key"/i.test(sql));
+    expect(defining.length).toBeGreaterThan(0);
+    const last = defining[defining.length - 1];
+    const stmt = /CREATE UNIQUE INDEX\s+"payment_invoiceId_reference_key"[^;]*;/i.exec(last)![0];
+    expect(stmt).toMatch(/ON\s+"payment"\s*\(\s*"invoiceId",\s*"reference"\s*\)/);
+    // No WHERE, or one that excludes REJECTED alone.
+    const where = /WHERE([\s\S]*);/i.exec(stmt)?.[1]?.trim();
+    if (where) expect(where).toMatch(/^"status"\s*<>\s*'REJECTED'$/);
+    // And Prisma must not still declare the FULL constraint beside it.
+    expect(paymentModel()).not.toMatch(/@@unique\(\[invoiceId,\s*reference\]\)/);
   });
 
   it("ships a migration, so an existing database gets the constraint too", () => {
