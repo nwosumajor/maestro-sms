@@ -70,6 +70,9 @@ d("RLS cross-tenant isolation", () => {
   // Proof of payment (rls/122, finance stage 6c).
   const paymentEvidenceA = randomUUID();
   const refundRequestA = randomUUID();
+  const settlementImportA = randomUUID();
+  const settlementA = randomUUID();
+  const settlementLineA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -390,6 +393,21 @@ const documentSubmissionA = randomUUID();
       `INSERT INTO refund_request (id,"schoolId",number,"paymentId","invoiceId","studentId","amountMinor",currency,reason,"destinationType","idempotencyKey","requestedById","updatedAt")
        VALUES ($1,$2,$3,$4,$5,$6,1000,'NGN','rls','MANUAL',$7,$6,now())`,
       [refundRequestA, A, `RFD-RLS-${refundRequestA.slice(0, 6)}`, paymentA, invoiceA, userA, "rls-" + refundRequestA],
+    );
+    // A settlement the provider reported, and the charge it covered (stage 7c).
+    await a.query(
+      `INSERT INTO settlement_import (id,"schoolId",provider,source,"importHash","rowCount","settlementsCreated","importedById") VALUES ($1,$2,'PAYSTACK','CSV',$3,1,1,$4)`,
+      [settlementImportA, A, "rls-" + settlementImportA, userA],
+    );
+    await a.query(
+      `INSERT INTO settlement (id,"schoolId","importId",provider,"providerSettlementId","settledOn",currency,"grossMinor","feeMinor","netMinor",source)
+       VALUES ($1,$2,$3,'PAYSTACK',$4,'2026-10-15','NGN',50000,750,49250,'CSV')`,
+      [settlementA, A, settlementImportA, "rls-" + settlementA],
+    );
+    await a.query(
+      `INSERT INTO settlement_transaction (id,"schoolId","settlementId","providerReference",currency,"amountMinor","feeMinor","netMinor","matchStatus","matchedPaymentId")
+       VALUES ($1,$2,$3,'PAY-ref-rls','NGN',50000,750,49250,'MATCHED',$4)`,
+      [settlementLineA, A, settlementA, paymentA],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1492,6 +1510,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
+      "settlement_transaction", "settlement", "settlement_import",
       "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
@@ -1575,6 +1594,9 @@ const documentSubmissionA = randomUUID();
     ["receipt", receiptA],
     ["payment_evidence", paymentEvidenceA],
     ["refund_request", refundRequestA],
+    ["settlement_import", settlementImportA],
+    ["settlement", settlementA],
+    ["settlement_transaction", settlementLineA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2046,6 +2068,11 @@ const documentSubmissionA = randomUUID();
       // is a column-level grant pinned below — the amount, payment, invoice and
       // reason are never among them — and a trigger refuses illegal transitions.
       "refund_request",
+      // Settlements (7c): what a provider reported is a record. A line's MATCH
+      // is a column-level grant pinned below; its figures are never updated.
+      "settlement_import",
+      "settlement",
+      "settlement_transaction",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role
@@ -2313,6 +2340,7 @@ const documentSubmissionA = randomUUID();
         "refundPaymentId", "cancelledById", "cancelledAt", "cancelReason", "updatedAt",
       ]),
     );
+    expect(columnUpdate.get("settlement_transaction")).toEqual(new Set(["matchStatus", "matchedPaymentId", "expectedMinor", "matchedAt"]));
 
     // Files that legitimately hold a PRIVILEGED, RLS-bypassing client and name
     // its transaction `tx` — the retention sweep deletes telemetry the app role

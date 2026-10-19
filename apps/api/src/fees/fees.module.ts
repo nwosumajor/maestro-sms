@@ -10,13 +10,16 @@ import { StatementService } from "./statement.service";
 import { REFUND_RECOVERY_QUEUE, RefundService } from "./refund.service";
 import { RefundRecoveryProcessor } from "./refund-recovery.processor";
 import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
+import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
+import { SettlementController } from "./settlement.controller";
+import { textBodyMiddleware } from "../common/text-body.middleware";
 import { RefundController } from "./refund.controller";
 import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
 import { S3StorageProvider } from "../documents/s3-storage.provider";
 import { usingS3 } from "../documents/storage-provider.config";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
-import { Module } from "@nestjs/common";
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { FeesController } from "./fees.controller";
 import { FeeScheduleController } from "./fee-schedule.controller";
@@ -70,7 +73,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -102,6 +105,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     RefundService,
     RefundRecoveryProcessor,
     RefundRecoveryScheduler,
+    // Settlements: import and matching (stage 7c).
+    SettlementImportService,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get
@@ -115,4 +120,13 @@ import { AdmissionsModule } from "../admissions/admissions.module";
   ],
   exports: [FeesService],
 })
-export class FeesModule {}
+export class FeesModule implements NestModule {
+  // A settlement file is the request body (stage 7c) and can be over a megabyte.
+  // A text parser on THAT route alone, with its own ceiling: the JSON limit every
+  // other route has is left exactly as it was.
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(textBodyMiddleware(SETTLEMENT_FILE_MAX_BYTES))
+      .forRoutes({ path: "fees/settlements/import", method: RequestMethod.POST });
+  }
+}

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1003 routes across 98 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1007 routes across 99 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -548,6 +548,10 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1003 routes across 9
 | GET | `/fees/settlement/banks` | 🔑 `fee.manage` · 📦 `fees` | Banks the gateway can settle to, for the settlement picker. |
 | PUT | `/fees/settlement/fee-bearer` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Choose who bears the platform's online-payment convenience fee for this school: PARENT (payer pays invoice + fee) or SCHOOL (fee comes out of settlement). |
 | POST | `/fees/settlement/resolve` | 🔑 `fee.manage` · 📦 `fees` | Read back whose account a bank + NUBAN actually is, BEFORE saving it. |
+| GET | `/fees/settlements` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — settlements |
+| GET | `/fees/settlements/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
+| POST | `/fees/settlements/:id/rematch` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Match a settlement's unexplained lines again, after the ledger moved. |
+| POST | `/fees/settlements/import` | 🔑 `fee.reconcile.manage` · 📦 `fees` | A settlement file in the platform's template, as the body. |
 | GET | `/invoices` | 🔑 `fee.read` · 📦 `fees` | Invoices, filtered and paged. `q` matches the reference — how staff actually look one up when a parent quotes it off their copy. |
 | POST | `/invoices` | 🔑 `fee.manage` · 📦 `fees` | Create an invoice |
 | GET | `/invoices/:id` | 🔑 `fee.read` · 📦 `fees` | Get Invoice |

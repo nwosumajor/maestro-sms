@@ -880,3 +880,88 @@ model RefundRequest {
   /// hourly fleet sweep reads only what is in flight, not every refund ever.
   @@map("refund_request")
 }
+
+/// ONE uploaded settlement file (finance stage 7c). Idempotent on the SHA-256 of
+/// its content: the same file twice is the first import, handed back. APPEND-ONLY.
+model SettlementImport {
+  id                 String   @id @default(uuid()) @db.Uuid
+  schoolId           String   @db.Uuid
+  provider           String
+  source             String
+  /// SHA-256 of the file as received.
+  importHash         String
+  fileName           String?
+  rowCount           Int
+  settlementsCreated Int
+  /// Scalar + DB FK to user.
+  importedById       String   @db.Uuid
+  createdAt          DateTime @default(now())
+
+  school      School       @relation(fields: [schoolId], references: [id])
+  settlements Settlement[]
+
+  @@unique([schoolId, importHash])
+  @@index([schoolId, createdAt])
+  @@map("settlement_import")
+}
+
+/// What a PROVIDER paid into the school's bank on one day, in one currency
+/// (finance stage 7c): its id, and the totals of its lines. One per (school,
+/// provider, provider's settlement id) — a re-import of the same settlement is
+/// skipped and named, never doubled. APPEND-ONLY.
+model Settlement {
+  id                   String   @id @default(uuid()) @db.Uuid
+  schoolId             String   @db.Uuid
+  importId             String?  @db.Uuid
+  provider             String
+  providerSettlementId String
+  /// The day the provider paid — a calendar day.
+  settledOn            DateTime @db.Date
+  currency             String
+  grossMinor           Int
+  feeMinor             Int
+  netMinor             Int
+  /// API | CSV.
+  source               String
+  createdAt            DateTime @default(now())
+
+  school  School                  @relation(fields: [schoolId], references: [id])
+  import  SettlementImport?       @relation(fields: [importId], references: [id])
+  lines   SettlementTransaction[]
+
+  @@unique([schoolId, provider, providerSettlementId])
+  @@index([schoolId, settledOn])
+  @@map("settlement")
+}
+
+/// One CHARGE a settlement covers, and what it turned out to be against the
+/// ledger (finance stage 7c). The provider's figures never change; the MATCH
+/// may (a payment the reconciliation sweep posts later), through a column-level
+/// grant on the match columns only (rls/124). `matchStatus` is the ONE rule
+/// `matchSettlementLine` in @sms/types.
+model SettlementTransaction {
+  id                String    @id @default(uuid()) @db.Uuid
+  schoolId          String    @db.Uuid
+  settlementId      String    @db.Uuid
+  providerReference String
+  currency          String
+  amountMinor       Int
+  feeMinor          Int
+  netMinor          Int
+  /// MATCHED | AMOUNT_MISMATCH | NOT_POSTED | CURRENCY_MISMATCH | OTHER | DUPLICATE | UNMATCHED.
+  matchStatus       String
+  /// Scalar + DB FK to payment.
+  matchedPaymentId  String?   @db.Uuid
+  expectedMinor     Int?
+  matchedAt         DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+
+  school     School     @relation(fields: [schoolId], references: [id])
+  settlement Settlement @relation(fields: [settlementId], references: [id])
+
+  @@unique([settlementId, providerReference])
+  @@index([schoolId, providerReference])
+  @@index([schoolId, matchStatus])
+  @@index([matchedPaymentId])
+  @@map("settlement_transaction")
+}

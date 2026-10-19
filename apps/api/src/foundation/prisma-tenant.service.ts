@@ -36,6 +36,9 @@ export class PrismaTenantService implements TenantDatabase {
   async runAsTenant<T>(
     ctx: TenantContext,
     fn: (tx: TenantTx) => Promise<T>,
+    /** Per call, for a bulk write that must land whole or not at all — the same
+     *  trade the read-only form documents below, made by the caller. */
+    opts?: { timeoutMs?: number },
   ): Promise<T> {
     // WHETHER THIS TRANSACTION WROTE, asked inside it.
     //
@@ -59,7 +62,7 @@ export class PrismaTenantService implements TenantDatabase {
         wrote = rows[0]?.wrote === true;
       }
       return result;
-    });
+    }, opts?.timeoutMs ? { timeout: opts.timeoutMs, maxWait: Math.min(opts.timeoutMs, 30_000) } : undefined);
     if (wrote && ctx.userId) {
       // AFTER the commit, on purpose. Read inside the transaction, the WAL
       // position would be from before our own commit record, and a replica that

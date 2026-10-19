@@ -88,7 +88,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     "grade.read", "grade.write",
     "workflow.create", "workflow.read", "workflow.review", "workflow.review.principal",
     "notification.read", "notification.send",
-    "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process",
+    "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "fee.reconcile.read", "fee.reconcile.manage",
     "hostel.read", "hostel.manage",
     "transport.read", "transport.manage",
     "library.read", "library.borrow", "library.manage",
@@ -121,7 +121,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     "attendance.read", "attendance.write",
     "workflow.create", "workflow.read", "workflow.review",
     "notification.read", "notification.send",
-    "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process",
+    "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "fee.reconcile.read", "fee.reconcile.manage",
     "hostel.read", "hostel.manage",
     "transport.read", "transport.manage",
     "library.read", "library.borrow", "library.manage",
@@ -215,7 +215,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   ],
   // Non-teaching staff: narrow. Both can raise workflow requests (POs / leave).
   // The accountant owns Fees/Billing.
-  accountant: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
+  accountant: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "fee.reconcile.read", "fee.reconcile.manage", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
   ],
   // FINANCE TIER (decision D2 in docs/plans/INVOICE-PAYMENT-EXTENSION.md).
   //
@@ -224,7 +224,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   // adjustments. Without it, a school whose finance approvals sat only with the
   // principal and school_admin could not separate money decisions from every
   // other decision those two make.
-  bursar: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
+  bursar: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "fee.read", "fee.manage", "fee.approve", "fee.schedule.write", "fee.refund.request", "fee.refund.process", "fee.reconcile.read", "fee.reconcile.manage", "document.read", "document.write", "security.elevation.request", "message.read", "message.send", "event.read", "announcement.read", "billing.read",
   ],
   // CASHIER — takes money at the desk and records it. `fee.payment.record` only:
   // every payment a cashier records waits for a `fee.approve` holder, a cashier
@@ -235,7 +235,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   // Deliberately no `security.elevation.request`: an auditor who could ask to
   // be lent `fee.manage` is an auditor who could end up changing what they
   // audit. No `workflow.create` for the same reason.
-  auditor: ["directory.people.read", "hr.self", "notification.read", "fee.read", "billing.read", "security.audit.read", "document.read", "message.read", "message.send", "event.read", "announcement.read",
+  auditor: ["directory.people.read", "hr.self", "notification.read", "fee.read", "fee.reconcile.read", "billing.read", "security.audit.read", "document.read", "message.read", "message.send", "event.read", "announcement.read",
   ],
   hr_clerk: ["directory.people.read", "hr.self", "poll.vote", "discussion.participate", "discipline.file", "form.respond", "workflow.create", "workflow.read", "notification.read", "security.elevation.request", "hr.read", "hr.write", "hr.attendance.read", "hr.attendance.amend", "hr.kiosk.display", "message.read", "message.send", "event.read", "announcement.read", "student.import", "parent.import", "class.read", "enrollment.read", "document.read",],
   // HR Manager: owns leave/salary/payroll + is the HR (stage-2) approver of the

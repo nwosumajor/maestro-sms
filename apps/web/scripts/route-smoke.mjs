@@ -110,7 +110,10 @@ async function resolveIds(admin) {
     }
   }
   const users = await admin.api("/users");
+  // A real settlement when the school holds one, so its page is smoked with rows.
+  const settlements = await admin.api("/fees/settlements");
   return {
+    settlementId: first(settlements?.items)?.id ?? DUMMY_UUID,
     studentId: first(students)?.id ?? DUMMY_UUID,
     classId: first(classes)?.id ?? DUMMY_UUID,
     assessmentId: first(assessments)?.id ?? DUMMY_UUID,
@@ -143,6 +146,7 @@ function fillKnown(route, ids) {
     .replace("/content/[id]", `/content/${DUMMY_UUID}`)
     .replace("/fees/schedules/[id]", `/fees/schedules/${DUMMY_UUID}`)
     .replace("/fees/payments/[id]", `/fees/payments/${ids.paymentId}`)
+    .replace("/fees/settlements/[id]", `/fees/settlements/${ids.settlementId}`)
     .replace("/fees/students/[studentId]/pay", `/fees/students/${ids.billedStudentId}/pay`)
     .replace("/fees/students/[studentId]/statement", `/fees/students/${ids.billedStudentId}/statement`)
     .replace("/fees/[id]", `/fees/${ids.invoiceId}`)
@@ -176,7 +180,7 @@ async function main() {
   const admin = makeClient();
   let ids = {
     studentId: DUMMY_UUID, classId: DUMMY_UUID, assessmentId: DUMMY_UUID, invoiceId: DUMMY_UUID,
-    paymentId: DUMMY_UUID, billedStudentId: DUMMY_UUID, userId: DUMMY_UUID,
+    paymentId: DUMMY_UUID, billedStudentId: DUMMY_UUID, userId: DUMMY_UUID, settlementId: DUMMY_UUID,
   };
   if (await admin.login("admin@demo.school")) ids = await resolveIds(admin);
   else if (await admin.login("owner@sms.platform")) ids = await resolveIds(admin);

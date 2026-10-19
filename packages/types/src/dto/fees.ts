@@ -1057,3 +1057,72 @@ export interface RefundQueuePageDto {
   /** Per status, over the whole school — a summary the page filter cannot narrow. */
   counts: Record<string, number>;
 }
+
+// --- Settlements (finance stage 7c) ------------------------------------------
+
+/** One settlement, as the list shows it. Totals are of ITS lines, in ITS currency. */
+export interface SettlementDto {
+  id: string;
+  provider: string;
+  providerSettlementId: string;
+  /** The day the provider says it paid — a calendar day. */
+  settledOn: Date;
+  currency: string;
+  grossMinor: number;
+  feeMinor: number;
+  netMinor: number;
+  source: string;
+  lineCount: number;
+  /** Lines in each match status (only statuses present). */
+  matchCounts: Record<string, number>;
+  importedByName: string | null;
+  createdAt: Date;
+}
+
+export interface SettlementPageDto {
+  items: SettlementDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Across EVERY settlement of the school, per match status — the figure the
+   *  page's filter cannot narrow. */
+  lineCounts: Record<string, number>;
+}
+
+/** One settled charge, and what it turned out to be. */
+export interface SettlementLineDto {
+  id: string;
+  providerReference: string;
+  amountMinor: number;
+  feeMinor: number;
+  netMinor: number;
+  matchStatus: string;
+  expectedMinor: number | null;
+  /** expected − settled, when both are known and differ. */
+  differenceMinor: number | null;
+  paymentId: string | null;
+  invoiceReference: string | null;
+  studentName: string | null;
+}
+
+export interface SettlementDetailDto {
+  settlement: SettlementDto;
+  lines: SettlementLineDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** The outcome of a CSV import — said in full, including what was not done. */
+export interface SettlementImportResultDto {
+  importId: string;
+  /** The same file was imported before: nothing was done again. */
+  alreadyImported: boolean;
+  settlementsCreated: number;
+  /** Settlements in the file the school already holds (by provider id) — skipped, named. */
+  settlementsSkipped: string[];
+  linesImported: number;
+  matchCounts: Record<string, number>;
+  /** A file with any error is imported not at all. */
+  errors: Array<{ line: number; message: string }>;
+}

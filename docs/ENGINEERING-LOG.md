@@ -22345,3 +22345,76 @@ it never sent. `InvoicePaymentDto.chargeback` (read from the dispute that made
 the row, by the unique reversal index) labels it "Chargeback — returned by the
 payer's bank" with no document. The PDF route REFUSES a chargeback too: a hidden
 link is not a gate. Both were mutation-checked.
+
+### What the providers actually paid, recorded and matched against the ledger (finance 7c, part 1: settlements from a file)
+
+**What was missing.** The reconciliation sweep asks a gateway which charges it
+SETTLED and posts any the ledger lacks. Nothing recorded what a provider actually
+PAID into the school's bank, its fees, or whether each charge matched what we
+charged. A short settlement, a charge settled twice, or a settled charge the
+ledger had never heard of was invisible.
+
+**What it is now** (`settlement_import` / `settlement` / `settlement_transaction`,
+migration `20270617000000`, rls/124, `SettlementImportService`, `/fees/settlements`).
+- **The file.** A settlement file in the PLATFORM's template — not a provider's
+  export, whose headers nobody here has seen. It is read by ONE pure parser,
+  `parseSettlementCsv`, which the browser also runs to name bad lines before
+  upload.
+  - Money is read EXACTLY by the currency: `15.005` NGN and `1500.5` XOF are
+    refused, never rounded.
+  - A file with ANY bad line imports nothing — a settlement half-read is a total
+    that is wrong in a way nobody can see.
+  - The same file twice is the first import (SHA-256). A settlement already held
+    is skipped and NAMED.
+  - It is written in ONE transaction, so a failure leaves nothing half-trusted.
+- **Matching.** Every line is matched by ONE rule, `matchSettlementLine`, from
+  facts read in batches: MATCHED, AMOUNT_MISMATCH (the gap shown), NOT_POSTED,
+  CURRENCY_MISMATCH (never compared as numbers), OTHER (a credit purchase or form
+  fee), DUPLICATE, UNMATCHED.
+  - "What we charged" is `payment_attempt.chargedMinor` — the bill plus any fee
+    the payer bore — falling back to the payment's amount for a rail with no
+    attempt.
+  - A reference held by ANOTHER school is not ours: RLS confines every read.
+  - A re-match updates only the four match columns (a column-level grant). The
+    provider's figures and the totals are fixed by CHECK constraints
+    (net = gross − fee).
+- **Perms.** `fee.reconcile.read` (the finance read tier, auditor included) and
+  `fee.reconcile.manage` (import and re-match). Neither moves money.
+- **A 20,000-line file is over a megabyte.** The JSON body limit stays at its
+  default for every route; ONLY the import route gets a text parser with a 3 MB
+  ceiling (`FeesModule.configure`). `runAsTenant` gained the per-call timeout
+  `runAsTenantReadOnly` already had, because one file must land whole: 20,000
+  lines import in ~4 s, under a 60 s ceiling.
+
+**Tests.** Real-Postgres `a-settlement-matched-against-the-ledger` (7 cases)
+plus pure `settlement-rules` (7). Four mutations caught: good lines of a bad file
+imported, no duplicate detection, what the gateway charged ignored, and a
+re-match that changes nothing.
+// GOTCHA: two mutations first failed to COMPILE and reported `Tests: 0 total`
+// — again. A mutation is evidence only once it compiles.
+// GOTCHA: the test fixture's attempt was refused by
+// `payment_attempt_settled_has_payment` — a SUCCEEDED attempt must name its
+// payment. The database caught a fixture that would have modelled an
+// impossible row.
+
+### An import that resolved everywhere but the image — and every route answered 500
+
+The settlement import's route-scoped text parser was first written as
+`import { text } from "express"`. Express is not a DECLARED dependency of
+`@sms/api`; it arrives through `@nestjs/platform-express`. In the workspace it
+resolved, so everything passed: typecheck, 7,269 tests, `the-api-boots` (which
+compiles the whole module graph — in the workspace), lint and the web build. The
+production image installs only declared dependencies, so the API died at boot
+with `Cannot find module 'express'`, and the stack answered **500 on every
+route**. Only rebuilding and probing the image showed it.
+- The parser is now `textBodyMiddleware`, about forty lines with no dependency:
+  it reads a `text/csv`/`text/plain` body up to the ceiling, refuses past it
+  (413), and is applied to the import route alone.
+- Gate `an-import-the-image-cannot-resolve`: every RUNTIME import in
+  `apps/api/src` must be a Node built-in, a workspace package or a DECLARED
+  production dependency (type-only imports are erased and exempt).
+  Mutation-validated with the exact import that killed the image; it names the
+  file and the package.
+// GOTCHA: "the module graph compiles" is a statement about the WORKSPACE.
+// `the-api-boots` and this gate answer different questions, and both are
+// needed.

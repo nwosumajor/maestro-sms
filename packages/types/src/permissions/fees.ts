@@ -73,6 +73,18 @@ export const FEES_PERMISSIONS = {
    * own permission rather than everyone's who can read a refund.
    */
   FEE_REFUND_PROCESS: "fee.refund.process",
+  /**
+   * READ settlements — what the providers actually paid into the school's
+   * bank, and how each settled charge matched the ledger (stage 7c). The
+   * finance read tier, the auditor included: reconciliation is evidence.
+   */
+  FEE_RECONCILE_READ: "fee.reconcile.read",
+  /**
+   * IMPORT a settlement file and re-run matching (stage 7c). Changes no money:
+   * it records what a provider reports and compares it with the ledger. Not the
+   * platform-wide `fee.reconcile.run`, which sweeps every school.
+   */
+  FEE_RECONCILE_MANAGE: "fee.reconcile.manage",
 } as const;
 
 /**

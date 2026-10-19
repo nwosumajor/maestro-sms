@@ -1425,6 +1425,22 @@
       "kind": "ui",
       "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
     },
+    "GET /fees/settlements": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 settlements and the school's match counts (7c)"
+    },
+    "GET /fees/settlements/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/[id]/page.tsx \u2014 one settlement's charges by match status (7c)"
+    },
+    "POST /fees/settlements/import": {
+      "kind": "ui",
+      "note": "components/fees/SettlementImportForm.tsx \u2014 a settlement file in the template (7c)"
+    },
+    "POST /fees/settlements/:p/rematch": {
+      "kind": "ui",
+      "note": "components/fees/SettlementRematchButton.tsx \u2014 match again after the ledger moved (7c)"
+    },
     "GET /payments/:p/refunds": {
       "kind": "ui",
       "note": "app/(app)/fees/payments/[id]/page.tsx \u2014 the payment's Refunds card (7a)"

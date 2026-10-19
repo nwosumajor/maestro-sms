@@ -3410,6 +3410,58 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/settlements",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — settlements"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/settlements/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlements/:id/rematch",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Match a settlement's unexplained lines again, after the ledger moved."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlements/import",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A settlement file in the platform's template, as the body."
+ },
+ {
+  "method": "GET",
   "path": "/invoices",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
