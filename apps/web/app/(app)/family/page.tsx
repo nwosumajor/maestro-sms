@@ -33,6 +33,10 @@ export default async function FamilyPage() {
   // tell a family what they owe.
   const region = regionOf(user);
   const fees = (minor: number) => money(minor, region.currency, region.locale);
+  // Each child's account statement (finance 6d) — offered only where it opens:
+  // the plan includes fees and the parent holds fee.read, as the page requires.
+  const canSeeStatement =
+    hasPermission(user.permissions, "fee.read") && (!user.modules || user.modules.includes(MODULES.FEES));
   // NULL IS NOT EMPTY, and here the two were the SAME rendering.
   //
   // A parent with no linked children gets 200 and `{ children: [] }` — the
@@ -208,6 +212,14 @@ export default async function FamilyPage() {
                       </>
                     ) : (
                       <span className="text-muted-foreground">No outstanding fees.</span>
+                    )}
+                    {canSeeStatement && (
+                      <>
+                        {" · "}
+                        <Link className="text-primary hover:underline" href={`/fees/students/${c.studentId}/statement`}>
+                          Statement
+                        </Link>
+                      </>
                     )}
                   </p>
                 </div>

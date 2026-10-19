@@ -22145,3 +22145,24 @@ entries) is 3.6 ms with no sequential scan: it reads that pupil's records only.
 // that, the closing balance equals what the open bills say is owed, less money
 // stranded on cancelled ones. The invoice list cannot see that money; the
 // statement can.
+
+### A mistyped period answered "not found" about a family's own child (finance 6c/6d)
+
+`apiGet` turns any 4xx into `null`, and the statement page rendered `null` as
+`notFound()`, which is right for a pupil the reader may not see. So a period
+typed backwards (`?from=2026-05-01&to=2026-01-01`, a 400) told a parent their
+own child's statement did not exist. The cash desk had the same flaw in another
+form: a mistyped `?date=` read "the day could not be loaded, try again in a
+moment", which retrying never fixes, and the date picker, the only way out, was
+inside the card that vanished. Both pages now check the period BEFORE asking,
+say what is wrong, and show the default (the last year, or today). The check is
+the API's own `isIsoDay`, moved into `@sms/types` and re-exported by
+`common/calendar-day.ts`, not a third copy. Verified live on both screens.
+// Measured at the same time: one pupil with fifteen years of history (450
+// bills, a late fee on a third, 900 payments with receipts) on the ten-year
+// fixture makes a 1,559-entry statement in 28.7 ms as the app role. Every read
+// is an index scan, at about 16 µs per entry of the pupil's OWN history.
+// Pending payments take 2.5 ms; credit held is 0.19 ms on a 200,000-row ledger.
+// Families now reach it without opening a bill: a Statement link per child on
+// /family, "Your statement" for a pupil on /fees, and a pointer from /fees to
+// /family for a parent.

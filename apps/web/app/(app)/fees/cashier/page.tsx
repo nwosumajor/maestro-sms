@@ -1,5 +1,5 @@
 import type { CashierDayDto, Serialized } from "@sms/types";
-import { MODULES, inFinanceReadScope } from "@sms/types";
+import { MODULES, inFinanceReadScope, isIsoDay } from "@sms/types";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -35,8 +35,12 @@ export default async function CashierPage({ searchParams }: { searchParams?: Pro
   const region = regionOf(user);
   const canTake = hasPermission(user.permissions, "fee.payment.record") || hasPermission(user.permissions, "fee.manage");
 
+  // A mistyped day is said plainly and today is shown — the API's 400 reaches
+  // this page as null, which read "try again in a moment" (it never helps) and
+  // hid the date picker that is the way out.
+  const badDate = sp.date && !isIsoDay(sp.date) ? sp.date : null;
   const qs = new URLSearchParams();
-  if (sp.date) qs.set("date", sp.date);
+  if (sp.date && !badDate) qs.set("date", sp.date);
   if (sp.recorderId) qs.set("recorderId", sp.recorderId);
   const day = await apiGet<Serialized<CashierDayDto>>(`/fees/cashier/day?${qs.toString()}`);
 
@@ -68,6 +72,8 @@ export default async function CashierPage({ searchParams }: { searchParams?: Pro
             </CardContent>
           </Card>
         )}
+
+        {badDate && <p className="text-sm text-destructive">{badDate} is not a real day — showing today instead.</p>}
 
         {!day ? (
           <Alert variant="info">

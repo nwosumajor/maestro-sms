@@ -1,5 +1,5 @@
 import type { Serialized, StatementDto } from "@sms/types";
-import { MODULES } from "@sms/types";
+import { MODULES, isIsoDay } from "@sms/types";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -36,9 +36,21 @@ export default async function StatementPage({
   if (!hasPermission(user.permissions, "fee.read")) redirect("/fees");
   const region = regionOf(user);
 
+  // CHECK THE PERIOD BEFORE ASKING. apiGet turns the API's 400 into null, and
+  // null below means "no such pupil" — so a period typed backwards answered a
+  // family with a 404 about their own child. A bad period is said plainly and
+  // the default year is shown instead.
+  const bad = [sp.from, sp.to].find((d) => d !== undefined && d !== "" && !isIsoDay(d));
+  const periodProblem = bad
+    ? `${bad} is not a real day`
+    : sp.from && sp.to && sp.from > sp.to
+      ? `the period starts (${sp.from}) after it ends (${sp.to})`
+      : null;
   const qs = new URLSearchParams();
-  if (sp.from) qs.set("from", sp.from);
-  if (sp.to) qs.set("to", sp.to);
+  if (!periodProblem) {
+    if (sp.from) qs.set("from", sp.from);
+    if (sp.to) qs.set("to", sp.to);
+  }
   const st = await apiGet<Serialized<StatementDto>>(`/students/${params.studentId}/statement?${qs.toString()}`);
   if (!st) notFound();
 
@@ -69,6 +81,10 @@ export default async function StatementPage({
             Download PDF
           </a>
         </form>
+
+        {periodProblem && (
+          <p className="text-sm text-destructive">That period could not be shown — {periodProblem}. Showing the last year instead.</p>
+        )}
 
         {st.currencies.length === 0 && <p className="text-sm text-muted-foreground">Nothing has been billed to {st.studentName}.</p>}
 
