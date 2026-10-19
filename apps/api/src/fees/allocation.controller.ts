@@ -16,6 +16,7 @@ import {
   MODULES,
   PAYMENT_METHODS,
   type PaymentDetailDto,
+  type PaymentEvidenceDto,
   type RecordAcrossResultDto,
   type StudentOpenInvoicesDto,
 } from "@sms/types";
@@ -27,6 +28,7 @@ import type { Principal } from "../integrity/integrity.foundation";
 import { FeesService } from "./fees.service";
 import { AllocationService } from "./allocation.service";
 import { ReceiptService } from "./receipt.service";
+import { PaymentEvidenceService } from "./payment-evidence.service";
 
 const uuid = z.string().uuid();
 const acrossSchema = z.object({
@@ -49,6 +51,12 @@ const reallocateSchema = z.object({
   amountMinor: z.number().int().min(1).max(10_000_000_000),
   reason: z.string().trim().min(3).max(500),
 });
+const evidencePresignSchema = z.object({
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.string().min(1).max(100),
+  sizeBytes: z.number().int().min(1),
+});
+const evidenceConfirmSchema = z.object({ key: z.string().min(1).max(500), fileName: z.string().trim().min(1).max(200) });
 const receiptVoidSchema = z.object({
   reason: z.string().trim().min(3).max(500),
   /** True: a replacement receipt (new number and code) is issued on approval. */
@@ -62,7 +70,37 @@ export class AllocationController {
     private readonly fees: FeesService,
     private readonly allocation: AllocationService,
     private readonly receipts: ReceiptService,
+    private readonly evidence: PaymentEvidenceService,
   ) {}
+
+  /** Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on
+   *  confirm. Adding it: the office, or the cashier who keyed the payment. */
+  @Post("payments/:id/evidence/presign")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)
+  presignEvidence(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(evidencePresignSchema)) body: z.infer<typeof evidencePresignSchema>,
+  ): Promise<{ url: string; key: string }> {
+    return this.evidence.presign(p, id, body);
+  }
+
+  @Post("payments/:id/evidence/confirm")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)
+  confirmEvidence(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(evidenceConfirmSchema)) body: z.infer<typeof evidenceConfirmSchema>,
+  ): Promise<PaymentEvidenceDto[]> {
+    return this.evidence.confirm(p, id, body);
+  }
+
+  /** Open one piece — the finance read scope; audited. */
+  @Get("payments/:id/evidence/:evidenceId")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  openEvidence(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Param("evidenceId") evidenceId: string): Promise<{ url: string }> {
+    return this.evidence.open(p, id, evidenceId);
+  }
 
   /** Ask to void a receipt — with or without a replacement (stage 6b). A
    *  DIFFERENT fee approver decides it under Approvals; nothing changes until then. */

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **990 routes across 97 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **993 routes across 97 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -565,6 +565,9 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **990 routes across 97
 | POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
 | GET | `/payments/:id` | 🔑 `fee.read` · 📦 `fees` | Payment |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |
+| GET | `/payments/:id/evidence/:evidenceId` | 🔑 `fee.read` · 📦 `fees` | Open one piece — the finance read scope; audited. |
+| POST | `/payments/:id/evidence/confirm` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Confirm Evidence |
+| POST | `/payments/:id/evidence/presign` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on confirm. |
 | POST | `/payments/:id/reallocate` | 🔑 `fee.manage` · 📦 `fees` | Reallocate |
 | GET | `/payments/:id/receipt.pdf` | 🔑 `fee.read` · 📦 `fees` | Numbered receipt PDF for a POSTED payment (family/staff scoped, audited) |
 | POST | `/payments/:id/reject` | 🔑 `fee.approve` · 📦 `fees` | Reject Payment |

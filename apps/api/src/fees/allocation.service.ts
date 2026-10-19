@@ -57,6 +57,7 @@ import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { OPEN_INVOICE_STATUSES, lockInvoices, openInvoicesOf, pendingByInvoice } from "./open-invoices";
 import { formatVerificationCode } from "../common/verification-code";
 import { pendingReceiptVoidOf } from "./receipt.service";
+import { evidenceOf, mayAddEvidence } from "./payment-evidence.service";
 
 type ReallocationPayload = {
   paymentId: string;
@@ -150,6 +151,7 @@ export class AllocationService {
       });
       if (!pay) throw new NotFoundException("Payment not found");
       const pendingReceiptVoid = pay.receipts.length ? await pendingReceiptVoidOf(tx, pay.id) : null;
+      const evidence = await evidenceOf(tx, pay.id);
       const slug = pay.receipts.length
         ? (await tx.school.findFirst({ where: { id: p.schoolId }, select: { slug: true } }))?.slug ?? ""
         : "";
@@ -213,6 +215,8 @@ export class AllocationService {
           voidedAt: r.voidedAt,
           voidReason: r.voidReason,
         })),
+        evidence,
+        canAddEvidence: mayAddEvidence(p, pay),
         pendingReceiptVoid,
         canRequestReceiptVoid:
           pay.receipts.some((r) => r.status === "ISSUED") && !pendingReceiptVoid && p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE),

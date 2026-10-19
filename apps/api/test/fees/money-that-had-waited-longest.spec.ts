@@ -83,6 +83,15 @@ function makeService(rows = [...PENDING, ...POSTED]) {
       }),
       count: jest.fn(async ({ where }: Record<string, never>) => match(where).length),
     },
+    // Proof of payment per queued payment (6c): this fixture's payments carry
+    // none, so the grouped count is honestly empty — and it is asked only for
+    // the page's own ids.
+    paymentEvidence: {
+      groupBy: jest.fn(async ({ where }: { where: { paymentId: { in: string[] } } }) => {
+        expect(where.paymentId.in.length).toBeLessThanOrEqual(200);
+        return [];
+      }),
+    },
   } as unknown as TenantTx;
 
   const svc = Object.create(FeesService.prototype) as FeesService;

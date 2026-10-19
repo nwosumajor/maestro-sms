@@ -182,6 +182,9 @@ export interface PaymentDetailDto {
   invoiceReference: string;
   /** Its receipts (money received only), oldest first: one ISSUED, plus any VOID. */
   receipts: ReceiptSummaryDto[];
+  /** Proof of payment attached to it (6c), oldest first, and whether the reader may add some. */
+  evidence: PaymentEvidenceDto[];
+  canAddEvidence: boolean;
   /** A void of its receipt waiting for approval (6b), and whether the reader may ask for one. */
   pendingReceiptVoid: PendingReceiptVoidDto | null;
   canRequestReceiptVoid: boolean;
@@ -248,6 +251,8 @@ export interface PendingPaymentDto {
   /** Another payment already carrying the same reference (stage 6c) — the
    *  recorder confirmed it is different; the approver decides. Null if none. */
   referenceUsedBy: ReferenceUseDto | null;
+  /** Pieces of proof of payment attached (6c) — opened on the payment's page. */
+  evidenceCount: number;
 }
 
 /**
@@ -914,4 +919,15 @@ export interface CashierDayDto {
   recorders: Array<{ id: string; name: string | null; count: number }>;
   totals: CashierDayTotalDto[];
   payments: { items: CashierDayPaymentDto[]; total: number; shown: number };
+}
+
+/** A piece of proof of payment (stage 6c) — finance read scope only. */
+export interface PaymentEvidenceDto {
+  id: string;
+  fileName: string;
+  /** As READ from the bytes at confirm. */
+  contentType: string;
+  sizeBytes: number;
+  uploadedByName: string | null;
+  createdAt: Date;
 }

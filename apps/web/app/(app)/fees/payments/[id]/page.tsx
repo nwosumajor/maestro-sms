@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { dateTime, money, regionOf, shortDate, titleCase } from "@/lib/format";
 import { ReallocateForm } from "@/components/fees/ReallocateForm";
 import { ReceiptVoidForm } from "@/components/fees/ReceiptVoidForm";
+import { PaymentEvidencePanel } from "@/components/fees/PaymentEvidencePanel";
 
 export const dynamic = "force-dynamic";
 
@@ -79,6 +80,18 @@ export default async function PaymentPage({ params }: { params: { id: string } }
         </div>
 
         {pay.note && <p className="text-sm text-muted-foreground">Note: {pay.note}</p>}
+
+        {(pay.evidence.length > 0 || pay.canAddEvidence) && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Proof of payment</CardTitle>
+              <CardDescription>The slip or transfer screenshot behind this payment — what the approver checks it against.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PaymentEvidencePanel paymentId={pay.id} evidence={pay.evidence} canAdd={pay.canAddEvidence} />
+            </CardContent>
+          </Card>
+        )}
 
         {pay.receipts.length > 0 && (
           <Card>

@@ -585,6 +585,12 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - **No `fee.receipt.void` permission.** Requesting is `fee.manage` and deciding is `fee.approve` through the engine — the stage-3/5b shape; a separate key would grant the same five roles the same power.
 - **Void is not tied to a refund yet.** A refund names an invoice, not the payment it returns, so nothing can void the right receipt automatically; that arrives with refund requests (stage 7), which name the payment.
 
+**Stage 6c — the cash desk (branch `feat/finance-stage-6`).** Three parts:
+- **The same slip twice** — a bank / teller reference already on a standing payment received is refused at BOTH typed-reference doors (409 `DUPLICATE_REFERENCE`, naming the earlier payment; trimmed, case-insensitive, expression-indexed); the recorder may confirm it is different (audited) and the approver queue shows the other payment beside it. Found on the way: the invoice page's payment form never sent a reference at all; and a REJECTED payment held the stage-4 `(invoiceId, reference)` key for ever — the key is now partial (`status <> 'REJECTED'`).
+- **End of day** — `/fees/cashier` + `GET /fees/cashier/day`: what one person KEYED at the desk on one school day, per currency / method / kind / status in SQL, never across currencies; cashier = own till, office = any. `payment.manual` records "keyed at the desk", because a rail payment is stored under whoever raised the invoice; history is not guessed. Plus a searched, capped pupil finder a cashier can use.
+- **Proof of payment** — `payment_evidence` (rls/122, append-only) through the one upload path (bytes read on confirm, hash audited); added by the office or the cashier who keyed the payment, opened by the finance read scope (audited); the approver queue counts it.
+Deviations: **no cashier "session" (open/close a till)** — the day is the unit a desk is counted against, and a session object nobody closes would be a second clock to disagree with; **no `evidenceDocumentId` on payment** — evidence is its own append-only table, so a payment can carry several files and none is ever overwritten.
+
 
 ---
 

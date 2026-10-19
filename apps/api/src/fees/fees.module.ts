@@ -5,6 +5,10 @@ import { ReceiptVerifyService } from "./receipt-verify.service";
 import { ReceiptService } from "./receipt.service";
 import { CashierController } from "./cashier.controller";
 import { CashierService } from "./cashier.service";
+import { PaymentEvidenceService } from "./payment-evidence.service";
+import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
+import { S3StorageProvider } from "../documents/s3-storage.provider";
+import { usingS3 } from "../documents/storage-provider.config";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
@@ -83,6 +87,13 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     ReceiptService,
     // The cash desk's end of day and pupil finder (stage 6c).
     CashierService,
+    // Proof of payment on a payment keyed at the desk (stage 6c).
+    PaymentEvidenceService,
+    // Its presigned upload/download — bound HERE, as every module that stores
+    // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
+    // binds the real presigner, else the local stub. Importing a module to get
+    // it would risk the cycle module-graph.spec exists to prevent.
+    { provide: STORAGE_PROVIDER, useClass: usingS3() ? S3StorageProvider : StubStorageProvider },
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

@@ -22021,3 +22021,42 @@ currency grouping.
 // the inner backtick. `` `/fees/cashier/day?${qs}` `` is the same request in a
 // shape the gate can read. A ratchet that counts what it could not check is
 // what noticed.
+
+### Proof of payment: the slip behind a desk payment, read before it is recorded (finance 6c, part 3)
+
+The approver of a cashier's payment had nothing to look at but the number. A
+teller slip or transfer screenshot now attaches to the payment
+(`payment_evidence`, migration `20270611000000`, rls/122, APPEND-ONLY), through
+the ONE upload path every other feature uses: presign → PUT → confirm, with the
+claim refused before the upload (`assertClaimedUpload`) and, on confirm, the
+bytes READ (`verifyUploadedFile`: arrived, within size, a PDF / JPEG / PNG by
+content). Only then is a row written, with the sha256 of what was read in the
+audit. Abandoned uploads are crossed off by the existing pending-upload sweep
+(`PAYMENT_EVIDENCE`, a new purpose), and the key prefix `payments/` joined
+`STORAGE_KEY_PREFIXES`.
+- **Who adds it** is the finance office (`fee.manage`) or the cashier who
+  KEYED that payment. Not every record-only holder on every payment: a
+  cashier's evidence on a colleague's payment is not evidence of anything.
+- **Who opens it** is the finance read scope, through a short-lived link,
+  audited (`fee.payment.evidence.read`). A bank slip can carry account details,
+  so families do not see it.
+- **The approver sees whether there is any.** The queue says "no proof
+  attached" or how many, from one grouped count for the page.
+- **Nothing is removed.** A wrong file is answered by the right one beside it.
+Real-Postgres `proof-of-payment` (6 cases) with a storage double holding the
+PUT bytes, so the server's own read is what is tested. HTML claimed as a PNG is
+refused and nothing is recorded. Mutation-validated three ways: trusting the
+claim, any cashier on any payment, and opening without the scope check. RLS
+cross-tenant case added (218).
+// GOTCHA: **7,200 green tests and an API that would not start.** The rebuilt
+// container answered 500 to everything: `PaymentEvidenceService` injects
+// STORAGE_PROVIDER, and FeesModule did not bind it. Every spec in the repo
+// builds its services BY HAND, so none had ever asked Nest to resolve an
+// injection. The mobile-money cycle CLAUDE.md records was the same class, and
+// it was answered with a SOURCE check of one module's imports. Now
+// `test/foundation/the-api-boots.spec.ts` compiles the REAL AppModule, which
+// constructs every provider and resolves every token without running a
+// lifecycle hook, so it needs no database, no Redis and no network. It failed on
+// the reintroduced defect with Nest's exact message, and passes in ~130 ms. The
+// fix binds the provider locally, as documents, workflow, discipline and hr
+// already do.

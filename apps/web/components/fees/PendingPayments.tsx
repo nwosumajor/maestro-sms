@@ -75,6 +75,10 @@ export function PendingPayments({ page }: {
                 waiting since {shortDate(p.createdAt)}
               </span>
               {p.reference && <span className="font-mono text-xs text-muted-foreground">ref {p.reference}</span>}
+              {/* Proof of payment is on the payment's page; say whether there is any. */}
+              <a className="text-xs text-muted-foreground underline hover:text-foreground" href={`/fees/payments/${p.id}`}>
+                {p.evidenceCount === 0 ? "no proof attached" : `${p.evidenceCount} proof file${p.evidenceCount === 1 ? "" : "s"}`}
+              </a>
               {/* The second signature should SEE what the recorder was warned
                   about: the same slip on another payment is usually the same money. */}
               {p.referenceUsedBy && (

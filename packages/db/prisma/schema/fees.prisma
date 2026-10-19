@@ -251,6 +251,7 @@ model Payment {
   invoice     Invoice             @relation(fields: [invoiceId], references: [id])
   allocations PaymentAllocation[]
   receipts    Receipt[]
+  evidence    PaymentEvidence[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -741,4 +742,33 @@ model Receipt {
   @@index([schoolId])
   @@index([paymentId])
   @@map("receipt")
+}
+
+/// PROOF OF PAYMENT (stage 6c): a teller slip, a transfer screenshot — what the
+/// second signature should look at before posting a payment keyed at the desk.
+/// Recorded only once the server has READ the bytes (arrived, within size, a
+/// PDF / JPEG / PNG by content); the hash is audited. APPEND-ONLY (rls/122):
+/// evidence about money is not edited away. Finance read scope only — a bank
+/// slip can carry account details a family should not see of another family.
+model PaymentEvidence {
+  id           String   @id @default(uuid()) @db.Uuid
+  schoolId     String   @db.Uuid
+  paymentId    String   @db.Uuid
+  /// Object-storage key: `payments/<schoolId>/<paymentId>/<ms>_<name>`.
+  fileKey      String   @unique
+  fileName     String
+  /// As READ at confirm — never the uploader's claim.
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  /// Scalar + DB FK to user (no Prisma relation).
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([schoolId])
+  @@index([paymentId])
+  @@map("payment_evidence")
 }

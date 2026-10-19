@@ -67,6 +67,8 @@ d("RLS cross-tenant isolation", () => {
   const allocationA = randomUUID();
   // Receipts (rls/120, finance stage 6a).
   const receiptA = randomUUID();
+  // Proof of payment (rls/122, finance stage 6c).
+  const paymentEvidenceA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -377,6 +379,10 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO receipt (id,"schoolId","paymentId",number,"issuedById","verificationCode") VALUES ($1,$2,$3,$4,$5,$6)`,
       [receiptA, A, paymentA, `RCT-RLS-${receiptA.slice(0, 6)}`, userA, receiptA.replace(/-/g, "").slice(0, 12).toUpperCase()],
+    );
+    await a.query(
+      `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
+      [paymentEvidenceA, A, paymentA, `payments/${A}/${paymentA}/rls_slip.png`, userA],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1479,7 +1485,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "receipt", "payment_allocation", "payment",
+      "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1560,6 +1566,7 @@ const documentSubmissionA = randomUUID();
     ["payment_attempt", paymentAttemptA],
     ["payment_allocation", allocationA],
     ["receipt", receiptA],
+    ["payment_evidence", paymentEvidenceA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2025,6 +2032,8 @@ const documentSubmissionA = randomUUID();
       // void columns alone — pinned by the write-grant gate below — and the
       // trigger refuses anything but ISSUED -> VOID.
       "receipt",
+      // Proof of payment (6c): a wrong file is answered by a right one beside it.
+      "payment_evidence",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role

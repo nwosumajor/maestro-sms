@@ -67,6 +67,7 @@ const ALLOWED: Record<string, string> = {
   "POST /documents/submissions/upload-url": "Mints an upload capability for a signed-in uploader; the submission row records who supplied what.",
   "POST /discipline/complaints/:id/evidence/presign": "Same — the evidence row records who attached what.",
   "POST /tasks/:id/attachment/presign": "Mints an upload capability; the attachment row records who attached it and when.",
+  "POST /payments/:id/evidence/presign": "Mints an upload capability and records only the pending upload; confirm reads the bytes and writes the audited fee.payment.evidence (with the hash).",
   "POST /workflows/:id/attachments/presign": "Mints an upload capability and writes nothing; confirm reads the bytes and writes the audited workflow.attachment.add.",
   "PUT /local-storage/*": "The DEV storage stub, registered only when STORAGE_PROVIDER is not s3.",
   "POST /operator/payment-channels/:channel/test": "Sends a test call to a gateway and changes nothing.",

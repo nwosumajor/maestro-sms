@@ -1543,9 +1543,18 @@ export class FeesService {
       // Each row excludes only ITSELF, so two queued payments carrying the same
       // slip each show the other — the likeliest duplicate of all.
       const uses = await usesOfReferences(tx, items.map((i) => i.reference ?? "").filter(Boolean));
+      // Proof of payment per queued payment — one grouped count for the page.
+      const evidence = items.length
+        ? new Map(
+            (await tx.paymentEvidence.groupBy({ by: ["paymentId"], where: { paymentId: { in: items.map((i) => i.id) } }, _count: { _all: true } })).map(
+              (g) => [g.paymentId, g._count._all],
+            ),
+          )
+        : new Map<string, number>();
       return {
         items: items.map(({ invoice, allocationRequest, ...row }) => ({
           referenceUsedBy: otherUse(uses, row.reference, row.id),
+          evidenceCount: evidence.get(row.id) ?? 0,
           ...row,
           currency: invoice.currency,
           invoiceReference: invoice.reference,

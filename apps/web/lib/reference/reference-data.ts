@@ -3643,6 +3643,47 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Approve Payment"
  },
  {
+  "method": "GET",
+  "path": "/payments/:id/evidence/:evidenceId",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open one piece — the finance read scope; audited."
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/evidence/confirm",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Confirm Evidence"
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/evidence/presign",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on confirm."
+ },
+ {
   "method": "POST",
   "path": "/payments/:id/reallocate",
   "dir": "fees",
