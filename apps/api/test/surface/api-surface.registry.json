@@ -1425,6 +1425,38 @@
       "kind": "ui",
       "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
     },
+    "GET /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/payments/[id]/page.tsx \u2014 the payment's Refunds card (7a)"
+    },
+    "POST /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "components/fees/RefundRequestForm.tsx \u2014 ask to refund part of a payment (7a)"
+    },
+    "GET /fees/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/refunds/page.tsx \u2014 the refunds queue (7a)"
+    },
+    "POST /fees/refunds/:p/payout": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 record a payout made by the school (7a)"
+    },
+    "POST /fees/refunds/:p/send": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 send an approved refund to the card (7a)"
+    },
+    "POST /fees/refunds/:p/check": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 ask the card provider about a refund in flight (7a)"
+    },
+    "POST /fees/refunds/:p/cancel": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 cancel an approved or failed refund (7a)"
+    },
+    "POST /fees/refunds/recovery/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.refundRecovery, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
+    },
     "GET /students/:p/statement": {
       "kind": "ui",
       "note": "app/(app)/fees/students/[studentId]/statement/page.tsx \u2014 a pupil's account statement (6d)"

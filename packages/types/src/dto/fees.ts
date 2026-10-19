@@ -974,3 +974,69 @@ export interface StatementDto {
   timezone: string;
   currencies: StatementCurrencyDto[];
 }
+
+// --- Refund requests (finance stage 7a) --------------------------------------
+
+/** One refund request, as the payment page and the refunds queue show it. */
+export interface RefundRequestDto {
+  id: string;
+  number: string;
+  status: string;
+  paymentId: string;
+  invoiceId: string;
+  invoiceReference: string;
+  studentId: string;
+  studentName: string;
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  destinationType: string;
+  maskedDestination: string | null;
+  requestedByName: string | null;
+  requestedAt: Date;
+  decidedByName: string | null;
+  decidedAt: Date | null;
+  processedByName: string | null;
+  processedAt: Date | null;
+  payoutMethod: string | null;
+  payoutReference: string | null;
+  failureReason: string | null;
+  cancelReason: string | null;
+}
+
+/** What may still be refunded of a payment, per invoice it sits on. */
+export interface RefundablePartDto {
+  invoiceId: string;
+  invoiceReference: string;
+  refundableMinor: number;
+  /** PAYMENT | INVOICE | NON_REFUNDABLE — which bound decided it. */
+  limitedBy: string;
+  reason: string;
+}
+
+/** The refund section of the payment page. */
+export interface PaymentRefundsDto {
+  currency: string;
+  /** The payment is a POSTED payment received — the only kind refunded here. */
+  refundable: boolean;
+  /** Why not, when it is not (a refund itself, not posted, applied credit...). */
+  notRefundableReason: string | null;
+  parts: RefundablePartDto[];
+  totalRefundableMinor: number;
+  /** Of the payment, how much now sits in the pupil's credit — not refunded here. */
+  inCreditMinor: number;
+  requests: RefundRequestDto[];
+  canRequest: boolean;
+  canProcess: boolean;
+}
+
+/** The refunds queue: one status at a time, OLDEST FIRST, counted. */
+export interface RefundQueuePageDto {
+  status: string;
+  items: RefundRequestDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Per status, over the whole school — a summary the page filter cannot narrow. */
+  counts: Record<string, number>;
+}

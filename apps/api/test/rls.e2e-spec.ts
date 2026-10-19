@@ -69,6 +69,7 @@ d("RLS cross-tenant isolation", () => {
   const receiptA = randomUUID();
   // Proof of payment (rls/122, finance stage 6c).
   const paymentEvidenceA = randomUUID();
+  const refundRequestA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -383,6 +384,12 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
       [paymentEvidenceA, A, paymentA, `payments/${A}/${paymentA}/rls_slip.png`, userA],
+    );
+    // A refund request against that payment (stage 7a).
+    await a.query(
+      `INSERT INTO refund_request (id,"schoolId",number,"paymentId","invoiceId","studentId","amountMinor",currency,reason,"destinationType","idempotencyKey","requestedById","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,1000,'NGN','rls','MANUAL',$7,$6,now())`,
+      [refundRequestA, A, `RFD-RLS-${refundRequestA.slice(0, 6)}`, paymentA, invoiceA, userA, "rls-" + refundRequestA],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1485,7 +1492,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "payment_evidence", "receipt", "payment_allocation", "payment",
+      "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1567,6 +1574,7 @@ const documentSubmissionA = randomUUID();
     ["payment_allocation", allocationA],
     ["receipt", receiptA],
     ["payment_evidence", paymentEvidenceA],
+    ["refund_request", refundRequestA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2034,6 +2042,10 @@ const documentSubmissionA = randomUUID();
       "receipt",
       // Proof of payment (6c): a wrong file is answered by a right one beside it.
       "payment_evidence",
+      // A refund request (7a): no table-wide UPDATE and no DELETE. Its PROGRESS
+      // is a column-level grant pinned below — the amount, payment, invoice and
+      // reason are never among them — and a trigger refuses illegal transitions.
+      "refund_request",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role
@@ -2294,6 +2306,13 @@ const documentSubmissionA = randomUUID();
       columnUpdate.set(r.table_name, s2);
     }
     expect(columnUpdate.get("receipt")).toEqual(new Set(["status", "voidedAt", "voidReason", "voidedById"]));
+    expect(columnUpdate.get("refund_request")).toEqual(
+      new Set([
+        "status", "approvalRequestId", "decidedById", "decidedAt", "processedById", "processingStartedAt", "processedAt",
+        "payoutMethod", "payoutReference", "providerRefundId", "providerStatus", "attempts", "failedAt", "failureReason",
+        "refundPaymentId", "cancelledById", "cancelledAt", "cancelReason", "updatedAt",
+      ]),
+    );
 
     // Files that legitimately hold a PRIVILEGED, RLS-bypassing client and name
     // its transaction `tx` — the retention sweep deletes telemetry the app role

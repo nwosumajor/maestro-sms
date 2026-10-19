@@ -47,6 +47,9 @@ const MUST_SUMMARISE = [
   // the approver reads the amount, both invoices' before → after, the reason.
   "src/fees/allocation.service.ts",
   "src/fees/receipt.service.ts",
+  // Money going back to a family: the approver reads the amount, the payment it
+  // returns, the invoice it comes off, what could be refunded, and why.
+  "src/fees/refund.service.ts",
 ];
 
 /**

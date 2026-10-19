@@ -52,6 +52,7 @@ function makeTx(notificationCount: number) {
       parentChild: { findMany: jest.fn().mockResolvedValue([]) },
       studentCreditEntry: { findMany: jest.fn().mockResolvedValue([]) },
       studentDiscount: { findMany: jest.fn().mockResolvedValue([]) },
+      refundRequest: { findMany: jest.fn().mockResolvedValue([]) },
       studentVirtualAccount: { findMany: jest.fn().mockResolvedValue([]) },
       integrityConsent: { findMany: jest.fn().mockResolvedValue([]) },
       // A PUPIL IS ALSO A USER. The bundle reads three more of their records —

@@ -79,6 +79,11 @@ export const WORKFLOW_PERMISSIONS = {
    * the payment it was issued for.
    */
   RECEIPT_VOID_REVIEW: "fee.approve",
+  /**
+   * Approve a REFUND REQUEST (stage 7a): money going back to a family. The same
+   * checker authority as every other money decision.
+   */
+  REFUND_REQUEST_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -220,6 +225,11 @@ export const RECEIPT_VOID_CHAIN: WorkflowStage[] = [
   { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.RECEIPT_VOID_REVIEW },
 ];
 
+/** A refund request (stage 7a): ONE fee approver who is not the requester. */
+export const REFUND_REQUEST_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.REFUND_REQUEST_REVIEW },
+];
+
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
  *  ONE senior approver — a head teacher, school admin or principal (a DIFFERENT
  *  person from the teacher, engine-enforced). Leadership edits such registers
@@ -341,6 +351,9 @@ export const WORKFLOW_TYPES = [
   // Stage 6b. Voiding a receipt (POST /receipts/:id/void), with or without a
   // replacement. Raised by ReceiptService only, finalised by its hook.
   "RECEIPT_VOID",
+  // Stage 7a. Refunding a payment (POST /payments/:id/refunds). Raised by
+  // RefundService only, finalised by its hook.
+  "REFUND_REQUEST",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -445,6 +458,7 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   PAYMENT_REALLOCATION: { label: "Move a payment", selfService: false, systemOnly: true },
   INVOICE_CANCEL_TO_CREDIT: { label: "Cancel invoice into credit", selfService: false, systemOnly: true },
   RECEIPT_VOID: { label: "Void a receipt", selfService: false, systemOnly: true },
+  REFUND_REQUEST: { label: "Refund a payment", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
@@ -587,6 +601,12 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
     }
     case "RECEIPT_VOID": {
       // The payment: the receipt, its code, and everything the money did.
+      const paymentId = id(pl.paymentId);
+      return paymentId ? `/fees/payments/${paymentId}` : null;
+    }
+    case "REFUND_REQUEST": {
+      // The payment: what it paid, what is still refundable, and every other
+      // refund of it — open or done.
       const paymentId = id(pl.paymentId);
       return paymentId ? `/fees/payments/${paymentId}` : null;
     }

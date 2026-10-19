@@ -7,6 +7,10 @@ import { CashierController } from "./cashier.controller";
 import { CashierService } from "./cashier.service";
 import { PaymentEvidenceService } from "./payment-evidence.service";
 import { StatementService } from "./statement.service";
+import { REFUND_RECOVERY_QUEUE, RefundService } from "./refund.service";
+import { RefundRecoveryProcessor } from "./refund-recovery.processor";
+import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
+import { RefundController } from "./refund.controller";
 import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
 import { S3StorageProvider } from "../documents/s3-storage.provider";
 import { usingS3 } from "../documents/storage-provider.config";
@@ -64,8 +68,9 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     WorkflowModule,
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
+    BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -92,6 +97,11 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     PaymentEvidenceService,
     // A pupil's account statement (stage 6d).
     StatementService,
+    // Refund requests (stage 7a): REFUND_REQUEST requests finalised by its hook,
+    // and the hourly sweep that asks the card provider about refunds in flight.
+    RefundService,
+    RefundRecoveryProcessor,
+    RefundRecoveryScheduler,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get

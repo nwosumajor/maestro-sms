@@ -581,6 +581,32 @@ may still have moved and only the rail can say. Expiry runs before the rail chec
 so intents on a decommissioned rail still close. One rail being down does not
 stall the others.
 
+#### A card refund "stuck" With the card provider (finance stage 7a)
+
+A card refund is PROCESSING from the moment it is sent until Paystack says
+`processed` or `failed`, and Paystack can take days. An answer that never
+arrived (a timeout) is deliberately **not** a failure: the request may have
+been taken. The hourly `fees.refundRecovery` sweep asks Paystack about each one:
+by its refund id, or, when the answer to the send was lost, by finding our
+refund number in the `merchant_note`. After 30 minutes with no record anywhere,
+it is marked FAILED and can be sent again.
+
+**Never let anyone pay a PROCESSING card refund by hand** — that is how a family
+is refunded twice. Ask the provider instead:
+
+```bash
+curl -X POST "$APP_URL/api/fees/refunds/recovery/run" \
+  -H "Authorization: Bearer <fee.reconcile.run holder>"
+```
+
+```sql
+SELECT "schoolId", number, "amountMinor", currency, "providerRefundId", "providerStatus", "processingStartedAt", attempts
+FROM refund_request WHERE status = 'PROCESSING' ORDER BY "processingStartedAt";
+```
+
+A refund the sweep cannot settle shows in the jobs console as `errors` or
+`backlog`, never as a clean run.
+
 **Before suspecting the code, check the rail was ever switched on properly.** No
 provider sandbox has been exercised end to end — the adapters are pinned against
 each provider's published contract, which is necessary but not sufficient. A

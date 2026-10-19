@@ -3005,6 +3005,85 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ)"
  },
  {
+  "method": "GET",
+  "path": "/fees/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The refunds queue, one status at a time, oldest first; counted."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/cancel",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.request",
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Cancel"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/check",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask the provider what became of a card refund that is in flight."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/payout",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The school has paid it out by hand: how, and the reference that proves it."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/send",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Send an approved card refund back through the provider that took it."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/recovery/run",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The hourly fleet sweep, on demand — a PLATFORM act (it reads every school's refunds in flight), gated like reconciliation and mobile-money recovery."
+ },
+ {
   "method": "POST",
   "path": "/fees/reminders/run",
   "dir": "fees",
@@ -3708,6 +3787,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Numbered receipt PDF for a POSTED payment (family/staff scoped, audited)"
+ },
+ {
+  "method": "GET",
+  "path": "/payments/:id/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "What may still be refunded of a payment, per invoice, and every refund of it."
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.request"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Request"
  },
  {
   "method": "POST",

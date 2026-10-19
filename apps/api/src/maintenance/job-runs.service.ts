@@ -94,6 +94,15 @@ export const SCHEDULED_JOBS = [
     manual: { path: "operator/ledger-integrity/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
+    key: "fees.refundRecovery",
+    label: "Card refunds in flight",
+    // HOURLY at :23 (`DEFAULT_REFUND_RECOVERY_CRON`). A card refund the provider
+    // took but has not settled — or whose answer never arrived — is asked about
+    // until it is processed or failed; never assumed either way.
+    everyMinutes: 60,
+    manual: { path: "fees/refunds/recovery/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
     key: "payments.mobileMoneyRecovery",
     label: "Mobile-money recovery",
     everyMinutes: 60,

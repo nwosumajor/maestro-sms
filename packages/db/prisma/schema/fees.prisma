@@ -125,6 +125,7 @@ model Invoice {
   installments InvoiceInstallment[]
   adjustments  InvoiceAdjustment[]
   allocations  PaymentAllocation[]
+  refundRequests RefundRequest[]
 
   @@unique([schoolId, reference])
   @@index([schoolId])
@@ -257,6 +258,7 @@ model Payment {
   allocations PaymentAllocation[]
   receipts    Receipt[]
   evidence    PaymentEvidence[]
+  refundRequests RefundRequest[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -776,4 +778,87 @@ model PaymentEvidence {
   @@index([schoolId])
   @@index([paymentId])
   @@map("payment_evidence")
+}
+
+/// A REFUND REQUEST (finance stage 7a): money going BACK to a family, named
+/// against the PAYMENT it returns and the invoice it comes off. Before this a
+/// refund was a REFUND payment typed against an invoice, approved, and pushed
+/// to whichever card charge looked right, so nothing could say which payment
+/// was being returned and nothing held the amount while it waited.
+///
+/// The OPEN requests (REQUESTED, APPROVED, PROCESSING, FAILED) are the
+/// RESERVATION: what may still be refunded is the payment's money on the
+/// invoice, less what is non-refundable, less every open request (§7.4), read
+/// under the invoice and payment row locks. The ledger fact is a POSTED REFUND
+/// payment written only when the money has actually gone (PROCESSED), linked by
+/// `refundPaymentId`.
+///
+/// REQUESTED -> APPROVED (a different fee approver) -> PROCESSING -> PROCESSED
+/// | FAILED; REJECTED and CANCELLED from the open states. The money facts never
+/// change after creation: the app role may UPDATE only the progress columns
+/// (rls/123), and a trigger refuses any other transition (migration
+/// 20270613000000). No DELETE.
+model RefundRequest {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// `RFD-2026-000001` from the school's own REFUND sequence (D5).
+  number            String
+  paymentId         String  @db.Uuid
+  invoiceId         String  @db.Uuid
+  /// Scalar + DB FK to user (no Prisma relation): whose family is being paid.
+  studentId         String  @db.Uuid
+  amountMinor       Int
+  /// The invoice's currency, copied so the row says what money it is.
+  currency          String
+  reason            String
+  /// MANUAL (the school pays it out and records how) | ORIGINAL_METHOD (back
+  /// through the provider that took it — stage 7a part 2).
+  destinationType   String
+  /// Where it goes, as typed, with any long digit run masked to its last four.
+  maskedDestination String?
+  /// Sent by the client once per form, so a double-click is one request.
+  idempotencyKey    String
+  /// Scalar + DB FK to user.
+  requestedById     String  @db.Uuid
+
+  /// REQUESTED | APPROVED | PROCESSING | PROCESSED | FAILED | REJECTED | CANCELLED.
+  status            String    @default("REQUESTED")
+  approvalRequestId String?   @db.Uuid
+  /// Scalar + DB FK to user. Who decided (approved or rejected).
+  decidedById       String?   @db.Uuid
+  decidedAt         DateTime?
+  /// Scalar + DB FK to user. Who sent the money.
+  processedById     String?   @db.Uuid
+  processingStartedAt DateTime?
+  processedAt       DateTime?
+  /// For a MANUAL payout: CASH | BANK_TRANSFER | OTHER, and the transfer or
+  /// voucher reference that proves it.
+  payoutMethod      String?
+  payoutReference   String?
+  providerRefundId  String?
+  providerStatus    String?
+  attempts          Int       @default(0)
+  failedAt          DateTime?
+  failureReason     String?
+  /// Scalar + DB FK to payment: the POSTED REFUND row, once processed.
+  refundPaymentId   String?   @db.Uuid
+  /// Scalar + DB FK to user.
+  cancelledById     String?   @db.Uuid
+  cancelledAt       DateTime?
+  cancelReason      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@unique([schoolId, number])
+  @@unique([schoolId, idempotencyKey])
+  @@index([schoolId, status, createdAt])
+  @@index([paymentId])
+  @@index([invoiceId])
+  @@map("refund_request")
 }

@@ -22166,3 +22166,79 @@ the API's own `isIsoDay`, moved into `@sms/types` and re-exported by
 // Families now reach it without opening a bill: a Statement link per child on
 // /family, "Your statement" for a pupil on /fees, and a pointer from /fees to
 // /family for a parent.
+
+### A refund is a request on the payment it returns, held while it waits, and never assumed to have failed (finance 7a)
+
+**What was wrong.** A refund was a REFUND payment typed against an INVOICE.
+- **It named no payment.** On approval, the money was pushed back to "the newest
+  POSTED CARD payment on the invoice with enough value" — a guess (F22 had
+  already made the gateway confirm that guess was this invoice's and school's).
+- **Nothing held the amount while it waited.** The bound read POSTED money plus
+  pending refunds, but a refund belonged to no payment, so one payment could be
+  "refunded" with another payment's money, and nothing covered charges the school
+  keeps (`invoice_line_item.refundable`, there since stage 2 and read by nothing).
+- **A lost answer was called a failure — a money-losing defect.**
+  `PaystackService.refund` returned `{ok:false}` for a timeout, a network error
+  and a 5xx alike, and the approver was told "Automatic card refund FAILED — the
+  school will return the funds manually". Paystack may well have accepted that
+  request, so the family was refunded twice: once by the card and once by hand.
+  The unit test pinned the defect (`ECONNREFUSED -> ok:false`).
+
+**What it is now** (`refund_request`, migration `20270613000000`, rls/123,
+`RefundService`, `/fees/refunds`, the payment page's Refunds card).
+- **Request.** It names the payment and the invoice it comes off. What can be
+  refunded is ONE pure rule, `refundableAmount` in `@sms/types`: the payment's
+  money on the bill (never more than the bill holds), less non-refundable charges
+  (counted as paid FIRST — allocations are per invoice, not per line, so this is
+  the reading that can never refund a charge the school keeps), less every OPEN
+  request. The open requests ARE the reservation, read under the invoice-then-
+  payment locks. The client's idempotency key is unique per school, so one form
+  sent twice is one request (a P2002 race returns the first, not a 409).
+- **Approve.** A different fee approver decides it (`REFUND_REQUEST`, engine-
+  enforced); the hook re-checks the amount in the approval's transaction. A board
+  veto of an approved, unsent refund cancels it.
+- **Process.** Only now is the ledger written, by ONE writer, `postRefundInTx`:
+  a POSTED REFUND, allocated, with the invoice status following. A payment
+  refunded in FULL has its receipt voided there. It is reached through two doors:
+  - **Paid out by the school.** The method and the transfer reference are
+    recorded on the request. The REFUND row's reference is the refund NUMBER: the
+    stage-4 unique key (one reference per standing payment per invoice) collided
+    in the e2e when a payout reused a payment's reference.
+  - **Back to the card.** PROCESSING is COMMITTED before Paystack is called, so a
+    crash or timeout leaves a record that says "we may have asked". Paystack has
+    no idempotency key, so the refund NUMBER goes in `merchant_note`.
+    `createRefund` has three outcomes: ACCEPTED, REJECTED (a 4xx with
+    `status:false`, meaning nothing was created) and UNKNOWN (stays PROCESSING).
+    An hourly fleet sweep (`fees.refundRecovery`) and a Check button ask by
+    refund id, or by finding our number in the listing. "No record" becomes
+    FAILED only after 30 minutes, and can then be sent again.
+- **The money facts are fixed at the database.** A column-level UPDATE grant
+  covers only the progress columns, and a trigger enforces the state machine
+  (no PROCESSED -> anything, ever).
+
+**The old door is closed.** `recordPayment(kind: REFUND)` refuses and names the
+way in. Approving a pre-7a pending refund refuses and says to reject it, and the
+guess-the-card code is gone. Five suites drove refunds through that door; each
+property moved to where it now lives — none was deleted. F22 now guards
+`RefundService.anchorIsOurs`, asked of the NAMED payment at request AND at send.
+
+**Measured, and the gates.** Real-Postgres `refund-requests.e2e` (16 cases)
+caught nine mutations: no reservation, no approval re-check, no receipt void,
+non-refundable not consumed, old door open, UNKNOWN read as failed, `pending`
+read as processed, the school dropped from the F22 anchor, and no wait before
+calling a lost attempt failed. Payment-allocation spec: request -> approve ->
+payout leaves old and new "paid" agreeing. NDPR bundle gains a `refunds` section
+(masked destination only).
+// GOTCHA: an across-payment's EXCESS is allocated to its first bill and then
+// moved off it by a separate system REFUND row (credit-move.ts), so a payment's
+// own allocations overstate what it has on that bill. The invoice bound is what
+// keeps a refund correct; "in credit" is computed from what is really on the
+// bills.
+// GOTCHA: two gates read source text and matched inside a STRING — `fetch (`
+// in a log line, and `refused it:` in a message read as a column named `it`.
+// Reworded rather than exempted.
+// GOTCHA: two mutations first failed to COMPILE (`if (false)` left variables
+// unused) and reported `Tests: 0 total` — proving nothing until rewritten.
+// KNOWN, deliberate: Stripe (USD) card refunds are MANUAL only for now, and
+// Paystack refund WEBHOOKS are not consumed — the sweep asks instead. Neither
+// provider's refund contract has been exercised against a sandbox.

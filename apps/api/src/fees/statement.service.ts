@@ -149,7 +149,10 @@ export class StatementService {
                  WHEN g.at <> f.first_at THEN 'Payment moved — ' || g.refs
                  WHEN p.kind = 'PAYMENT' THEN 'Payment received — ' || initcap(replace(p.method::text, '_', ' '))
                       || COALESCE(' · ref ' || p.reference, '')
+                 -- A refund's reference is its OWN number (RFD-…, stage 7a): the one a
+                 -- family quotes back to the office.
                  WHEN p.kind = 'REFUND' THEN 'Refund — ' || initcap(replace(p.method::text, '_', ' '))
+                      || COALESCE(' · ' || p.reference, '')
                  WHEN p.kind = 'CREDIT' THEN 'Credit applied'
                  ELSE 'Scholarship award'
                END,

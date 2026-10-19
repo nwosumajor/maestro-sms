@@ -58,6 +58,21 @@ export const FEES_PERMISSIONS = {
    * published, so the control is the approval, not a third key.
    */
   FEE_SCHEDULE_WRITE: "fee.schedule.write",
+  /**
+   * REQUEST a refund of a payment (stage 7a). The finance office's act —
+   * accountant, bursar, principal, school_admin; not the cashier, who takes
+   * money and never gives it back, and not junior_admin. A request is only a
+   * request: a DIFFERENT `fee.approve` holder decides it (engine-enforced), and
+   * nothing moves until it is processed.
+   */
+  FEE_REFUND_REQUEST: "fee.refund.request",
+  /**
+   * SEND an approved refund and record how it went (stage 7a): the payout
+   * method and the transfer reference that proves it. Not an approval — the
+   * decision is already made — but the act that moves the money, so it is its
+   * own permission rather than everyone's who can read a refund.
+   */
+  FEE_REFUND_PROCESS: "fee.refund.process",
 } as const;
 
 /**

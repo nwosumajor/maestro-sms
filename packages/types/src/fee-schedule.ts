@@ -192,10 +192,10 @@ export function feeScheduleProblems(s: {
 // Document numbering (decision D5)
 // ---------------------------------------------------------------------------
 
-export const DOCUMENT_SEQUENCE_KINDS = ["INVOICE", "CREDIT_NOTE", "RECEIPT"] as const;
+export const DOCUMENT_SEQUENCE_KINDS = ["INVOICE", "CREDIT_NOTE", "RECEIPT", "REFUND"] as const;
 export type DocumentSequenceKind = (typeof DOCUMENT_SEQUENCE_KINDS)[number];
 
-export const DEFAULT_DOCUMENT_PREFIX: Record<DocumentSequenceKind, string> = { INVOICE: "INV", CREDIT_NOTE: "CN", RECEIPT: "RCT" };
+export const DEFAULT_DOCUMENT_PREFIX: Record<DocumentSequenceKind, string> = { INVOICE: "INV", CREDIT_NOTE: "CN", RECEIPT: "RCT", REFUND: "RFD" };
 
 /** A prefix is 1–8 upper-case letters/digits starting with a letter — it is
  *  printed on every bill and typed back by parents, so no punctuation. */

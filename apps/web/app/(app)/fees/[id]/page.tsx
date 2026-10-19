@@ -63,10 +63,12 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     apiGet<{ items: Serialized<PaymentAttemptDto>[]; total: number }>(`/invoices/${inv.id}/attempts`),
   ]);
   const overpaidMinor = Math.max(0, inv.amountPaidMinor - inv.totalMinor);
-  // Payments when there's a balance; refunds even on a PAID invoice. Not DRAFT/CANCELLED.
-  const payable = canRecord && inv.status !== "CANCELLED" && inv.status !== "DRAFT";
   // The payment page names every invoice a payment touches — finance only.
   const financeSees = inFinanceReadScope(user.roles);
+  // Money received, while there is a balance to receive it against. Refunds are
+  // not recorded here any more (stage 7a): they are asked for on the payment.
+  const payable = canRecord && inv.status !== "CANCELLED" && inv.status !== "DRAFT" && inv.status !== "PAID";
+  const canRefund = financeSees && hasPermission(user.permissions, "fee.refund.request");
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="fees" permissions={user.permissions}>
@@ -206,7 +208,12 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-base">Payments</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base">Payments</CardTitle>
+            {canRefund && inv.payments.length > 0 && (
+              <CardDescription>To give money back, open the payment and use its Refunds section.</CardDescription>
+            )}
+          </CardHeader>
           <CardContent className="p-0">
             {inv.payments.length === 0 ? (
               <p className="px-4 py-3 text-sm text-muted-foreground">No payments recorded yet.</p>
@@ -372,7 +379,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <RecordPaymentForm invoiceId={inv.id} balanceMinor={inv.balanceMinor} currency={inv.currency} allowRefund={canManage} />
+              <RecordPaymentForm invoiceId={inv.id} balanceMinor={inv.balanceMinor} currency={inv.currency} />
               {financeSees && (
                 <p className="mt-3 text-sm">
                   <Link href={`/fees/students/${inv.studentId}/pay`} className="text-primary hover:underline">

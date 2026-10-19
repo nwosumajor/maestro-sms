@@ -121,6 +121,7 @@ describe("the catalogue matches the cron the code actually uses", () => {
     ["DEFAULT_SIS_NUDGE_CRON", "sis/sis.constants.ts", "sis.nudge"],
     ["DEFAULT_PAYMENT_HEALTH_CRON", "payments/payment-health.constants.ts", "payments.health"],
     ["DEFAULT_MM_RECOVERY_CRON", "payments/mobile-money.service.ts", "payments.mobileMoneyRecovery"],
+    ["DEFAULT_REFUND_RECOVERY_CRON", "fees/refund.service.ts", "fees.refundRecovery"],
     ["DEFAULT_EXEAT_OVERDUE_CRON", "hostel/hostel.constants.ts", "hostel.exeatOverdue"],
     ["DEFAULT_REGISTER_REMINDER_CRON", "attendance/attendance.constants.ts", "attendance.registerReminder"],
     ["DEFAULT_STAFF_DAY_CLOSE_CRON", "hr/staff-day-close.constants.ts", "hr.staffDayClose"],

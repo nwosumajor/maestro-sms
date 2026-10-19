@@ -16,15 +16,14 @@ export function RecordPaymentForm({
   invoiceId,
   balanceMinor,
   currency,
-  allowRefund = true,
 }: {
   invoiceId: string;
   balanceMinor: number;
   currency: string;
-  /** False for a cashier: they record money received; the API refuses them a
-   *  refund, so the option is not offered. */
-  allowRefund?: boolean;
 }) {
+  // MONEY RECEIVED ONLY. A refund is not recorded against an invoice any more:
+  // it is asked for on the PAYMENT it returns (stage 7a — the payment page's
+  // Refunds card), held while it waits, and decided by a second person.
   const router = useRouter();
   // toMajor/toMinor ask the CURRENCY how many minor units it has. Dividing and
   // multiplying by 100 is not a display rounding here — this field WRITES money.
@@ -33,7 +32,6 @@ export function RecordPaymentForm({
   // bursar typed by 100 on the way back in.
   const [amountMajor, setAmountMajor] = React.useState(String(toMajor(balanceMinor, currency)));
   const [method, setMethod] = React.useState<(typeof METHODS)[number]>("CASH");
-  const [kind, setKind] = React.useState<"PAYMENT" | "REFUND">("PAYMENT");
   // The bank transfer / teller-slip reference. It was never sent from this form,
   // so a payment recorded here could not be matched to a statement line — and
   // the duplicate check (stage 6c) had nothing to check.
@@ -57,7 +55,7 @@ export function RecordPaymentForm({
     const res = await fetch(`/api/sms/invoices/${invoiceId}/payments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amountMinor, method, kind, reference: reference.trim() || null, confirmDuplicateReference }),
+      body: JSON.stringify({ amountMinor, method, reference: reference.trim() || null, confirmDuplicateReference }),
     });
     setBusy(false);
     const dup = await duplicateReferenceRefusal(res);
@@ -125,22 +123,8 @@ export function RecordPaymentForm({
           className="w-44"
         />
       </div>
-      {allowRefund && (
-      <div className="space-y-1.5">
-        <Label htmlFor="kind">Type</Label>
-        <select
-          id="kind"
-          value={kind}
-          onChange={(e) => setKind(e.target.value as "PAYMENT" | "REFUND")}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-        >
-          <option value="PAYMENT">Payment</option>
-          <option value="REFUND">Refund</option>
-        </select>
-      </div>
-      )}
       <Button type="submit" disabled={busy}>
-        {busy ? "Recording…" : `${kind === "REFUND" ? "Refund" : "Record"} ${money(toMinor(parseFloat(amountMajor || "0"), currency), currency)}`}
+        {busy ? "Recording…" : `Record ${money(toMinor(parseFloat(amountMajor || "0"), currency), currency)}`}
       </Button>
       {duplicate && (
         <div className="w-full space-y-2 rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">

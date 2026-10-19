@@ -243,6 +243,7 @@ model School {
   documentSequences    DocumentSequence[]
   receipts             Receipt[]
   paymentEvidence      PaymentEvidence[]
+  refundRequests       RefundRequest[]
   studentDiscounts     StudentDiscount[]
   paymentAttempts      PaymentAttempt[]
   paymentAllocations   PaymentAllocation[]

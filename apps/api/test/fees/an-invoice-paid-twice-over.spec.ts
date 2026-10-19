@@ -165,11 +165,14 @@ describe("an invoice cannot be committed twice for the same balance", () => {
     await expect(svc.approvePayment(head, pendingRow.id)).resolves.toBeDefined();
   });
 
-  it("bounds a REFUND by what was received, so two pending refunds cannot both take it", async () => {
-    const { svc } = harness({ totalMinor: 15_000_000, payments: [posted(5_000_000)] });
-    await svc.recordPayment(bursar, "inv-1", { amountMinor: 5_000_000, method: "CASH", kind: "REFUND" });
-    await expect(
-      svc.recordPayment(bursar, "inv-1", { amountMinor: 5_000_000, method: "CASH", kind: "REFUND" }),
-    ).rejects.toThrow(/Refund exceeds/i);
+  // Two refunds both taking the same money is now prevented by the RESERVATION
+  // on refund requests (stage 7a — refund-requests.e2e). This door takes none.
+  it("takes no refund at all, and says where a refund is requested instead", async () => {
+    const { svc, rows } = harness({ totalMinor: 15_000_000, payments: [posted(5_000_000)] });
+    const before = rows.length;
+    await expect(svc.recordPayment(bursar, "inv-1", { amountMinor: 5_000_000, method: "CASH", kind: "REFUND" })).rejects.toThrow(
+      /requested on the payment it returns/,
+    );
+    expect(rows.length).toBe(before);
   });
 });
