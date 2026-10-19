@@ -481,6 +481,11 @@ export interface PaymentDisputeDto {
   respondedAt: Date | null;
   resolution: string | null;
   resolvedAt: Date | null;
+  /** A LOST fee dispute taken off the bills (stage 7b): the reversing payment,
+   *  how much the bills took, and when — null while nothing was reversed. */
+  reversalPaymentId: string | null;
+  reversedMinor: number | null;
+  reversedAt: Date | null;
   createdAt: Date;
 }
 

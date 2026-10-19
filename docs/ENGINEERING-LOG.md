@@ -22265,3 +22265,51 @@ refunds across 2,000 other schools, 50 in flight.
   and to be resent — never a request still awaiting a decision), and the bill
   says "on its way back". Verified live: shown once approved, gone once
   cancelled.
+
+### A lost chargeback is taken off the bills when it is recorded, and a charged-back payment is never refunded again (finance 7b)
+
+**What was wrong.** A LOST dispute told finance to "record a refund against the
+invoice (Fees → invoice → record refund)" — the door stage 7a closed. So a
+chargeback the bank had won left the ledger saying the school held the money,
+with no working route to correct it. A refund REQUEST would have been wrong in
+any case: nobody sends a chargeback, the bank has already taken it. And since 7a
+nothing stopped a refund of a payment whose money the bank had already returned
+— the family paid back twice, by the bank and by the school.
+
+**What it is now** (`chargeback.ts`, migrations `20270615000000`/`…01`).
+- **The reversal is posted in the transaction that records the outcome.** A
+  POSTED REFUND referenced `CB-<dispute id>`, allocated negatively off the bills
+  the disputed payment paid. Each line is bounded by what that payment really has
+  on the bill — its allocations there, never more than the bill holds. The bill
+  it named comes first, then the rest by reference.
+- **What the bills cannot take is reported, never invented.** That is money
+  already refunded, or in credit: `unplacedMinor` is audited, put in finance's
+  message, and shown on the dispute.
+- **Everything else follows the money.** The bills' statuses follow (a reversed
+  PAID bill is owed again). The receipt is voided on a full reversal. APPROVED
+  and FAILED refunds of the payment are cancelled.
+- **Who is told what.** The family is told their bank returned the payment and
+  the bill is owed. Finance is told what the ledger now says.
+- **Once per dispute.** `payment_dispute.reversalPaymentId` is unique; a retried
+  webhook reverses nothing. A trigger refuses moving a reversed dispute's status
+  or reversal afterwards, and a later "won" is reported to finance rather than
+  flipping the row.
+- **No FX.** A dispute in another currency reverses nothing.
+- **Refunds refuse a charged-back payment at every door:** request, approval
+  (a request already waiting is refused with "reject it"), payout and send. The
+  payment page says why.
+- **The statement labels it** "Chargeback — your bank returned this card
+  payment", from the dispute that made it, not from a guess at the reference.
+
+**Tests and measurement.** Real-Postgres `a-chargeback-taken-off-the-bills`
+(8 cases) caught four mutations: no reversal, not bounded by what the bill holds,
+approval not asking, and the named bill not first. `wasChargedBack`, asked on
+every refund screen, read every dispute the school ever had (5,054 in the
+fixture: 136 buffers, 1.23 ms, growing); the `paymentId` index makes it 3
+buffers and 0.17 ms.
+// GOTCHA: measured first against a fixture where no dispute had been reversed,
+// the planner walked the (empty) reversal index and looked free. Realistic data
+// — most LOST disputes reversed — is what showed the scan.
+// GOTCHA: the existing disputes e2e already resolved a dispute as LOST against
+// an allocated payment, so it now exercises the reversal — and passed, because
+// it never asserted the ledger. The new suite does.

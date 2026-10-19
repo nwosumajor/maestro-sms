@@ -69,6 +69,10 @@ import { NotificationService } from "../notifications/notification.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
 import { reserveDocumentNumbers } from "./invoice-number";
+import { wasChargedBack } from "./chargeback";
+
+/** Said wherever a charged-back payment meets a refund (stage 7b). */
+const CHARGED_BACK = "The payer's bank already took this money back in a chargeback — it is not refunded again.";
 import { PaystackService } from "../payments/paystack.service";
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
@@ -261,7 +265,7 @@ export class RefundService {
         select: { id: true, kind: true, status: true, amountMinor: true, invoice: { select: { currency: true } } },
       });
       if (!pay) throw new NotFoundException("Payment not found");
-      const why = this.notRefundable(pay);
+      const why = this.notRefundable(pay) ?? ((await wasChargedBack(tx, paymentId)) ? CHARGED_BACK : null);
       const [parts, rows] = await Promise.all([
         why ? Promise.resolve([] as Part[]) : this.refundableParts(tx, paymentId),
         tx.refundRequest.findMany({ where: { paymentId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] }),
@@ -346,7 +350,7 @@ export class RefundService {
           select: { id: true, kind: true, status: true, method: true, reference: true, amountMinor: true, invoiceId: true, invoice: { select: { currency: true } } },
         });
         if (!pay) throw new NotFoundException("Payment not found");
-        const why = this.notRefundable(pay);
+        const why = this.notRefundable(pay) ?? ((await wasChargedBack(tx, paymentId)) ? CHARGED_BACK : null);
         if (why) throw new BadRequestException(why);
 
         // Which invoice it comes off: named, or the only one the payment is on.
@@ -473,6 +477,7 @@ export class RefundService {
     }
     if (req.state !== "APPROVED") return;
     if (row.status !== "REQUESTED") throw new BadRequestException(`${row.number} is ${row.status.toLowerCase()} — there is nothing to approve.`);
+    if (await wasChargedBack(tx, row.paymentId)) throw new BadRequestException(`${CHARGED_BACK} Reject ${row.number}.`);
     // RE-CHECKED, because the money moves while a request waits: a reallocation,
     // another refund, the invoice cancelled into credit.
     const part = (await this.refundableParts(tx, pl.paymentId, row.id)).find((x) => x.invoiceId === row.invoiceId);
@@ -524,6 +529,7 @@ export class RefundService {
             : `${row.number} is ${row.status.toLowerCase()} — it cannot be paid out.`,
         );
       }
+      if (await wasChargedBack(tx, row.paymentId)) throw new BadRequestException(`${CHARGED_BACK} Cancel ${row.number}; nothing was paid out.`);
       // Checked AGAIN against the money as it is now, the reservation of this
       // request aside: approving it did not freeze the payment.
       const part = (await this.refundableParts(tx, row.paymentId, row.id)).find((x) => x.invoiceId === row.invoiceId);
@@ -725,6 +731,7 @@ export class RefundService {
               : `${row.number} is ${row.status.toLowerCase()} — it cannot be sent.`,
         );
       }
+      if (await wasChargedBack(tx, row.paymentId)) throw new BadRequestException(`${CHARGED_BACK} Cancel ${row.number}; nothing was sent.`);
       const part = (await this.refundableParts(tx, row.paymentId, row.id)).find((x) => x.invoiceId === row.invoiceId);
       const available = part?.refundableMinor ?? 0;
       if (row.amountMinor > available) {

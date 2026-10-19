@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **474 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **475 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -731,8 +731,8 @@ gateway dispute id. Alerts: finance (accountant/school_admin/principal) with
 the evidence deadline; a `kind === "subscription"` dispute (platform revenue)
 ALSO alerts the owner immediately; and `DISPUTE_ALERT_THRESHOLD` disputes per
 school per `DISPUTE_ALERT_WINDOW_DAYS` escalates an OPERATOR_ALERT
-(gateway-suspension risk). LOST invoice disputes tell finance to record the
-matching refund. Staff track responses at `/fees/disputes` (fee.manage
+(gateway-suspension risk). A LOST fee dispute is taken off the bills in the
+resolving transaction (stage 7b, `chargeback.ts`); the payment is then never refundable. Staff track responses at `/fees/disputes` (fee.manage
 everywhere — NOT fee.read, which parents hold). **Payments completion program
 (July 2026) — BUILT**, six pieces on the fees rails: (1) **lost-webhook
 recovery** — `gateway_event` append-only verified-webhook log (both gateways,
@@ -923,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **474 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **475 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.

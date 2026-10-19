@@ -1,6 +1,6 @@
 # Invoice & Payment Process Flow — Extension Plan
 
-**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stages 1–4 merged (#237–#240), stage 5a merged (#241), stage 5b built and verified (branch `feat/finance-stage-5b`), stage 6 built (branch `feat/finance-stage-6`), stage 7a built (branch `feat/finance-stage-7`) · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
+**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stages 1–4 merged (#237–#240), stage 5a merged (#241), stage 5b built and verified (branch `feat/finance-stage-5b`), stage 6 built (branch `feat/finance-stage-6`), stage 7a–7b built (branch `feat/finance-stage-7`) · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
 **Scope:** extend the existing Fees / Payments modules of MAESTRO-SMS to the process flow the source document specifies. Nothing here is built yet. Decisions marked **[DECIDE]** need your answer before work starts.
 
 ---
@@ -596,6 +596,8 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 **Stage 6 — complete** (6a receipts, 6b void and reissue, 6c the cash desk, 6d statements), plus a stage-4 race fixed and three lookups made usable by the app role under RLS, all on `feat/finance-stage-6`.
 
 **Stage 7a — refund requests (branch `feat/finance-stage-7`).** `refund_request` (rls/123), `RefundService`, `/fees/refunds`, the payment page's Refunds card. A refund names the PAYMENT it returns and the invoice it comes off; open requests are the reservation (§7.4, non-refundable lines counted as paid first); a different fee approver decides it (`REFUND_REQUEST`), re-checked at approval and again at payout; the ledger is written only when the money has gone — paid out by the school (method + reference), or back to the card through Paystack, PROCESSING committed BEFORE the call, an unknown outcome resolved by asking (hourly `fees.refundRecovery` + Check), never assumed failed. A full refund voids the receipt. The old REFUND-against-an-invoice door is closed. Deviations: **one fee approver, not UNDER_REVIEW as its own state** (the workflow request is the review); **Stripe (USD) card refunds are manual-only** for now; **Paystack refund webhooks are not consumed** — the sweep asks instead.
+
+**Stage 7b — chargebacks (branch `feat/finance-stage-7`).** A LOST fee dispute is taken off the bills in the transaction that records it (`chargeback.ts`): a POSTED REFUND `CB-<dispute>` allocated negatively off the bills the payment paid (named bill first, each bounded by what the payment has on it), statuses following, the receipt voided on a full reversal, unsent refunds of the payment cancelled; anything the bills cannot take is reported, never invented. Once per dispute (unique `reversalPaymentId` + a trigger: the outcome then stands); a later "won" is reported, not applied. A charged-back payment is refused by every refund door. Deviation: **the reversal is a REFUND-kind payment, not a new CHARGEBACK kind** — the sign rule (`kind === "REFUND"` subtracts) is written in many readers and a new kind would have to be swept through all of them; the statement and dispute screen name it from the dispute that made it.
 
 
 ---

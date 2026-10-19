@@ -356,6 +356,15 @@ model PaymentDispute {
   resolution String?
   resolvedAt DateTime?
 
+  /// A LOST dispute's money taken back off the bills (finance stage 7b): the
+  /// POSTED REFUND that reverses it (DB FK to payment, unique — one reversal per
+  /// dispute), how much the bills could take, and when. Set once: a trigger
+  /// (migration 20270615000000) refuses clearing it or moving the status off
+  /// LOST afterwards, because the ledger already says the money went.
+  reversalPaymentId String?   @unique @db.Uuid
+  reversedMinor     Int?
+  reversedAt        DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -364,6 +373,7 @@ model PaymentDispute {
   @@index([schoolId])
   @@index([schoolId, status])
   @@index([schoolId, createdAt])
+  @@index([paymentId])
   @@map("payment_dispute")
 }
 
