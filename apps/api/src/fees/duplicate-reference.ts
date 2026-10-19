@@ -13,9 +13,14 @@
 // NAMED, and recording it anyway takes the recorder's explicit confirmation,
 // which is audited and shown to the approver beside the payment.
 //
-// ONE comparison everywhere: trimmed, case-insensitive (`lower(btrim(...))`),
-// over money RECEIVED that still stands (POSTED or awaiting approval). Backed
-// by the expression index in migration 20270609000000.
+// ONE comparison everywhere: trimmed, case-insensitive, over money RECEIVED
+// that still stands (POSTED or awaiting approval) — on `payment.referenceKey`,
+// which a trigger keeps as `lower(btrim(reference))`.
+// // GOTCHA: it first compared `lower(btrim(p.reference))` against an index on
+// // that expression, and the app role never used it: under row-level security
+// // a non-leakproof function cannot run ahead of the policy. Measured at ten
+// // years: 197 ms per payment recorded, 548 ms per approver-queue page, a scan
+// // of every payment the school ever took. On the plain column: an index scan.
 // =============================================================================
 import { ConflictException } from "@nestjs/common";
 import { formatMoney, type ReferenceUseDto } from "@sms/types";
@@ -38,16 +43,15 @@ export async function usesOfReferences(tx: TenantTx, references: string[]): Prom
   const rows = await tx.$queryRaw<Array<ReferenceUseDto & { key: string }>>`
     SELECT key, "paymentId", reference, "amountMinor", currency, "paidAt", status, "invoiceReference", "studentName", "recordedByName"
       FROM (
-        SELECT lower(btrim(p.reference)) AS key,
+        SELECT p."referenceKey" AS key,
                p.id AS "paymentId", p.reference, p."amountMinor", i.currency, p."paidAt", p.status::text AS status,
                i.reference AS "invoiceReference", s.name AS "studentName", r.name AS "recordedByName",
-               row_number() OVER (PARTITION BY lower(btrim(p.reference)) ORDER BY p."createdAt" DESC, p.id) AS n
+               row_number() OVER (PARTITION BY p."referenceKey" ORDER BY p."createdAt" DESC, p.id) AS n
           FROM payment p
           JOIN invoice i ON i.id = p."invoiceId"
           LEFT JOIN "user" s ON s.id = i."studentId"
           LEFT JOIN "user" r ON r.id = p."recordedById"
-         WHERE lower(btrim(p.reference)) = ANY(${keys}::text[])
-           AND p.reference IS NOT NULL
+         WHERE p."referenceKey" = ANY(${keys}::text[])
            AND p.kind = 'PAYMENT'
            AND p.status IN ('POSTED', 'PENDING_APPROVAL')
       ) uses

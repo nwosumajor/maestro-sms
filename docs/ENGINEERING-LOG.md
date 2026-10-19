@@ -22060,3 +22060,41 @@ cross-tenant case added (218).
 // the reintroduced defect with Nest's exact message, and passes in ~130 ms. The
 // fix binds the provider locally, as documents, workflow, discipline and hr
 // already do.
+
+### An index the tenant could not use: 197 ms per payment recorded at ten years, and two full-text indexes nothing ever used
+
+Stage 6's queries were timed at ten years (one school, 391,900 payments,
+117,711 keyed at a desk, 391,500 receipts, 43,500 users of whom 30,000 alumni)
+AS THE APP ROLE with generic plans. Most were index scans bounded by a day, a
+code or a payment. One was not, and it was mine:
+- The duplicate-reference check compared `lower(btrim(reference))` against an
+  index on exactly that, and ran a SEQ SCAN of every payment and invoice the
+  school ever had: 197 ms on every payment recorded, 548 ms per approver-queue
+  page. As the superuser the same query was a 0.11 ms index scan. **Under
+  row-level security Postgres will not evaluate a non-leakproof function ahead
+  of the policy**, and `lower`/`btrim` are not leakproof, so an index on the
+  expression is invisible to the role every request runs as. The normalised key
+  is now a COLUMN, `payment.referenceKey`, kept by a trigger. `texteq` is
+  leakproof, so the lookup is an index scan: 0.3 ms and 3.4 ms. It is a plain
+  nullable column, not a GENERATED one, because adding a stored generated
+  column rewrites the whole payment table under an exclusive lock. Disabling the
+  trigger fails four duplicate cases.
+- The office's "who keyed today" walked every desk payment ever, because the
+  index led with the recorder (3.4 ms → 0.18 ms with the date second).
+- The pupil search read everyone the school has ever had (ILIKE can never be an
+  index condition under RLS). A partial index on `status = 'ACTIVE'` bounds it
+  by the roll, not by the school's age (39 → 20 ms).
+- Gate `an-index-the-tenant-cannot-use` walks the catalogue. Every expression
+  index on a row-security table must be UNIQUE (it enforces on write whoever
+  reads), leakproof, or named. It fails on the original index, recreated.
+- **Its first run found two more, both pre-existing**: `message_body_fts` and
+  `discussion_post_body_fts`, GIN indexes on `to_tsvector(body)` whose comments
+  said they served the searches. `to_tsvector` and `@@` are not leakproof, so
+  the app role never uses them, and no column would help, because `@@` itself is
+  the problem. Message search is bounded anyway by the caller's own thread
+  memberships. Discussion search reads every post a moderator can see and
+  computes the tsvector per row, so it grows with the forum. KNOWN, NOT FIXED,
+  named in the gate. The comments now say what is true.
+// GOTCHA: **EXPLAIN as postgres is EXPLAIN as nobody who uses the system.**
+// The CLAUDE.md rule (measure as the app role) exists for this; the expression
+// index looked right in every reading except the one that counts.

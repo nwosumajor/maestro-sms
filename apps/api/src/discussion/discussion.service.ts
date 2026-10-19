@@ -92,10 +92,15 @@ export class DiscussionService {
   // --- posts + comments -----------------------------------------------------
 
   /**
-   * Full-text search over posts in groups the caller may see. Postgres FTS
-   * (GIN-indexed on to_tsvector(body)) rather than ILIKE '%x%', which cannot use
-   * an index and degrades linearly as the forum grows. Moderated (soft-deleted)
-   * posts are excluded so a tombstoned body can never surface via search.
+   * Full-text search over posts in groups the caller may see. Moderated
+   * (soft-deleted) posts are excluded so a tombstoned body can never surface via
+   * search.
+   * // GOTCHA: the GIN index on to_tsvector(body) is NOT used by this query.
+   * // Under row-level security a non-leakproof function (to_tsvector, @@) is
+   * // never an index condition for the app role, so this reads every post in
+   * // the groups the caller can see (a moderator: the whole forum) and computes
+   * // the tsvector per row — it grows with the forum's lifetime. KNOWN, NOT
+   * // FIXED; see an-index-the-tenant-cannot-use.e2e-spec.
    */
   async searchPosts(p: Principal, q: string, limit = 30) {
     const term = (q ?? "").trim();

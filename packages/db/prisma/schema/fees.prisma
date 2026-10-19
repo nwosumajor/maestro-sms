@@ -244,6 +244,11 @@ model Payment {
   /// till count. False on every row before the column existed: nothing recorded
   /// which door a payment came through, so history is not guessed at.
   manual            Boolean       @default(false)
+  /// `lower(btrim(reference))`, kept by a TRIGGER (migration 20270612000000) —
+  /// never written by the app. A plain column because an index on the
+  /// EXPRESSION cannot be used by the app role under row-level security
+  /// (lower/btrim are not leakproof); `"referenceKey" = …` is.
+  referenceKey      String?
 
   createdAt DateTime @default(now())
 
