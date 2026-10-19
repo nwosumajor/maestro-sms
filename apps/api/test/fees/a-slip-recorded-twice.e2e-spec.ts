@@ -117,6 +117,9 @@ d("a slip recorded twice (real Postgres)", () => {
       amountMinor: 100_000, method: "BANK_TRANSFER", reference: "  trf-777 ", confirmDuplicateReference: true,
     })) as { id: string; reference: string };
     expect(second.reference).toBe("trf-777"); // stored trimmed
+    // Keyed at the desk — what the end-of-day report counts (a rail's is not).
+    const m = await admin.query(`SELECT manual FROM payment WHERE id = ANY($1)`, [[firstId, second.id]]);
+    expect(m.rows.map((r) => r.manual)).toEqual([true, true]);
     const a = await admin.query(`SELECT metadata FROM audit_log WHERE "schoolId" = $1 AND action = 'fee.payment.record' AND "entityId" = $2`, [S, INV_B]);
     expect(a.rows[0].metadata).toMatchObject({ duplicateReferenceConfirmed: { reference: "TRF-777", earlierPaymentId: firstId } });
   });

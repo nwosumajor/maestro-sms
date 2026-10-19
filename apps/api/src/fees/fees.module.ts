@@ -3,6 +3,8 @@ import { AllocationService } from "./allocation.service";
 import { PublicReceiptController } from "./public-receipt.controller";
 import { ReceiptVerifyService } from "./receipt-verify.service";
 import { ReceiptService } from "./receipt.service";
+import { CashierController } from "./cashier.controller";
+import { CashierService } from "./cashier.service";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
@@ -58,7 +60,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -79,6 +81,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     ReceiptVerifyService,
     // Voiding a receipt (stage 6b): RECEIPT_VOID requests finalised by its hook.
     ReceiptService,
+    // The cash desk's end of day and pupil finder (stage 6c).
+    CashierService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

@@ -21987,3 +21987,37 @@ the full key restored.
 // GOTCHA: appending the index change to the migration the test DB had already
 // applied would have broken its recorded checksum. A migration that has run
 // anywhere is append-only: the change went into its own folder.
+
+### A till counted against its own day, and the bursar's till that would have held every parent's card payment (finance 6c, part 2)
+
+The cash desk (`/fees/cashier`, `GET /fees/cashier/day`) counts what one
+person KEYED at the desk on one SCHOOL day: totals per currency, method, kind
+and status computed in SQL, refunds kept apart from takings, never one total
+across currencies, plus the day's payments with a count. A cashier sees their
+own till (another's is 404); the office sees any, with everyone who keyed that
+day. The day is the school's (`schoolMidnight` both ends), by when a payment
+was entered: the till's clock, not the slip's date.
+- **`recordedById` could not say who took the money.** Settlement stores a
+  rail payment with `recordedById` = whoever RAISED the invoice, so a till
+  filtered by recorder would have counted a parent's online card payment in
+  the bursar's cash. Nothing distinguished a payment keyed at the desk from one
+  a rail settled. CARD and BANK_TRANSFER are both a desk method (POS, teller)
+  and a rail method, so no heuristic would do. `payment.manual` records it, set
+  only by the two desk doors (migration `20270610000000`, partial index on
+  `(schoolId, recordedById, createdAt) WHERE manual`). History is false and is
+  NOT guessed at, because which door a payment came through was never
+  recorded. The screen says the desk counts from its introduction.
+- **A cashier could not find a pupil.** `GET /fees/pupils` was `fee.manage`
+  only, and it returns the whole roll unsearched. `GET /fees/pupils/search?q=`
+  (manage or record) searches in SQL, caps at 20 and returns the total, so the
+  finder can say "showing 20 of 140" instead of looking like the whole roll.
+Real-Postgres `a-till-counted-against-its-own-day` (6 cases) in a Lagos school
+on a fixed day, so 23:30 UTC on the 9th is tested as the 10th's. Mutation-
+validated four ways: a UTC day, no `manual` filter, no own-till rule, and no
+currency grouping.
+// GOTCHA: the wire-shape gate stopped comparing the page's call (its ratchet
+// went 60 → 61) because the path was a NESTED template literal,
+// `` `/fees/cashier/day${qs.size ? `?${qs}` : ""}` ``, and its capture ends at
+// the inner backtick. `` `/fees/cashier/day?${qs}` `` is the same request in a
+// shape the gate can read. A ratchet that counts what it could not check is
+// what noticed.

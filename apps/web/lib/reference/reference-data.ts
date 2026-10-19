@@ -2667,6 +2667,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/cashier/day",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A desk's end of day: what one person keyed on one school day."
+ },
+ {
+  "method": "GET",
   "path": "/fees/categories",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2963,6 +2976,20 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read)."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/pupils/search",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Find a pupil to take a payment for — searched, capped, with a total."
  },
  {
   "method": "POST",

@@ -1236,6 +1236,8 @@ export class FeesService {
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
+          // Keyed at the desk (stage 6c) — what the end-of-day report counts.
+          manual: true,
         },
       });
       // Posted now: apply its money to the invoice, in this transaction (the
@@ -1390,6 +1392,7 @@ export class FeesService {
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
+          manual: true,
           allocationRequest: needsApproval
             ? ({ studentId, invoiceIds: input.invoiceIds?.length ? input.invoiceIds : null, excessToCredit: Boolean(input.excessToCredit) } as Prisma.InputJsonValue)
             : Prisma.DbNull,

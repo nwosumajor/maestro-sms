@@ -236,6 +236,14 @@ model Payment {
   /// one-invoice payment, and irrelevant once posted (the allocations are the
   /// record of where the money went).
   allocationRequest Json?
+  /// KEYED AT THE DESK by a member of staff (stage 6c) — recorded through the
+  /// one-invoice or across-invoices form — as opposed to settled by a rail
+  /// (card, mobile money, a dedicated account) or moved by the system. A rail
+  /// payment is stored with `recordedById` = whoever raised the invoice, so
+  /// `recordedById` alone would put a parent's online payment into the bursar's
+  /// till count. False on every row before the column existed: nothing recorded
+  /// which door a payment came through, so history is not guessed at.
+  manual            Boolean       @default(false)
 
   createdAt DateTime @default(now())
 

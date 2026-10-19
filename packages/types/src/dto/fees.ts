@@ -867,3 +867,51 @@ export interface ReferenceUseDto {
   studentName: string | null;
   recordedByName: string | null;
 }
+
+/** One line of a desk's end-of-day totals — ONE currency, method, kind and status. */
+export interface CashierDayTotalDto {
+  currency: string;
+  method: string;
+  /** PAYMENT, or a REFUND keyed at the desk (counted separately, never netted). */
+  kind: string;
+  /** POSTED, PENDING_APPROVAL or REJECTED — what the till holds is not what has posted. */
+  status: string;
+  count: number;
+  amountMinor: number;
+}
+
+export interface CashierDayPaymentDto {
+  id: string;
+  /** When it was keyed — the till's clock, not the date on the slip. */
+  recordedAt: Date;
+  paidAt: Date;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  kind: string;
+  status: string;
+  reference: string | null;
+  invoiceId: string;
+  invoiceReference: string;
+  studentName: string | null;
+  receiptNumber: string | null;
+}
+
+/**
+ * A desk's END OF DAY (stage 6c): the payments one person KEYED at the desk on
+ * one school day — not money a rail settled — totalled per currency, method,
+ * kind and status, never summed across currencies.
+ */
+export interface CashierDayDto {
+  /** The school's calendar day, `YYYY-MM-DD`. */
+  date: string;
+  timezone: string;
+  recorderId: string;
+  recorderName: string | null;
+  /** OWN: a cashier sees their own till only. OFFICE: any recorder's. */
+  scope: "OWN" | "OFFICE";
+  /** OFFICE: everyone who keyed a payment that day, with how many. */
+  recorders: Array<{ id: string; name: string | null; count: number }>;
+  totals: CashierDayTotalDto[];
+  payments: { items: CashierDayPaymentDto[]; total: number; shown: number };
+}

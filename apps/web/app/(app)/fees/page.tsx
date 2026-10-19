@@ -61,6 +61,9 @@ export default async function FeesPage({
               the board and the auditor had the scope and no route to them. */}
           {inFinanceReadScope(user.roles) && (
             <div className="flex flex-wrap gap-4">
+              <Link href="/fees/cashier" className="text-sm text-muted-foreground hover:underline">
+                Cash desk →
+              </Link>
               <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
                 Fee schedules →
               </Link>

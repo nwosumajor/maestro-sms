@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **988 routes across 96 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **990 routes across 97 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -492,6 +492,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **988 routes across 96
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
 | POST | `/fees/adjustments/:id/decide` | 🔑 `fee.approve` · 📦 `fees` | Approve/reject an adjustment (must differ from the requester) |
+| GET | `/fees/cashier/day` | 🔑 `fee.read` · 📦 `fees` | A desk's end of day: what one person keyed on one school day. |
 | GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
 | POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
 | PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
@@ -514,6 +515,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **988 routes across 96
 | PUT | `/fees/numbering` | 🔑 `fee.schedule.write` · 📦 `fees` | Set Numbering |
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
+| GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |
