@@ -13,13 +13,23 @@
 // =============================================================================
 
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
-import { FEES_PERMISSIONS, MODULES, SETTLEMENT_MATCH_STATUSES, type SettlementDetailDto, type SettlementImportResultDto, type SettlementPageDto } from "@sms/types";
+import {
+  FEES_PERMISSIONS,
+  MODULES,
+  SETTLEMENT_MATCH_STATUSES,
+  type SettlementDetailDto,
+  type SettlementImportResultDto,
+  type SettlementPageDto,
+  type UnsettledPaymentPageDto,
+} from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import type { Principal } from "../integrity/integrity.foundation";
 import { narrowStatus, pageNumber } from "../common/status-filter";
 import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
+import { SettlementSyncService } from "./settlement-sync.service";
+import { JobRunsService } from "../maintenance/job-runs.service";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import { z } from "zod";
 
@@ -30,7 +40,27 @@ const fileSchema = z.string({ invalid_type_error: "Send the settlement file itse
 @RequireModule(MODULES.FEES)
 @Controller()
 export class SettlementController {
-  constructor(private readonly settlements: SettlementImportService) {}
+  constructor(
+    private readonly settlements: SettlementImportService,
+    private readonly sync: SettlementSyncService,
+    private readonly jobRuns: JobRunsService,
+  ) {}
+
+  /** Card payments the provider has not yet been seen to settle (stage 7c). */
+  @Get("fees/settlements/unsettled")
+  @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_READ)
+  unsettled(@CurrentPrincipal() p: Principal, @Query("page") page?: string): Promise<UnsettledPaymentPageDto> {
+    return this.settlements.unsettled(p, { page: pageNumber(page) });
+  }
+
+  /** The daily pull, on demand — a PLATFORM act (it reads every school's
+   *  settlements), gated like reconciliation. `days` reaches back up to 90. */
+  @Post("fees/settlements/sync/run")
+  @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_RUN)
+  runSync(@Query("days") days?: string) {
+    const n = pageNumber(days, "days", 90);
+    return this.jobRuns.record("fees.settlementSync", "MANUAL", () => this.sync.sync("MANUAL", { fromDays: n }));
+  }
 
   @Get("fees/settlements")
   @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_READ)

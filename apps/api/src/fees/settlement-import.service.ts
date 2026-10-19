@@ -27,7 +27,6 @@ import {
   SETTLEMENT_MATCH_STATUSES,
   SETTLEMENT_PROVIDERS,
   inFinanceReadScope,
-  matchSettlementLine,
   parseSettlementCsv,
   type SettlementDetailDto,
   type SettlementDto,
@@ -35,7 +34,10 @@ import {
   type SettlementLineDto,
   type SettlementPageDto,
   type SettlementProvider,
+  type UnsettledPaymentPageDto,
 } from "@sms/types";
+import { Prisma } from "@sms/db";
+import { matchLine, recordSettlementInTx, settlementFacts } from "./settlement-record";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -47,28 +49,25 @@ import {
 } from "../integrity/integrity.foundation";
 
 const PAGE_SIZE = 50;
+/** A provider pays in days, not hours: a card payment is "not yet settled" once
+ *  older than this. Paystack's usual is the next working day; a week of
+ *  weekends and holidays fits inside it. */
+export const UNSETTLED_GRACE_DAYS = 5;
+/** The live view checks the last 90 days: it is about money that should have
+ *  ARRIVED by now. Read over a school's whole history it was a scan growing
+ *  with the school's age (1.48 s at ten years); bounded, the worst window is a
+ *  term's card payments (43 ms). An older gap is a standing exception — the
+ *  reconciliation cases (stage 7d) are where it is kept. */
+export const UNSETTLED_WINDOW_DAYS = 90;
 /** 20,000 lines of the template is well under this. */
 export const SETTLEMENT_FILE_MAX_BYTES = 3 * 1024 * 1024;
 /** One file lands whole or not at all; a large one needs longer than 5s. */
 const IMPORT_TIMEOUT_MS = 60_000;
-const CHUNK = 1_000;
 
 /** Statuses a later re-match may change. A clean match, ours-but-not-a-bill and
  *  a duplicate are settled facts. */
 const REMATCHABLE = ["UNMATCHED", "NOT_POSTED", "AMOUNT_MISMATCH", "CURRENCY_MISMATCH"];
 
-type LineIn = { reference: string; currency: string; amountMinor: number };
-type Facts = {
-  payments: Map<string, { id: string; status: string; kind: string; currency: string; amountMinor: number; chargedMinor: number | null }>;
-  other: Set<string>;
-  settled: Set<string>;
-};
-
-function chunks<T>(xs: T[], n = CHUNK): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
-  return out;
-}
 
 @Injectable()
 export class SettlementImportService {
@@ -89,59 +88,6 @@ export class SettlementImportService {
   // ---------------------------------------------------------------------------
   // Matching — facts gathered in batches, the rule applied per line
   // ---------------------------------------------------------------------------
-
-  /** Everything the rule needs, for a set of references, in a few batched reads.
-   *  `excludeSettlementId`: lines of this settlement do not count as "settled
-   *  elsewhere" (a re-match asks about its own lines). */
-  private async facts(tx: TenantTx, refs: string[], excludeSettlementId?: string): Promise<Facts> {
-    const payments: Facts["payments"] = new Map();
-    const other = new Set<string>();
-    const settled = new Set<string>();
-    for (const part of chunks([...new Set(refs)])) {
-      const [pays, credits, forms, prior] = await Promise.all([
-        tx.payment.findMany({
-          where: { reference: { in: part } },
-          select: { id: true, reference: true, status: true, kind: true, amountMinor: true, invoice: { select: { currency: true } } },
-        }),
-        tx.studentCreditEntry.findMany({ where: { reference: { in: part } }, select: { reference: true } }),
-        tx.admissionApplication.findMany({ where: { formFeeRef: { in: part } }, select: { formFeeRef: true } }),
-        tx.settlementTransaction.findMany({
-          where: { providerReference: { in: part }, matchStatus: { not: "DUPLICATE" }, ...(excludeSettlementId ? { settlementId: { not: excludeSettlementId } } : {}) },
-          select: { providerReference: true },
-        }),
-      ]);
-      const attempts = await tx.paymentAttempt.findMany({
-        where: { reference: { in: part } },
-        select: { reference: true, chargedMinor: true },
-      });
-      const charged = new Map(attempts.map((a) => [a.reference, a.chargedMinor]));
-      // A reference can name a refund or a reversal too (CB-…, RFD-…); what a
-      // provider SETTLED is money received, so prefer the payment received.
-      for (const p of pays.sort((a, b) => (a.kind === "PAYMENT" ? -1 : 1) - (b.kind === "PAYMENT" ? -1 : 1))) {
-        if (!p.reference || payments.has(p.reference)) continue;
-        payments.set(p.reference, {
-          id: p.id, status: p.status, kind: p.kind, currency: p.invoice.currency, amountMinor: p.amountMinor,
-          chargedMinor: charged.get(p.reference) ?? null,
-        });
-      }
-      for (const c of credits) if (c.reference) other.add(c.reference);
-      for (const f of forms) if (f.formFeeRef) other.add(f.formFeeRef);
-      for (const s of prior) settled.add(s.providerReference);
-    }
-    return { payments, other, settled };
-  }
-
-  private match(f: Facts, line: LineIn, alreadySettled: boolean) {
-    const pay = f.payments.get(line.reference) ?? null;
-    const m = matchSettlementLine({
-      currency: line.currency,
-      amountMinor: line.amountMinor,
-      payment: pay,
-      otherOfOurs: f.other.has(line.reference),
-      alreadySettled,
-    });
-    return { ...m, paymentId: m.status === "DUPLICATE" || m.status === "UNMATCHED" || m.status === "OTHER" ? null : (pay?.id ?? null) };
-  }
 
   // ---------------------------------------------------------------------------
   // Import
@@ -188,47 +134,25 @@ export class SettlementImportService {
             importedById: p.userId,
           },
         });
-        const refs = fresh.flatMap((s) => s.lines.map((l) => l.reference));
-        const f = await this.facts(tx, refs);
+        const facts = await settlementFacts(tx, fresh.flatMap((s) => s.lines.map((l) => l.reference)));
         const seenInFile = new Set<string>();
         const counts: Record<string, number> = {};
         let lines = 0;
         for (const s of fresh) {
-          const gross = s.lines.reduce((n, l) => n + l.amountMinor, 0);
-          const fee = s.lines.reduce((n, l) => n + l.feeMinor, 0);
-          const row = await tx.settlement.create({
-            data: {
-              schoolId: p.schoolId,
-              importId: imp.id,
-              provider,
-              providerSettlementId: s.providerSettlementId,
-              settledOn: new Date(`${s.settledOn}T00:00:00.000Z`),
-              currency: s.currency,
-              grossMinor: gross,
-              feeMinor: fee,
-              netMinor: gross - fee,
-              source: "CSV",
-            },
+          const written = await recordSettlementInTx(tx, facts, seenInFile, {
+            schoolId: p.schoolId,
+            importId: imp.id,
+            provider,
+            providerSettlementId: s.providerSettlementId,
+            settledOn: s.settledOn,
+            currency: s.currency,
+            source: "CSV",
+            providerStatus: null,
+            reportedTotalMinor: null,
+            lines: s.lines,
           });
-          const data = s.lines.map((l) => {
-            const m = this.match(f, { ...l, currency: s.currency }, f.settled.has(l.reference) || seenInFile.has(l.reference));
-            seenInFile.add(l.reference);
-            counts[m.status] = (counts[m.status] ?? 0) + 1;
-            return {
-              schoolId: p.schoolId,
-              settlementId: row.id,
-              providerReference: l.reference,
-              currency: s.currency,
-              amountMinor: l.amountMinor,
-              feeMinor: l.feeMinor,
-              netMinor: l.amountMinor - l.feeMinor,
-              matchStatus: m.status,
-              matchedPaymentId: m.paymentId,
-              expectedMinor: m.expectedMinor,
-            };
-          });
-          for (const part of chunks(data)) await tx.settlementTransaction.createMany({ data: part });
-          lines += data.length;
+          for (const [k, v] of Object.entries(written.counts)) counts[k] = (counts[k] ?? 0) + v;
+          lines += written.lines;
         }
         await this.audit.record(
           {
@@ -285,12 +209,12 @@ export class SettlementImportService {
           where: { settlementId, matchStatus: { in: REMATCHABLE } },
           select: { id: true, providerReference: true, currency: true, amountMinor: true, matchStatus: true, matchedPaymentId: true, expectedMinor: true },
         });
-        const f = await this.facts(tx, lines.map((l) => l.providerReference), settlementId);
+        const f = await settlementFacts(tx, lines.map((l) => l.providerReference), settlementId);
         let changed = 0;
         for (const l of lines) {
           // A re-match never invents a duplicate: it asks only whether the
           // ledger now explains the line.
-          const m = this.match(f, { reference: l.providerReference, currency: l.currency, amountMinor: l.amountMinor }, false);
+          const m = matchLine(f, { reference: l.providerReference, currency: l.currency, amountMinor: l.amountMinor }, false);
           if (m.status === l.matchStatus && m.paymentId === l.matchedPaymentId && m.expectedMinor === l.expectedMinor) continue;
           await tx.settlementTransaction.update({
             where: { id: l.id },
@@ -376,11 +300,59 @@ export class SettlementImportService {
     });
   }
 
+  /**
+   * Card payments the provider has NOT been seen to settle — the other half of
+   * reconciliation: a settlement proves money arrived; this finds money that
+   * should have and did not.
+   *
+   * Only once the school's settlements are PULLED (before that, every card
+   * payment would look unsettled, which says nothing), only Paystack card
+   * charges (the provider pulled), only payments that settle to the school's
+   * own bank (not `settledToPlatform`), only from the first pulled settlement's
+   * day on, and only once older than the grace a provider takes to pay.
+   * Oldest first, counted — an unsettled payment is an old one.
+   */
+  async unsettled(p: Principal, opts: { page?: number }): Promise<UnsettledPaymentPageDto> {
+    this.assertFinance(p);
+    const page = Math.max(1, Math.floor(opts.page ?? 1));
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const first = await tx.settlement.aggregate({ where: { source: "API", provider: "PAYSTACK" }, _min: { settledOn: true } });
+      const firstPulled = first._min.settledOn;
+      const base = { active: false, since: null, graceDays: UNSETTLED_GRACE_DAYS, windowDays: UNSETTLED_WINDOW_DAYS, items: [], total: 0, page, pageSize: PAGE_SIZE };
+      if (!firstPulled) return base;
+      // The later of: the first pulled settlement's day, and 90 days ago.
+      const windowStart = new Date(Date.now() - UNSETTLED_WINDOW_DAYS * 86_400_000);
+      const since = firstPulled > windowStart ? firstPulled : windowStart;
+      const cutoff = new Date(Date.now() - UNSETTLED_GRACE_DAYS * 86_400_000);
+      const where = Prisma.sql`
+        p.kind = 'PAYMENT' AND p.status = 'POSTED' AND p.method = 'CARD' AND p.manual = false AND p."settledToPlatform" = false
+        AND p."paidAt" >= ${since} AND p."paidAt" < ${cutoff}
+        AND EXISTS (SELECT 1 FROM payment_attempt a WHERE a."paymentId" = p.id AND a.provider = 'PAYSTACK')
+        AND NOT EXISTS (SELECT 1 FROM settlement_transaction t WHERE t."matchedPaymentId" = p.id)`;
+      const [rows, counted] = await Promise.all([
+        tx.$queryRaw<Array<{ id: string; reference: string | null; amountMinor: number; currency: string; paidAt: Date; invoiceReference: string; studentName: string }>>`
+          SELECT p.id, p.reference, p."amountMinor", i.currency, p."paidAt", i.reference AS "invoiceReference", u.name AS "studentName"
+            FROM payment p JOIN invoice i ON i.id = p."invoiceId" JOIN "user" u ON u.id = i."studentId"
+           WHERE ${where}
+           ORDER BY p."paidAt" ASC, p.id ASC
+           LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+        tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n FROM payment p WHERE ${where}`,
+      ]);
+      return {
+        ...base,
+        active: true,
+        since,
+        items: rows.map((r) => ({ paymentId: r.id, reference: r.reference, amountMinor: r.amountMinor, currency: r.currency, paidAt: r.paidAt, invoiceReference: r.invoiceReference, studentName: r.studentName })),
+        total: counted[0]?.n ?? 0,
+      };
+    });
+  }
+
   private async toDtos(
     tx: TenantTx,
     rows: Array<{
       id: string; provider: string; providerSettlementId: string; settledOn: Date; currency: string; grossMinor: number; feeMinor: number;
-      netMinor: number; source: string; createdAt: Date; import: { importedById: string } | null;
+      netMinor: number; source: string; createdAt: Date; import: { importedById: string } | null; reportedTotalMinor: number | null;
     }>,
   ): Promise<SettlementDto[]> {
     if (rows.length === 0) return [];
@@ -406,6 +378,11 @@ export class SettlementImportService {
         lineCount: Object.values(counts).reduce((n, c) => n + c, 0),
         matchCounts: counts,
         importedByName: r.import ? (nameOf.get(r.import.importedById) ?? null) : null,
+        reportedTotalMinor: r.reportedTotalMinor,
+        // Whether the provider's own total is the gross or the net of its lines
+        // is exactly what a sandbox pull must confirm — so agreeing with EITHER
+        // is agreement, and agreeing with neither is shown, not resolved.
+        totalsAgree: r.reportedTotalMinor === null ? null : r.reportedTotalMinor === r.grossMinor || r.reportedTotalMinor === r.netMinor,
         createdAt: r.createdAt,
       };
     });

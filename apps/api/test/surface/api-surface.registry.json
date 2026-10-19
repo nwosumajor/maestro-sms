@@ -1425,6 +1425,22 @@
       "kind": "ui",
       "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
     },
+    "GET /fees/settlements/unsettled": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
+    },
+    "POST /fees/settlements/sync/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.settlementSync, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
+    },
+    "GET /operator/settlement-holds": {
+      "kind": "ui",
+      "note": "app/(app)/operator/settlement-holds/page.tsx \u2014 settlements the pull refused (7c)"
+    },
+    "POST /operator/settlement-holds/:p/resolve": {
+      "kind": "ui",
+      "note": "components/operator/ResolveHoldForm.tsx \u2014 release a hold after its cause is fixed (7c)"
+    },
     "GET /fees/settlements": {
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 settlements and the school's match counts (7c)"

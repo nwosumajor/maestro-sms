@@ -1,4 +1,4 @@
-import type { SettlementPageDto, Serialized } from "@sms/types";
+import type { SettlementPageDto, Serialized, UnsettledPaymentPageDto } from "@sms/types";
 import { MODULES, SETTLEMENT_MATCH_STATUSES, inFinanceReadScope } from "@sms/types";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
  * newest settled first, paged — with the school's line counts by match status
  * above it, which no page or filter narrows.
  */
-export default async function SettlementsPage({ searchParams }: { searchParams?: Promise<{ page?: string }> }) {
+export default async function SettlementsPage({ searchParams }: { searchParams?: Promise<{ page?: string; upage?: string }> }) {
   const sp = (await searchParams) ?? {};
   const session = await auth();
   const user = session!.user;
@@ -30,7 +30,13 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
   if (!hasPermission(user.permissions, "fee.reconcile.read") || !inFinanceReadScope(user.roles)) redirect("/fees");
   const region = regionOf(user);
   const page = Math.max(1, Number(sp.page) || 1);
-  const data = await apiGet<Serialized<SettlementPageDto>>(`/fees/settlements?page=${page}`);
+  const upage = Math.max(1, Number(sp.upage) || 1);
+  const [data, unsettled] = await Promise.all([
+    apiGet<Serialized<SettlementPageDto>>(`/fees/settlements?page=${page}`),
+    // The other direction: card payments the provider has not been seen to settle.
+    apiGet<Serialized<UnsettledPaymentPageDto>>(`/fees/settlements/unsettled?page=${upage}`),
+  ]);
+  const upages = unsettled ? Math.max(1, Math.ceil(unsettled.total / unsettled.pageSize)) : 1;
   const canImport = hasPermission(user.permissions, "fee.reconcile.manage");
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const problems = data ? SETTLEMENT_MATCH_STATUSES.filter((s) => SETTLEMENT_STATUS_LABEL[s].problem).reduce((n, s) => n + (data.lineCounts[s] ?? 0), 0) : 0;
@@ -54,6 +60,50 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
             ))}
             {problems > 0 && <span className="self-center text-xs text-muted-foreground">{problems} settled charge(s) need a look — open a settlement to see which.</span>}
           </div>
+        )}
+
+        {unsettled && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Card payments not yet settled</CardTitle>
+              <CardDescription>
+                {unsettled.active
+                  ? <>Card payments from the last {unsettled.windowDays} days that the provider has not paid into the bank in any settlement, {unsettled.graceDays} days or more after they were taken. Oldest first.</>
+                  : <>Checked once the provider&apos;s settlements are being pulled for this school — until then every card payment would look unsettled, which would say nothing.</>}
+              </CardDescription>
+            </CardHeader>
+            {unsettled.active && (
+              <CardContent className="p-0">
+                {unsettled.items.length === 0 ? (
+                  <p className="px-6 pb-6 text-sm text-muted-foreground">None — every card payment old enough has been seen in a settlement.</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[36rem] text-sm">
+                      <tbody>
+                        {unsettled.items.map((u) => (
+                          <tr key={u.paymentId} className="border-b border-border last:border-0">
+                            <td className="whitespace-nowrap px-6 py-2">{shortDate(u.paidAt, region)}</td>
+                            <td className="py-2 pr-3">
+                              <Link href={`/fees/payments/${u.paymentId}`} className="hover:underline">{u.invoiceReference}</Link>
+                              <span className="block text-xs text-muted-foreground">{u.studentName} · ref {u.reference ?? "—"}</span>
+                            </td>
+                            <td className="whitespace-nowrap px-6 py-2 text-right tabular-nums">{money(u.amountMinor, u.currency)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {upages > 1 && (
+                      <div className="flex items-center gap-3 px-6 py-2 text-xs">
+                        {upage > 1 && <Link href={`/fees/settlements?upage=${upage - 1}`} className="hover:underline">← Older</Link>}
+                        <span className="text-muted-foreground">Page {upage} of {upages} · {unsettled.total} not yet settled</span>
+                        {upage < upages && <Link href={`/fees/settlements?upage=${upage + 1}`} className="hover:underline">Newer →</Link>}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            )}
+          </Card>
         )}
 
         {canImport && (
@@ -102,7 +152,14 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
                           </td>
                           <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">{money(s.grossMinor, s.currency)}</td>
                           <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">{money(s.feeMinor, s.currency)}</td>
-                          <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">{money(s.netMinor, s.currency)}</td>
+                          <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">
+                            {money(s.netMinor, s.currency)}
+                            {s.totalsAgree === false && (
+                              <span className="block text-xs text-destructive" title="The provider's own total matches neither the gross nor the net of the lines it sent.">
+                                provider says {money(s.reportedTotalMinor ?? 0, s.currency)}
+                              </span>
+                            )}
+                          </td>
                           <td className="px-6 py-2.5">
                             {s.lineCount}
                             {bad > 0 && <span className="ml-2 text-xs text-destructive">{bad} to look at</span>}

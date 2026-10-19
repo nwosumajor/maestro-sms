@@ -3461,6 +3461,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "A settlement file in the platform's template, as the body."
  },
  {
+  "method": "POST",
+  "path": "/fees/settlements/sync/run",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The daily pull, on demand — a PLATFORM act (it reads every school's settlements), gated like reconciliation. `days` reaches back up to 90."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/settlements/unsettled",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Card payments the provider has not yet been seen to settle (stage 7c)."
+ },
+ {
   "method": "GET",
   "path": "/invoices",
   "dir": "fees",
@@ -3746,6 +3772,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": true,
   "isPublic": false,
   "purpose": "Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher."
+ },
+ {
+  "method": "GET",
+  "path": "/operator/settlement-holds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open holds, oldest first; or recently resolved ones (`?resolved=1`)."
+ },
+ {
+  "method": "POST",
+  "path": "/operator/settlement-holds/:id/resolve",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "The cause is fixed: the next pull tries the settlement again."
  },
  {
   "method": "GET",

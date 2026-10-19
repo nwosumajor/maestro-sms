@@ -12,6 +12,10 @@ import { RefundRecoveryProcessor } from "./refund-recovery.processor";
 import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
 import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
 import { SettlementController } from "./settlement.controller";
+import { SettlementHoldController } from "./settlement-hold.controller";
+import { SETTLEMENT_SYNC_QUEUE, SettlementSyncService } from "./settlement-sync.service";
+import { SettlementSyncProcessor } from "./settlement-sync.processor";
+import { SettlementSyncScheduler } from "./settlement-sync.scheduler";
 import { textBodyMiddleware } from "../common/text-body.middleware";
 import { RefundController } from "./refund.controller";
 import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
@@ -72,8 +76,9 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
+    BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -107,6 +112,10 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     RefundRecoveryScheduler,
     // Settlements: import and matching (stage 7c).
     SettlementImportService,
+    // The daily Paystack settlement pull (stage 7c part 2) — off unless switched on.
+    SettlementSyncService,
+    SettlementSyncProcessor,
+    SettlementSyncScheduler,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get

@@ -22418,3 +22418,71 @@ route**. Only rebuilding and probing the image showed it.
 // GOTCHA: "the module graph compiles" is a statement about the WORKSPACE.
 // `the-api-boots` and this gate answer different questions, and both are
 // needed.
+
+### Each school sees only its own settlements — pulled once for the platform, attributed from our own records (finance 7c, part 2)
+
+**The risk this was built around.** Paystack's settlement listing is filtered by
+a `subaccount` parameter whose exact semantics could not be verified. Read as
+account-wide, a school would import OTHER schools' charges: a cross-tenant leak
+built from a provider's filter.
+
+**The design** (`SettlementSyncService`, migration `20270618000000`/`…01`,
+rls/125, `/operator/settlement-holds`).
+- **One read, then attribution.** The pull reads Paystack ONCE for the platform
+  (not 5,000 per-school calls), keeps only FINISHED settlements, and finds the
+  school by the subaccount each was PAID to. It then attributes every charge
+  from OUR records — the attempt, payment, credit purchase or form fee its
+  reference names — cross-checked against the subaccount Paystack says the
+  charge was split to.
+- **Holds.** ONE charge that is another school's, or split elsewhere, HOLDS THE
+  WHOLE SETTLEMENT: no row for any school, and the owners are alerted. So does a
+  subaccount that is no school's, and mixed currencies.
+  - Holds live in a PLATFORM table (`settlement_hold`, RLS on, deny-all to the
+    app role — it may name other schools' charges), read and resolved by the
+    operator. A resolved hold is tried again on the next pull.
+  - Its school column is `paidToSchoolId`, not `schoolId`. It is a reference
+    on a platform table, and Golden Rule #1 allows exactly one nullable
+    `schoolId`.
+- **What is kept, retried or excluded.** A charge nobody owns is kept, as
+  UNMATCHED: Paystack paid it to this school's bank. A settlement whose charges
+  could not all be read is retried (`failed`), not held — `complete: false` on
+  every adapter read, so a floor is never taken for the whole. Settlements paid
+  to the platform's own account are nobody's here.
+- **Writing.** Rows are written inside the SCHOOL's tenant transaction by the
+  ONE writer the CSV import uses (`recordSettlementInTx`, moved to
+  `settlement-record.ts`), so RLS's WITH CHECK refuses any other school's row.
+- **The provider's total** is compared with the lines and shown when it agrees
+  with neither the gross nor the net — never resolved by choosing.
+- **The other direction.** Card payments not seen in any settlement, 5 days
+  after they were taken. It is checked only once a school's settlements are
+  being pulled — before that, everything would look unsettled — and only over
+  the last 90 days.
+- **Switched off** unless `PAYSTACK_SETTLEMENT_SYNC=on`.
+
+**Measured** at ten years (196,220 Paystack card payments, 194,256 lines).
+Read over the school's whole history, the not-yet-settled check was a
+sequential scan: 1.48 s for the page, 1.36 s for the count, growing with age.
+Bounded to 90 days on a new partial index, the WORST window (a whole term's
+6,874 card payments) is 43 ms and 36 ms. A large settlement's page is 6 ms;
+the school-wide line counts are 28.6 ms (index-only, and they grow slowly with
+history — noted, not changed).
+
+**Tests.** Real-Postgres `each-school-sees-only-its-own-settlements` (9 cases,
+a Paystack double modelling the contract) caught seven mutations: another
+school's charge unnoticed, the provider's split ignored, a pending settlement
+recorded, a partly read settlement recorded, the platform's own account given to
+a school, the not-yet-settled view claiming results before any pull, and no
+grace. The adapter's contract specs pin the documented shapes, and that a failed
+page or a charge without a reference is an INCOMPLETE read.
+// GOTCHA, the sandbox: Paystack's settlement endpoint answered in test mode
+// (`status`, `data`, `meta.total`/`pageCount`) with ZERO settlements — test
+// mode does not settle. The fields, gross-vs-net and per-charge subaccounts are
+// therefore STILL unconfirmed. The pull stays OFF; the check moves to the first
+// live account, read-only, before `PAYSTACK_SETTLEMENT_SYNC=on`.
+// GOTCHA: a probe whose window landed between this fixture's termly payment
+// dates measured 112 rows and looked fast; the edit meant to move it had
+// silently not applied. Measure the WORST window, and check that the probe ran
+// what you think it ran.
+// FOLLOW-UP, recorded not done: "alert every super_admin" exists in EIGHT
+// services. New code uses the one `alertPlatformOwners`; converging the eight
+// is its own change.

@@ -94,6 +94,15 @@ export const SCHEDULED_JOBS = [
     manual: { path: "operator/ledger-integrity/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
+    key: "fees.settlementSync",
+    label: "Paystack settlements pulled",
+    // DAILY at 05:40 (`DEFAULT_SETTLEMENT_SYNC_CRON`). Does nothing unless
+    // PAYSTACK_SETTLEMENT_SYNC=on; a settlement with another school's charge in
+    // it is HELD for the operator, never shown to a school.
+    everyMinutes: 1440,
+    manual: { path: "fees/settlements/sync/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
     key: "fees.refundRecovery",
     label: "Card refunds in flight",
     // HOURLY at :23 (`DEFAULT_REFUND_RECOVERY_CRON`). A card refund the provider

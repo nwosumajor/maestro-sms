@@ -305,6 +305,10 @@ model Payment {
   /// Prisma cannot express partial or INCLUDE indexes, so it lives in SQL only;
   /// it serves every "net paid per invoice" aggregate (finance report, group
   /// console, ledger integrity). Declared here so it is not read as missing.
+  /// NOTE: also a PARTIAL index payment_card_settlement_idx — ("schoolId",
+  /// "paidAt") WHERE method = 'CARD' AND NOT manual AND kind = 'PAYMENT' AND
+  /// status = 'POSTED' — in migration 20270618000001: the "not yet settled"
+  /// view reads a school's card payments in a bounded window.
   /// NOTE: also a PARTIAL index payment_reference_idx — ("reference") WHERE
   /// reference IS NOT NULL — in migration 20270616000000: the dispute webhook,
   /// the reconciliation sweep and the dispute's in-school lookup find a payment
@@ -923,6 +927,13 @@ model Settlement {
   netMinor             Int
   /// API | CSV.
   source               String
+  /// What the provider called it when pulled (API only) — only FINISHED
+  /// settlements are recorded, so this is the provider's word for that.
+  providerStatus       String?
+  /// The total the PROVIDER reported (API only), kept beside the totals of the
+  /// lines: when it agrees with neither the gross nor the net, the screen says
+  /// so rather than choosing.
+  reportedTotalMinor   Int?
   createdAt            DateTime @default(now())
 
   school  School                  @relation(fields: [schoolId], references: [id])
@@ -931,6 +942,8 @@ model Settlement {
 
   @@unique([schoolId, provider, providerSettlementId])
   @@index([schoolId, settledOn])
+  /// The daily pull asks "do we hold this settlement ANYWHERE" before reading it.
+  @@index([provider, providerSettlementId])
   @@map("settlement")
 }
 
@@ -964,4 +977,34 @@ model SettlementTransaction {
   @@index([schoolId, matchStatus])
   @@index([matchedPaymentId])
   @@map("settlement_transaction")
+}
+
+/// A provider settlement the daily pull REFUSED to record (finance stage 7c):
+/// a charge in it belonged to a DIFFERENT school than the one it was paid to,
+/// the subaccount it was paid to is no school's, or its currencies were
+/// mixed. PLATFORM-level: no school can read it
+/// (RLS on, no policy for the app role — the privileged client writes and
+/// reads it), because it may name other schools' charges. While unresolved,
+/// the pull leaves the settlement alone; resolving it lets the next pull try
+/// again.
+model SettlementHold {
+  id                   String    @id @default(uuid()) @db.Uuid
+  provider             String
+  providerSettlementId String
+  /// The school the settlement was PAID TO, when that resolved to one — a
+  /// reference, not a tenant key (this is a platform table).
+  paidToSchoolId       String?   @db.Uuid
+  /// FOREIGN_LINES | UNKNOWN_SUBACCOUNT | MIXED_CURRENCY. (A settlement whose
+  /// charges could not all be READ is not held — it is retried next run.)
+  reason               String
+  /// Counts and references — what the operator needs to fix it.
+  detail               Json
+  createdAt            DateTime  @default(now())
+  resolvedAt           DateTime?
+  /// Scalar + DB FK to user: the operator who resolved it.
+  resolvedById         String?   @db.Uuid
+
+  @@index([provider, providerSettlementId])
+  @@index([createdAt])
+  @@map("settlement_hold")
 }

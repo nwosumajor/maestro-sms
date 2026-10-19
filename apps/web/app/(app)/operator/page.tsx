@@ -112,6 +112,9 @@ export default async function OperatorPage({
           {hasPermission(user.permissions, "fee.reconcile.run") && (
             <Link href="/operator/gateway-events"><Button variant="outline" size="sm">Webhook inbox →</Button></Link>
           )}
+          {hasPermission(user.permissions, "fee.reconcile.run") && (
+            <Link href="/operator/settlement-holds"><Button variant="outline" size="sm">Held settlements →</Button></Link>
+          )}
           {canAdminScholarships && (
             <Link href="/operator/scholarships"><Button variant="outline" size="sm">Scholarship admin →</Button></Link>
           )}

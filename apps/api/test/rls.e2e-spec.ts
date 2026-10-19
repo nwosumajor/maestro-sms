@@ -2093,7 +2093,7 @@ const documentSubmissionA = randomUUID();
     // READ_ONLY: operator-owned; writes go through the privileged client.
     const READ_ONLY = ["plan_price"];
     // DENY_ALL: the app role holds nothing at all.
-    const DENY_ALL = ["agent_commission"];
+    const DENY_ALL = ["agent_commission", "settlement_hold"];
 
     const { rows } = await adminPool.query<{ table_name: string; privs: string }>(`
       SELECT table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) AS privs

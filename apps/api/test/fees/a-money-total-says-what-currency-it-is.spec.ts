@@ -342,10 +342,6 @@ describe("every Node-side sum over per-row money", () => {
    * payslip — so there is no second currency for them to be in.
    */
   const ALLOWED_REDUCE: Record<string, { count: number; reason: string }> = {
-    "fees/settlement-import.service.ts": {
-      count: 2,
-      reason: "the gross and the fees of ONE settlement's lines: the parser refuses a settlement given two currencies (one settlement is one day and one currency), so every line added is in the settlement's own currency",
-    },
     "fees/chargeback.ts": {
       count: 1,
       reason: "the lines of ONE payment's chargeback reversal: a payment's allocations are in one currency (the deferred trigger refuses an allocation across currencies), and the dispute's currency is checked equal to the payment's before any line is built",

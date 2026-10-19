@@ -77,6 +77,7 @@ const ALWAYS_ON: Record<string, string> = {
     "A school must be able to reach its own billing to pay — gating that on a subscription is the loop that cannot close.",
   BrandingController: "School branding, read by the login page before anyone has a session at all.",
   DashboardController: "The admin overview, listed as always-on in CLAUDE.md; it summarises whatever modules the school does have.",
+  SettlementHoldController: "The OPERATOR's view of settlements the pull refused — part of the operator console, which is always-on; it serves the platform, not a school's plan.",
   FeedbackController: "Feedback to the platform owner. A school that cannot use a module still needs to say so.",
   ComplianceController: "GDPR breach register and posture — a legal obligation like the rest of the privacy spine.",
   PublicDocumentsController: "Unauthenticated, authorised by a signed link; the family holding it has no school session to resolve an entitlement from.",

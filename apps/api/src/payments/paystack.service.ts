@@ -9,12 +9,32 @@
 // initialize and `verify` returns null (disabled), never a crash.
 // =============================================================================
 
-import { PAYSTACK_CURRENCIES, paystackCanSettle } from "@sms/types";
+import { PAYSTACK_CURRENCIES, isIsoDay, paystackCanSettle } from "@sms/types";
 import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import crypto from "node:crypto";
 import { fetchWithTimeout } from "../common/http";
 
 const PAYSTACK = "https://api.paystack.co";
+
+/** One settlement as Paystack reports it — see `listSettlements`. */
+export interface PaystackSettlement {
+  id: string;
+  status: string;
+  currency: string;
+  settledOn: string | null;
+  totalMinor: number | null;
+  /** The subaccount it was paid to; null = the platform's own account. */
+  subaccountCode: string | null;
+}
+
+/** One charge a settlement covered — see `listSettlementTransactions`. */
+export interface PaystackSettlementLine {
+  reference: string;
+  amountMinor: number;
+  feeMinor: number;
+  currency: string;
+  subaccountCode: string | null;
+}
 
 /** Bank lists change a few times a year; a settlement form does not warrant a
  *  gateway round trip per render. */
@@ -523,6 +543,92 @@ export class PaystackService {
       this.logger.warn(`Paystack transaction list error: ${(err as Error).message}`);
     }
     return out;
+  }
+
+  /**
+   * SETTLEMENTS paid out in a window (finance stage 7c): Paystack's own record of
+   * what it paid, to whom. Read as documented — `id`, `status`, `currency`,
+   * `total_amount`, `settlement_date` and the `subaccount` it was paid to (null
+   * for the platform's own account).
+   *
+   * NOT YET EXERCISED AGAINST A SANDBOX, so it is read defensively: a field that
+   * is absent is null, never guessed. Nothing here decides which school a
+   * settlement belongs to — the caller proves that from OUR records.
+   *
+   * `complete` is false when a page could not be read or the page cap was
+   * reached: what was returned is then a FLOOR, and the caller must say so.
+   */
+  async listSettlements(input: { from: Date; to: Date; maxPages?: number }): Promise<{ settlements: PaystackSettlement[]; complete: boolean }> {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return { settlements: [], complete: false };
+    const out: PaystackSettlement[] = [];
+    const maxPages = input.maxPages ?? 50;
+    try {
+      for (let page = 1; page <= maxPages; page++) {
+        const url = `${PAYSTACK}/settlement?perPage=100&page=${page}&from=${encodeURIComponent(input.from.toISOString())}&to=${encodeURIComponent(input.to.toISOString())}`;
+        const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${secret}` } });
+        if (!res.ok) return { settlements: out, complete: false };
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        const rows = json.data ?? [];
+        for (const r of rows) {
+          const id = r.id;
+          if (id === undefined || id === null) continue;
+          const sub = r.subaccount as { subaccount_code?: unknown } | string | null | undefined;
+          const day = typeof r.settlement_date === "string" ? r.settlement_date.slice(0, 10) : null;
+          out.push({
+            id: String(id),
+            status: String(r.status ?? ""),
+            currency: String(r.currency ?? "").toUpperCase(),
+            settledOn: day && isIsoDay(day) ? day : null,
+            totalMinor: typeof r.total_amount === "number" ? r.total_amount : null,
+            subaccountCode: typeof sub === "string" ? sub : typeof sub?.subaccount_code === "string" ? sub.subaccount_code : null,
+          });
+        }
+        if (rows.length < 100) return { settlements: out, complete: true };
+      }
+      return { settlements: out, complete: false };
+    } catch (err) {
+      this.logger.warn(`Paystack settlement list: ${(err as Error).message}`);
+      return { settlements: out, complete: false };
+    }
+  }
+
+  /**
+   * The CHARGES one settlement covered — `reference`, `amount`, `fees`,
+   * `currency`, and the `subaccount` each was split to, when Paystack says.
+   * `complete` false: some lines could not be read, and the settlement must
+   * not be recorded as if it were whole.
+   */
+  async listSettlementTransactions(settlementId: string, maxPages = 200): Promise<{ lines: PaystackSettlementLine[]; complete: boolean }> {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return { lines: [], complete: false };
+    const out: PaystackSettlementLine[] = [];
+    try {
+      for (let page = 1; page <= maxPages; page++) {
+        const res = await fetchWithTimeout(`${PAYSTACK}/settlement/${encodeURIComponent(settlementId)}/transactions?perPage=100&page=${page}`, {
+          headers: { Authorization: `Bearer ${secret}` },
+        });
+        if (!res.ok) return { lines: out, complete: false };
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        const rows = json.data ?? [];
+        for (const r of rows) {
+          if (typeof r.reference !== "string" || typeof r.amount !== "number") return { lines: out, complete: false };
+          const sub = r.subaccount as { subaccount_code?: unknown } | string | null | undefined;
+          out.push({
+            reference: r.reference,
+            amountMinor: r.amount,
+            feeMinor: typeof r.fees === "number" ? r.fees : 0,
+            currency: String(r.currency ?? "").toUpperCase(),
+            subaccountCode: typeof sub === "string" ? sub : typeof sub?.subaccount_code === "string" ? sub.subaccount_code : null,
+          });
+        }
+        if (rows.length < 100) return { lines: out, complete: true };
+      }
+      return { lines: out, complete: false };
+    } catch (err) {
+      this.logger.warn(`Paystack settlement transactions (${settlementId}): ${(err as Error).message}`);
+      return { lines: out, complete: false };
+    }
   }
 
   /**

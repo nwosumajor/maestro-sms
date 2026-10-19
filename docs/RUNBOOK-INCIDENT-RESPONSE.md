@@ -607,6 +607,32 @@ FROM refund_request WHERE status = 'PROCESSING' ORDER BY "processingStartedAt";
 A refund the sweep cannot settle shows in the jobs console as `errors` or
 `backlog`, never as a clean run.
 
+#### Held settlements, and switching the settlement pull on (finance stage 7c)
+
+The daily `fees.settlementSync` pull is OFF until `PAYSTACK_SETTLEMENT_SYNC=on`.
+Paystack's settlement API has never been exercised here, so before switching it
+on, run ONE pull against the sandbox (`POST /api/fees/settlements/sync/run` as a
+`fee.reconcile.run` holder) and check the result against the Paystack
+dashboard:
+- which settlements were recorded, held or counted as the platform's own;
+- whether `reportedTotalMinor` equals the lines' gross or their net;
+- whether each charge carries the subaccount it was split to.
+
+A settlement is HELD — recorded for no school — when a charge in it belongs to a
+different school than the one it was paid to (`FOREIGN_LINES`), when it was paid
+to a subaccount that is no school's (`UNKNOWN_SUBACCOUNT`), or when its currencies
+are mixed (`MIXED_CURRENCY`). The owners are alerted. Review it under Operator →
+Held settlements; once the cause is fixed (a subaccount re-mapped, a mis-filed
+charge explained), resolve it with a note and the next pull tries again.
+
+```sql
+SELECT reason, "providerSettlementId", "schoolId", detail, "createdAt"
+FROM settlement_hold WHERE "resolvedAt" IS NULL ORDER BY "createdAt";
+```
+
+A settlement whose charges could not all be read is NOT held: it counts in the
+run's `failed` and is retried next run.
+
 **Before suspecting the code, check the rail was ever switched on properly.** No
 provider sandbox has been exercised end to end — the adapters are pinned against
 each provider's published contract, which is necessary but not sufficient. A

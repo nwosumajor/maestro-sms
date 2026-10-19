@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1007 routes across 99 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1011 routes across 100 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -552,6 +552,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1007 routes across 9
 | GET | `/fees/settlements/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
 | POST | `/fees/settlements/:id/rematch` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Match a settlement's unexplained lines again, after the ledger moved. |
 | POST | `/fees/settlements/import` | 🔑 `fee.reconcile.manage` · 📦 `fees` | A settlement file in the platform's template, as the body. |
+| POST | `/fees/settlements/sync/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | The daily pull, on demand — a PLATFORM act (it reads every school's settlements), gated like reconciliation. `days` reaches back up to 90. |
+| GET | `/fees/settlements/unsettled` | 🔑 `fee.reconcile.read` · 📦 `fees` | Card payments the provider has not yet been seen to settle (stage 7c). |
 | GET | `/invoices` | 🔑 `fee.read` · 📦 `fees` | Invoices, filtered and paged. `q` matches the reference — how staff actually look one up when a parent quotes it off their copy. |
 | POST | `/invoices` | 🔑 `fee.manage` · 📦 `fees` | Create an invoice |
 | GET | `/invoices/:id` | 🔑 `fee.read` · 📦 `fees` | Get Invoice |
@@ -573,6 +575,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1007 routes across 9
 | GET | `/invoices/summary` | 🔑 `fee.read` · 📦 `fees` | Outstanding / collected / overdue over the caller's VISIBLE set — one SQL aggregate, never a sum of the page currently on screen. |
 | GET | `/operator/gateway-events` | 🔑 `fee.reconcile.run` | Deliveries needing attention (FAILED or stuck) by default, oldest first. |
 | POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
+| GET | `/operator/settlement-holds` | 🔑 `fee.reconcile.run` | Open holds, oldest first; or recently resolved ones (`?resolved=1`). |
+| POST | `/operator/settlement-holds/:id/resolve` | 🔑 `fee.reconcile.run` · ⬆️ step-up | The cause is fixed: the next pull tries the settlement again. |
 | GET | `/payments/:id` | 🔑 `fee.read` · 📦 `fees` | Payment |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |
 | GET | `/payments/:id/evidence/:evidenceId` | 🔑 `fee.read` · 📦 `fees` | Open one piece — the finance read scope; audited. |

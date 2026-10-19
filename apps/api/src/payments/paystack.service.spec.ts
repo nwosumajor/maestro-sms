@@ -72,3 +72,68 @@ describe("PaystackService.findRefundByNote", () => {
     await expect(service.findRefundByNote({ merchantNote: "RFD-1", since })).resolves.toBeNull();
   });
 });
+
+// Settlements (finance 7c) — read DEFENSIVELY, and never claimed complete when
+// a page or a line could not be read: a settlement recorded from part of its
+// charges is a total that is wrong in a way nobody sees.
+describe("PaystackService settlements", () => {
+  const service = new PaystackService();
+  const realFetch = global.fetch;
+  afterEach(() => {
+    delete process.env.PAYSTACK_SECRET_KEY;
+    global.fetch = realFetch;
+  });
+  const window = { from: new Date("2026-10-01T00:00:00Z"), to: new Date("2026-10-08T00:00:00Z") };
+
+  it("reads a settlement as documented — its id, status, day, total and the subaccount it was paid to (object or code)", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test";
+    let url = "";
+    global.fetch = (async (u: string) => {
+      url = u;
+      return { ok: true, status: 200, json: async () => ({ data: [
+        { id: 3080, status: "success", currency: "ngn", total_amount: 2_360_000, settlement_date: "2026-10-05T00:00:00.000Z", subaccount: { subaccount_code: "ACCT_x" } },
+        { id: 3081, status: "processing", currency: "NGN", settlement_date: "2026-10-06", subaccount: "ACCT_y" },
+        { id: 3082, status: "success", currency: "NGN", settlement_date: "not a date", subaccount: null },
+      ] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const r = await service.listSettlements(window);
+    expect(url).toContain("/settlement?perPage=100&page=1&from=2026-10-01");
+    expect(r).toEqual({ complete: true, settlements: [
+      { id: "3080", status: "success", currency: "NGN", settledOn: "2026-10-05", totalMinor: 2_360_000, subaccountCode: "ACCT_x" },
+      { id: "3081", status: "processing", currency: "NGN", settledOn: "2026-10-06", totalMinor: null, subaccountCode: "ACCT_y" },
+      { id: "3082", status: "success", currency: "NGN", settledOn: null, totalMinor: null, subaccountCode: null },
+    ] });
+  });
+
+  it("says INCOMPLETE when a page fails, rather than handing back a short list as the whole", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test";
+    let n = 0;
+    global.fetch = (async () => {
+      n += 1;
+      if (n === 1) return { ok: true, status: 200, json: async () => ({ data: Array.from({ length: 100 }, (_, i) => ({ id: i, status: "success" })) }) } as unknown as Response;
+      return { ok: false, status: 502, json: async () => ({}) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const r = await service.listSettlements(window);
+    expect(r.complete).toBe(false);
+    expect(r.settlements).toHaveLength(100);
+  });
+
+  it("reads a settlement's charges, and calls a charge without a reference or amount an INCOMPLETE read", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test";
+    global.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ data: [
+      { reference: "PSK-1", amount: 1_500_000, fees: 22_500, currency: "NGN", subaccount: { subaccount_code: "ACCT_x" } },
+      { reference: "PSK-2", amount: 450_000, currency: "NGN" },
+    ] }) })) as unknown as typeof fetch;
+    expect(await service.listSettlementTransactions("3080")).toEqual({ complete: true, lines: [
+      { reference: "PSK-1", amountMinor: 1_500_000, feeMinor: 22_500, currency: "NGN", subaccountCode: "ACCT_x" },
+      { reference: "PSK-2", amountMinor: 450_000, feeMinor: 0, currency: "NGN", subaccountCode: null },
+    ] });
+    global.fetch = (async () => ({ ok: true, status: 200, json: async () => ({ data: [{ amount: 5 }] }) })) as unknown as typeof fetch;
+    expect((await service.listSettlementTransactions("3080")).complete).toBe(false);
+  });
+
+  it("reads nothing, and claims nothing complete, when the provider is not configured", async () => {
+    expect(await service.listSettlements(window)).toEqual({ settlements: [], complete: false });
+    expect(await service.listSettlementTransactions("1")).toEqual({ lines: [], complete: false });
+  });
+});

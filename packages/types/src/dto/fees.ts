@@ -1075,6 +1075,11 @@ export interface SettlementDto {
   lineCount: number;
   /** Lines in each match status (only statuses present). */
   matchCounts: Record<string, number>;
+  /** The total the PROVIDER reported (pulled settlements only). */
+  reportedTotalMinor: number | null;
+  /** Does it equal the lines' gross or their net? null when there is none to
+   *  compare. false is shown, never resolved by choosing one. */
+  totalsAgree: boolean | null;
   importedByName: string | null;
   createdAt: Date;
 }
@@ -1125,4 +1130,47 @@ export interface SettlementImportResultDto {
   matchCounts: Record<string, number>;
   /** A file with any error is imported not at all. */
   errors: Array<{ line: number; message: string }>;
+}
+
+/** A provider settlement the daily pull refused to record (stage 7c) —
+ *  platform operator only; it may name other schools' charges. */
+export interface SettlementHoldDto {
+  id: string;
+  provider: string;
+  providerSettlementId: string;
+  schoolId: string | null;
+  schoolName: string | null;
+  /** FOREIGN_LINES | UNKNOWN_SUBACCOUNT | MIXED_CURRENCY */
+  reason: string;
+  detail: Record<string, unknown>;
+  createdAt: Date;
+  resolvedAt: Date | null;
+}
+
+/** A card payment the provider has not yet been seen to settle (stage 7c). */
+export interface UnsettledPaymentDto {
+  paymentId: string;
+  reference: string | null;
+  amountMinor: number;
+  currency: string;
+  paidAt: Date;
+  invoiceReference: string;
+  studentName: string;
+}
+
+export interface UnsettledPaymentPageDto {
+  /** False until the school's first settlement has been PULLED: before that,
+   *  every card payment would look unsettled, which says nothing. */
+  active: boolean;
+  /** Payments from this day are checked (the first pulled settlement's day). */
+  since: Date | null;
+  /** A payment counts once it is older than this — the provider pays in days. */
+  graceDays: number;
+  /** Only the last this-many days are checked: the live view is about money
+   *  that should have arrived recently; an older gap is a reconciliation case. */
+  windowDays: number;
+  items: UnsettledPaymentDto[];
+  total: number;
+  page: number;
+  pageSize: number;
 }
