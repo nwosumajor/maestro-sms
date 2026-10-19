@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MARK_WIDTHS, PHOTO_WIDTHS } from "./lib/images/widths.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,6 +20,20 @@ const nextConfig = {
   },
   // Internal workspace packages ship raw TS; Next compiles them.
   transpilePackages: ["@sms/types", "@sms/tokens"],
+
+  /**
+   * Static images are PRE-BUILT (`pnpm build:images`), never resized at request
+   * time: the loader maps each srcset width to a variant already on disk, so the
+   * production image needs no `sharp` and the web tier does no encoding. The
+   * srcset widths are the same list the build script writes — one definition in
+   * `lib/images/widths.mjs`, so a width can never be asked for that does not exist.
+   */
+  images: {
+    loader: "custom",
+    loaderFile: "./lib/images/loader.ts",
+    deviceSizes: [...PHOTO_WIDTHS],
+    imageSizes: [...MARK_WIDTHS],
+  },
 
   /**
    * The floor, for responses the page policy does not reach.

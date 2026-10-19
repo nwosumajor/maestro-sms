@@ -8,8 +8,10 @@
 // warm white for legibility over the scrim.
 
 import * as React from "react";
+import { StaticImage } from "@/components/ui/static-image";
+import type { PrebuiltSrc } from "@/lib/images/manifest";
 
-type Slide = { src: string; alt: string; accent: string };
+type Slide = { src: PrebuiltSrc; alt: string; accent: string };
 
 // accent = the image's dominant hue lifted to a readable tint (L≈0.82).
 const SLIDES: Slide[] = [
@@ -48,19 +50,27 @@ export function LoginShowcase({
     >
       {/* Cross-fading full-bleed photos. */}
       {SLIDES.map((s, i) => (
-        // eslint-disable-next-line @next/next/no-img-element -- decorative slideshow
-        <img
+        <StaticImage
           key={s.src}
           src={s.src}
           alt={i === index ? s.alt : ""}
           aria-hidden={i !== index}
-          // inset-0 + h/w-full fills the panel exactly (an <img> is a replaced
-          // element, so it honours the explicit 100%/100%). The panel width/height
+          // Half the screen, and the panel is `hidden` below lg. EVERY slide is
+          // lazy: a lazy image in a display:none panel is never fetched, while
+          // an eager one is — React's server renderer even PRELOADS a non-lazy
+          // <img>, so `eager` here sent a phone a photo it never shows. (The old
+          // markup loaded all five, 1.7 MB, on every phone sign-in.) On desktop
+          // the panel is in view and the first slide loads straight after layout.
+          fill
+          sizes="50vw"
+          loading="lazy"
+          // `fill` is inset-0 + 100%/100%, so the photo fills the panel exactly
+          // (an <img> is a replaced element and honours both). The panel width/height
           // are fractional (grid fr units), so an exactly-fitted photo can
           // rasterize a hair short and leave a 1px seam at the right/bottom edge;
           // scale-[1.006] bleeds it a couple of px past all edges and the aside's
           // overflow-hidden clips the excess. No visible zoom at this factor.
-          className="absolute inset-0 h-full w-full scale-[1.006] object-cover transition-opacity duration-1000"
+          className="scale-[1.006] object-cover transition-opacity duration-1000"
           style={{ opacity: i === index ? 1 : 0 }}
         />
       ))}
@@ -73,8 +83,7 @@ export function LoginShowcase({
           <img src={logoUrl} alt={`${schoolName} logo`} className="h-11 w-11 rounded-xl bg-white/10 object-contain p-1.5" />
         ) : (
           // Platform default mark until the school uploads its own logo.
-          // eslint-disable-next-line @next/next/no-img-element -- static platform asset
-          <img src="/images/platform-mark.png" alt="MajorGBN" className="h-11 w-11 rounded-xl bg-white/10 object-contain p-1 ring-1 ring-inset ring-white/20 backdrop-blur-sm" />
+          <StaticImage src="/images/platform-mark.png" alt="MajorGBN" sizes="44px" className="h-11 w-11 rounded-xl bg-white/10 object-contain p-1 ring-1 ring-inset ring-white/20 backdrop-blur-sm" />
         )}
         <span className="text-sm font-semibold tracking-tight drop-shadow">{schoolName}</span>
       </div>

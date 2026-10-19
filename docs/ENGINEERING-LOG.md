@@ -21713,3 +21713,53 @@ run before any login, naming itself**. Mutation-validated by deleting one rule.
 // VERBATIM, and went red when lint rewrote that line as an if/else with the
 // same order. It now asserts the property (both increments come after the
 // commit), and was checked by moving the counting before the write.
+
+### Static images, encoded once: 3.3 MB to 0.9 MB on a phone, and a sign-in page that downloaded photos it never showed
+
+The 11 `<img>` lint warnings were real. Every public page sent the original
+JPEGs, up to 2000×1333 and 365 KB, to a 390 px phone. The 434 px, 147 KB
+`platform-mark.png` was drawn at 32 px in the header of every signed-in page
+whose school had no logo of its own, and it is the only image on the login page
+before a school uploads one.
+
+**Not Next's runtime optimiser.** It needs `sharp` in the Alpine production
+image and re-encodes on every web task, into a cache on that task's own disk.
+CloudFront caches nothing from this tier (CachingDisabled), so every task would
+encode cold after every deploy. These are 25 fixed files. They are encoded ONCE
+instead:
+- `pnpm --filter @sms/web build:images` (`scripts/build-images.mjs`, `sharp` as
+  a dev dependency) writes WebP variants into `public/_img`, with content-hashed
+  names so they can be cached immutably, plus `lib/images/manifest.ts`.
+- One width list (`lib/images/widths.mjs`) is read by the script, by
+  `next.config` (the srcset widths) and by the custom loader, so a width can never
+  be asked for that does not exist on disk.
+- `<StaticImage>` takes `src: PrebuiltSrc`, a union generated from the
+  manifest, so naming an image that was never built does not compile. It also
+  reads the intrinsic size from the manifest.
+- `@next/next/no-img-element` is an ERROR. Remote tenant logos keep a written
+  exception: they are signed URLs, unknowable at build time.
+- `images-are-prebuilt.test.ts` fails on a source changed since it was built, a
+  missing or unnamed variant, or an upscale. Each failure names the command, the
+  same pattern as `build:manual`. Mutation-validated three ways.
+
+Measured on the rendered HTML, each file counted once and chosen by the
+browser's own srcset rule: homepage 3,348 KB → 880 KB on a 2× phone (−74%),
+→ 1,453 KB at 1280–1920 px (−57%). Login 1,588 KB → ~170 KB (−89%). The mark is
+3 KB (64 px) or 6 KB (128 px).
+// GOTCHA: **a source narrower than the next target width got no variant at its
+// own width**, so a 1600 px hero topped out at 1080, and a desktop would have
+// been sent a BLURRIER picture than before. The script also emits the source's
+// own width when it falls between targets. A 1:1 crop of a product screenshot
+// (UI text) at 1800 px WebP (38 KB, was 117 KB) is indistinguishable from the
+// JPEG.
+// GOTCHA: **an eager image in a `display:none` panel is still downloaded, and
+// React's server renderer PRELOADS a non-lazy `<img>`.** The login showcase is
+// `hidden` below `lg`; the old markup loaded all five slides (1.7 MB) on every
+// phone sign-in, and my first version's "eager slide 1" still emitted a preload.
+// Every slide is lazy now: a lazy image in a hidden panel is never fetched, and
+// on desktop it loads straight after layout. Only the homepage hero sets
+// `priority`.
+// GOTCHA: the first measurement said phone and desktop downloaded the same
+// bytes. React serialises the attribute as `srcSet`, and the probe read
+// `srcset`, so it fell back to `src`, which Next sets to the LARGEST variant. A
+// probe that guesses an attribute name reports a fact about itself.

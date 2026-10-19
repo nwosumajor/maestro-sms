@@ -6,8 +6,10 @@
 // Purely presentational — no data, no auth.
 
 import * as React from "react";
+import { StaticImage } from "@/components/ui/static-image";
+import type { PrebuiltSrc } from "@/lib/images/manifest";
 
-export type HeroSlide = { src: string; alt: string };
+export type HeroSlide = { src: PrebuiltSrc; alt: string };
 
 export function HeroCarousel({
   images,
@@ -15,6 +17,8 @@ export function HeroCarousel({
   className = "",
   showDots = true,
   zoom = true,
+  priority = false,
+  sizes = "100vw",
 }: {
   images: HeroSlide[];
   intervalMs?: number;
@@ -22,6 +26,14 @@ export function HeroCarousel({
   showDots?: boolean;
   /** Ken Burns slow-zoom. Turn OFF for UI screenshots (zoom would crop them). */
   zoom?: boolean;
+  /**
+   * The page's LCP image: preload slide 1. Only ONE carousel on a page should
+   * set this — a preload downloads even when the carousel is hidden (the desktop
+   * product carousel is `hidden` on phones), which is why it is opt-in.
+   */
+  priority?: boolean;
+  /** How wide the carousel renders — every use today is full-bleed. */
+  sizes?: string;
 }) {
   const [index, setIndex] = React.useState(0);
   const [paused, setPaused] = React.useState(false);
@@ -43,22 +55,24 @@ export function HeroCarousel({
       aria-label="Life at schools running on the platform"
     >
       {images.map((img, i) => (
-        <img
+        <StaticImage
           key={img.src}
           src={img.src}
           alt={i === 0 ? img.alt : ""}
           aria-hidden={i === 0 ? undefined : true}
-          width={1600}
-          height={1067}
-          // First image is the LCP element — eager + high priority; rest lazy.
-          loading={i === 0 ? undefined : "lazy"}
-          fetchPriority={i === 0 ? "high" : undefined}
+          // Every slide covers the carousel; the container sets the size (a
+          // positioned parent with a height or an aspect ratio at each use).
+          fill
+          sizes={sizes}
+          // Slide 1 is preloaded only where this carousel is the LCP; the rest
+          // are lazy, so a cross-fade fetches the next photo as it is needed.
+          priority={priority && i === 0}
           draggable={false}
           // Ken Burns slow-zoom (disabled under reduced-motion); varied origin per slide for gentle pan.
           style={{ transformOrigin: ["center", "top left", "bottom right", "top right", "bottom left"][i % 5] }}
-          className={`h-full w-full select-none object-cover transition-opacity duration-1000 ease-in-out ${
+          className={`select-none object-cover transition-opacity duration-1000 ease-in-out ${
             zoom ? "motion-safe:animate-kenburns" : ""
-          } ${i === 0 ? "" : "absolute inset-0"} ${i === index ? "opacity-100" : "opacity-0"}`}
+          } ${i === index ? "opacity-100" : "opacity-0"}`}
         />
       ))}
 

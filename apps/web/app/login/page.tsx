@@ -5,6 +5,7 @@ import { auth } from "@/lib/auth";
 import type { PublicBrandingDto } from "@sms/types";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { LoginShowcase } from "@/components/auth/LoginShowcase";
+import { StaticImage } from "@/components/ui/static-image";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
 import { apiBaseUrl } from "@/lib/env";
 
@@ -102,7 +103,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { scho
                 // eslint-disable-next-line @next/next/no-img-element -- remote tenant logo
                 <img src={branding.logoUrl} alt={`${schoolName} logo`} className="h-8 w-8 rounded-lg border border-border/60 bg-white object-contain p-0.5" />
               ) : (
-                <img src="/images/platform-mark.png" alt="MajorGBN" width={128} height={128} className="h-8 w-8 object-contain" />
+                <StaticImage src="/images/platform-mark.png" alt="MajorGBN" sizes="32px" className="h-8 w-8 object-contain" />
               )}
               <span className="text-sm font-semibold tracking-tight">{schoolName}</span>
             </>
@@ -112,7 +113,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { scho
               aria-label="School Management System — back to the homepage"
               className="flex items-center gap-2.5 rounded-lg transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
             >
-              <img src="/images/platform-mark.png" alt="" width={128} height={128} className="h-8 w-8 object-contain" />
+              <StaticImage src="/images/platform-mark.png" alt="" sizes="32px" className="h-8 w-8 object-contain" />
               <span className="text-sm font-semibold tracking-tight">{schoolName}</span>
             </Link>
           )}

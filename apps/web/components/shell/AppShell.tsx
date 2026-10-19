@@ -65,6 +65,7 @@ import { GlobalSearch } from "@/components/shell/GlobalSearch";
 import { SidebarScroll } from "@/components/shell/SidebarScroll";
 import { LegalAcceptBanner } from "@/components/legal/LegalAcceptBanner";
 import type { TenantTheme } from "@sms/tokens";
+import { StaticImage } from "@/components/ui/static-image";
 import {
   MODULES,
   type MemberBrandingDto,
@@ -488,8 +489,7 @@ export async function AppShell({
             />
           ) : (
             // Platform default mark (MajorGBN) until the school uploads its own.
-            // eslint-disable-next-line @next/next/no-img-element -- static platform asset
-            <img src="/images/platform-mark.png" alt="MajorGBN" className="h-8 w-8 object-contain" />
+            <StaticImage src="/images/platform-mark.png" alt="MajorGBN" sizes="32px" className="h-8 w-8 object-contain" />
           )}
           <div className="leading-tight">
             <span className="block font-display text-[0.95rem] font-semibold tracking-tight">{schoolName}</span>
