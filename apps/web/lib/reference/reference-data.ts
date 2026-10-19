@@ -3813,6 +3813,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/students/:id/statement",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A pupil's account statement (stage 6d): per currency, opening, running and closing balance over `from`..`to` (school days)."
+ },
+ {
+  "method": "GET",
+  "path": "/students/:id/statement.pdf",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Statement Pdf"
+ },
+ {
+  "method": "GET",
   "path": "/students/:id/virtual-account",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

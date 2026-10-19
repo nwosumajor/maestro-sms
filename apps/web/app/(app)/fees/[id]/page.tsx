@@ -71,9 +71,15 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="fees" permissions={user.permissions}>
       <div className="space-y-6">
-        <Link href="/fees" className="text-sm text-muted-foreground hover:underline">
-          ← All invoices
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/fees" className="text-sm text-muted-foreground hover:underline">
+            ← All invoices
+          </Link>
+          {/* The whole account, not one bill — for the family as much as the office. */}
+          <Link href={`/fees/students/${inv.studentId}/statement`} className="text-sm text-primary hover:underline">
+            Account statement →
+          </Link>
+        </div>
 
         <VerifyPaymentBanner invoiceId={inv.id} />
 

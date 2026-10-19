@@ -116,7 +116,12 @@ function sqlBlocks(src: string): string[] {
  *
  * So: walk to the LAST `SELECT` at paren depth zero and read to its `FROM`.
  */
-function outerSelectList(sql: string): string {
+function outerSelectList(raw: string): string {
+  // String LITERALS blanked first, keeping positions: a label such as
+  // `'Moved from ' || refs` put a top-level "from" inside a select list, and the
+  // scan below cut the list there — before the currency column it was looking
+  // for (finance 6d's statement).
+  const sql = raw.replace(/'(?:[^']|'')*'/g, (m) => "'" + " ".repeat(Math.max(0, m.length - 2)) + "'");
   const word = (at: number, w: string) =>
     sql.slice(at, at + w.length).toLowerCase() === w && !/\w/.test(sql[at - 1] ?? " ") && !/\w/.test(sql[at + w.length] ?? " ");
   let depth = 0;
@@ -137,7 +142,7 @@ function outerSelectList(sql: string): string {
       break;
     }
   }
-  return sql.slice(start, end);
+  return raw.slice(start, end);
 }
 
 /** Money columns whose row-level currency differs across a school's ledger. */

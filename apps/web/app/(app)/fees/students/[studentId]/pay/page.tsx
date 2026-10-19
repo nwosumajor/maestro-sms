@@ -44,7 +44,12 @@ export default async function PayAcrossPage({ params }: { params: { studentId: s
               </>
             }
           />
-          <Link href="/fees" className="text-sm text-muted-foreground hover:underline">← Fees</Link>
+          <div className="flex flex-wrap gap-4">
+            <Link href={`/fees/students/${params.studentId}/statement`} className="text-sm text-muted-foreground hover:underline">
+              Statement →
+            </Link>
+            <Link href="/fees" className="text-sm text-muted-foreground hover:underline">← Fees</Link>
+          </div>
         </div>
         <RecordAcrossForm data={open} />
       </div>

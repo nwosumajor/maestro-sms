@@ -931,3 +931,46 @@ export interface PaymentEvidenceDto {
   uploadedByName: string | null;
   createdAt: Date;
 }
+
+/** One entry on a pupil's account statement (stage 6d). */
+export interface StatementLineDto {
+  /** When it happened — a bill when issued, a payment when paid, a move when made. */
+  at: Date;
+  /** INVOICE | CHARGE (a later charge on a bill: a late fee) | CREDIT (a later
+   *  reduction: a credit note) | CANCELLED | PAYMENT | REFUND | CREDIT_APPLIED |
+   *  SCHOLARSHIP | MOVED (between this pupil's bills, or into credit). */
+  kind: string;
+  description: string;
+  invoiceReference: string | null;
+  receiptNumber: string | null;
+  /** Signed: + adds to what is owed, − reduces it. */
+  amountMinor: number;
+  /** What was owed after this entry, in this currency. */
+  balanceMinor: number;
+}
+
+/** A pupil's account in ONE currency over the period. Never mixed with another. */
+export interface StatementCurrencyDto {
+  currency: string;
+  /** Owed at the start of the period — everything before it, summed. */
+  openingMinor: number;
+  lines: StatementLineDto[];
+  /** Owed at the end of the period. */
+  closingMinor: number;
+  /** Payments recorded but awaiting a second signature — NOT in the balance yet. */
+  awaitingApprovalMinor: number;
+  /** Credit held for the pupil in this currency (spent on a bill only when applied). */
+  creditMinor: number;
+}
+
+/** A pupil's account statement (stage 6d) — staff, the pupil and their guardians. */
+export interface StatementDto {
+  studentId: string;
+  studentName: string;
+  schoolName: string;
+  /** The period, as the SCHOOL's calendar days. */
+  from: string;
+  to: string;
+  timezone: string;
+  currencies: StatementCurrencyDto[];
+}

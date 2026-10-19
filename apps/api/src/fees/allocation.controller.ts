@@ -9,7 +9,8 @@
 // holds money stays on `POST /invoices/:id/cancel`, which raises the approval.
 // =============================================================================
 
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
 import { z } from "zod";
 import {
   FEES_PERMISSIONS,
@@ -17,6 +18,7 @@ import {
   PAYMENT_METHODS,
   type PaymentDetailDto,
   type PaymentEvidenceDto,
+  type StatementDto,
   type RecordAcrossResultDto,
   type StudentOpenInvoicesDto,
 } from "@sms/types";
@@ -29,6 +31,8 @@ import { FeesService } from "./fees.service";
 import { AllocationService } from "./allocation.service";
 import { ReceiptService } from "./receipt.service";
 import { PaymentEvidenceService } from "./payment-evidence.service";
+import { StatementService } from "./statement.service";
+import { safeFilename } from "../documents/safe-content-type";
 
 const uuid = z.string().uuid();
 const acrossSchema = z.object({
@@ -71,7 +75,37 @@ export class AllocationController {
     private readonly allocation: AllocationService,
     private readonly receipts: ReceiptService,
     private readonly evidence: PaymentEvidenceService,
+    private readonly statements: StatementService,
   ) {}
+
+  /** A pupil's account statement (stage 6d): per currency, opening, running and
+   *  closing balance over `from`..`to` (school days). The finance read scope,
+   *  the pupil and their guardians — 404 for anyone else. */
+  @Get("students/:id/statement")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  statement(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ): Promise<StatementDto> {
+    return this.statements.statement(p, id, { from, to });
+  }
+
+  @Get("students/:id/statement.pdf")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  async statementPdf(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Res() res: Response,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+  ) {
+    const { buffer, filename } = await this.statements.statementPdf(p, id, { from, to });
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${safeFilename(filename)}"`);
+    res.send(buffer);
+  }
 
   /** Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on
    *  confirm. Adding it: the office, or the cashier who keyed the payment. */

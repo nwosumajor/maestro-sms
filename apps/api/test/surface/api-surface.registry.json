@@ -1425,6 +1425,14 @@
       "kind": "ui",
       "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
     },
+    "GET /students/:p/statement": {
+      "kind": "ui",
+      "note": "app/(app)/fees/students/[studentId]/statement/page.tsx \u2014 a pupil's account statement (6d)"
+    },
+    "GET /students/:p/statement.pdf": {
+      "kind": "ui",
+      "note": "the statement page's Download PDF link (6d)"
+    },
     "GET /public/receipt/verify/:p/:p": {
       "kind": "ui",
       "note": "public receipt check \u2014 app/verify/receipt/[slug]/[code]/page.tsx (unauthenticated; the QR on the receipt resolves here)"

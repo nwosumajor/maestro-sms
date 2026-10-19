@@ -6,6 +6,7 @@ import { ReceiptService } from "./receipt.service";
 import { CashierController } from "./cashier.controller";
 import { CashierService } from "./cashier.service";
 import { PaymentEvidenceService } from "./payment-evidence.service";
+import { StatementService } from "./statement.service";
 import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
 import { S3StorageProvider } from "../documents/s3-storage.provider";
 import { usingS3 } from "../documents/storage-provider.config";
@@ -89,6 +90,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     CashierService,
     // Proof of payment on a payment keyed at the desk (stage 6c).
     PaymentEvidenceService,
+    // A pupil's account statement (stage 6d).
+    StatementService,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get

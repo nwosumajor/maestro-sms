@@ -22098,3 +22098,50 @@ code or a payment. One was not, and it was mine:
 // GOTCHA: **EXPLAIN as postgres is EXPLAIN as nobody who uses the system.**
 // The CLAUDE.md rule (measure as the app role) exists for this; the expression
 // index looked right in every reading except the one that counts.
+
+### A pupil's account statement, built from the records every other figure is (finance 6d)
+
+`GET /students/:id/statement` (+ `.pdf`) and `/fees/students/[id]/statement`,
+linked from every invoice: one account per CURRENCY over a period of school
+days, with an opening balance (everything before, summed), every entry and the
+balance after it, and the closing one. It is built from the SAME records as
+every other figure, so it cannot disagree with them:
+- CHARGES are invoice LINES. An issued bill is one entry, dated when issued; a
+  line added later is its own dated entry. A line counts as part of the bill
+  when written within 60 seconds of issue, because lines take the database's
+  clock in the issuing transaction and `issuedAt` takes the server's. In
+  practice that is a late fee (+) or a credit note (−). A draft never appears.
+  A cancellation is a credit entry when cancelled.
+- MONEY is payment ALLOCATIONS. A payment's first allocation is dated when it
+  was PAID and carries its receipt number. A later group (a move between the
+  pupil's bills, which nets to 0) is dated when it happened, and money moved
+  into credit is labelled from the allocation's own reason, not guessed from a
+  REFUND kind.
+- A payment awaiting approval is listed, not in the balance. Credit held is
+  shown, not netted: it reduces a bill only when applied, and then appears as
+  an entry.
+- Who may read it is ONE rule, `assertCanSeePupilMoney`: the finance read
+  scope, the pupil, or a linked guardian, 404 otherwise. It was private to
+  FeesService; the invoice pages now call the same function. Audited.
+Real-Postgres `a-statement-that-agrees-with-the-ledger` (7 cases) builds a
+pupil's history in a Lagos school: two bills, a late fee, a credit note, a
+cancelled bill, a draft, a USD bill, a payment with its receipt, a move, money
+moved into credit, a pending payment, and a payment at 23:30 UTC on 31 March
+(1 April in Lagos). Mutation-validated four ways: later lines folded into the
+bill, a UTC period, no access rule, and the money sign flipped. At ten years
+(405,000 invoices, 391,700 allocations) one pupil's whole statement (59
+entries) is 3.6 ms with no sequential scan: it reads that pupil's records only.
+// GOTCHA: the shared PDF text reader decodes as latin1, so pdfkit's CP1252 em
+// dash arrives as the control character 0x97. `\s` does not match it, which is
+// exactly the trap the reader's own comment warns about. Match the words around
+// it.
+// GOTCHA, found by comparing the live statement with the invoices it covers:
+// they disagreed by ₦400 on the demo pupil. The statement was right. One bill
+// was cancelled before `cancelledAt` existed and before finding F-1, which now
+// stops a bill being cancelled while it holds money, and ₦400 paid on it stayed
+// on no live bill. The statement first dropped that cancellation entirely (it
+// required `cancelledAt`), charging the family for a withdrawn bill. It now
+// dates such an entry by `updatedAt` and says the money was left there. With
+// that, the closing balance equals what the open bills say is owed, less money
+// stranded on cancelled ones. The invoice list cannot see that money; the
+// statement can.

@@ -1,6 +1,6 @@
 # Invoice & Payment Process Flow — Extension Plan
 
-**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stages 1–4 merged (#237–#240), stage 5a merged (#241), stage 5b built and verified (branch `feat/finance-stage-5b`) · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
+**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stages 1–4 merged (#237–#240), stage 5a merged (#241), stage 5b built and verified (branch `feat/finance-stage-5b`), stage 6 built (branch `feat/finance-stage-6`) · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
 **Scope:** extend the existing Fees / Payments modules of MAESTRO-SMS to the process flow the source document specifies. Nothing here is built yet. Decisions marked **[DECIDE]** need your answer before work starts.
 
 ---
@@ -590,6 +590,10 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - **End of day** — `/fees/cashier` + `GET /fees/cashier/day`: what one person KEYED at the desk on one school day, per currency / method / kind / status in SQL, never across currencies; cashier = own till, office = any. `payment.manual` records "keyed at the desk", because a rail payment is stored under whoever raised the invoice; history is not guessed. Plus a searched, capped pupil finder a cashier can use.
 - **Proof of payment** — `payment_evidence` (rls/122, append-only) through the one upload path (bytes read on confirm, hash audited); added by the office or the cashier who keyed the payment, opened by the finance read scope (audited); the approver queue counts it.
 Deviations: **no cashier "session" (open/close a till)** — the day is the unit a desk is counted against, and a session object nobody closes would be a second clock to disagree with; **no `evidenceDocumentId` on payment** — evidence is its own append-only table, so a payment can carry several files and none is ever overwritten.
+
+**Stage 6d — account statements (branch `feat/finance-stage-6`).** `GET /students/:id/statement` (+ `.pdf`, page `/fees/students/[id]/statement`, linked from every invoice): per currency, an opening balance, every entry with a running balance, and the closing one, over a period of school days. Charges are invoice LINES (an issued bill is one entry; a later late fee or credit note is its own), money is payment ALLOCATIONS (a payment dated when paid, with its receipt; moves and moves into credit dated when made). Pending payments and credit held are shown beside the balance, not in it. The pupil, their guardians and the finance office only — one shared rule with the invoice pages. Deviation: **no separate `/fees/family/summary`** — that per-child summary belongs to stage 8 (the parent portal), where it sits beside multi-invoice checkout.
+
+**Stage 6 — complete** (6a receipts, 6b void and reissue, 6c the cash desk, 6d statements), plus a stage-4 race fixed and three lookups made usable by the app role under RLS, all on `feat/finance-stage-6`.
 
 
 ---

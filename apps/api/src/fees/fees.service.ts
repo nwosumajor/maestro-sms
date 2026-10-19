@@ -47,6 +47,7 @@ import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoices";
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
 import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
+import { assertCanSeePupilMoney } from "./pupil-money-scope";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -1961,15 +1962,9 @@ export class FeesService {
   }
 
   private async assertCanAccessStudent(tx: TenantTx, p: Principal, studentId: string) {
-    if (this.isBillingWide(p)) return;
-    if (p.userId === studentId) return;
-    const link = await tx.parentChild.findFirst({
-      where: { parentId: p.userId, studentId },
-      select: { id: true },
-    });
-    if (link) return;
-    // SECURITY: 404, not 403 — never reveal another family's invoice.
-    throw new NotFoundException("Invoice not found");
+    // SECURITY: 404, not 403 — never reveal another family's invoice. The rule
+    // is shared with the account statement (pupil-money-scope.ts).
+    await assertCanSeePupilMoney(tx, p, studentId, "Invoice not found");
   }
 
   private async notifyGuardians(
