@@ -367,7 +367,7 @@ export default async function AttendancePage({
           {records === null ? (
             <Alert variant="info">
               <AlertTitle>No access</AlertTitle>
-              <AlertDescription>You cannot view this student's attendance.</AlertDescription>
+              <AlertDescription>You cannot view this student&rsquo;s attendance.</AlertDescription>
             </Alert>
           ) : records.length === 0 ? (
             <Alert variant="info">

@@ -162,7 +162,7 @@ export function CbtExamRoom({
       const r = (await res.json()) as { focusLosses: number; awayMs: number };
       setIntegrity({ focusLosses: r.focusLosses, awayMs: r.awayMs });
     }
-  }, [s.sittingId]);
+  }, [basePath, s.sittingId]);
 
   React.useEffect(() => {
     if (!open) return;

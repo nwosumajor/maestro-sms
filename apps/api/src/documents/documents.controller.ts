@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Query, Res, StreamableFile 
 import type { Response } from "express";
 import { MODULES } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
-import type { DocumentPageDto, DocumentRowDto } from "@sms/types";
+import type { DocumentPageDto } from "@sms/types";
 import { z } from "zod";
 import { DOCUMENT_PERMISSIONS, DOCUMENT_TYPES } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";

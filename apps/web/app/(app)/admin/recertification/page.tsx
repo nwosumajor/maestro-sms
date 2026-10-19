@@ -36,7 +36,7 @@ export default async function RecertificationPage() {
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="admin" permissions={user.permissions}>
       <div className="space-y-6">
         <div className="flex items-center justify-between">
-          <PageHeader title={<>Access recertification</>} subtitle={<>Periodic "who can do what" review: role definitions, user assignments,
+          <PageHeader title={<>Access recertification</>} subtitle={<>Periodic &ldquo;who can do what&rdquo; review: role definitions, user assignments,
               live elevations, and anomaly signals.</>} />
           <Link href="/admin" className="text-sm text-muted-foreground hover:underline">← Admin</Link>
         </div>

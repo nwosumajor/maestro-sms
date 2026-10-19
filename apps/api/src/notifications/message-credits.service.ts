@@ -23,7 +23,6 @@ import { PaystackService, type PaystackEvent } from "../payments/paystack.servic
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 import { NotificationService } from "./notification.service";
-import { prisma } from "@sms/db";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { publicWebUrl } from "../common/public-url";
 

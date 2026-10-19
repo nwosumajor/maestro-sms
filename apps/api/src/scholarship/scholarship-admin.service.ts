@@ -30,7 +30,6 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import { Prisma, type PrismaClient } from "@sms/db";
 import {
   DISBURSABLE_AWARD_KINDS,
-  MODULES,
   SCHOLARSHIP_MAX_AWARDS,
   SCHOLARSHIP_SCHOOL_PRIZE_MONTHS,
   SCHOLARSHIP_SCHOOL_PRIZE_PLAN,

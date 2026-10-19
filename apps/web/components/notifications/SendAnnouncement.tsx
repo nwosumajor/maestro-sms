@@ -51,7 +51,7 @@ export function SendAnnouncement({ users }: { users: User[] }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Send an announcement</CardTitle>
-        <CardDescription>Goes to the recipient's inbox (and email asynchronously).</CardDescription>
+        <CardDescription>Goes to the recipient&rsquo;s inbox (and email asynchronously).</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="space-y-3">

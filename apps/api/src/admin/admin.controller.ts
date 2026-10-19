@@ -2,7 +2,7 @@ import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge } from "@sms/types";
 import { isoDay } from "../common/calendar-day";
 import { Body, Controller, Delete, Get, Header, Param, Post, Put } from "@nestjs/common";
 import { z } from "zod";
-import { ADMIN_PERMISSIONS, LMS_PERMISSIONS, SIS_PERMISSIONS } from "@sms/types";
+import { ADMIN_PERMISSIONS, SIS_PERMISSIONS } from "@sms/types";
 import type { SisImportColumnKey, StudentImportBatchDto } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";

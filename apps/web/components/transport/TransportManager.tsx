@@ -428,7 +428,7 @@ export function TransportManager({
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Schedule transport fees</CardTitle>
-            <CardDescription>Bills each assigned student's fare as an invoice line item — collected alongside academic fees.</CardDescription>
+            <CardDescription>Bills each assigned student&rsquo;s fare as an invoice line item — collected alongside academic fees.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-end gap-2">
             <div className="space-y-1.5">

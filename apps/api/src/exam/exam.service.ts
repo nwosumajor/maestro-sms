@@ -1538,7 +1538,6 @@ export class ExamService {
     className: string | null;
     marks: Map<string, string>;
   }): Promise<Buffer> {
-    const { default: PDFDocument } = await import("pdfkit");
     return new Promise<Buffer>((resolve, reject) => {
       const doc = createPdfDocument({ margin: 40, size: "A4" });
       const chunks: Buffer[] = [];

@@ -122,7 +122,20 @@ async function resolveIds(admin) {
 }
 
 // Map a discovered route template to a concrete URL using resolved ids.
+//
+// EVERY dynamic segment must be filled. Six routes once had no rule here and
+// were requested with a literal `[id]` in the URL — "ok" for every role while
+// asking about a page no user can reach. A route left half-filled now STOPS the
+// run and names itself, so the next dynamic page cannot slip through the same way.
 function fill(route, ids) {
+  const url = fillKnown(route, ids);
+  if (url.includes("[")) {
+    throw new Error(`route-smoke: no id rule for ${route} — add one to fillKnown() (a real id, or DUMMY_UUID for a not-found check)`);
+  }
+  return url;
+}
+
+function fillKnown(route, ids) {
   return route
     .replace("/students/[id]", `/students/${ids.studentId}`)
     .replace("/assessments/[assessmentId]", `/assessments/${ids.assessmentId}`)
@@ -135,7 +148,13 @@ function fill(route, ids) {
     .replace("/hr/staff/[userId]", `/hr/staff/${ids.userId}`)
     // Game detail pages: a syntactically valid but non-existent id — a healthy
     // page 404s / shows a "not found" state; a broken one 500s.
-    .replace(/\/games\/(duel|league|race|ring|ultimate)\/\[id\]/, `/games/$1/${DUMMY_UUID}`);
+    .replace(/\/games\/(checkers|chess|duel|hangman|league|quiz|race|ring|tournament|typing|ultimate)\/\[id\]/, `/games/$1/${DUMMY_UUID}`)
+    // Exam sittings, another school's console and an operator's school page:
+    // the same not-found check — a healthy page says so, a broken one 500s.
+    .replace("/cbt/sitting/[id]", `/cbt/sitting/${DUMMY_UUID}`)
+    .replace("/scholarships/sitting/[id]", `/scholarships/sitting/${DUMMY_UUID}`)
+    .replace("/group/[schoolId]", `/group/${DUMMY_UUID}`)
+    .replace("/operator/schools/[id]", `/operator/schools/${DUMMY_UUID}`);
 }
 
 /** Pause before re-requesting a failed route. Long enough for the per-tenant
@@ -148,6 +167,9 @@ async function main() {
   const appDir = join(process.cwd(), "app", "(app)");
   const routes = [...new Set(discoverRoutes(appDir))].sort();
   console.log(`Discovered ${routes.length} routes; testing ${ROLES.length} role(s) against ${WEB}\n`);
+  // Every route must have its ids filled BEFORE anything logs in, so a new
+  // dynamic page without a rule fails in a second rather than after a role.
+  for (const r of routes) fill(r, new Proxy({}, { get: () => DUMMY_UUID }));
 
   // Resolve ids once as an admin (falls back to dummy uuids if unavailable).
   const admin = makeClient();

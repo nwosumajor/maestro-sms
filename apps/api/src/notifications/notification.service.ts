@@ -772,7 +772,8 @@ export class NotificationService {
               : { status: "FAILED", target: o.target, error: o.result.error ?? "delivery failed" },
           });
         });
-        o.result.ok ? sent++ : failed++;
+        if (o.result.ok) sent++;
+        else failed++;
       } catch (e) {
         // Loud: the message went out and we could not write down that it did.
         // The row stays PENDING with its attempt stamped, so nothing re-sends

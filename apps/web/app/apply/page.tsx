@@ -13,7 +13,7 @@ export default function ApplyPage() {
         <CardHeader>
           <CardTitle>Apply for admission</CardTitle>
           <CardDescription>
-            Submit an enquiry to the school. We'll be in touch — your details are
+            Submit an enquiry to the school. We&rsquo;ll be in touch — your details are
             kept separate from enrolled-student records until reviewed.
           </CardDescription>
         </CardHeader>

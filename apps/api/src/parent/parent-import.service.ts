@@ -36,7 +36,6 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import { BULK_IMPORT_MAX_ROWS, SIS_PERMISSIONS, bulkImportTooLarge } from "@sms/types";
 import { hashEachWithoutBlocking } from "../foundation/bulk-hash";
 import { allocateLoginEmail, schoolSlugOf } from "../foundation/login-email";

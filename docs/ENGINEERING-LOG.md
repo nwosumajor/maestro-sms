@@ -21651,3 +21651,65 @@ wrong bill, and leave a cancelled bill without stranding its money (F-1).
 // thing (the queue's invoice include, the invoice page's pending-cancellation
 // lookup). That breakage is the signal the read landed; the doubles were taught
 // the contract, not loosened.
+
+### Lint that had never run, a calendar meeting link that was never stored, and a smoke that asked about `[id]`
+
+**Lint had never run anywhere in this repo.** `@sms/api`'s script called
+`eslint`, which was not installed (`sh: eslint: not found`); `@sms/web`'s
+`next lint` stopped at its interactive "How would you like to configure
+ESLint?" prompt because no config existed; and CI had no lint step, so neither
+was noticed. Turbo even reported the web task as passing in one run, because it
+stopped at the API failure first. Now: ESLint 8.57.1 (the version Next 14's
+`eslint-config-next` supports) in both apps, `typescript-eslint` recommended
+for the API, `next/core-web-vitals` for the web, and a **Lint** step in CI.
+A leading `_` marks a deliberately unused name (`argsIgnorePattern` and
+friends), which is how this codebase already spelled it.
+
+First run: API 61 errors in 521 files, web 19 errors and 14 warnings. Nearly
+all were dead imports left by refactors (eleven `import PDFDocument` from the
+move to `createPdfDocument`). Each one that could hide a check was traced
+before deletion: `hasLiveDelegation` is called by the guard, `breachTarget`'s
+job is done by `breachDeadlineBasis`, and the report card's `xs` positions are
+computed again inside `row()`.
+
+**One finding was a live defect.** `EventsService.createEvent` validated a
+calendar meeting's provider and join link (https, per-provider host allowlist)
+into `link`, then left both out of the insert, from the commit that added the
+field. The form sent them and got a 201, and every calendar meeting lost its
+link. Nothing showed it: the calendar page had no Join control to look for, and
+`JoinMeetingLink` claimed in a comment to be "shared by … calendar (staff)
+meetings" without being used there. The link is stored now. Reading it back
+follows the meetings module's rule per OCCURRENCE (`isMeetingJoinOpen`): the URL
+is sent only inside the join window, or to the event's creator. Before this
+fix, a stored link would have gone to every reader days ahead, because
+`listEvents` spread the whole row into its response. The calendar renders
+`JoinMeetingLink`. Spec: `a-meeting-link-the-calendar-dropped`. Mutation-
+validated twice: dropping the stored link and sending the URL unconditionally
+each turn the matching case red. Driven live as the creator, a teacher and a
+parent: the live meeting shows Join for all three, and the future one's URL
+appears in the creator's HTML only.
+
+The web fixes: 17 bare `'`/`"` in JSX text became typographic entities. A
+`children` prop on `MeetingsClient` that was really the parent's pupils is now
+`pupils`. `OPEN` was rebuilt on every render, which defeated the `useMemo`
+over `audiences`, and is now a module constant. `CbtExamRoom`'s `flush` named
+`basePath` without listing it as a dependency. TakeRegister's deliberate
+exception sat on the `useEffect(` line, while ESLint reports at the dependency
+array, so the comment had never applied.
+NOT done: 11 `<img>` warnings on the public pages. All are static files, and
+the 2000×1333 background JPEGs go to phones at full size, which is exactly
+what the rule is for. But `next/image` in Next 14's standalone output needs
+`sharp`, and the web image is `node:20-alpine`, so that change belongs to the
+deployment, not to a lint fix. The warnings stay visible on purpose.
+
+**The route smoke asked about six pages by a literal `[id]`.** `fill()` had no
+rule for `/cbt/sitting/[id]`, six game pages, `/group/[schoolId]`,
+`/operator/schools/[id]` or `/scholarships/sitting/[id]`, so their URLs held the
+bracket itself and "ok" meant nothing. Before 5b it had also read `/invoices`
+as an array when it is a page, so the invoice page was only ever smoked with
+a dummy id. Every route now has a rule, and **a route left half-filled stops the
+run before any login, naming itself**. Mutation-validated by deleting one rule.
+// GOTCHA: a source-text test pinned `o.result.ok ? sent++ : failed++`
+// VERBATIM, and went red when lint rewrote that line as an if/else with the
+// same order. It now asserts the property (both increments come after the
+// commit), and was checked by moving the counting before the write.

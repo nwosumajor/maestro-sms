@@ -78,9 +78,9 @@ export function TakeRegister({
   // Deliberately keyed on `initialClassId` ALONE. Including `classes` would
   // re-run this whenever the server hands down a new array — which happens on
   // any re-render — and clobber a class the user picked from the dropdown.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: see above
   React.useEffect(() => {
     if (initialClassId && classes.some((c) => c.id === initialClassId)) setClassId(initialClassId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: see above
   }, [initialClassId]);
 
   const { region, shortDate, timeOfDay } = useFormat();
@@ -335,7 +335,7 @@ export function TakeRegister({
       )}
 
       {roster && roster.length === 0 && (
-        <p className="text-sm text-muted-foreground">No pupils were on this class's roll on {date}.</p>
+        <p className="text-sm text-muted-foreground">No pupils were on this class&rsquo;s roll on {date}.</p>
       )}
       {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
 

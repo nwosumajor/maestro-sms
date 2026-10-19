@@ -45,7 +45,7 @@ export function PrivacyPanel({ studentId }: { studentId: string }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Data &amp; privacy (NDPR)</CardTitle>
-        <CardDescription>Export this student's data, or request its erasure (reviewed by the school).</CardDescription>
+        <CardDescription>Export this student&rsquo;s data, or request its erasure (reviewed by the school).</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <Button variant="outline" onClick={exportData} disabled={busy}>Export data (JSON)</Button>

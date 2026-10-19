@@ -31,7 +31,6 @@ import {
   isDelegatablePlatformPermission,
   type PlatformDelegationDto,
 } from "@sms/types";
-import { hasLiveDelegation } from "../auth/platform-delegation.util";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -39,7 +38,6 @@ import {
   type Principal,
   type TenantContext,
   type TenantDatabase,
-  type TenantTx,
 } from "../integrity/integrity.foundation";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

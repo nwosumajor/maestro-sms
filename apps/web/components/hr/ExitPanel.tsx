@@ -155,7 +155,7 @@ export function ExitPanel({
               <span>
                 Pro-rata final month: {money(e.settlement.proRataMinor)}
                 {e.settlement.finalMonthAlreadyPaid && (
-                  <span className="text-amber-700 dark:text-amber-500"> — that month's payroll already paid in full</span>
+                  <span className="text-amber-700 dark:text-amber-500"> — that month&rsquo;s payroll already paid in full</span>
                 )}
               </span>
               <span>

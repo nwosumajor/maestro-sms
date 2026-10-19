@@ -15,7 +15,7 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query, Req, Res } from "@nestjs/common";
 import type { RawBodyRequest } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { BILLING_CYCLES, CURRENCIES, BILLING_PERMISSIONS, MAX_BILLING_PERIODS, PLANS,
+import { BILLING_CYCLES, BILLING_PERMISSIONS, MAX_BILLING_PERIODS, PLANS,
   DEFAULT_PLAN,
   planCurrencies,
   type Currency,

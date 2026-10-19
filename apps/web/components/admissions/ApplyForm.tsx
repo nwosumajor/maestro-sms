@@ -57,7 +57,7 @@ export function ApplyForm() {
         <div className="space-y-1.5"><Label htmlFor="a-name">Your name</Label><Input id="a-name" value={f.applicantName} onChange={set("applicantName")} required /></div>
         <div className="space-y-1.5"><Label htmlFor="a-email">Email</Label><Input id="a-email" type="email" value={f.applicantEmail} onChange={set("applicantEmail")} required /></div>
         <div className="space-y-1.5"><Label htmlFor="a-phone">Phone</Label><Input id="a-phone" value={f.applicantPhone} onChange={set("applicantPhone")} /></div>
-        <div className="space-y-1.5"><Label htmlFor="a-child">Child's name</Label><Input id="a-child" value={f.childName} onChange={set("childName")} required /></div>
+        <div className="space-y-1.5"><Label htmlFor="a-child">Child&rsquo;s name</Label><Input id="a-child" value={f.childName} onChange={set("childName")} required /></div>
       </div>
       <div className="space-y-1.5"><Label htmlFor="a-notes">Anything else?</Label><Textarea id="a-notes" rows={3} value={f.notes} onChange={set("notes")} /></div>
       {err && <p className="text-sm text-destructive">{err}</p>}

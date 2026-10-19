@@ -62,10 +62,8 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 import { TermResultService } from "../gradebook/term-result.service";
 import { NotificationService } from "../notifications/notification.service";
-import PDFDocument from "pdfkit";
 import { BrandingService } from "../branding/branding.service";
 import { renderPaperPdf } from "./paper-pdf";
-import { createPdfDocument } from "../common/pdf-document";
 
 /** Grace after the duration elapses before a late save/submit is refused. */
 const SUBMIT_GRACE_MS = 30_000;
