@@ -21802,3 +21802,24 @@ so this rests on `terraform validate`, the pinned properties above, and the
 origin's headers measured locally (`/_img` 200 immutable with no Set-Cookie;
 a missing file 404 no-store). The runbook's deploy section says what is cached
 and when an invalidation would ever be needed.
+
+### A web test that failed once in 44 runs, and the two defaults nobody chose
+
+One run of the web suite reported `1 failed, 584 passed`, directly after a route
+smoke and beside a Docker web build. Its log was not kept. Twenty quiet runs
+and eight contended runs (a second full suite in parallel) never repeated it,
+so the test that failed is NOT KNOWN. What the saved per-test timings DO show
+is that two kinds of test sit on a default limit while doing real work:
+- three files SPAWN A NODE PROCESS (the runbook and manual builds, the image
+  push script). `runbook-freshness` measured 0.4 s alone and 2.5 s under
+  contention, against Jest's 5 s default;
+- `waitFor`/`findBy` give up after 1 s, and a render test measured 1.14 s under
+  contention.
+Both now carry a stated budget: `jest.setTimeout(60_000)` in each spawning file,
+`asyncUtilTimeout: 5_000` once in `jest.setup.ts`, and `testTimeout: 15_000` so a
+slow wait is reported as the wait it was. A component that never renders still
+fails. A throwaway probe whose element arrives at 2 s passed with the setting
+and failed at 1,022 ms without it, which proves the configuration loads.
+// GOTCHA: **a flaky test whose log you did not keep cannot be named after the
+// fact.** Run a suspected-flaky suite with `--json --outputFile` from the start,
+// so a rare failure names itself, and so the timings exist to rank afterwards.
