@@ -80,7 +80,7 @@ d("payment allocations: the invariant (real Postgres)", () => {
 
   afterAll(async () => {
     for (const sid of [S, OTHER]) {
-      for (const t of ["notification_delivery", "notification", "audit_log", "payment_allocation", "payment", "invoice", "user_role"]) {
+      for (const t of ["notification_delivery", "notification", "audit_log", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "user_role"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sid]);
       }
     }

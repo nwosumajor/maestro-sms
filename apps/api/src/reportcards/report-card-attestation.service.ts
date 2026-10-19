@@ -25,7 +25,7 @@
 // superseded instead of quietly believing a stale page.
 // =============================================================================
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { AttestedSubject, ReportCardAttestationDto } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
@@ -42,27 +42,14 @@ import { SchoolRegionService } from "../foundation/school-region.service";
  *  same one the other public read paths use to resolve a school by slug. */
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
-/** Crockford-style base32 without I, L, O or U, so a code read off a printed
- *  page and typed by hand cannot be confused with 1, 0 or a rude word. */
-const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-
-/** 12 characters ~= 60 bits. Unguessable at any rate a public endpoint allows,
- *  and short enough to type off a page in three groups of four. */
-export function generateAttestationCode(): string {
-  const bytes = randomBytes(12);
-  let out = "";
-  for (let i = 0; i < 12; i += 1) out += ALPHABET[bytes[i] % ALPHABET.length];
-  return out;
-}
-
-/** Grouped for a human reading it aloud or typing it; the stored code is bare. */
-export function formatAttestationCode(code: string): string {
-  return code.replace(/(.{4})(?=.)/g, "$1-");
-}
-
-export function normaliseAttestationCode(input: string): string {
-  return input.toUpperCase().replace(/[^0-9A-Z]/g, "");
-}
+/** The shared public-code rules (common/verification-code.ts), under the names
+ *  this module has always exported them by. */
+export {
+  generateVerificationCode as generateAttestationCode,
+  formatVerificationCode as formatAttestationCode,
+  normaliseVerificationCode as normaliseAttestationCode,
+} from "../common/verification-code";
+import { generateVerificationCode as generateAttestationCode, normaliseVerificationCode as normaliseAttestationCode } from "../common/verification-code";
 
 /** Everything the attestation covers, in a fixed order, so the same card always
  *  hashes the same and a changed mark always changes the hash. Subjects are

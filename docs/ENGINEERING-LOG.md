@@ -21823,3 +21823,53 @@ and failed at 1,022 ms without it, which proves the configuration loads.
 // GOTCHA: **a flaky test whose log you did not keep cannot be named after the
 // fact.** Run a suspected-flaky suite with `--json --outputFile` from the start,
 // so a rare failure names itself, and so the timings exist to rank afterwards.
+
+### A receipt becomes a record: issued once by the one writer, numbered, and checkable by a stranger (finance 6a)
+
+A receipt was a number DERIVED at render time (`RCP-<date>-<id8>`): nothing to
+void, reissue or verify. Two renderings also disagreed. The PDF took the date
+from `createdAt` and the journal CSV took it from `paidAt`, so a backdated
+manual payment carried one number in the accountant's ledger and another on
+the family's receipt. Latent on the demo data (0 of 21 payments backdated);
+live for any school that records a payment after the day it was made.
+
+- **`receipt`** (migration `20270607000000`, rls/120, APPEND-ONLY for the app
+  role): number from the school's own `RECEIPT` sequence (`RCT-2026-000001`, D5),
+  a 12-character verification code, ISSUED|VOID with a check that a void says
+  when, why and by whom, and a partial unique index allowing ONE issued receipt
+  per payment. **Backfilled**: every posted payment keeps the number its PDF
+  always printed, because that is what a family holds (21/21 on the dev DB,
+  verified against the old PDF filename).
+- **Issued by `allocatePayment`**, the one writer every posting goes through
+  (gate `every-posted-payment-is-allocated`), so every rail has a receipt with
+  no new call site to forget. Kind PAYMENT only. A refund, applied credit or
+  scholarship award is not money received. Re-entering the writer for the same
+  payment (a reallocation does) issues nothing.
+- The PDF, the journal and the payment page read the STORED number. The PDF
+  prints the code and a QR to `/verify/receipt/<slug>/<code>`, a public page
+  built exactly like the report-card verifier: slug first, then the school's
+  GUC, one 404 for every miss, rate-limited, audited to the system actor, and
+  NOT module-gated. It shows only what the receipt carries.
+- The code helpers moved to `common/verification-code.ts`. The report card had
+  the only copy, and the receipt would have been the second.
+
+Real-Postgres e2e `receipts.e2e-spec` (9 cases), mutation-validated five ways:
+the writer issuing nothing, a refund issued a receipt, the journal re-deriving
+its number, an un-normalised code, and an app-role UPDATE grant. Each turns the
+matching case red. RLS cross-tenant case added, and checked by weakening the
+policy to `true`.
+// GOTCHA: **a new write in the one shared writer reaches every double that
+// called it.** 36 unit failures (`tx.receipt` undefined), 6 for `$queryRaw`
+// (the number reservation) and 14 e2e cleanups refused by the new foreign key.
+// The doubles now model the contract through `test/support/receipts.ts`
+// (issued once per payment, recorded for assertion), not a stub answering
+// null. Every cleanup that deletes `payment` deletes `receipt` and
+// `document_sequence` first. Twenty files, swept together, rather than the
+// fourteen that happened to fail.
+// GOTCHA: **a cleanup that fails PART-WAY poisons the shared test DB for the
+// next run.** The first subset run, before the cleanup fix, left 36 schools and
+// 54 payments behind. The reconciliation e2e then "missed" nothing, because the
+// payment it deletes to simulate a lost webhook was already there from the
+// previous run: `missing: 0` with no error logged. Rebuilt from scratch (`migrate
+// deploy` + `rls`, CI's path) before trusting a result. Do not run a targeted
+// suite against the test DB while the full one is running on it.

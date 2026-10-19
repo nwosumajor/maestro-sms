@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **987 routes across 96 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -567,6 +567,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95
 | GET | `/payments/:id/receipt.pdf` | 🔑 `fee.read` · 📦 `fees` | Numbered receipt PDF for a POSTED payment (family/staff scoped, audited) |
 | POST | `/payments/:id/reject` | 🔑 `fee.approve` · 📦 `fees` | Reject Payment |
 | POST | `/payments/webhook` | 🌐 public · 📦 `fees` | Paystack webhook (HMAC-SHA512 verified; logs to `gateway_event`, dispatches disputes / subscription / admission / credits / prepay / dedicated-NUBAN / invoice) |
+| GET | `/public/receipt/verify/:slug/:code` | 🌐 public | Verify |
 | GET | `/students/:id/credit` | 🔑 `fee.read` · 📦 `fees` | Student credit balance + append-only ledger (self/guardian/staff) |
 | GET | `/students/:id/open-invoices` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Open Invoices |
 | POST | `/students/:id/payments` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Either opens the route; a record-only holder's payment always waits. |

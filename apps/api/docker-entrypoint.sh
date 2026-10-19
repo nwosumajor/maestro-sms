@@ -194,6 +194,7 @@ apply_rls packages/db/prisma/rls/116_fee_schedule_rls.sql document_sequence_upda
 apply_rls packages/db/prisma/rls/117_student_discount_rls.sql student_discount_update
 apply_rls packages/db/prisma/rls/118_payment_attempt_rls.sql payment_attempt_update
 apply_rls packages/db/prisma/rls/119_payment_allocation_rls.sql payment_allocation_insert
+apply_rls packages/db/prisma/rls/120_receipt_rls.sql receipt_insert
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then

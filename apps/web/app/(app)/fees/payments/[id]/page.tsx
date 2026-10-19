@@ -79,6 +79,37 @@ export default async function PaymentPage({ params }: { params: { id: string } }
 
         {pay.note && <p className="text-sm text-muted-foreground">Note: {pay.note}</p>}
 
+        {pay.receipts.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Receipt</CardTitle>
+              <CardDescription>
+                The number and code printed on the receipt. Anyone holding it can check it against the school&rsquo;s own
+                record at the link.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {pay.receipts.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className={r.status === "VOID" ? "text-muted-foreground line-through" : "font-medium"}>{r.number}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{r.verificationCode}</span>
+                  <span className="text-xs text-muted-foreground">issued {dateTime(r.issuedAt, region)}</span>
+                  <span className="flex gap-3">
+                    {r.status === "ISSUED" && (
+                      <a href={`/api/sms/payments/${pay.id}/receipt.pdf`} className="text-primary hover:underline" download>
+                        Download
+                      </a>
+                    )}
+                    <Link href={r.verifyPath} className="text-muted-foreground hover:underline">
+                      Public check
+                    </Link>
+                  </span>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
+
         {pay.allocationRequest && (
           <Alert variant="info">
             <AlertTitle>Recorded across several invoices — waiting for approval</AlertTitle>

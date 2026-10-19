@@ -242,6 +242,7 @@ model Payment {
   school      School              @relation(fields: [schoolId], references: [id])
   invoice     Invoice             @relation(fields: [invoiceId], references: [id])
   allocations PaymentAllocation[]
+  receipts    Receipt[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -683,4 +684,47 @@ model PaymentAllocation {
   /// "net paid per invoice" aggregate is served from it, as
   /// payment_posted_invoice_net_idx served them before.
   @@map("payment_allocation")
+}
+
+/// A RECEIPT is a document the school issued for money it RECEIVED (finance
+/// stage 6). Before this the number was DERIVED at render time from the
+/// payment's date and id, so there was nothing to void, re-issue or verify —
+/// and the journal CSV derived it from `paidAt` while the PDF used `createdAt`,
+/// so a backdated payment carried two different "receipt numbers".
+///
+/// Issued by the ONE writer every posting goes through (`allocatePayment`), for
+/// kind PAYMENT only: a refund, applied credit or scholarship award is not money
+/// the payer handed over. One ISSUED receipt per payment (partial unique index
+/// in the migration); a VOIDED one stays, so the number a family holds is never
+/// reused or silently replaced.
+///
+/// APPEND-ONLY for the app role in stage 6a (RLS 120). Void (6b) gets a
+/// column-level UPDATE on the void columns alone.
+model Receipt {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  paymentId        String    @db.Uuid
+  /// `RCT-2026-000001` from the school's own RECEIPT sequence (D5). Backfilled
+  /// receipts keep the derived `RCP-<date>-<id8>` the payer already holds.
+  number           String
+  /// ISSUED | VOID.
+  status           String    @default("ISSUED")
+  issuedAt         DateTime  @default(now())
+  /// Who posted the payment the receipt is for (SYSTEM for a gateway webhook).
+  issuedById       String    @db.Uuid
+  /// 12 characters of Crockford-style base32 (no I/L/O/U), printed on the PDF
+  /// and in its QR. The public check takes the school's slug AND this code.
+  verificationCode String    @unique
+  voidedAt         DateTime?
+  voidReason       String?
+  voidedById       String?   @db.Uuid
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@unique([schoolId, number])
+  @@index([schoolId])
+  @@index([paymentId])
+  @@map("receipt")
 }

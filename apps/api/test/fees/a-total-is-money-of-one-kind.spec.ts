@@ -96,7 +96,7 @@ d("the headline figures on /fees and /admin (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
+    for (const t of ["receipt", "document_sequence", "payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [SA]);
     await admin.end();
@@ -161,7 +161,7 @@ d("the headline figures on /fees and /admin (real Postgres)", () => {
       expect(s.byCurrency.map((b) => b.currency)).toEqual(["GHS", "USD"]);
       expect(s.byCurrency[1].outstandingMinor).toBe(7_500);
     } finally {
-      for (const t of ["payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [EMPTY]);
+      for (const t of ["receipt", "document_sequence", "payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [EMPTY]);
       await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [EMPTY]);
       await admin.query(`DELETE FROM school WHERE id = $1`, [EMPTY]);
     }

@@ -574,6 +574,13 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - NOT in 5b, deliberately: paying several invoices in ONE ONLINE checkout — that is stage 8 (parent portal), and touches every rail's settlement.
 - Verified (2026-10-19): `test:db` 719 suites / 7,163 tests green (the one skipped suite is the opt-in volume spec); web 69 suites / 580 tests; typecheck 13/13; role route smoke green for all 21 roles. The smoke had been resolving `/invoices` as an array (it is a page), so the invoice page was only ever smoked with a dummy id, and the two new routes were requested with a literal `[id]` — it now resolves a real invoice with a payment and fills both; the bursar sees both pages, a parent and a teacher get the not-found state (404-not-403).
 
+**Stage 6 — built in slices.** 6a receipt records · 6b void and reissue (maker-checker) · 6c the cashier desk (evidence upload, duplicate-reference warning, end-of-day report) · 6d statements.
+
+**Stage 6a — receipt records (branch `feat/finance-stage-6`).** A receipt is a stored document (`receipt`, rls/120, append-only for the app role), numbered from the school's own `RECEIPT` sequence (`RCT-2026-000001`), one ISSUED per payment (partial unique index), and backfilled with the number each payment's PDF always printed. It is issued by `allocatePayment` — the one writer every posting uses — for kind PAYMENT only, so every rail has one and a reallocation issues nothing new. The PDF, the journal CSV and the payment page all read the stored number (they used to derive it two different ways). Each receipt carries a 12-character code and a QR to a public check page `/verify/receipt/[slug]/[code]`, built like the report-card verifier (slug first, the school's GUC, one 404, rate-limited, audited, not module-gated), showing only what the receipt carries. Deviations, each deliberate:
+- **No `verifiedAt/verifiedById` columns on payment, no `fee.receipt.void` yet.** Approval is already recorded on the payment (`approvedById`), and voiding is 6b.
+- **Refunds and applied credit get no receipt record.** They are not money received; their PDF keeps the reference it always printed, and the journal leaves the receipt column empty for them rather than printing a number that was never a receipt.
+- **Backfilled codes are 12 hex characters** — every hex digit is in the code alphabet, so they verify like new ones (48 bits rather than 60; the rate limit and the slug make that irrelevant to guessing).
+
 
 ---
 

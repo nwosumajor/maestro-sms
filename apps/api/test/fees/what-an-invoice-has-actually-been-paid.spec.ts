@@ -20,6 +20,8 @@
 // =============================================================================
 
 import { allocatePayment, netPaidByInvoice, netPaidMinor, netPaidOf } from "../../src/fees/net-paid";
+import { receiptsFor } from "../support/receipts";
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 
 const ROWS = [
   { amountMinor: 300, kind: "PAYMENT" },
@@ -80,13 +82,21 @@ describe("what an invoice has actually been paid", () => {
 
   it("the writer applies a REFUND as a negative allocation, and a payment as a positive one", async () => {
     const written: Array<Record<string, unknown>> = [];
-    const tx = { paymentAllocation: { createMany: async (a: { data: Array<Record<string, unknown>> }) => { written.push(...a.data); return { count: a.data.length }; } } };
+    const tx = {
+      paymentAllocation: { createMany: async (a: { data: Array<Record<string, unknown>> }) => { written.push(...a.data); return { count: a.data.length }; } },
+      get receipt() { return receiptsFor(this); },
+      $queryRaw: invoiceSequenceQueryRaw(),
+      school: { findFirst: async () => ({}) },
+    };
     await allocatePayment(tx as never, { id: "p1", schoolId: "s", invoiceId: "inv", amountMinor: 300, kind: "PAYMENT" }, "u");
     await allocatePayment(tx as never, { id: "p2", schoolId: "s", invoiceId: "inv", amountMinor: 100, kind: "REFUND" }, "u");
     expect(written.map((w) => [w.paymentId, w.invoiceId, w.amountMinor])).toEqual([
       ["p1", "inv", 300],
       ["p2", "inv", -100],
     ]);
+    // Stage 6a: the same writer issues the receipt — for the money RECEIVED,
+    // from the school's RECEIPT sequence, and not for the refund.
+    expect(receiptsFor(tx).issued.map((r) => [r.paymentId, r.number.replace(/\d{4}/, "YYYY")])).toEqual([["p1", "RCT-YYYY-000001"]]);
   });
 
   it("a refund alone leaves a NEGATIVE net, not a clamped zero", () => {

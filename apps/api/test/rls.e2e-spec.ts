@@ -65,6 +65,8 @@ d("RLS cross-tenant isolation", () => {
   const paymentAttemptA = randomUUID();
   // Payment allocations (rls/119, finance stage 5).
   const allocationA = randomUUID();
+  // Receipts (rls/120, finance stage 6a).
+  const receiptA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -370,6 +372,12 @@ const documentSubmissionA = randomUUID();
     // The payment's allocation was written in the same statement; give it a
     // known id so the cross-tenant case below can name it.
     await a.query(`UPDATE payment_allocation SET id = $1 WHERE "paymentId" = $2`, [allocationA, paymentA]);
+    // The receipt issued for it (written directly here; the app issues it in
+    // the posting transaction).
+    await a.query(
+      `INSERT INTO receipt (id,"schoolId","paymentId",number,"issuedById","verificationCode") VALUES ($1,$2,$3,$4,$5,$6)`,
+      [receiptA, A, paymentA, `RCT-RLS-${receiptA.slice(0, 6)}`, userA, receiptA.replace(/-/g, "").slice(0, 12).toUpperCase()],
+    );
     // Gateway chargeback/dispute against that payment.
     await a.query(
       `INSERT INTO payment_dispute (id,"schoolId","gatewayDisputeId","transactionReference","paymentId","invoiceId","amountMinor","updatedAt")
@@ -1471,7 +1479,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "payment_allocation", "payment",
+      "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1551,6 +1559,7 @@ const documentSubmissionA = randomUUID();
     ["student_discount", studentDiscountA],
     ["payment_attempt", paymentAttemptA],
     ["payment_allocation", allocationA],
+    ["receipt", receiptA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2011,6 +2020,9 @@ const documentSubmissionA = randomUUID();
     const APPEND_ONLY = [
       // Where a payment's money went: moved only by a reversal row, never edited (stage 5).
       "payment_allocation",
+      // A receipt a family holds must not change under them; voiding (6b) will
+      // be a column-level grant on the void columns alone.
+      "receipt",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role

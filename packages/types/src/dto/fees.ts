@@ -51,6 +51,8 @@ export interface InvoicePaymentDto {
   kind: string;
   paidAt: Date;
   reference: string | null;
+  /** The ISSUED receipt's stored number (stage 6a) — money received only. */
+  receiptNumber: string | null;
 }
 
 export interface InvoiceDetailDto {
@@ -178,6 +180,8 @@ export interface PaymentDetailDto {
   /** The invoice it was recorded against. */
   invoiceId: string;
   invoiceReference: string;
+  /** Its receipts (money received only), oldest first: one ISSUED, plus any VOID. */
+  receipts: ReceiptSummaryDto[];
   /** Recorded across several invoices and still waiting — what it asked for. */
   allocationRequest: { invoiceIds: string[] | null; excessToCredit: boolean } | null;
   /** Every allocation row, oldest first — the history, reversals included. */
@@ -783,4 +787,43 @@ export interface GatewayEventPageDto {
   pageSize: number;
   /** Over the whole inbox, independent of the filter. */
   counts: { failed: number; stuck: number };
+}
+
+/**
+ * What the PUBLIC receipt check answers (`GET /public/receipt/verify/:slug/:code`,
+ * page `/verify/receipt/[slug]/[code]`). It shows what the document itself
+ * carries, so a holder can COMPARE a forwarded or doctored PDF against the
+ * school's own record — and nothing the document does not: no balance, no
+ * payment history, no contact details.
+ */
+export interface ReceiptVerificationDto {
+  schoolName: string;
+  /** The issuing school's locale/timezone — a public page has no session to
+   *  read a region from, and dates must read as the school wrote them. */
+  schoolLocale: string;
+  schoolTimezone: string;
+  receiptNumber: string;
+  /** ISSUED, or VOID with when — a voided receipt still answers, and says so. */
+  status: "ISSUED" | "VOID";
+  issuedAt: Date;
+  voidedAt: Date | null;
+  paidAt: Date;
+  amountMinor: number;
+  /** The payment's own currency. A total never travels without one. */
+  currency: string;
+  method: string;
+  invoiceReference: string;
+  studentName: string;
+}
+
+/** A payment's receipt as staff and families see it on the payment/invoice pages. */
+export interface ReceiptSummaryDto {
+  id: string;
+  number: string;
+  status: "ISSUED" | "VOID";
+  issuedAt: Date;
+  /** Grouped `ABCD-EFGH-JKMN`, as printed. */
+  verificationCode: string;
+  /** The public check page for it, `/verify/receipt/<school slug>/<code>`. */
+  verifyPath: string;
 }

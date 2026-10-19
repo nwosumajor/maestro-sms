@@ -3667,6 +3667,17 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/public/receipt/verify/:slug/:code",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [],
+  "module": null,
+  "stepUp": false,
+  "isPublic": true,
+  "purpose": "Verify"
+ },
+ {
+  "method": "GET",
   "path": "/students/:id/credit",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

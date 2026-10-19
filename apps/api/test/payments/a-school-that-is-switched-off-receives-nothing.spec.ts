@@ -38,6 +38,8 @@
 // =============================================================================
 
 import { allocationsFromPayments } from "../support/allocations-from-payments";
+import { receiptsFor } from "../support/receipts";
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { InvoiceSettlementService } from "../../src/fees/settlement.service";
 import type { TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -50,6 +52,8 @@ function make(active: boolean) {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
+    get receipt() { return receiptsFor(this); },
+    $queryRaw: invoiceSequenceQueryRaw(),
     // Settlement marks the checkout attempt that became this payment (stage 4),
     // by reference; none was opened here, so it matches nothing.
     paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },

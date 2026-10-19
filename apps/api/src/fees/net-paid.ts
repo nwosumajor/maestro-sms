@@ -27,6 +27,7 @@
 
 import { Prisma } from "@sms/db";
 import type { TenantTx } from "../integrity/integrity.foundation";
+import { issueReceiptInTx } from "./receipt";
 
 // =============================================================================
 // FROM STAGE 5 ON, "PAID" IS THE SUM OF AN INVOICE'S ALLOCATIONS.
@@ -119,6 +120,9 @@ export async function allocatePayment(
       reason: opts.reason ?? null,
     })),
   });
+  // Money RECEIVED gets its receipt here, in the posting transaction — once
+  // (see receipt.ts: a reallocation re-enters this writer and issues nothing).
+  await issueReceiptInTx(tx, payment, allocatedById);
 }
 
 /**

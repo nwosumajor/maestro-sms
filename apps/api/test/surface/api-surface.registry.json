@@ -1413,6 +1413,10 @@
       "kind": "system",
       "note": "public read (plan pricing, directory) \u2014 consumed by marketing pages"
     },
+    "GET /public/receipt/verify/:p/:p": {
+      "kind": "ui",
+      "note": "public receipt check \u2014 app/verify/receipt/[slug]/[code]/page.tsx (unauthenticated; the QR on the receipt resolves here)"
+    },
     "GET /public/report-card/verify/:p/:p": {
       "kind": "ui",
       "note": "public report-card check \u2014 app/verify/card/[slug]/[code]/page.tsx (unauthenticated; the QR on the card resolves here)"

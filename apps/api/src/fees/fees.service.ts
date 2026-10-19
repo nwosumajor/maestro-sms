@@ -1104,7 +1104,12 @@ export class FeesService {
       // A pending cancellation names who asked and why — office business, so
       // only the finance read scope sees it; a family sees the bill as it is.
       const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
-      return { ...this.withBalance(inv), pendingCancellation };
+      const withBalance = this.withBalance(inv);
+      return {
+        ...withBalance,
+        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null })),
+        pendingCancellation,
+      };
     });
   }
 
@@ -1869,7 +1874,11 @@ export class FeesService {
       // Allocations, not payments, are what this invoice has been PAID (stage 5).
       include: {
         lineItems: true,
-        payments: { orderBy: { paidAt: "desc" } },
+        payments: {
+          orderBy: { paidAt: "desc" },
+          // The stored receipt number, printed beside the receipt link (6a).
+          include: { receipts: { where: { status: "ISSUED" }, select: { number: true }, take: 1 } },
+        },
         allocations: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {

@@ -26,6 +26,8 @@
 // =============================================================================
 
 import { allocationsFromPayments } from "../support/allocations-from-payments";
+import { receiptsFor } from "../support/receipts";
+import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { BadRequestException } from "@nestjs/common";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -42,6 +44,7 @@ function harness(opts: { totalMinor: number; payments: Row[]; thresholdMinor?: n
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
+    get receipt() { return receiptsFor(this); },
     // HONOURS `where.status`. A double returning the same rows whatever the
     // status asked for cannot tell POSTED from PENDING — which is precisely the
     // distinction this fix turns on.
@@ -75,7 +78,7 @@ function harness(opts: { totalMinor: number; payments: Row[]; thresholdMinor?: n
     parentChild: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
     invoiceLineItem: { create: jest.fn(), createMany: jest.fn() },
     $executeRaw: jest.fn(async () => 1),
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: invoiceSequenceQueryRaw(jest.fn(async () => [])),
   } as unknown as TenantTx;
 
   // MODELS THE TRANSACTION, because one of the properties below depends on it.

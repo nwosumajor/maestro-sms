@@ -230,7 +230,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                               className="text-sm text-primary hover:underline"
                               download
                             >
-                              Receipt
+                              {p.receiptNumber ? `Receipt ${p.receiptNumber}` : "Receipt"}
                             </a>
                           )}
                         </span>

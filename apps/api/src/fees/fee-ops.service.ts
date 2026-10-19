@@ -63,6 +63,10 @@ import { dateWindow } from "../common/status-filter";
 import { createPdfDocument } from "../common/pdf-document";
 import { invoiceStatusForNet, netPaidMinor } from "./net-paid";
 import { nextCreditNoteNumber } from "./invoice-number";
+import { issueReceiptInTx } from "./receipt";
+import { formatVerificationCode } from "../common/verification-code";
+import { publicWebUrl } from "../common/public-url";
+import { drawQrCode } from "../certificate/qr";
 
 export const FEE_OPS_QUEUE = "fee-ops";
 export const LATE_FEE_JOB = "fee-late-fee-sweep";
@@ -797,8 +801,17 @@ export class FeeOpsService {
       // everywhere else.
       const school = await tx.school.findFirst({
         where: { id: p.schoolId },
-        select: { name: true, country: true, timezone: true },
+        select: { name: true, slug: true, country: true, timezone: true },
       });
+      // Money RECEIVED has a stored receipt (stage 6a) — its number is the one
+      // the record holds, never re-derived. Issued at posting; if a posted
+      // payment somehow lacks one, the same function issues it here, to whoever
+      // posted the payment (not to the person downloading), rather than
+      // refusing a family their receipt over a data gap.
+      const receipt =
+        pay.kind === "PAYMENT"
+          ? await issueReceiptInTx(tx, pay, pay.approvedById ?? pay.recordedById)
+          : null;
       const paid = await this.paidMinor(tx, pay.invoiceId);
       await this.audit.record(
         { actorId: p.userId, action: "fee.receipt.download", entity: "payment", entityId: paymentId, schoolId: p.schoolId },
@@ -810,6 +823,8 @@ export class FeeOpsService {
         schoolName: school?.name ?? "",
         timezone: resolveRegion(school ?? {}).timezone,
         balanceMinor: pay.invoice.totalMinor - paid,
+        receipt,
+        verifyUrl: receipt ? `${publicWebUrl()}/verify/receipt/${school?.slug ?? ""}/${receipt.verificationCode}` : null,
       };
     });
 
@@ -822,7 +837,11 @@ export class FeeOpsService {
     // a reprint a different number from the one the payer already holds, and a
     // receipt number that moves is worse than one whose digits sit a day from
     // the date beside it. The DATE line is what a person reads and reconciles.
-    const receiptNo = `RCP-${data.pay.createdAt.toISOString().slice(0, 10).replace(/-/g, "")}-${paymentId.slice(0, 8).toUpperCase()}`;
+    // A refund or applied credit is not money received and has no receipt
+    // record; it keeps the reference it has always printed with.
+    const receiptNo =
+      data.receipt?.number ??
+      `RCP-${data.pay.createdAt.toISOString().slice(0, 10).replace(/-/g, "")}-${paymentId.slice(0, 8).toUpperCase()}`;
     // formatMoney, never minor/100: a zero-decimal currency (the CFA franc and
     // ten others in the catalogue) prints at a HUNDREDTH of its value under a
     // naive divide — on the one document every payer keeps.
@@ -866,6 +885,19 @@ export class FeeOpsService {
       doc.text(
         data.balanceMinor <= 0 ? "Invoice fully settled." : `Outstanding balance: ${money(data.balanceMinor)}`,
       );
+      if (data.receipt && data.verifyUrl) {
+        // How a stranger checks it: the school's own page answers for the code,
+        // so a doctored amount on a forwarded PDF is caught by comparison.
+        doc.moveDown(1.5);
+        const qr = 64;
+        const y = doc.y;
+        drawQrCode(doc, data.verifyUrl, doc.page.width - doc.page.margins.right - qr, y, qr);
+        const textWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right - qr - 10;
+        doc.fontSize(8).fillColor("#333").text(`Verification code ${formatVerificationCode(data.receipt.verificationCode)}`, doc.page.margins.left, y + 6, { width: textWidth });
+        doc.text(`Check this receipt at ${data.verifyUrl.replace(/^https?:\/\//, "")}`, { width: textWidth });
+        doc.y = Math.max(doc.y, y + qr);
+        doc.x = doc.page.margins.left;
+      }
       doc.moveDown(2).fontSize(8).fillColor("#666").text("Computer-generated receipt — valid without signature.", { align: "center" });
       doc.end();
     });
@@ -1096,7 +1128,11 @@ export class FeeOpsService {
         // built the Dates again from the raw strings — one rule, stated twice,
         // for one export. The helper states it once.
         where: { status: "POSTED", paidAt: { gte: window.from, lte: window.to } },
-        include: { invoice: { select: { reference: true, studentId: true, currency: true } } },
+        include: {
+          invoice: { select: { reference: true, studentId: true, currency: true } },
+          // The STORED receipt number — the one on the PDF the payer holds.
+          receipts: { where: { status: "ISSUED" }, select: { number: true }, take: 1 },
+        },
         orderBy: { paidAt: "asc" },
         // ONE PAST THE CAP, so an overflow is DETECTED rather than delivered.
         //
@@ -1141,9 +1177,14 @@ export class FeeOpsService {
           method: string;
           reference: string | null;
           invoice: { reference: string; studentId: string; currency: string };
+          receipts: Array<{ number: string }>;
         }) => ({
           date: x.paidAt.toISOString().slice(0, 10),
-          receipt: `RCP-${x.paidAt.toISOString().slice(0, 10).replace(/-/g, "")}-${x.id.slice(0, 8).toUpperCase()}`,
+          // It used to be RE-DERIVED here from `paidAt`, while the PDF derived it
+          // from `createdAt`: a backdated payment had one number in the ledger
+          // and another on the receipt. Both now read the record. A refund or
+          // applied credit is not a receipt and leaves the column empty.
+          receipt: x.receipts[0]?.number ?? "",
           invoice: x.invoice.reference,
           student: nameOf.get(x.invoice.studentId) ?? x.invoice.studentId,
           method: x.method,

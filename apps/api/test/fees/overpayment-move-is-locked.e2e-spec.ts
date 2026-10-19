@@ -56,7 +56,7 @@ d("moving an overpayment to credit is serialised on the invoice (real Postgres)"
   });
 
   afterAll(async () => {
-    for (const t of ["audit_log", "student_credit_entry", "payment_allocation", "payment", "invoice"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [S]);
+    for (const t of ["audit_log", "student_credit_entry", "receipt", "document_sequence", "payment_allocation", "payment", "invoice"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [S]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [S]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [S]);
     await admin.end();

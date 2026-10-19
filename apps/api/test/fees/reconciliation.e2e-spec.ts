@@ -114,7 +114,7 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
   });
 
   afterAll(async () => {
-    for (const t of ["gateway_event", "payment_attempt", "payment_allocation", "payment", "invoice", "notification_delivery", "notification", "audit_log", "parent_child"]) {
+    for (const t of ["gateway_event", "payment_attempt", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "notification_delivery", "notification", "audit_log", "parent_child"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
@@ -279,6 +279,8 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
     expect(again.status).toBe("already_recorded");
     await admin.query(`DELETE FROM payment_allocation WHERE "paymentId" IN (SELECT id FROM payment WHERE "invoiceId" = $1)`, [usdInvoice]);
 
+    await admin.query(`DELETE FROM receipt WHERE "paymentId" IN (SELECT id FROM payment WHERE "invoiceId" = $1)`, [usdInvoice]);
+
     await admin.query(`DELETE FROM payment WHERE "invoiceId" = $1`, [usdInvoice]);
     // The checkout now records an attempt (stage 4), which FKs to the invoice.
     await admin.query(`DELETE FROM payment_attempt WHERE "invoiceId" = $1`, [usdInvoice]);
@@ -393,6 +395,8 @@ d("Online settlement, verify-on-return and reconciliation (real Postgres)", () =
     expect((posted.rows[0] as { amountMinor: number }).amountMinor).toBe(40_000); // string "40000" coerced
     // Child rows BEFORE parents — payment references invoice.
     await admin.query(`DELETE FROM payment_allocation WHERE "paymentId" IN (SELECT id FROM payment WHERE "invoiceId" = $1)`, [usdInvoice]);
+
+    await admin.query(`DELETE FROM receipt WHERE "paymentId" IN (SELECT id FROM payment WHERE "invoiceId" = $1)`, [usdInvoice]);
 
     await admin.query(`DELETE FROM payment WHERE "invoiceId" = $1`, [usdInvoice]);
     await admin.query(`DELETE FROM audit_log WHERE "entityId" = $1`, [usdInvoice]);

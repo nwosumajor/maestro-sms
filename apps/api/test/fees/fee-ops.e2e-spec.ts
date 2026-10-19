@@ -131,7 +131,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
   afterAll(async () => {
     for (const t of [
       "invoice_adjustment",
-      "payment_allocation", "payment",
+      "receipt", "document_sequence", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       // An approved adjustment draws a credit-note number (stage 3, D3).
@@ -248,7 +248,9 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
   it("receipt PDF: guardian downloads it; an unrelated parent gets 404", async () => {
     const { buffer, filename } = await svc.receiptPdf(guardian(), paymentId);
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(filename).toMatch(/^RCP-\d{8}-[0-9A-F]{8}\.pdf$/);
+    // The STORED receipt number from the school's own sequence (stage 6a) —
+    // no longer a `RCP-<date>-<id8>` derived at render time.
+    expect(filename).toMatch(/^RCT-\d{4}-\d{6}\.pdf$/);
     await expect(svc.receiptPdf(outsider(), paymentId)).rejects.toMatchObject({ status: 404 });
   });
 
