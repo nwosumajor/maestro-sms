@@ -305,6 +305,10 @@ model Payment {
   /// Prisma cannot express partial or INCLUDE indexes, so it lives in SQL only;
   /// it serves every "net paid per invoice" aggregate (finance report, group
   /// console, ledger integrity). Declared here so it is not read as missing.
+  /// NOTE: also a PARTIAL index payment_reference_idx — ("reference") WHERE
+  /// reference IS NOT NULL — in migration 20270616000000: the dispute webhook,
+  /// the reconciliation sweep and the dispute's in-school lookup find a payment
+  /// by its gateway reference alone.
   @@map("payment")
 }
 

@@ -53,6 +53,10 @@ export interface InvoicePaymentDto {
   reference: string | null;
   /** The ISSUED receipt's stored number (stage 6a) — money received only. */
   receiptNumber: string | null;
+  /** This row reverses a LOST chargeback (stage 7b): the payer's bank took the
+   *  money back. A REFUND by kind, but nobody at the school sent it — so it is
+   *  labelled for what it is, and has no refund document. */
+  chargeback: boolean;
 }
 
 export interface InvoiceDetailDto {

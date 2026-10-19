@@ -794,6 +794,11 @@ export class FeeOpsService {
         p.userId === studentId ||
         !!(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));
       if (!isStaff && !isFamily) throw new NotFoundException("Payment not found"); // 404-not-403
+      // A lost chargeback's reversal (stage 7b) is a REFUND by kind, but nobody
+      // at the school sent it — a document headed "Refund" would say they did.
+      if (pay.kind === "REFUND" && (await tx.paymentDispute.count({ where: { reversalPaymentId: pay.id } })) > 0) {
+        throw new BadRequestException("This is a chargeback — the payer's bank took the money back. The school issues no document for it; the bank's statement is the record.");
+      }
       const student = await tx.user.findFirst({ where: { id: studentId }, select: { name: true } });
       // `timezone` for the same reason the late-fee sweep selects it: the date
       // on a receipt is the SCHOOL's day. resolveRegion, not the raw column —

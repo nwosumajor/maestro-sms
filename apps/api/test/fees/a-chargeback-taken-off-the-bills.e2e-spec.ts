@@ -34,6 +34,7 @@ import { AllocationService } from "../../src/fees/allocation.service";
 import { RefundService } from "../../src/fees/refund.service";
 import { DisputesService } from "../../src/fees/disputes.service";
 import { StatementService } from "../../src/fees/statement.service";
+import { FeeOpsService } from "../../src/fees/fee-ops.service";
 import type { PaystackEvent } from "../../src/payments/paystack.service";
 
 jest.setTimeout(180_000);
@@ -51,6 +52,7 @@ d("a lost chargeback, taken off the bills (real Postgres)", () => {
   let workflow: WorkflowService;
   let disputes: DisputesService;
   let statements: StatementService;
+  let feeOps: FeeOpsService;
   const S = randomUUID();
   const BURSAR = randomUUID();
   const APPROVER = randomUUID();
@@ -125,6 +127,7 @@ d("a lost chargeback, taken off the bills (real Postgres)", () => {
     refunds = new RefundService(tenant as never, audit, workflow, hooks, notifications as never, { isConfigured: () => false } as never, { client: privileged } as never);
     disputes = new DisputesService(tenant as never, audit, notifications as never, { client: privileged } as never, { getCharge: jest.fn() } as never, region as never);
     statements = new StatementService(tenant as never, audit);
+    feeOps = new FeeOpsService(tenant as never, audit, notifications as never, {} as never, fees);
   });
 
   afterAll(async () => {
@@ -161,6 +164,13 @@ d("a lost chargeback, taken off the bills (real Postgres)", () => {
     const finance = (notifications.enqueue.mock.calls as unknown as Array<[unknown, { title: string; body: string }]>).map((c) => c[1]);
     expect(finance.find((m) => /LOST/.test(m.title))?.body).toMatch(/The ledger now says so: NGN\s?800\.00 off CB-INV-PSK-CB-1, and those bills are owed again\. Receipt RCT-.* is voided\./);
     expect(finance.some((m) => /record refund/i.test(m.body))).toBe(false); // the closed door is not named
+    // The bill names it a chargeback, and there is no "Refund" document to print for it.
+    const parent = { schoolId: S, userId: PARENT, roles: ["parent"], permissions: ["fee.read"] };
+    const row = (await fees.getInvoice(parent as never, invoice)).payments.find((x) => x.kind === "REFUND")!;
+    expect(row.chargeback).toBe(true);
+    await expect(feeOps.receiptPdf(parent as never, row.id)).rejects.toThrow(/This is a chargeback/);
+    const original = (await fees.getInvoice(parent as never, invoice)).payments.find((x) => x.kind === "PAYMENT")!;
+    expect(original.chargeback).toBe(false);
   });
 
   it("reverses nothing twice when the gateway retries", async () => {

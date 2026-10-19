@@ -22313,3 +22313,35 @@ buffers and 0.17 ms.
 // GOTCHA: the existing disputes e2e already resolved a dispute as LOST against
 // an allocated payment, so it now exercises the reversal — and passed, because
 // it never asserted the ledger. The new suite does.
+
+### Three readers found a payment by its gateway reference with no index on it; a chargeback was shown to the family as a school refund (finance 7b, at ten years)
+
+**Measured** on a ten-year fixture of 2,391,900 payments across 2,001 schools,
+each read as it runs in production. `payment.reference` had no index of its
+own — only `(invoiceId, reference)`, which a reference alone cannot use. Each
+read below grew with the platform's or the school's age:
+- **The dispute webhook's school lookup** (privileged, fleet-wide) scanned every
+  payment on the platform for a reference it did not hold: 284 ms. EVERY
+  subscription dispute misses this table before reaching its own.
+- **The daily reconciliation sweep** ("which of these 300 settled charges do we
+  already have") scanned all of them: 740 ms.
+- **The dispute's in-school lookup** (app role, under RLS) read the school's
+  391,500 payments to find one: 68 ms.
+
+The partial index `payment_reference_idx` (WHERE reference IS NOT NULL;
+migration `20270616000000`) makes them 0.07, 0.08 and 0.08 ms. The lookup's last
+fallback, `admission_application.formFeeRef`, gets a partial index for the same
+reason. The statement's new chargeback join uses the unique reversal index:
+4.6 ms for a pupil, no scan.
+// NOTE for a live database: a plain CREATE INDEX in a Prisma migration locks
+// the table against writes while it builds. Nothing is live yet, but the
+// statements are `IF NOT EXISTS`: on a large live `payment` table, build the
+// same-named index by hand with CREATE INDEX CONCURRENTLY first, and the
+// migration is then a no-op.
+
+**On screen.** The family's invoice listed the reversal as "Refund" and offered
+its "receipt" PDF — a document headed Refund, saying the school had sent money
+it never sent. `InvoicePaymentDto.chargeback` (read from the dispute that made
+the row, by the unique reversal index) labels it "Chargeback — returned by the
+payer's bank" with no document. The PDF route REFUSES a chargeback too: a hidden
+link is not a gate. Both were mutation-checked.

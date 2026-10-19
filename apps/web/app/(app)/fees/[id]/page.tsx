@@ -235,7 +235,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                         {titleCase(p.method)}
                         {/* A refund (including money moved off the bill into
                             credit) is not a payment received — say so. */}
-                        {p.kind !== "PAYMENT" && <span className="block text-xs">{titleCase(p.kind)}</span>}
+                        {p.kind !== "PAYMENT" && <span className="block text-xs">{p.chargeback ? "Chargeback — returned by the payer's bank" : titleCase(p.kind)}</span>}
                       </td>
                       <td className="px-4 py-2.5 text-right text-muted-foreground">{dateTime(p.paidAt, region)}</td>
                       <td className="px-4 py-2.5 text-right">
@@ -245,7 +245,9 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                               Details
                             </Link>
                           )}
-                          {p.status === "POSTED" && (
+                          {/* Nobody at the school sent a chargeback, so there is no
+                              refund document to print for it (stage 7b). */}
+                          {p.status === "POSTED" && !p.chargeback && (
                             <a
                               href={`/api/sms/payments/${p.id}/receipt.pdf`}
                               className="text-sm text-primary hover:underline"

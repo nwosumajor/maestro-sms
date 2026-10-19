@@ -1115,9 +1115,17 @@ export class FeesService {
         orderBy: { createdAt: "asc" },
         select: { number: true, amountMinor: true, status: true },
       });
+      // Which REFUND rows reverse a lost chargeback (stage 7b) — by the unique
+      // reversal index, only for this bill's refunds.
+      const refundIds = withBalance.payments.filter((x) => x.kind === "REFUND").map((x) => x.id);
+      const chargebacks = refundIds.length
+        ? new Set(
+            (await tx.paymentDispute.findMany({ where: { reversalPaymentId: { in: refundIds } }, select: { reversalPaymentId: true } })).map((d) => d.reversalPaymentId),
+          )
+        : new Set<string | null>();
       return {
         ...withBalance,
-        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null })),
+        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null, chargeback: chargebacks.has(pay.id) })),
         pendingCancellation,
         refundsInProgress,
       };
