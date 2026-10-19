@@ -12,7 +12,7 @@
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
-import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
 import { Prisma } from "@sms/db";
 import {
@@ -42,7 +42,11 @@ import { dateWindow } from "../common/status-filter";
 import { allocatePayment, netPaidByInvoice, netPaidByInvoiceSql, netPaidMinor } from "./net-paid";
 import { invoiceStatusForNet } from "./net-paid";
 import { nextInvoiceNumber } from "./invoice-number";
-import { ON_ROLL_STUDENT } from "../common/student-scope";
+import { EVER_ENROLLED_STUDENT, ON_ROLL_STUDENT } from "../common/student-scope";
+import { AllocationService, pendingCancellationOf } from "./allocation.service";
+import { moveInvoiceMoneyToCredit } from "./credit-move";
+import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoices";
+import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -107,6 +111,9 @@ export class FeesService {
     private readonly notifications: NotificationService,
     private readonly paystack: PaystackService,
     private readonly region: SchoolRegionService,
+    // Optional so a test that builds the service by hand still can; absent, an
+    // invoice holding money is refused cancellation as it was before 5b.
+    @Optional() private readonly allocation?: AllocationService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -499,10 +506,10 @@ export class FeesService {
     return { issued: issued.map((i) => i.id), skipped };
   }
 
-  async cancelInvoice(p: Principal, id: string, reason: string) {
+  async cancelInvoice(p: Principal, id: string, reason: string): Promise<CancelInvoiceResultDto> {
     const why = (reason ?? "").trim();
     if (why.length < 3) throw new BadRequestException("Say why the invoice is being cancelled.");
-    const { updated, wasAnnounced } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const outcome = await this.db.runAsTenant(this.ctx(p), async (tx): Promise<{ toCredit: true } | { updated: Prisma.InvoiceGetPayload<object>; wasAnnounced: boolean }> => {
       // Locked like every other writer that reads an invoice's money and then
       // changes it, so a payment cannot land between the check and the cancel.
       await tx.$executeRaw`SELECT id FROM "invoice" WHERE id = ${id}::uuid FOR UPDATE`;
@@ -519,11 +526,18 @@ export class FeesService {
       // zero, the bill can be withdrawn.
       const paid = await this.paidMinor(tx, id);
       const pending = await this.pendingMinor(tx, id);
-      if (paid !== 0 || pending !== 0) {
+      if (pending !== 0) {
         throw new BadRequestException(
-          pending !== 0
-            ? "A payment on this invoice is waiting for approval. Approve or reject it first — an invoice holding money cannot be cancelled."
-            : "Money has been paid against this invoice. Record a refund for it first (a second person approves it); once nothing is paid, the invoice can be cancelled.",
+          "A payment on this invoice is waiting for approval. Approve or reject it first — an invoice holding money cannot be cancelled until what it holds is settled.",
+        );
+      }
+      // FROM STAGE 5B: an invoice holding money is cancelled INTO THE PUPIL'S
+      // CREDIT, by a second fee approver (AllocationService). Nothing changes
+      // here; the request is raised once this transaction has let go.
+      if (paid > 0 && this.allocation) return { toCredit: true as const };
+      if (paid !== 0) {
+        throw new BadRequestException(
+          "Money has been paid against this invoice. Record a refund for it first (a second person approves it); once nothing is paid, the invoice can be cancelled.",
         );
       }
       const row = await tx.invoice.update({
@@ -547,6 +561,11 @@ export class FeesService {
       // transition is the only thing left to key the notice on.
       return { updated: row, wasAnnounced: inv.status !== "DRAFT" };
     });
+    if ("toCredit" in outcome) {
+      const r = await this.allocation!.requestCancelToCredit(p, id, why);
+      return { pendingApproval: true, requestId: r.requestId, creditMinor: r.creditMinor };
+    }
+    const { updated, wasAnnounced } = outcome;
 
     // A BILL WITHDRAWN IS WITHDRAWN OUT LOUD.
     //
@@ -563,16 +582,16 @@ export class FeesService {
         // keep the demand and miss the cancellation.
         type: "INVOICE_ISSUED",
         title: "Invoice cancelled",
-        // An invoice holding money can no longer be cancelled (F-1) — any
-        // payment was refunded first, and the family was told about that
-        // refund. The sentence below is for money still IN FLIGHT: a transfer
-        // the school has not recorded yet. It promises no outcome, because the
-        // ledger has not made one.
+        // Only an invoice holding NOTHING is cancelled here (F-1): one holding
+        // money is cancelled into credit by a second approver, with its own
+        // notice saying where the money went. The sentence below is for money
+        // still IN FLIGHT — a transfer the school has not recorded yet — and
+        // promises no outcome, because the ledger has not made one.
         body: `Invoice ${updated.reference} for ${this.money(updated.totalMinor, updated.currency)} has been cancelled by the school and is no longer due. If you have already paid it, please contact the school office.`,
         data: { invoiceId: updated.id, reference: updated.reference },
       });
     }
-    return updated;
+    return { cancelled: true, invoiceId: updated.id };
   }
 
   /**
@@ -1083,7 +1102,10 @@ export class FeesService {
       const inv = await this.loadInvoice(tx, id);
       if (!inv) throw new NotFoundException("Invoice not found");
       await this.assertCanAccessStudent(tx, p, inv.studentId);
-      return this.withBalance(inv);
+      // A pending cancellation names who asked and why — office business, so
+      // only the finance read scope sees it; a family sees the bill as it is.
+      const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
+      return { ...this.withBalance(inv), pendingCancellation };
     });
   }
 
@@ -1235,6 +1257,227 @@ export class FeesService {
     return result.payment;
   }
 
+  // --- one payment across a pupil's invoices (stage 5b) ----------------------
+
+  /** What a payment recorded at the desk for this pupil can go to: their open
+   *  invoices per currency, oldest due first, with what each can still take,
+   *  and their credit. The finance office only (the route is fee.manage /
+   *  fee.payment.record); a leaver's unpaid bills are still here. */
+  async openInvoicesFor(p: Principal, studentId: string): Promise<StudentOpenInvoicesDto> {
+    if (!this.isBillingWide(p)) throw new NotFoundException("Student not found");
+    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const pupil = await tx.user.findFirst({ where: { id: studentId, ...EVER_ENROLLED_STUDENT }, select: { id: true, name: true } });
+      if (!pupil) throw new NotFoundException("Student not found");
+      const [open, credit, school] = await Promise.all([
+        openInvoicesOf(tx, studentId),
+        tx.studentCreditEntry.groupBy({ by: ["currency"], where: { studentId }, _sum: { deltaMinor: true } }),
+        tx.school.findFirst({ where: { id: p.schoolId }, select: { currency: true } }),
+      ]);
+      const home = school?.currency ?? PLATFORM_HOME_CURRENCY;
+      const creditBy = new Map<string, number>();
+      // A NULL currency is the school's own (entries written before the column).
+      for (const c of credit) creditBy.set(c.currency ?? home, (creditBy.get(c.currency ?? home) ?? 0) + (c._sum.deltaMinor ?? 0));
+      const byCur = new Map<string, OpenInvoiceRow[]>();
+      for (const i of open) byCur.set(i.currency, [...(byCur.get(i.currency) ?? []), i]);
+      const currencies = [...new Set([...byCur.keys(), ...[...creditBy].filter(([, v]) => v !== 0).map(([c]) => c)])].sort((a, b) =>
+        a === home ? -1 : b === home ? 1 : a.localeCompare(b),
+      );
+      return {
+        studentId,
+        studentName: pupil.name,
+        currencies: currencies.map((currency) => ({
+          currency,
+          creditMinor: creditBy.get(currency) ?? 0,
+          invoices: (byCur.get(currency) ?? []).map((i) => ({
+            id: i.id,
+            reference: i.reference,
+            status: i.status,
+            dueDate: i.dueDate,
+            createdAt: i.createdAt,
+            totalMinor: i.totalMinor,
+            paidMinor: i.paidMinor,
+            pendingMinor: i.pendingMinor,
+            outstandingMinor: i.outstandingMinor,
+          })),
+        })),
+      };
+    });
+  }
+
+  /**
+   * ONE payment spread over a pupil's open invoices — oldest due first, or the
+   * invoices chosen, in the order chosen (`planAllocation`, the rule the form
+   * previews). Whatever exceeds what is owed becomes the pupil's CREDIT, and
+   * only when the recorder says so (`excessToCredit`): an extra zero typed into
+   * the amount must be a refusal, not a silent credit.
+   *
+   * Every rule of the one-invoice door applies, judged across the pupil: a
+   * record-only holder's payment always waits; the approval threshold is
+   * cumulative over the pupil's recent posted payments in this currency, so
+   * splitting a large payment over bills does not slip under it. A payment that
+   * waits is allocated when APPROVED, by the same rule against the balances as
+   * they are then.
+   */
+  async recordPaymentAcross(
+    p: Principal,
+    studentId: string,
+    input: Omit<PaymentInput, "kind"> & { currency: string; invoiceIds?: string[] | null; excessToCredit?: boolean },
+  ): Promise<RecordAcrossResultDto> {
+    if (!this.isBillingWide(p)) throw new NotFoundException("Student not found");
+    if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) throw new BadRequestException("amountMinor must be > 0");
+    const recordOnly =
+      p.permissions.includes(FEES_PERMISSIONS.FEE_PAYMENT_RECORD) && !p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE);
+    const result = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const pupil = await tx.user.findFirst({ where: { id: studentId, ...EVER_ENROLLED_STUDENT }, select: { id: true } });
+      if (!pupil) throw new NotFoundException("Student not found");
+      // Every open bill of the pupil in this currency, locked in id order — the
+      // plan reads them all, and a concurrent payment must queue behind it.
+      const before = await openInvoicesOf(tx, studentId, input.currency);
+      await lockInvoices(tx, before.map((i) => i.id));
+      const open = await openInvoicesOf(tx, studentId, input.currency);
+      const plan = planAllocation(open, input.amountMinor, input.invoiceIds);
+      if (plan.problems.length) throw new BadRequestException(plan.problems.join(" "));
+      if (plan.lines.length === 0) {
+        throw new BadRequestException(
+          `Nothing is owed on this pupil's open ${input.currency} invoices${input.invoiceIds?.length ? " that were chosen" : ""}, so there is nothing for this payment to settle.`,
+        );
+      }
+      if (plan.excessMinor > 0 && !input.excessToCredit) {
+        throw new BadRequestException(
+          `This is ${this.money(plan.excessMinor, input.currency)} more than the ${input.invoiceIds?.length ? "chosen invoices" : "pupil's open invoices"} owe. ` +
+            "Correct the amount, or choose to keep the rest as the pupil's credit.",
+        );
+      }
+      const since = new Date(Date.now() - PAYMENT_APPROVAL_WINDOW_HOURS * 60 * 60 * 1000);
+      const recent = await tx.payment.aggregate({
+        // As the one-invoice door counts it: everything posted in the window.
+        where: { status: "POSTED", createdAt: { gte: since }, invoice: { studentId, currency: input.currency } },
+        _sum: { amountMinor: true },
+      });
+      const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: { paymentApprovalThresholdMinor: true, currency: true } });
+      const needsApproval =
+        recordOnly ||
+        paymentNeedsApproval({
+          kind: "PAYMENT",
+          amountMinor: input.amountMinor,
+          recentPostedMinor: recent._sum.amountMinor ?? 0,
+          thresholdMinor: effectivePaymentApprovalThresholdMinor({ configuredMinor: school?.paymentApprovalThresholdMinor, currency: school?.currency }),
+        });
+      const primaryId = plan.lines[0].invoiceId;
+      const payment = await tx.payment.create({
+        data: {
+          schoolId: p.schoolId,
+          invoiceId: primaryId,
+          amountMinor: input.amountMinor,
+          method: input.method,
+          kind: "PAYMENT",
+          status: needsApproval ? "PENDING_APPROVAL" : "POSTED",
+          reference: input.reference ?? null,
+          note: input.note ?? null,
+          paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
+          recordedById: p.userId,
+          allocationRequest: needsApproval
+            ? ({ studentId, invoiceIds: input.invoiceIds?.length ? input.invoiceIds : null, excessToCredit: Boolean(input.excessToCredit) } as Prisma.InputJsonValue)
+            : Prisma.DbNull,
+        },
+      });
+      const refs = new Map(open.map((i) => [i.id, i.reference]));
+      const lines = plan.lines.map((l) => ({ ...l, reference: refs.get(l.invoiceId) ?? "" }));
+      if (!needsApproval) await this.postAcross(tx, p.userId, payment, plan);
+      await this.log(tx, p, "fee.payment.record", "payment", payment.id, {
+        across: true,
+        studentId,
+        currency: input.currency,
+        amountMinor: input.amountMinor,
+        method: input.method,
+        status: payment.status,
+        lines: plan.lines,
+        excessMinor: plan.excessMinor,
+      });
+      const outstandingAfter = needsApproval ? null : (await openInvoicesOf(tx, studentId, input.currency)).reduce((n, i) => n + i.outstandingMinor, 0);
+      return { payment, lines, excessMinor: plan.excessMinor, outstandingAfter };
+    });
+    if (result.payment.status === "POSTED") {
+      await this.sendAcrossReceipt(p, studentId, input.currency, result.payment, result.lines, result.excessMinor, result.outstandingAfter ?? 0);
+    }
+    return {
+      paymentId: result.payment.id,
+      status: result.payment.status === "POSTED" ? "POSTED" : "PENDING_APPROVAL",
+      currency: input.currency,
+      lines: result.lines,
+      excessMinor: result.excessMinor,
+    };
+  }
+
+  /**
+   * Post a payment's money across invoices: the planned lines, plus any excess
+   * applied to the first invoice and moved straight off it into the pupil's
+   * credit (the same double entry an overpayment uses). Every touched bill's
+   * status follows its money. The caller holds the invoices' locks.
+   */
+  private async postAcross(
+    tx: TenantTx,
+    actorId: string,
+    payment: { id: string; schoolId: string; invoiceId: string; amountMinor: number; kind: string },
+    plan: { lines: Array<{ invoiceId: string; amountMinor: number }>; excessMinor: number },
+  ): Promise<void> {
+    const lines = plan.lines.length ? [...plan.lines] : [{ invoiceId: payment.invoiceId, amountMinor: 0 }];
+    if (plan.excessMinor > 0) {
+      const i = lines.findIndex((l) => l.invoiceId === payment.invoiceId);
+      if (i >= 0) lines[i] = { ...lines[i], amountMinor: lines[i].amountMinor + plan.excessMinor };
+      else lines.push({ invoiceId: payment.invoiceId, amountMinor: plan.excessMinor });
+    }
+    await allocatePayment(tx, payment, actorId, { lines });
+    if (plan.excessMinor > 0) {
+      const primary = await tx.invoice.findFirst({ where: { id: payment.invoiceId }, select: { id: true, studentId: true, currency: true, reference: true } });
+      if (!primary) throw new NotFoundException("Invoice not found");
+      await moveInvoiceMoneyToCredit(tx, {
+        schoolId: payment.schoolId,
+        invoice: primary,
+        amountMinor: plan.excessMinor,
+        reason: "OVERPAYMENT",
+        actorId,
+        note: "The part of a payment more than the bills owed",
+      });
+    }
+    const touched = await tx.invoice.findMany({
+      where: { id: { in: [...new Set(lines.map((l) => l.invoiceId))] } },
+      select: { id: true, totalMinor: true, status: true },
+    });
+    for (const inv of touched) {
+      if (inv.status === "CANCELLED" || inv.status === "DRAFT") continue;
+      await this.applyToInvoiceStatus(tx, inv, await this.paidMinor(tx, inv.id));
+    }
+  }
+
+  /** ONE receipt for a payment across invoices, saying where every part went. */
+  private async sendAcrossReceipt(
+    p: Principal,
+    studentId: string,
+    currency: string,
+    payment: { amountMinor: number; method: string; reference: string | null },
+    lines: Array<{ reference: string; amountMinor: number }>,
+    excessMinor: number,
+    outstandingAfter: number,
+  ) {
+    const applied = lines.map((l) => `${l.reference} ${this.money(l.amountMinor, currency)}`).join(", ");
+    await this.notifyGuardians(
+      p,
+      studentId,
+      {
+        type: "PAYMENT_RECEIVED",
+        title: "Payment receipt — successful",
+        body:
+          `We received ${this.money(payment.amountMinor, currency)} (${payment.method.toLowerCase()}${payment.reference ? `, ref ${payment.reference}` : ""}). ` +
+          `Applied to: ${applied}.` +
+          (excessMinor > 0 ? ` ${this.money(excessMinor, currency)} more than the bills owed is kept as credit on the account.` : "") +
+          (outstandingAfter > 0 ? ` Still outstanding on open bills: ${this.money(outstandingAfter, currency)}.` : " Every open bill in this currency is now paid. Thank you."),
+        data: { studentId, amountMinor: payment.amountMinor },
+      },
+      [studentId],
+    );
+  }
+
   /**
    * The approver queue — OLDEST FIRST, counted, paged.
    *
@@ -1274,10 +1517,22 @@ export class FeesService {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           take: PENDING_PAGE_SIZE,
           skip: (page - 1) * PENDING_PAGE_SIZE,
+          include: { invoice: { select: { currency: true, reference: true } } },
         }),
         tx.payment.count({ where }),
       ]);
-      return { items, total, shown: items.length, page, pageSize: PENDING_PAGE_SIZE };
+      return {
+        items: items.map(({ invoice, allocationRequest, ...row }) => ({
+          ...row,
+          currency: invoice.currency,
+          invoiceReference: invoice.reference,
+          across: allocationRequest !== null,
+        })),
+        total,
+        shown: items.length,
+        page,
+        pageSize: PENDING_PAGE_SIZE,
+      };
     });
   }
 
@@ -1290,9 +1545,21 @@ export class FeesService {
       if (pay.recordedById === p.userId) {
         throw new ForbiddenException("You cannot approve a payment you recorded");
       }
-      // Same invoice lock as recordPayment — the status recomputation below
-      // reads the posted total, so concurrent decisions must queue.
-      await tx.$executeRaw`SELECT id FROM "invoice" WHERE id = ${pay.invoiceId}::uuid FOR UPDATE`;
+      // A payment recorded ACROSS a pupil's invoices (stage 5b) is decided
+      // against all of them: every open bill of the pupil in its currency is
+      // locked, in the id order every multi-invoice writer uses.
+      const across = pay.allocationRequest as { studentId: string; invoiceIds: string[] | null; excessToCredit: boolean } | null;
+      const acrossCurrency = across
+        ? (await tx.invoice.findFirst({ where: { id: pay.invoiceId }, select: { currency: true } }))?.currency ?? null
+        : null;
+      if (across && acrossCurrency) {
+        const open = await openInvoicesOf(tx, across.studentId, acrossCurrency);
+        await lockInvoices(tx, [...open.map((i) => i.id), pay.invoiceId]);
+      } else {
+        // Same invoice lock as recordPayment — the status recomputation below
+        // reads the posted total, so concurrent decisions must queue.
+        await tx.$executeRaw`SELECT id FROM "invoice" WHERE id = ${pay.invoiceId}::uuid FOR UPDATE`;
+      }
       // RE-CHECKED AT APPROVAL, because the world moves in between.
       //
       // The record-time guard now counts what is queued, so two payments cannot
@@ -1313,6 +1580,29 @@ export class FeesService {
         data: { status: "POSTED", approvedById: p.userId },
       });
       if (claimed.count === 0) throw new BadRequestException("Payment is not pending");
+      if (across && acrossCurrency) {
+        // Where the money goes is decided NOW, by the rule the form previewed,
+        // against the balances as they are now — bills may have been paid while
+        // it waited. Whatever no longer has a bill to go to becomes the pupil's
+        // credit: the money has been received, and credit is where received
+        // money with nowhere to go belongs (never income, never a refusal that
+        // leaves a family's payment in limbo). The approver is told the split.
+        const open = await openInvoicesOf(tx, across.studentId, acrossCurrency);
+        const plan = planAllocation(open, pay.amountMinor, across.invoiceIds?.filter((id) => open.some((o) => o.id === id)) ?? null);
+        await this.postAcross(tx, p.userId, pay, plan);
+        const refs = new Map(open.map((i) => [i.id, i.reference]));
+        const lines = plan.lines.map((l) => ({ ...l, reference: refs.get(l.invoiceId) ?? "" }));
+        await this.log(tx, p, "fee.payment.approve", "payment", paymentId, {
+          across: true,
+          studentId: across.studentId,
+          currency: acrossCurrency,
+          amountMinor: pay.amountMinor,
+          lines: plan.lines,
+          excessMinor: plan.excessMinor,
+        });
+        const outstandingAfter = (await openInvoicesOf(tx, across.studentId, acrossCurrency)).reduce((n, i) => n + i.outstandingMinor, 0);
+        return { across: { studentId: across.studentId, currency: acrossCurrency, lines, excessMinor: plan.excessMinor, outstandingAfter, payment: pay } };
+      }
       // Approved is the moment the money lands: allocate it NOW, before the
       // balance below is read, so that read includes it — as it always did when
       // "paid" was a sum over POSTED payments.
@@ -1373,6 +1663,11 @@ export class FeesService {
       };
     });
 
+    if ("across" in result && result.across) {
+      const a = result.across;
+      await this.sendAcrossReceipt(p, a.studentId, a.currency, a.payment, a.lines, a.excessMinor, a.outstandingAfter);
+      return { id: paymentId, status: "POSTED", lines: a.lines, excessMinor: a.excessMinor };
+    }
     // Gateway-executed refund: push the money back to the ORIGINAL card. The
     // ledger decision above is committed either way (a business decision); if
     // the gateway push fails or isn't possible (cash payment / gateway unset),
@@ -1573,7 +1868,22 @@ export class FeesService {
     return tx.invoice.findFirst({
       where: { id },
       // Allocations, not payments, are what this invoice has been PAID (stage 5).
-      include: { lineItems: true, payments: { orderBy: { paidAt: "desc" } }, allocations: { select: { amountMinor: true } } },
+      include: {
+        lineItems: true,
+        payments: { orderBy: { paidAt: "desc" } },
+        allocations: {
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            paymentId: true,
+            amountMinor: true,
+            reversesId: true,
+            reason: true,
+            createdAt: true,
+            payment: { select: { kind: true, method: true, reference: true, paidAt: true, invoiceId: true } },
+          },
+        },
+      },
     });
   }
 

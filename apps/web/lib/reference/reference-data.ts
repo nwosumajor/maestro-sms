@@ -3590,6 +3590,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher."
  },
  {
+  "method": "GET",
+  "path": "/payments/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Payment"
+ },
+ {
   "method": "POST",
   "path": "/payments/:id/approve",
   "dir": "fees",
@@ -3601,6 +3614,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Approve Payment"
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/reallocate",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Reallocate"
  },
  {
   "method": "GET",
@@ -3651,6 +3677,34 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Student credit balance + append-only ledger (self/guardian/staff)"
+ },
+ {
+  "method": "GET",
+  "path": "/students/:id/open-invoices",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open Invoices"
+ },
+ {
+  "method": "POST",
+  "path": "/students/:id/payments",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Either opens the route; a record-only holder's payment always waits."
  },
  {
   "method": "POST",

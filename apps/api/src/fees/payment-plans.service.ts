@@ -46,6 +46,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
+import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { allocatePayment, netPaidMinor } from "./net-paid";
 import { NotificationService } from "../notifications/notification.service";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
@@ -513,41 +514,25 @@ export class PaymentPlansService {
    *  entry, so collections never count the excess twice). */
   async moveOverpaymentToCredit(p: Principal, invoiceId: string): Promise<{ movedMinor: number }> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // Locked like every writer that reads an invoice's money and then moves
+      // it: without it, two presses (or two staff) both read the same excess
+      // and both moved it — the credit doubled while the invoice went negative.
+      await tx.$executeRaw`SELECT id FROM "invoice" WHERE id = ${invoiceId}::uuid FOR UPDATE`;
       const inv = await tx.invoice.findFirst({
         where: { id: invoiceId },
-        select: { studentId: true, totalMinor: true, reference: true, currency: true },
+        select: { id: true, studentId: true, totalMinor: true, reference: true, currency: true },
       });
       if (!inv) throw new NotFoundException("Invoice not found");
       const paid = await this.paidMinor(tx, invoiceId);
       const excess = paid - inv.totalMinor;
       if (excess <= 0) throw new BadRequestException("Invoice is not overpaid");
-      const moved = await tx.payment.create({
-        data: {
-          schoolId: p.schoolId,
-          invoiceId,
-          amountMinor: excess,
-          method: "OTHER",
-          kind: "REFUND",
-          status: "POSTED",
-          note: "Overpayment moved to credit balance",
-          recordedById: p.userId,
-        },
-      });
-      // A refund's allocation is negative: the excess leaves this invoice.
-      await allocatePayment(tx, moved, p.userId);
-      await tx.studentCreditEntry.create({
-        data: {
-          schoolId: p.schoolId,
-          studentId: inv.studentId,
-          deltaMinor: excess,
-          // The excess is money paid against THIS invoice, so it is in THIS
-          // invoice's currency — not the school's, which may be a different one.
-          currency: inv.currency,
-          reason: "OVERPAYMENT",
-          reference: invoiceId,
-          note: `Moved from invoice ${inv.reference}`,
-          createdById: p.userId,
-        },
+      await moveInvoiceMoneyToCredit(tx, {
+        schoolId: p.schoolId,
+        invoice: inv,
+        amountMinor: excess,
+        reason: "OVERPAYMENT",
+        actorId: p.userId,
+        note: `Moved from invoice ${inv.reference}`,
       });
       await this.audit.record(
         {

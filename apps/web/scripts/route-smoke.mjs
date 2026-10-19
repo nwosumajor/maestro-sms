@@ -93,13 +93,30 @@ async function resolveIds(admin) {
   const students = await admin.api("/students");
   const classes = await admin.api("/classes/mine");
   const assessments = await admin.api("/assessments");
-  const invoices = await admin.api("/invoices");
+  // `/invoices` is a PAGE (`{ items, nextCursor }`), not an array — read as an
+  // array it resolved nothing, and the invoice page was only ever smoked with
+  // the dummy id. Prefer an invoice money has been paid against, so the
+  // payment page and the pupil's pay-across page are smoked with real rows.
+  const invoicePage = await admin.api("/invoices");
+  const invoiceItems = Array.isArray(invoicePage?.items) ? invoicePage.items : [];
+  let invoice = null;
+  for (const item of invoiceItems.slice(0, 10)) {
+    const detail = await admin.api(`/invoices/${item.id}`);
+    if (!detail) continue;
+    invoice ??= detail;
+    if (Array.isArray(detail.payments) && detail.payments.length > 0) {
+      invoice = detail;
+      break;
+    }
+  }
   const users = await admin.api("/users");
   return {
     studentId: first(students)?.id ?? DUMMY_UUID,
     classId: first(classes)?.id ?? DUMMY_UUID,
     assessmentId: first(assessments)?.id ?? DUMMY_UUID,
-    invoiceId: first(invoices)?.id ?? DUMMY_UUID,
+    invoiceId: invoice?.id ?? DUMMY_UUID,
+    paymentId: invoice?.payments?.[0]?.id ?? DUMMY_UUID,
+    billedStudentId: invoice?.studentId ?? DUMMY_UUID,
     userId: first(users)?.id ?? DUMMY_UUID,
   };
 }
@@ -112,6 +129,8 @@ function fill(route, ids) {
     .replace(/\/classes\/\[id\]/, `/classes/${ids.classId}`)
     .replace("/content/[id]", `/content/${DUMMY_UUID}`)
     .replace("/fees/schedules/[id]", `/fees/schedules/${DUMMY_UUID}`)
+    .replace("/fees/payments/[id]", `/fees/payments/${ids.paymentId}`)
+    .replace("/fees/students/[studentId]/pay", `/fees/students/${ids.billedStudentId}/pay`)
     .replace("/fees/[id]", `/fees/${ids.invoiceId}`)
     .replace("/hr/staff/[userId]", `/hr/staff/${ids.userId}`)
     // Game detail pages: a syntactically valid but non-existent id — a healthy
@@ -132,7 +151,10 @@ async function main() {
 
   // Resolve ids once as an admin (falls back to dummy uuids if unavailable).
   const admin = makeClient();
-  let ids = { studentId: DUMMY_UUID, classId: DUMMY_UUID, assessmentId: DUMMY_UUID, invoiceId: DUMMY_UUID, userId: DUMMY_UUID };
+  let ids = {
+    studentId: DUMMY_UUID, classId: DUMMY_UUID, assessmentId: DUMMY_UUID, invoiceId: DUMMY_UUID,
+    paymentId: DUMMY_UUID, billedStudentId: DUMMY_UUID, userId: DUMMY_UUID,
+  };
   if (await admin.login("admin@demo.school")) ids = await resolveIds(admin);
   else if (await admin.login("owner@sms.platform")) ids = await resolveIds(admin);
   console.log("Resolved ids:", ids, "\n");

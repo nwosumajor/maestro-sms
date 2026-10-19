@@ -85,6 +85,129 @@ export interface InvoiceDetailDto {
   scheduleId: string | null;
   lineItems: InvoiceLineItemDto[];
   payments: InvoicePaymentDto[];
+  /**
+   * Where this invoice's PAID figure comes from (stage 5): every amount applied
+   * to it, signed — a refund or a reversal is negative. A payment recorded on
+   * another invoice can appear here, and one recorded here can have been moved
+   * elsewhere; `amountPaidMinor` is exactly the sum of these.
+   */
+  allocations: InvoiceAllocationDto[];
+  /** A request to cancel this invoice INTO the pupil's credit, awaiting a fee
+   *  approver — null when there is none. */
+  pendingCancellation: PendingCancellationDto | null;
+}
+
+export interface InvoiceAllocationDto {
+  id: string;
+  paymentId: string;
+  amountMinor: number;
+  /** Set on a reversal: the allocation it cancels. */
+  reversesId: string | null;
+  reason: string | null;
+  createdAt: Date;
+  payment: { kind: string; method: string; reference: string | null; paidAt: Date; invoiceId: string };
+}
+
+export interface PendingCancellationDto {
+  requestId: string;
+  /** The money that will become credit — what was on the invoice when asked. */
+  amountMinor: number;
+  reason: string;
+  requestedById: string;
+  requestedByName: string | null;
+  requestedAt: Date;
+}
+
+/** The outcome of POST /invoices/:id/cancel. An invoice holding nothing is
+ *  cancelled at once; one holding money waits for a second fee approver. */
+export type CancelInvoiceResultDto =
+  | { cancelled: true; invoiceId: string }
+  | { pendingApproval: true; requestId: string; creditMinor: number };
+
+/** One open invoice the money-across-invoices form can pay. */
+export interface OpenInvoiceDto {
+  id: string;
+  reference: string;
+  status: string;
+  dueDate: Date;
+  createdAt: Date;
+  totalMinor: number;
+  paidMinor: number;
+  /** Awaiting a second signature — already committed against the bill. */
+  pendingMinor: number;
+  /** What a new payment can still go to: total − paid − pending. */
+  outstandingMinor: number;
+}
+
+/** GET /students/:id/open-invoices — what a payment recorded at the desk for
+ *  this pupil can be spread over, one currency at a time. */
+export interface StudentOpenInvoicesDto {
+  studentId: string;
+  studentName: string;
+  currencies: Array<{ currency: string; invoices: OpenInvoiceDto[]; creditMinor: number }>;
+}
+
+/** POST /students/:id/payments — a payment spread over a pupil's invoices. */
+export interface RecordAcrossResultDto {
+  paymentId: string;
+  status: "POSTED" | "PENDING_APPROVAL";
+  currency: string;
+  /** Applied now (posted) or as previewed (pending — decided again at approval). */
+  lines: Array<{ invoiceId: string; reference: string; amountMinor: number }>;
+  /** Became (or will become) the pupil's credit. */
+  excessMinor: number;
+}
+
+/** GET /payments/:id — one payment and where its money went. Finance only. */
+export interface PaymentDetailDto {
+  id: string;
+  amountMinor: number;
+  kind: string;
+  method: string;
+  status: string;
+  reference: string | null;
+  note: string | null;
+  paidAt: Date;
+  createdAt: Date;
+  currency: string;
+  recordedById: string;
+  recordedByName: string | null;
+  approvedByName: string | null;
+  studentId: string;
+  studentName: string | null;
+  /** The invoice it was recorded against. */
+  invoiceId: string;
+  invoiceReference: string;
+  /** Recorded across several invoices and still waiting — what it asked for. */
+  allocationRequest: { invoiceIds: string[] | null; excessToCredit: boolean } | null;
+  /** Every allocation row, oldest first — the history, reversals included. */
+  allocations: Array<{
+    id: string;
+    invoiceId: string;
+    invoiceReference: string;
+    amountMinor: number;
+    reversesId: string | null;
+    reason: string | null;
+    allocatedByName: string | null;
+    createdAt: Date;
+  }>;
+  /** Net applied per invoice now — the sum of the rows above per invoice. */
+  applied: Array<{
+    invoiceId: string;
+    invoiceReference: string;
+    invoiceStatus: string;
+    netMinor: number;
+    /** What a move could take off this invoice: the payment's share, but never
+     *  more than the invoice's own net paid (a refund or a move to credit
+     *  already taken off it). 0 means nothing can move from here. */
+    movableMinor: number;
+  }>;
+  /** The one move of this payment awaiting a fee approver, if any. */
+  pendingReallocation: { requestId: string; summary: string; requestedByName: string | null; requestedAt: Date } | null;
+  /** Open invoices of the same pupil and currency its money could be moved to. */
+  moveTargets: Array<{ invoiceId: string; reference: string; dueDate: Date; outstandingMinor: number }>;
+  /** Whether THIS caller may ask for a move (fee.manage, payment posted). */
+  canRequestMove: boolean;
 }
 
 export interface PendingPaymentDto {
@@ -103,6 +226,16 @@ export interface PendingPaymentDto {
    * screen could use it.
    */
   createdAt: Date;
+  /**
+   * The INVOICE's currency — a payment carries none of its own. The queue
+   * printed every amount in the school's currency, so a USD payment on a
+   * Stripe-billed invoice read as naira to the person asked to countersign it.
+   */
+  currency: string;
+  invoiceReference: string;
+  /** Recorded across several of a pupil's invoices (stage 5b): where it goes
+   *  is decided at approval — the approver opens the payment to see the ask. */
+  across: boolean;
 }
 
 /**

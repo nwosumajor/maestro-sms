@@ -65,6 +65,8 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
   const overpaidMinor = Math.max(0, inv.amountPaidMinor - inv.totalMinor);
   // Payments when there's a balance; refunds even on a PAID invoice. Not DRAFT/CANCELLED.
   const payable = canRecord && inv.status !== "CANCELLED" && inv.status !== "DRAFT";
+  // The payment page names every invoice a payment touches — finance only.
+  const financeSees = inFinanceReadScope(user.roles);
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="fees" permissions={user.permissions}>
@@ -94,7 +96,9 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           initial={credit}
           canManage={canManage}
           overpaidMinor={overpaidMinor}
-          balanceDueMinor={inv.balanceMinor}
+          // Credit applies only to an OPEN bill (the API refuses a draft or a
+          // cancelled one) — so a cancelled invoice is not offered it.
+          balanceDueMinor={inv.status === "ISSUED" || inv.status === "PARTIALLY_PAID" ? inv.balanceMinor : 0}
         />
 
         {canManage && adjustments && inv.status !== "DRAFT" && inv.status !== "CANCELLED" && (
@@ -129,8 +133,10 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
               <InvoiceActions
                 invoiceId={inv.id}
                 status={inv.status}
+                currency={inv.currency}
                 amountPaidMinor={inv.amountPaidMinor}
                 pendingApprovalMinor={inv.pendingApprovalMinor}
+                pendingCancellation={inv.pendingCancellation}
               />
             )}
           </div>
@@ -156,6 +162,9 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             <CardHeader>
               <CardDescription>Balance</CardDescription>
               <CardTitle className="text-2xl">{money(inv.balanceMinor, inv.currency)}</CardTitle>
+              {/* A cancelled bill is withdrawn: its unpaid figure is not owed,
+                  and must not read as a debt. */}
+              {inv.status === "CANCELLED" && <p className="pt-1 text-xs text-muted-foreground">Not owed — this invoice is cancelled.</p>}
               {/* MONEY AWAITING APPROVAL IS WHY A BURSAR IS BLOCKED.
                   The API counts pending payments against the outstanding
                   balance — money queued to post is money committed — and refuses
@@ -201,18 +210,30 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                   {inv.payments.map((p) => (
                     <tr key={p.id} className="border-b border-border last:border-0">
                       <td className="px-4 py-2.5">{money(p.amountMinor, inv.currency)}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{titleCase(p.method)}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">
+                        {titleCase(p.method)}
+                        {/* A refund (including money moved off the bill into
+                            credit) is not a payment received — say so. */}
+                        {p.kind !== "PAYMENT" && <span className="block text-xs">{titleCase(p.kind)}</span>}
+                      </td>
                       <td className="px-4 py-2.5 text-right text-muted-foreground">{dateTime(p.paidAt, region)}</td>
                       <td className="px-4 py-2.5 text-right">
-                        {p.status === "POSTED" && (
-                          <a
-                            href={`/api/sms/payments/${p.id}/receipt.pdf`}
-                            className="text-sm text-primary hover:underline"
-                            download
-                          >
-                            Receipt
-                          </a>
-                        )}
+                        <span className="inline-flex flex-col items-end gap-1 sm:flex-row sm:gap-3">
+                          {financeSees && (
+                            <Link href={`/fees/payments/${p.id}`} className="text-sm text-muted-foreground hover:underline">
+                              Details
+                            </Link>
+                          )}
+                          {p.status === "POSTED" && (
+                            <a
+                              href={`/api/sms/payments/${p.id}/receipt.pdf`}
+                              className="text-sm text-primary hover:underline"
+                              download
+                            >
+                              Receipt
+                            </a>
+                          )}
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -221,6 +242,52 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             )}
           </CardContent>
         </Card>
+
+        {/* WHERE THE PAID FIGURE COMES FROM (stage 5). "Paid" is the sum of the
+            money APPLIED to this bill — which can include part of a payment
+            recorded on another of the pupil's bills, and leave out money moved
+            off this one. Shown once anything has been applied, so the Paid card
+            above can always be traced to its rows. */}
+        {inv.allocations.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Where the paid figure comes from</CardTitle>
+              <CardDescription>
+                Every amount applied to this invoice — {money(inv.amountPaidMinor, inv.currency)} in all. A refund, a reversal or money
+                moved to credit shows as a minus.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto p-0">
+              <table className="w-full min-w-[32rem] text-sm">
+                <thead className="border-b text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-4 py-2 font-medium">When</th>
+                    <th className="px-4 py-2 font-medium">Amount</th>
+                    <th className="px-4 py-2 font-medium">From</th>
+                    <th className="px-4 py-2 font-medium">Note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {inv.allocations.map((a) => (
+                    <tr key={a.id} className="border-b border-border last:border-0">
+                      <td className="whitespace-nowrap px-4 py-2 text-muted-foreground">{dateTime(a.createdAt, region)}</td>
+                      <td className={`whitespace-nowrap px-4 py-2 ${a.amountMinor < 0 ? "text-destructive" : ""}`}>{money(a.amountMinor, inv.currency)}</td>
+                      <td className="px-4 py-2">
+                        {titleCase(a.payment.kind)} · {titleCase(a.payment.method)}
+                        {a.payment.reference ? <span className="text-xs text-muted-foreground"> · ref {a.payment.reference}</span> : null}
+                        {a.payment.invoiceId !== inv.id && <span className="block text-xs text-muted-foreground">recorded on another of this pupil&apos;s invoices</span>}
+                        {financeSees && (
+                          <Link href={`/fees/payments/${a.paymentId}`} className="block text-xs text-primary hover:underline">Open the payment</Link>
+                        )}
+                      </td>
+                      <td className="px-4 py-2 text-muted-foreground">{a.reversesId ? "Reverses an earlier amount" : a.reason ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        )}
 
         {attempts === null ? (
           <p className="text-sm text-muted-foreground">Online payment attempts could not be loaded — reload to try again.</p>
@@ -300,6 +367,13 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
             </CardHeader>
             <CardContent>
               <RecordPaymentForm invoiceId={inv.id} balanceMinor={inv.balanceMinor} currency={inv.currency} allowRefund={canManage} />
+              {financeSees && (
+                <p className="mt-3 text-sm">
+                  <Link href={`/fees/students/${inv.studentId}/pay`} className="text-primary hover:underline">
+                    Record one payment across this pupil&apos;s invoices →
+                  </Link>
+                </p>
+              )}
             </CardContent>
           </Card>
         )}

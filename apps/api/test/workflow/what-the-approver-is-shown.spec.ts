@@ -43,6 +43,9 @@ const MUST_SUMMARISE = [
   // Money a school gives away on every bill a pupil is raised: the approver
   // reads the terms, the period and what the request was checked against.
   "src/fees/fee-discount.service.ts",
+  // Moving money between a pupil's bills, and cancelling a bill into credit:
+  // the approver reads the amount, both invoices' before → after, the reason.
+  "src/fees/allocation.service.ts",
 ];
 
 /**

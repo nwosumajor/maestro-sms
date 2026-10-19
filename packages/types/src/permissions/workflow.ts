@@ -65,6 +65,14 @@ export const WORKFLOW_PERMISSIONS = {
    * checker authority, the same one permission for the review route to admit.
    */
   STUDENT_DISCOUNT_REVIEW: "fee.approve",
+  /**
+   * Approve MOVING money already applied to one invoice onto another (stage
+   * 5b) — and approve CANCELLING an invoice that holds money, which moves that
+   * money into the pupil's credit. Both change what a family is shown to owe
+   * without any money arriving: the same checker authority as a payment.
+   */
+  PAYMENT_REALLOCATION_REVIEW: "fee.approve",
+  INVOICE_CANCEL_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -190,6 +198,17 @@ export const STUDENT_DISCOUNT_APPROVAL_CHAIN: WorkflowStage[] = [
   { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.STUDENT_DISCOUNT_REVIEW },
 ];
 
+/** Reallocation (stage 5b): ONE fee approver who is not the requester. */
+export const PAYMENT_REALLOCATION_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.PAYMENT_REALLOCATION_REVIEW },
+];
+
+/** Cancelling an invoice that holds money (stage 5b): ONE fee approver who is
+ *  not the requester. An invoice holding nothing is cancelled at once. */
+export const INVOICE_CANCEL_TO_CREDIT_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.INVOICE_CANCEL_REVIEW },
+];
+
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
  *  ONE senior approver — a head teacher, school admin or principal (a DIFFERENT
  *  person from the teacher, engine-enforced). Leadership edits such registers
@@ -306,6 +325,8 @@ export const WORKFLOW_TYPES = [
   "MONEY_CONTROL_CHANGE",
   "FEE_SCHEDULE_APPROVAL",
   "STUDENT_DISCOUNT_APPROVAL",
+  "PAYMENT_REALLOCATION",
+  "INVOICE_CANCEL_TO_CREDIT",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -403,6 +424,12 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   // (systemOnly), approved by a different fee approver, finalised by
   // FeeDiscountService's hook.
   STUDENT_DISCOUNT_APPROVAL: { label: "Standing discount", selfService: false, systemOnly: true },
+  // Stage 5b. Moving money applied to one invoice onto another of the same
+  // pupil (POST /payments/:id/reallocate), and cancelling an invoice that holds
+  // money into the pupil's credit (POST /invoices/:id/cancel). Raised by
+  // AllocationService only, finalised by its hooks in the approval's own tx.
+  PAYMENT_REALLOCATION: { label: "Move a payment", selfService: false, systemOnly: true },
+  INVOICE_CANCEL_TO_CREDIT: { label: "Cancel invoice into credit", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
@@ -533,6 +560,16 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
     case "MONEY_CONTROL_CHANGE":
       // The settlement account and the money-policy card the change would alter.
       return "/fees/reports";
+    case "PAYMENT_REALLOCATION": {
+      // The payment, every invoice its money is on, and the move proposed.
+      const paymentId = id(pl.paymentId);
+      return paymentId ? `/fees/payments/${paymentId}` : null;
+    }
+    case "INVOICE_CANCEL_TO_CREDIT": {
+      // The invoice: its lines, what it has been paid and by which payments.
+      const invoiceId = id(pl.invoiceId);
+      return invoiceId ? `/fees/${invoiceId}` : null;
+    }
     default:
       return null;
   }

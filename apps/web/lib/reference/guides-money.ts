@@ -10,8 +10,8 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     group: "Money",
     modules: ["fees"],
     roles: [
-      { role: "Bursar / accountant (fee.manage)", does: "Fee items, invoices, payments, plans, adjustments, settlement, reports, disputes; cancels an invoice only with a reason and only while nothing is paid on it." },
-      { role: "Approver (fee.approve — bursar, principal, school admin)", does: "The second signature on large payments, every refund, every cashier entry and every discount or waiver." },
+      { role: "Bursar / accountant (fee.manage)", does: "Fee items, invoices, payments (one at a time, or one payment across a pupil's invoices), plans, adjustments, settlement, reports, disputes; cancels an invoice with a reason — at once if nothing is paid on it, otherwise into the pupil's credit with a fee approver's approval; asks for money to be moved between a pupil's invoices." },
+      { role: "Approver (fee.approve — bursar, principal, school admin)", does: "The second signature on large payments, every refund, every cashier entry, every discount or waiver, every move of money between invoices and every cancellation of an invoice that holds money." },
       { role: "Cashier (fee.payment.record)", does: "Records payments taken at the desk; every one waits for an approver; never records refunds." },
       { role: "Auditor (fee.read + security.audit.read)", does: "Reads every invoice, payment, report and the audit log; changes nothing and cannot request elevation." },
       { role: "Discount requester (fee.manage)", does: "Requests a pupil's standing discount and ends one; a fee approver approves it." },
@@ -20,7 +20,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     ],
     summary:
       "Integer minor-unit money in the invoice's own currency; DRAFT → ISSUED → PARTIALLY_PAID → PAID; one posting path for every rail (card, dedicated account, mobile money, reconciliation) that refuses a currency mismatch; maker-checker on large payments, refunds and adjustments; disputes; the platform's convenience fee shown before paying.",
-    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account"],
+    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account", "/students/:id/open-invoices", "/students/:id/payments"],
     flows: [
       {
         title: "A term's fees, from one schedule",
@@ -67,6 +67,15 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Approver", text: "Work the queue oldest first; approve or reject (the person who recorded it cannot).", routes: ["GET /fees/payments/pending", "POST /payments/:id/approve", "POST /payments/:id/reject"] },
           { who: "Anyone who can see it", text: "A numbered receipt PDF for every posted payment, and the invoice itself as a PDF (a draft only to staff).", routes: ["GET /payments/:id/receipt.pdf", "GET /invoices/:id/document.pdf"] },
           { who: "Guardian / bursar", text: "Every online checkout opened on the invoice — who started it, for how much, and whether money arrived, is still awaited, was abandoned or could not start. A checkout is recorded before the gateway is asked, and a second click hands back the same one instead of opening another.", routes: ["POST /invoices/:id/pay/init", "GET /invoices/:id/attempts"] },
+        ],
+      },
+      {
+        title: "Where money goes — one payment across invoices, moves, cancelling into credit",
+        steps: [
+          { who: "Bursar / cashier", text: "A family pays for several bills at once: open the pupil's open invoices (per currency, with what each still owes after money awaiting approval), then record ONE payment — applied oldest due first, or to the invoices ticked in the order ticked. Anything more than they owe becomes the pupil's credit only if the recorder ticks it, so a mistyped amount is refused. A cashier's payment, or one over the school's threshold, waits for approval and is placed then. One receipt names each bill.", routes: ["GET /students/:id/open-invoices", "POST /students/:id/payments"] },
+          { who: "Finance", text: "A payment's own page: where its money is now on each invoice, and every allocation row oldest first — a move never edits a row, it cancels it with a minus row naming it.", routes: ["GET /payments/:id"] },
+          { who: "Bursar → approver", text: "Money keyed against the wrong bill: ask to move part of a payment to another of the same pupil's open invoices, in the same currency. A DIFFERENT fee approver decides under Approvals; it is checked again then, and refused — changing nothing — if it no longer fits. The family is told.", routes: ["POST /payments/:id/reallocate", "POST /workflows/:id/review"] },
+          { who: "Bursar → approver", text: "Cancel an invoice that holds money: the request says how much will move into the pupil's credit; a DIFFERENT fee approver approves it, and if the money on it changed meanwhile it is refused. An invoice holding nothing is cancelled at once. A payment still awaiting approval blocks both.", routes: ["POST /invoices/:id/cancel"] },
         ],
       },
       {

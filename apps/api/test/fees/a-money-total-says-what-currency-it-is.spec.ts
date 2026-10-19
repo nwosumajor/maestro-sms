@@ -349,6 +349,10 @@ describe("every Node-side sum over per-row money", () => {
       count: 1,
       reason: "ONE invoice's allocations — what it has been paid, in its own currency (the stage-5 trigger refuses a cross-currency allocation)",
     },
+    "fees/allocation.service.ts": {
+      count: 1,
+      reason: "ONE payment's live allocations on ONE invoice — a single payment is in a single currency, and the trigger refuses an allocation on an invoice of any other",
+    },
     "fees/payment-plans.service.ts": {
       count: 1,
       reason: "instalment tranches of ONE invoice, checked against that invoice's own total",
