@@ -6,8 +6,9 @@
 // with `cache-control: null`, and a `Vary` naming only Next's RSC headers.
 //
 // LATENT AT THE EDGE, and said so honestly: CloudFront runs
-// `Managed-CachingDisabled` as its ONE behaviour and the shipped nginx has no
-// `proxy_cache`, both checked. What it is not latent for is everything this
+// `Managed-CachingDisabled` for every page and API call — it caches only hashed
+// build output, on paths that forward no cookies — and the shipped nginx has no
+// `proxy_cache`, all pinned below. What it is not latent for is everything this
 // platform does not own — a school's own network proxy, and the browser's disk
 // cache and back-button on the shared scan desk and attendance kiosk.
 //
@@ -107,14 +108,66 @@ describe("the PUBLIC proxy, which deliberately differs", () => {
 describe("nothing in the deployment quietly caches instead", () => {
   const TF = join(__dirname, "..", "..", "..", "..", "infrastructure");
 
-  it("CloudFront's only behaviour is CachingDisabled", () => {
-    // The header fix is defence in depth BECAUSE of this. If somebody adds a
-    // caching behaviour later, the headers are what will hold — but the claim
-    // in the comments should stop being true loudly, not silently.
-    const cf = readFileSync(join(TF, "terraform", "cloudfront.tf"), "utf8");
-    expect(cf).toMatch(/cache_policy_id\s*=\s*data\.aws_cloudfront_cache_policy\.disabled\.id/);
+  // A caching behaviour WAS added later — for build output whose name is a hash
+  // of its bytes — and this is where the claim changed loudly, as intended. It
+  // used to assert there was no `ordered_cache_behavior` at all; it now pins the
+  // narrower rule that still makes "a tenant's data is not a cache entry" true:
+  // only hashed static paths are cached, and nothing that identifies a caller
+  // reaches the origin on them, so the origin cannot render anything personal.
+  // HCL comments are `#`, not JavaScript's — `stripComments` read an apostrophe
+  // in one ("auth'd") as an opening quote and swallowed the rest of the file.
+  // No value in this file contains a `#`, so a line-tail strip is exact.
+  const cf = readFileSync(join(TF, "terraform", "cloudfront.tf"), "utf8").replace(/#.*$/gm, "");
+  /** The body of every `<name> { … }` block, by brace matching. */
+  const blocks = (src: string, name: string): string[] => {
+    const out: string[] = [];
+    for (let at = src.indexOf(`${name} {`); at !== -1; at = src.indexOf(`${name} {`, at + 1)) {
+      let depth = 0;
+      for (let i = src.indexOf("{", at); i < src.length; i++) {
+        if (src[i] === "{") depth++;
+        else if (src[i] === "}" && --depth === 0) { out.push(src.slice(at, i + 1)); break; }
+      }
+    }
+    return out;
+  };
+  const CACHEABLE = ["/_next/static/*", "/_img/*"];
+
+  it("the DEFAULT behaviour — every page and API call — is still CachingDisabled", () => {
+    const [def] = blocks(cf, "default_cache_behavior");
+    expect(def).toMatch(/cache_policy_id\s*=\s*data\.aws_cloudfront_cache_policy\.disabled\.id/);
     expect(cf).toMatch(/name\s*=\s*"Managed-CachingDisabled"/);
-    expect(cf).not.toMatch(/ordered_cache_behavior/);
+  });
+
+  it("caches ONLY hashed build output, by GET/HEAD, forwarding nothing that identifies a caller", () => {
+    const ordered = blocks(cf, "ordered_cache_behavior");
+    expect(ordered.length).toBeGreaterThan(0); // a walk that finds nothing must not pass
+    for (const b of ordered) {
+      const path = (b.match(/path_pattern\s*=\s*"([^"]+)"/) ?? [])[1];
+      // A new cached path must be argued like these two, then added here.
+      expect(CACHEABLE).toContain(path);
+      expect(b).toMatch(/allowed_methods\s*=\s*\["GET",\s*"HEAD"\]/);
+      expect(b).toMatch(/cache_policy_id\s*=\s*data\.aws_cloudfront_cache_policy\.optimized\.id/);
+      // No origin request policy: cookies and viewer headers never reach the
+      // origin on a cached path, so nothing personal can be rendered there.
+      expect(b).not.toMatch(/origin_request_policy_id/);
+    }
+    // CachingOptimized is the managed policy that keys on (and forwards) none
+    // of cookies, query string or headers.
+    expect(readFileSync(join(TF, "terraform", "cdn-recordings.tf"), "utf8")).toMatch(
+      /"optimized"\s*\{\s*name\s*=\s*"Managed-CachingOptimized"/,
+    );
+  });
+
+  it("no cached path runs the web middleware, so no Set-Cookie can be cached", () => {
+    // Measured before the exclusion: /_img answered with Auth.js's CSRF cookie.
+    const mw = readFileSync(join(WEB, "middleware.ts"), "utf8");
+    const matcher = (mw.match(/"\/\(\(\?!([^)]*)\)\.\*\)"/) ?? [])[1] ?? "";
+    expect(matcher.split("|")).toEqual(expect.arrayContaining(["_next/static", "_img/"]));
+  });
+
+  it("the origin marks pre-built images immutable — otherwise the edge caches nothing", () => {
+    const cfg = readFileSync(join(WEB, "next.config.mjs"), "utf8");
+    expect(cfg).toMatch(/source:\s*"\/_img\/:path\*",\s*headers:\s*\[\{\s*key:\s*"Cache-Control",\s*value:\s*"public, max-age=31536000, immutable"/);
   });
 
   it("the shipped nginx has no proxy_cache", () => {

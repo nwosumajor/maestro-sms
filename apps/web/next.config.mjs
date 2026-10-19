@@ -60,6 +60,15 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
       },
+      {
+        // Pre-built images (`build:images`) carry a hash of their bytes in the
+        // name, so a changed photo is a NEW url and an old one never changes:
+        // cache for a year, like /_next/static. Next serves /public with
+        // `max-age=0`, which CloudFront's cache behaviour for /_img/* would
+        // honour — caching nothing.
+        source: "/_img/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
     ];
   },
 };

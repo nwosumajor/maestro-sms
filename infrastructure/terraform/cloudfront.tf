@@ -30,6 +30,40 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
+  # THE ONLY THINGS CACHED AT THE EDGE: build output whose NAME is a hash of its
+  # bytes, so a new deploy is a new URL and nothing cached can go stale.
+  #   /_next/static/*  Next's JS/CSS chunks (the origin already sends immutable)
+  #   /_img/*          pre-built images (`pnpm --filter @sms/web build:images`)
+  # Before this, every visitor's every chunk and photo was served by a web task.
+  #
+  # Why this cannot cache somebody's data: Managed-CachingOptimized forwards NO
+  # cookies, NO query string and NO viewer headers, and no origin request policy
+  # is attached — so even a mistyped URL under these prefixes reaches the origin
+  # ANONYMOUSLY and cannot render anything personal. The web middleware is
+  # excluded from both prefixes, so no Set-Cookie rides a cached response.
+  # GET/HEAD only. `a-tenants-data-is-not-a-cache-entry.spec.ts` pins all of it,
+  # and fails if a third path is added without being argued the same way.
+  ordered_cache_behavior {
+    path_pattern           = "/_next/static/*"
+    target_origin_id       = "alb"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+    compress               = true
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/_img/*"
+    target_origin_id       = "alb"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+    cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+    # WebP is already compressed; recompressing costs CPU for nothing.
+    compress = false
+  }
+
   default_cache_behavior {
     target_origin_id       = "alb"
     viewer_protocol_policy = "redirect-to-https"
@@ -37,7 +71,8 @@ resource "aws_cloudfront_distribution" "main" {
     cached_methods         = ["GET", "HEAD"]
 
     # Managed policies: CachingDisabled + AllViewerExceptHostHeader. The app is
-    # dynamic/auth'd; CloudFront is for TLS, WAF and edge, not caching.
+    # dynamic/auth'd; for everything except the two hashed-asset paths above,
+    # CloudFront is for TLS, WAF and edge, not caching.
     #
     # Live game WebSockets (/ws/*) ride THIS behavior: CloudFront supports WS
     # natively, and AllViewerExceptHostHeader forwards the Upgrade/Connection/

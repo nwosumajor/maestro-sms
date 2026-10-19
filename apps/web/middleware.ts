@@ -75,6 +75,10 @@ export const config = {
     // proxies under /api set their own, far stricter policy (a sandboxed opaque
     // origin), and Auth.js owns /api/auth — neither wants this page policy or
     // this file's redirects.
-    "/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|robots.txt|sitemap.xml|images/).*)",
+    //
+    // `_img/` (pre-built images) is excluded like `images/`: run here, Auth.js
+    // stamps a CSRF cookie on the response, and a response carrying Set-Cookie
+    // must never be what CloudFront caches for everybody.
+    "/((?!api|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|robots.txt|sitemap.xml|images/|_img/).*)",
   ],
 };

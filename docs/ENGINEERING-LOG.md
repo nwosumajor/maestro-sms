@@ -21763,3 +21763,42 @@ browser's own srcset rule: homepage 3,348 KB → 880 KB on a 2× phone (−74%),
 // bytes. React serialises the attribute as `srcSet`, and the probe read
 // `srcset`, so it fell back to `src`, which Next sets to the LARGEST variant. A
 // probe that guesses an attribute name reports a fact about itself.
+
+### The edge caches hashed build output, and the gate that forbade any cache now says why that one is safe
+
+CloudFront ran `Managed-CachingDisabled` for everything, so every visitor's every
+JS chunk and image was served by a web task. Two `ordered_cache_behavior`s now
+cache `/_next/static/*` and `/_img/*` (`Managed-CachingOptimized`): build output
+whose NAME is a hash of its bytes. A deploy or a rollback is a new URL, so
+nothing goes stale and nothing needs invalidating. Every page and API call
+stays uncached.
+
+**Why this cannot cache a tenant's data.** CachingOptimized forwards no cookies,
+no query string and no viewer headers, and no origin request policy is
+attached. A request on those paths reaches the origin ANONYMOUSLY, even a
+mistyped one, so the origin cannot render anything personal into a cached
+response. GET/HEAD only.
+
+`a-tenants-data-is-not-a-cache-entry` used to assert there was NO
+`ordered_cache_behavior` at all. Its comment said the claim should "stop being
+true loudly, not silently", and it did. It now pins the narrower rule: the
+default is CachingDisabled; every cached path is on an allowlist, GET/HEAD,
+CachingOptimized, with no origin request policy; the web middleware skips the
+cached prefixes; and the origin marks `/_img` immutable. Mutation-validated
+four ways, each failing the matching case.
+// GOTCHA: **the middleware ran on `/_img` and stamped Auth.js's CSRF cookie
+// on the response.** `/_next/static` was excluded, but the new prefix was not.
+// A cached response carrying `Set-Cookie` hands one visitor's token to every
+// visitor. `_img/` is now in the matcher's exclusion, beside `images/`.
+// GOTCHA: **Next serves `/public` with `max-age=0`**, which the cache would
+// honour by caching nothing. `next.config` sets `immutable` on `/_img/:path*`.
+// `/_next/static` already had it.
+// GOTCHA: `stripComments` is a JAVASCRIPT stripper. Run over HCL, it read an
+// apostrophe in a `#` comment ("auth'd") as an opening quote and swallowed the
+// rest of the file. The gate's own "a walk that finds nothing must not pass"
+// assertion is what caught it. HCL comments are stripped as `#` line tails.
+NOT verified at the edge itself. The go-live rehearsal has never run in AWS,
+so this rests on `terraform validate`, the pinned properties above, and the
+origin's headers measured locally (`/_img` 200 immutable with no Set-Cookie;
+a missing file 404 no-store). The runbook's deploy section says what is cached
+and when an invalidation would ever be needed.
