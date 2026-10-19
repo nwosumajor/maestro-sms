@@ -75,6 +75,14 @@ export interface InvoiceDetailDto {
    * the page.
    */
   pendingApprovalMinor: number;
+  /**
+   * Refunds of this bill that are DECIDED and not yet in the ledger (stage 7a):
+   * approved, with the card provider, or failed and to be sent again. Shown to
+   * whoever can see the invoice — a family told "approved" by notification
+   * otherwise saw nothing on the bill until the money had gone. A request still
+   * awaiting a decision is not shown: nothing has been promised yet.
+   */
+  refundsInProgress: Array<{ number: string; amountMinor: number; status: string }>;
   overdue: boolean;
   dueDate: Date;
   notes: string | null;

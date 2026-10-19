@@ -186,6 +186,14 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
                   balance, so it cannot be paid twice.
                 </p>
               )}
+              {/* A refund decided and not yet sent (stage 7a): the family was told
+                  "approved" by notification, and the bill must agree. */}
+              {inv.refundsInProgress.map((r) => (
+                <p key={r.number} className="pt-1 text-xs text-muted-foreground">
+                  Refund {r.number} of {money(r.amountMinor, inv.currency)} is on its way back
+                  {r.status === "PROCESSING" ? " — with the card provider" : ""}. The balance changes when it has been sent.
+                </p>
+              ))}
             </CardHeader>
           </Card>
         </div>

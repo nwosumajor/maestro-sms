@@ -34,6 +34,8 @@ function makeService(f: Fakes) {
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
     get receipt() { return receiptsFor(this); },
+    // No refund is in flight on these invoices (stage 7a reads them on the bill).
+    refundRequest: { findMany: jest.fn().mockResolvedValue([]) },
     feeItem: { create: jest.fn().mockResolvedValue({ id: "fi-1" }), findMany: jest.fn().mockResolvedValue([]) },
     // The approval threshold is per-school now: 5,000,000 minor units is
     // ₦50,000 in a Nigerian school and £50,000 in a British one, so a single

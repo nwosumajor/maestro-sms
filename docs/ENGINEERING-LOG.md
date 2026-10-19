@@ -22242,3 +22242,26 @@ payout leaves old and new "paid" agreeing. NDPR bundle gains a `refunds` section
 // KNOWN, deliberate: Stripe (USD) card refunds are MANUAL only for now, and
 // Paystack refund WEBHOOKS are not consumed — the sweep asks instead. Neither
 // provider's refund contract has been exercised against a sandbox.
+
+### The refund sweep read every refund ever made to find the few in flight; a family could not see an approved refund on the bill (finance 7a, at ten years)
+
+Measured on a ten-year fixture as the app role, with generic plans: one school
+with 391,500 payments and 7,830 refunds in every state, plus 300,000 historical
+refunds across 2,000 other schools, 50 in flight.
+- **School-scoped reads.** Every one is an index scan bounded by the payment, the
+  invoice or the pupil: the payment page's refund reads are 0.06-0.15 ms each, a
+  queue page 0.2 ms, and the per-status counts 2.2 ms.
+- **The hourly fleet sweep was O(platform lifetime).** It filters
+  `status = 'PROCESSING'` and orders by `processingStartedAt`, and the only
+  index starts with `schoolId`. So it walked that index for every refund the
+  platform had EVER made — 1,810 buffers, 10.7 ms, and a sort — growing every
+  year whatever is actually in flight. The partial index
+  `refund_request_in_flight_idx` (`processingStartedAt`, `id`) WHERE PROCESSING
+  AND ORIGINAL_METHOD (migration `20270614000000`) makes it 7 buffers, 0.06 ms,
+  no sort; the backlog count uses it too.
+- **A gap on screen.** A family was told "Refund approved" by notification, while
+  the invoice page showed nothing until the money had gone. `InvoiceDetailDto`
+  now carries `refundsInProgress` (approved, with the card provider, or failed
+  and to be resent — never a request still awaiting a decision), and the bill
+  says "on its way back". Verified live: shown once approved, gone once
+  cancelled.

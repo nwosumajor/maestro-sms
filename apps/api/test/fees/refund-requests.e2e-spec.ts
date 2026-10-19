@@ -222,10 +222,13 @@ d("refund requests (real Postgres)", () => {
     await approve(r.requestId!);
     expect(await status(r.id)).toBe("APPROVED");
     expect(await paidOn(INV)).toBe(before);
+    // The family sees it on the bill, not only in a notification.
+    expect((await fees.getInvoice(parent as never, INV)).refundsInProgress).toEqual([{ number: r.number, amountMinor: 40_000, status: "APPROVED" }]);
     // A payout reference already used by a payment is accepted — it is not money received.
     const done = await refunds.recordPayout(bursar as never, r.id, { method: "BANK_TRANSFER", reference: "RF-PAY-1" });
     expect(done).toMatchObject({ status: "PROCESSED", payoutReference: "RF-PAY-1", processedByName: "Bursar Bisi", decidedByName: "Principal Pat" });
     expect(await paidOn(INV)).toBe(before - 40_000);
+    expect((await fees.getInvoice(parent as never, INV)).refundsInProgress).toEqual([]);
     const ledger = (await admin.query(`SELECT kind, status::text, "amountMinor", manual, reference FROM payment WHERE id = (SELECT "refundPaymentId" FROM refund_request WHERE id = $1)`, [r.id])).rows[0];
     expect(ledger).toEqual({ kind: "REFUND", status: "POSTED", amountMinor: 40_000, manual: true, reference: r.number });
     const receipt = (await admin.query(`SELECT status FROM receipt WHERE "paymentId" = $1`, [p.id])).rows[0] as { status: string };

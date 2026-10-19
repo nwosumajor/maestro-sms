@@ -1109,10 +1109,17 @@ export class FeesService {
       // only the finance read scope sees it; a family sees the bill as it is.
       const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
       const withBalance = this.withBalance(inv);
+      // Decided refunds not yet sent (stage 7a) — by the invoice index, a few rows.
+      const refundsInProgress = await tx.refundRequest.findMany({
+        where: { invoiceId: id, status: { in: ["APPROVED", "PROCESSING", "FAILED"] } },
+        orderBy: { createdAt: "asc" },
+        select: { number: true, amountMinor: true, status: true },
+      });
       return {
         ...withBalance,
         payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null })),
         pendingCancellation,
+        refundsInProgress,
       };
     });
   }

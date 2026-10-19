@@ -860,5 +860,9 @@ model RefundRequest {
   @@index([schoolId, status, createdAt])
   @@index([paymentId])
   @@index([invoiceId])
+  /// NOTE: also a PARTIAL index refund_request_in_flight_idx —
+  /// ("processingStartedAt", "id") WHERE status = 'PROCESSING' AND
+  /// "destinationType" = 'ORIGINAL_METHOD' — in migration 20270614000000: the
+  /// hourly fleet sweep reads only what is in flight, not every refund ever.
   @@map("refund_request")
 }
