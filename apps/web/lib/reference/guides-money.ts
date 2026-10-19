@@ -20,7 +20,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     ],
     summary:
       "Integer minor-unit money in the invoice's own currency; DRAFT → ISSUED → PARTIALLY_PAID → PAID; one posting path for every rail (card, dedicated account, mobile money, reconciliation) that refuses a currency mismatch; maker-checker on large payments, refunds and adjustments; disputes; the platform's convenience fee shown before paying.",
-    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account", "/students/:id/open-invoices", "/students/:id/payments", "/public/receipt"],
+    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account", "/students/:id/open-invoices", "/students/:id/payments", "/public/receipt", "/receipts"],
     flows: [
       {
         title: "A term's fees, from one schedule",
@@ -66,6 +66,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Bursar", text: "Record a cash, transfer or cheque payment — at or above the school's threshold, and every refund, it waits for a second signature and does not move the balance yet.", routes: ["GET /invoices/:id/payments", "POST /invoices/:id/payments"] },
           { who: "Approver", text: "Work the queue oldest first; approve or reject (the person who recorded it cannot).", routes: ["GET /fees/payments/pending", "POST /payments/:id/approve", "POST /payments/:id/reject"] },
           { who: "Anyone who can see it", text: "A receipt for every payment received, issued when it posts and numbered from the school's own sequence (RCT-2026-000001) — the same number on the PDF, the payment page and the journal export; and the invoice itself as a PDF (a draft only to staff). A refund or applied credit is not a receipt.", routes: ["GET /payments/:id/receipt.pdf", "GET /invoices/:id/document.pdf"] },
+          { who: "Bursar → approver", text: "Void a receipt that should not stand — lost or misprinted (with a replacement: a new number and code), or the money was handed back (with none). A DIFFERENT fee approver decides under Approvals and the receipt is checked again then; the old receipt stays and answers VOID if anyone checks it, the family is told which receipt to keep, and the payment itself never changes.", routes: ["POST /receipts/:id/void", "POST /workflows/:id/review"] },
           { who: "Anyone holding a receipt", text: "Check it against the school's own record: the receipt's QR (or its 12-character code at /verify/receipt) shows the number, amount, date, pupil and invoice — nothing else — or says it was voided. No sign-in; another school's code, or a wrong one, simply finds nothing.", routes: ["GET /public/receipt/verify/:slug/:code"] },
           { who: "Guardian / bursar", text: "Every online checkout opened on the invoice — who started it, for how much, and whether money arrived, is still awaited, was abandoned or could not start. A checkout is recorded before the gateway is asked, and a second click hands back the same one instead of opening another.", routes: ["POST /invoices/:id/pay/init", "GET /invoices/:id/attempts"] },
         ],

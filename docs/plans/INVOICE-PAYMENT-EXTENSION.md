@@ -581,6 +581,10 @@ Mapped onto the repo's conventions: unit specs beside existing ones; DB-gated e2
 - **Refunds and applied credit get no receipt record.** They are not money received; their PDF keeps the reference it always printed, and the journal leaves the receipt column empty for them rather than printing a number that was never a receipt.
 - **Backfilled codes are 12 hex characters** — every hex digit is in the code alphabet, so they verify like new ones (48 bits rather than 60; the rate limit and the slug make that irrelevant to guessing).
 
+**Stage 6b — void and reissue (branch `feat/finance-stage-6`).** `POST /receipts/:id/void` (`fee.manage`) raises `RECEIPT_VOID` (one fee approver, not the requester), applied in the approval's transaction with the receipt locked and re-checked. With a replacement: old VOID, new receipt with the next number and a new code. Without: the payment is left with none, and issuance never re-issues for a payment that has ever had a receipt. The old receipt stays and answers VOID at the public check; its PDF prints stamped VOID; the family is told which receipt to keep; the payment is never changed. The database allows exactly ISSUED → VOID: column-level UPDATE on the void columns (rls/121) plus a trigger (migration `20270608000000`). Deviations:
+- **No `fee.receipt.void` permission.** Requesting is `fee.manage` and deciding is `fee.approve` through the engine — the stage-3/5b shape; a separate key would grant the same five roles the same power.
+- **Void is not tied to a refund yet.** A refund names an invoice, not the payment it returns, so nothing can void the right receipt automatically; that arrives with refund requests (stage 7), which name the payment.
+
 
 ---
 

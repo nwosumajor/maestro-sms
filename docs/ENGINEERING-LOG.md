@@ -21873,3 +21873,47 @@ policy to `true`.
 // previous run: `missing: 0` with no error logged. Rebuilt from scratch (`migrate
 // deploy` + `rls`, CI's path) before trusting a result. Do not run a targeted
 // suite against the test DB while the full one is running on it.
+
+### Voiding a receipt: two people, once, and the old number keeps answering (finance 6b)
+
+A receipt is a family's proof of payment, so it stops standing only by a
+decision two people took. `POST /receipts/:id/void` raises a `RECEIPT_VOID`
+request (`fee.manage`). A DIFFERENT `fee.approve` holder decides it, and the
+hook applies it in the approval's own transaction with the receipt row locked
+and re-checked. An approval whose receipt changed since the request was raised
+is refused and changes nothing.
+- **Void AND reissue** (a lost or misprinted copy, or a code passed too far):
+  the old receipt becomes VOID and the payment gets a NEW receipt with the next
+  number and a new code.
+- **Void ONLY** (the money was handed back): the payment is left with no
+  receipt.
+Either way the payment itself is untouched. The old receipt is never deleted or
+renumbered; its code still answers at the public check, as VOID. The family
+is told which receipt to keep.
+
+**Enforced at the database, not only in the service.** The app role gets
+UPDATE on the four void columns ONLY (a column-level grant, rls/121), so an
+UPDATE naming the number, the payment or the code is a 42501. A trigger
+refuses anything but ISSUED → VOID, for every role including the owner (no
+un-voiding, no second void). The write-grant gate in `rls.e2e-spec` learned
+column grants: an `update` on such a table passes only if every key of its
+`data` is a granted column, and it names the column when one is not.
+
+// GOTCHA: **"issue once" had to become "issue once EVER".** 6a's rule ("no
+// new receipt while one is ISSUED") would have let a void-only receipt quietly
+// come back the next time the money moved: a reallocation re-enters the writer,
+// sees nothing ISSUED, and issues one. Issuance now refuses any payment that
+// has ever had a receipt; a replacement is only ever `reissueReceiptInTx`,
+// from an approved void. The mutation that restores the old rule fails the
+// void-only case.
+// GOTCHA: `pdf.toString().includes("VOID")` cannot pass even when the word is
+// on the page: pdfkit writes text as hex runs inside TJ arrays. The receipt
+// text reader moved from fee-ops.e2e-spec to `test/support/pdf-text.ts`
+// rather than becoming a fifth copy. Report cards, letters and certificates
+// keep their own, which use a different technique.
+Mutation-validated four ways: re-issue whenever none is ISSUED, no re-check at
+approval, a table-wide UPDATE grant, and no trigger. Each fails the matching
+case. Driven live: bursar asked, own approval 403, principal approved, old code
+"VOIDED", new code genuine, parent and student told. The probe was reverted as
+superuser.
+

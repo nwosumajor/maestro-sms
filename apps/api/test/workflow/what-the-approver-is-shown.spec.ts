@@ -46,6 +46,7 @@ const MUST_SUMMARISE = [
   // Moving money between a pupil's bills, and cancelling a bill into credit:
   // the approver reads the amount, both invoices' before → after, the reason.
   "src/fees/allocation.service.ts",
+  "src/fees/receipt.service.ts",
 ];
 
 /**

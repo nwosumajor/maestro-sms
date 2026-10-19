@@ -182,6 +182,9 @@ export interface PaymentDetailDto {
   invoiceReference: string;
   /** Its receipts (money received only), oldest first: one ISSUED, plus any VOID. */
   receipts: ReceiptSummaryDto[];
+  /** A void of its receipt waiting for approval (6b), and whether the reader may ask for one. */
+  pendingReceiptVoid: PendingReceiptVoidDto | null;
+  canRequestReceiptVoid: boolean;
   /** Recorded across several invoices and still waiting — what it asked for. */
   allocationRequest: { invoiceIds: string[] | null; excessToCredit: boolean } | null;
   /** Every allocation row, oldest first — the history, reversals included. */
@@ -826,4 +829,18 @@ export interface ReceiptSummaryDto {
   verificationCode: string;
   /** The public check page for it, `/verify/receipt/<school slug>/<code>`. */
   verifyPath: string;
+  /** VOID only: when, why — the reason is office business, shown to staff. */
+  voidedAt: Date | null;
+  voidReason: string | null;
+}
+
+/** A receipt void waiting for a second signature (stage 6b). */
+export interface PendingReceiptVoidDto {
+  requestId: string;
+  receiptNumber: string;
+  /** True: a replacement with a new number and code is issued on approval. */
+  reissue: boolean;
+  reason: string;
+  requestedByName: string | null;
+  requestedAt: Date;
 }

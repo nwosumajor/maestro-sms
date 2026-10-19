@@ -16,6 +16,16 @@
 //   7. the public check answers for its own school's slug and code, and gives
 //      one 404 for another school's slug, an unknown code and a mangled one;
 //   8. the app role cannot edit or delete a receipt.
+// Stage 6b — VOIDING, maker-checker:
+//   9. void AND REISSUE: nothing changes on asking; the asker cannot approve;
+//      approved, the old receipt is VOID (and says so publicly) and the payment
+//      has a NEW receipt with the next number and a new code;
+//  10. void ONLY: the payment is left with no receipt, a reallocation does not
+//      quietly bring one back, and its PDF prints the old number stamped VOID;
+//  11. refused: voiding a void receipt, and a second request while one waits;
+//  12. an approval whose receipt changed since it was asked changes nothing;
+//  13. the database allows exactly ISSUED -> VOID on the void columns, and
+//      never back.
 //
 // Needs TEST_DATABASE_URL + TEST_ADMIN_URL. Skips otherwise.
 // =============================================================================
@@ -34,7 +44,9 @@ import { FeesService } from "../../src/fees/fees.service";
 import { FeeOpsService } from "../../src/fees/fee-ops.service";
 import { AllocationService } from "../../src/fees/allocation.service";
 import { ReceiptVerifyService } from "../../src/fees/receipt-verify.service";
+import { ReceiptService } from "../../src/fees/receipt.service";
 import { allocatePayment } from "../../src/fees/net-paid";
+import { pdfLines } from "../support/pdf-text";
 
 jest.setTimeout(180_000);
 
@@ -49,6 +61,9 @@ d("receipts: stored, numbered, issued once, checkable (real Postgres)", () => {
   let feeOps: FeeOpsService;
   let verify: ReceiptVerifyService;
   let tenant: PrismaTenantService;
+  let receiptsSvc: ReceiptService;
+  let workflow: WorkflowService;
+  const APPROVER_ROLE = randomUUID();
   const S = randomUUID();
   const OTHER = randomUUID();
   const SLUG = "rc-" + S.slice(0, 8);
@@ -94,7 +109,14 @@ d("receipts: stored, numbered, issued once, checkable (real Postgres)", () => {
     const audit = new AuditLogService();
     const hooks = new WorkflowHooksService();
     const storage = { download: async () => null, presignUpload: async () => ({ url: "" }), presignDownload: async () => ({ url: "" }), delete: async () => undefined };
-    const workflow = new WorkflowService(tenant as never, hooks, notifications as never, storage as never, audit);
+    workflow = new WorkflowService(tenant as never, hooks, notifications as never, storage as never, audit);
+    receiptsSvc = new ReceiptService(tenant as never, audit, workflow, hooks, notifications as never);
+    // The second approver must hold fee.approve IN THE DATABASE: the request is
+    // refused unless somebody other than the asker could decide it.
+    const perm = await admin.query(`INSERT INTO permission (id,key) VALUES (gen_random_uuid(),'fee.approve') ON CONFLICT (key) DO UPDATE SET key=EXCLUDED.key RETURNING id`);
+    await admin.query(`INSERT INTO role (id,name) VALUES ($1,$2)`, [APPROVER_ROLE, "rc-approver-" + APPROVER_ROLE.slice(0, 8)]);
+    await admin.query(`INSERT INTO role_permission ("roleId","permissionId") VALUES ($1,$2)`, [APPROVER_ROLE, (perm.rows[0] as { id: string }).id]);
+    await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), S, CHECKER, APPROVER_ROLE]);
     const allocation = new AllocationService(tenant as never, audit, workflow, hooks, notifications as never);
     const region = { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos", locale: "en-NG" }) } as never;
     fees = new FeesService(tenant as never, audit, notifications as never, { isConfigured: () => false } as never, region, allocation);
@@ -104,12 +126,14 @@ d("receipts: stored, numbered, issued once, checkable (real Postgres)", () => {
 
   afterAll(async () => {
     for (const id of [S, OTHER]) {
-      for (const t of ["notification", "audit_log", "receipt", "payment_allocation", "payment", "invoice", "document_sequence"]) {
+      for (const t of ["notification", "audit_log", "workflow_audit_log", "workflow_request", "receipt", "payment_allocation", "payment", "invoice", "document_sequence", "user_role"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [id]);
       }
       await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [id]);
       await admin.query(`DELETE FROM school WHERE id = $1`, [id]);
     }
+    await admin.query(`DELETE FROM role_permission WHERE "roleId" = $1`, [APPROVER_ROLE]);
+    await admin.query(`DELETE FROM role WHERE id = $1`, [APPROVER_ROLE]);
     await app.end();
     await admin.end();
     await prisma.$disconnect();
@@ -210,6 +234,100 @@ d("receipts: stored, numbered, issued once, checkable (real Postgres)", () => {
       await c.query("BEGIN");
       await c.query(`SELECT set_config('app.current_school_id', $1, true)`, [S]);
       await expect(c.query(`DELETE FROM receipt WHERE "paymentId" = $1`, [first])).rejects.toMatchObject({ code: "42501" });
+      await c.query("ROLLBACK");
+    } finally {
+      c.release();
+    }
+  });
+
+  // ---- stage 6b: voiding ----------------------------------------------------
+
+  const receiptIdOf = async (paymentId: string, status = "ISSUED") =>
+    ((await admin.query(`SELECT id FROM receipt WHERE "paymentId" = $1 AND status = $2`, [paymentId, status])).rows[0] as { id: string } | undefined)?.id;
+  const approve = (requestId: string) => workflow.review(checker as never, requestId, "APPROVE");
+
+  it("void and REISSUE: nothing on asking, not by the asker, then a new number and code — the old one says VOID", async () => {
+    const before = await receiptsOf(first);
+    const { requestId } = await receiptsSvc.requestVoid(bursar as never, (await receiptIdOf(first))!, { reason: "printed copy lost", reissue: true });
+    expect(await receiptsOf(first)).toEqual(before); // nothing moved on asking
+    await expect(workflow.review(bursar as never, requestId, "APPROVE")).rejects.toBeTruthy(); // not the asker
+    await approve(requestId);
+    const after = await receiptsOf(first);
+    expect(after.map((r) => [r.number, r.status])).toEqual([
+      [`RCT-${year}-000001`, "VOID"],
+      [expect.stringMatching(new RegExp(`^RCT-${year}-0000\\d\\d$`)), "ISSUED"],
+    ]);
+    expect(after[1].number).not.toBe(after[0].number);
+    expect(after[1].verificationCode).not.toBe(after[0].verificationCode);
+    const old = (await admin.query(`SELECT "voidedById", "voidReason" FROM receipt WHERE number = $1 AND "schoolId" = $2`, [`RCT-${year}-000001`, S])).rows[0];
+    expect(old).toEqual({ voidedById: CHECKER, voidReason: "printed copy lost" });
+    // The family holding the OLD receipt is told it no longer stands; the new one checks out.
+    await expect(verify.verify(SLUG, after[0].verificationCode)).resolves.toMatchObject({ status: "VOID", voidedAt: expect.any(Date) });
+    await expect(verify.verify(SLUG, after[1].verificationCode)).resolves.toMatchObject({ status: "ISSUED", receiptNumber: after[1].number });
+  });
+
+  it("refuses to void a receipt that is already void, and a second request while one waits", async () => {
+    await expect(receiptsSvc.requestVoid(bursar as never, (await receiptIdOf(first, "VOID"))!, { reason: "again", reissue: true })).rejects.toMatchObject({ status: 400 });
+    const live = (await receiptIdOf(first))!;
+    await receiptsSvc.requestVoid(bursar as never, live, { reason: "first ask", reissue: true });
+    await expect(receiptsSvc.requestVoid(bursar as never, live, { reason: "second ask", reissue: false })).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/already waiting/),
+    });
+  });
+
+  it("an approval whose receipt changed since it was asked changes nothing", async () => {
+    const pending = (await admin.query(`SELECT id FROM workflow_request WHERE type = 'RECEIPT_VOID' AND state = 'PENDING_REVIEW' AND "schoolId" = $1`, [S])).rows[0] as { id: string };
+    const live = (await receiptIdOf(first))!;
+    // Meanwhile somebody else's decision voided it (as the owner, through the same rule).
+    await admin.query(`UPDATE receipt SET status = 'VOID', "voidedAt" = now(), "voidReason" = 'elsewhere', "voidedById" = $2 WHERE id = $1`, [live, CHECKER]);
+    const n = (await receiptsOf(first)).length;
+    await expect(approve(pending.id)).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/already been voided/) });
+    expect((await receiptsOf(first)).length).toBe(n); // no replacement issued
+    const state = (await admin.query(`SELECT state FROM workflow_request WHERE id = $1`, [pending.id])).rows[0] as { state: string };
+    expect(state.state).toBe("PENDING_REVIEW"); // the approval rolled back with it
+  });
+
+  it("void ONLY: no receipt afterwards, a reallocation does not bring one back, and the PDF prints it VOID", async () => {
+    const pay = (await fees.recordPayment(bursar as never, INV, { amountMinor: 5_000, method: "CASH" })) as { id: string };
+    const [r] = await receiptsOf(pay.id);
+    const { requestId } = await receiptsSvc.requestVoid(bursar as never, (await receiptIdOf(pay.id))!, { reason: "money handed back", reissue: false });
+    await approve(requestId);
+    expect((await receiptsOf(pay.id)).map((x) => x.status)).toEqual(["VOID"]);
+    await tenant.runAsTenant({ schoolId: S, userId: BURSAR }, async (tx) => {
+      const row = await tx.payment.findFirstOrThrow({ where: { id: pay.id } });
+      const [a] = await tx.paymentAllocation.findMany({ where: { paymentId: pay.id } });
+      await allocatePayment(tx, row, BURSAR, { lines: [{ invoiceId: INV, amountMinor: -a.amountMinor, reversesId: a.id }, { invoiceId: INV, amountMinor: a.amountMinor }] });
+    });
+    expect((await receiptsOf(pay.id)).map((x) => x.status)).toEqual(["VOID"]);
+    const pdf = await feeOps.receiptPdf(bursar as never, pay.id);
+    expect(pdf.filename).toBe(`${r.number}.pdf`);
+    // Read the TEXT, not the bytes: pdfkit writes runs as hex inside TJ arrays.
+    const text = pdfLines(pdf.buffer);
+    expect(text).toMatch(/^VOID$/m);
+    expect(text).toMatch(/This receipt no longer stands/);
+  });
+
+  it("lets the database change a receipt only from ISSUED to VOID, on the void columns, and never back", async () => {
+    const c = await app.connect();
+    const live = (await receiptIdOf(first))!;
+    const voided = (await receiptIdOf(first, "VOID"))!;
+    try {
+      // The number, the payment, the code: no grant at all.
+      await c.query("BEGIN");
+      await c.query(`SELECT set_config('app.current_school_id', $1, true)`, [S]);
+      await expect(c.query(`UPDATE receipt SET "verificationCode" = 'FORGEDFORGED' WHERE id = $1`, [live])).rejects.toMatchObject({ code: "42501" });
+      await c.query("ROLLBACK");
+      // Un-voiding: granted column, refused by the trigger.
+      await c.query("BEGIN");
+      await c.query(`SELECT set_config('app.current_school_id', $1, true)`, [S]);
+      await expect(c.query(`UPDATE receipt SET status = 'ISSUED', "voidedAt" = NULL, "voidReason" = NULL, "voidedById" = NULL WHERE id = $1`, [voided])).rejects.toMatchObject({ code: "23514" });
+      await c.query("ROLLBACK");
+      // Another school cannot void ours: the row is invisible under its GUC.
+      await c.query("BEGIN");
+      await c.query(`SELECT set_config('app.current_school_id', $1, true)`, [OTHER]);
+      const r = await c.query(`UPDATE receipt SET status = 'VOID', "voidedAt" = now(), "voidReason" = 'x', "voidedById" = $2 WHERE id = $1`, [live, CHECKER]);
+      expect(r.rowCount).toBe(0);
       await c.query("ROLLBACK");
     } finally {
       c.release();

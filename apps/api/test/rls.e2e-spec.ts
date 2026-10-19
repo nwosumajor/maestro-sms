@@ -2020,8 +2020,10 @@ const documentSubmissionA = randomUUID();
     const APPEND_ONLY = [
       // Where a payment's money went: moved only by a reversal row, never edited (stage 5).
       "payment_allocation",
-      // A receipt a family holds must not change under them; voiding (6b) will
-      // be a column-level grant on the void columns alone.
+      // A receipt a family holds must not change under them. No table-wide
+      // UPDATE and no DELETE; voiding (6b) is a column-level grant on the four
+      // void columns alone — pinned by the write-grant gate below — and the
+      // trigger refuses anything but ISSUED -> VOID.
       "receipt",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
@@ -2267,6 +2269,23 @@ const documentSubmissionA = randomUUID();
     }
     expect(granted.size).toBeGreaterThan(100); // the introspection actually found something
 
+    // COLUMN-level UPDATE grants (stage 6b: a receipt may only be VOIDED, so the
+    // app role holds UPDATE on its four void columns and nothing else). A table
+    // with only these passes an `update` call ONLY if every key the call writes
+    // is a granted column — read from the call's own `data: { … }`.
+    const columnUpdate = new Map<string, Set<string>>();
+    const { rows: cg } = await adminPool.query<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.column_privileges
+        WHERE grantee = 'major_user' AND table_schema = 'public' AND privilege_type = 'UPDATE'`,
+    );
+    for (const r of cg) {
+      if (granted.get(r.table_name)?.has("UPDATE")) continue; // a table grant covers every column anyway
+      const s2 = columnUpdate.get(r.table_name) ?? new Set<string>();
+      s2.add(r.column_name);
+      columnUpdate.set(r.table_name, s2);
+    }
+    expect(columnUpdate.get("receipt")).toEqual(new Set(["status", "voidedAt", "voidReason", "voidedById"]));
+
     // Files that legitimately hold a PRIVILEGED, RLS-bypassing client and name
     // its transaction `tx` — the retention sweep deletes telemetry the app role
     // deliberately cannot touch. Every other file's `tx` is the tenant client.
@@ -2308,7 +2327,19 @@ const documentSubmissionA = randomUUID();
           if (!table) return;
           const privs = granted.get(table);
           if (!privs) return; // no access at all: a deliberate deny-all table
-          if (!privs.has(needed[m[2]])) offenders.push(`${table} ${m[2]} — ${rel}:${i + 1}`);
+          if (privs.has(needed[m[2]])) continue;
+          const cols = needed[m[2]] === "UPDATE" ? columnUpdate.get(table) : undefined;
+          if (cols) {
+            // The keys of the call's `data: { … }`, from this line on.
+            const call = src.slice(i, i + 12).join("\n");
+            const data = /data:\s*\{([^}]*)\}/.exec(call);
+            const keys = data ? [...data[1].matchAll(/(\w+)\s*:/g)].map((k) => k[1]) : [];
+            const outside = keys.filter((k) => !cols.has(k));
+            if (keys.length > 0 && outside.length === 0) continue;
+            offenders.push(`${table} ${m[2]} writes ${outside.join(", ") || "columns it cannot name"} — only ${[...cols].join(", ")} are granted — ${rel}:${i + 1}`);
+            continue;
+          }
+          offenders.push(`${table} ${m[2]} — ${rel}:${i + 1}`);
         }
       });
     }

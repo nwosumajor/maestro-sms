@@ -808,10 +808,21 @@ export class FeeOpsService {
       // payment somehow lacks one, the same function issues it here, to whoever
       // posted the payment (not to the person downloading), rather than
       // refusing a family their receipt over a data gap.
-      const receipt =
+      const issued =
         pay.kind === "PAYMENT"
           ? await issueReceiptInTx(tx, pay, pay.approvedById ?? pay.recordedById)
           : null;
+      // A receipt voided WITHOUT a replacement (6b) is still the document the
+      // family holds: print it, stamped VOID, rather than a number it never had.
+      const voided =
+        pay.kind === "PAYMENT" && !issued
+          ? await tx.receipt.findFirst({
+              where: { paymentId: pay.id, status: "VOID" },
+              orderBy: { issuedAt: "desc" },
+              select: { id: true, number: true, verificationCode: true, voidedAt: true },
+            })
+          : null;
+      const receipt = issued ?? voided;
       const paid = await this.paidMinor(tx, pay.invoiceId);
       await this.audit.record(
         { actorId: p.userId, action: "fee.receipt.download", entity: "payment", entityId: paymentId, schoolId: p.schoolId },
@@ -824,6 +835,7 @@ export class FeeOpsService {
         timezone: resolveRegion(school ?? {}).timezone,
         balanceMinor: pay.invoice.totalMinor - paid,
         receipt,
+        voidedAt: voided?.voidedAt ?? null,
         verifyUrl: receipt ? `${publicWebUrl()}/verify/receipt/${school?.slug ?? ""}/${receipt.verificationCode}` : null,
       };
     });
@@ -866,6 +878,14 @@ export class FeeOpsService {
       }
       doc.fontSize(16).text(data.schoolName, { align: "center" });
       doc.moveDown(0.3).fontSize(12).text("OFFICIAL RECEIPT", { align: "center" });
+      if (data.voidedAt) {
+        doc.moveDown(0.3).fontSize(20).fillColor("#b91c1c").text("VOID", { align: "center" });
+        doc.fontSize(9).text(
+          `Voided by the school on ${schoolDateString(data.timezone, data.voidedAt)}. This receipt no longer stands.`,
+          { align: "center" },
+        );
+        doc.fillColor("black");
+      }
       doc.moveDown();
       doc.fontSize(10);
       doc.text(`Receipt no: ${receiptNo}`);

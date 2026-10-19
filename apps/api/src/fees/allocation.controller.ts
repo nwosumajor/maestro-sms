@@ -26,6 +26,7 @@ import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { FeesService } from "./fees.service";
 import { AllocationService } from "./allocation.service";
+import { ReceiptService } from "./receipt.service";
 
 const uuid = z.string().uuid();
 const acrossSchema = z.object({
@@ -46,6 +47,11 @@ const reallocateSchema = z.object({
   amountMinor: z.number().int().min(1).max(10_000_000_000),
   reason: z.string().trim().min(3).max(500),
 });
+const receiptVoidSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  /** True: a replacement receipt (new number and code) is issued on approval. */
+  reissue: z.boolean(),
+});
 
 @RequireModule(MODULES.FEES)
 @Controller()
@@ -53,7 +59,20 @@ export class AllocationController {
   constructor(
     private readonly fees: FeesService,
     private readonly allocation: AllocationService,
+    private readonly receipts: ReceiptService,
   ) {}
+
+  /** Ask to void a receipt — with or without a replacement (stage 6b). A
+   *  DIFFERENT fee approver decides it under Approvals; nothing changes until then. */
+  @Post("receipts/:id/void")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  voidReceipt(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(receiptVoidSchema)) body: z.infer<typeof receiptVoidSchema>,
+  ): Promise<{ pendingApproval: true; requestId: string }> {
+    return this.receipts.requestVoid(p, id, body);
+  }
 
   @Get("students/:id/open-invoices")
   @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)

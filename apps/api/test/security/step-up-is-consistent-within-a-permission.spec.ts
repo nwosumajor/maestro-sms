@@ -72,6 +72,7 @@ const ALLOWED: Record<string, string> = {
   "POST /invoices/:id/payments": "Recording receipts is the busiest action in the product, and large ones are maker-checker already.",
   "POST /students/:id/payments": "The same act as recording a receipt on one invoice, spread over several — the same thresholds and maker-checker apply, judged across the pupil.",
   "POST /payments/:id/reallocate": "Maker-checker already: a move is only a REQUEST until a different fee approver approves it, and is re-checked then.",
+  "POST /receipts/:id/void": "Maker-checker already: a void is only a REQUEST until a different fee approver approves it, and the receipt is re-checked then.",
   "POST /fees/disputes/:id/respond": "Records the school's evidence response to a chargeback.",
   "POST /hr/recruitment/requisitions": "Opening a vacancy changes no authority and moves no money.",
   "POST /hr/recruitment/requisitions/:id/status": "Moves a vacancy through its own states; no authority changes hands.",

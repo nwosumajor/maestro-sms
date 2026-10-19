@@ -56,6 +56,7 @@ import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } 
 import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { OPEN_INVOICE_STATUSES, lockInvoices, openInvoicesOf, pendingByInvoice } from "./open-invoices";
 import { formatVerificationCode } from "../common/verification-code";
+import { pendingReceiptVoidOf } from "./receipt.service";
 
 type ReallocationPayload = {
   paymentId: string;
@@ -144,10 +145,11 @@ export class AllocationService {
         where: { id: paymentId },
         include: {
           invoice: { select: { reference: true, currency: true, studentId: true } },
-          receipts: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, status: true, issuedAt: true, verificationCode: true } },
+          receipts: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, status: true, issuedAt: true, verificationCode: true, voidedAt: true, voidReason: true } },
         },
       });
       if (!pay) throw new NotFoundException("Payment not found");
+      const pendingReceiptVoid = pay.receipts.length ? await pendingReceiptVoidOf(tx, pay.id) : null;
       const slug = pay.receipts.length
         ? (await tx.school.findFirst({ where: { id: p.schoolId }, select: { slug: true } }))?.slug ?? ""
         : "";
@@ -208,7 +210,12 @@ export class AllocationService {
           issuedAt: r.issuedAt,
           verificationCode: formatVerificationCode(r.verificationCode),
           verifyPath: `/verify/receipt/${slug}/${r.verificationCode}`,
+          voidedAt: r.voidedAt,
+          voidReason: r.voidReason,
         })),
+        pendingReceiptVoid,
+        canRequestReceiptVoid:
+          pay.receipts.some((r) => r.status === "ISSUED") && !pendingReceiptVoid && p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE),
         allocationRequest: pay.status === "PENDING_APPROVAL" && req ? { invoiceIds: req.invoiceIds ?? null, excessToCredit: Boolean(req.excessToCredit) } : null,
         allocations: rows.map((r) => ({
           id: r.id,

@@ -3948,6 +3948,10 @@
     "POST /payments/:p/reallocate": {
       "kind": "ui",
       "note": "reviewed: components/fees/ReallocateForm.tsx \u2014 Ask to move"
+    },
+    "POST /receipts/:p/void": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/ReceiptVoidForm.tsx \u2014 Ask for approval (void, with or without a replacement)"
     }
   }
 }

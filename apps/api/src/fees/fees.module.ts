@@ -2,6 +2,7 @@ import { AllocationController } from "./allocation.controller";
 import { AllocationService } from "./allocation.service";
 import { PublicReceiptController } from "./public-receipt.controller";
 import { ReceiptVerifyService } from "./receipt-verify.service";
+import { ReceiptService } from "./receipt.service";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
@@ -76,6 +77,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     AllocationService,
     // The public receipt check (stage 6a) — slug first, then the school's GUC.
     ReceiptVerifyService,
+    // Voiding a receipt (stage 6b): RECEIPT_VOID requests finalised by its hook.
+    ReceiptService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

@@ -3677,6 +3677,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Verify"
  },
  {
+  "method": "POST",
+  "path": "/receipts/:id/void",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask to void a receipt — with or without a replacement (stage 6b)."
+ },
+ {
   "method": "GET",
   "path": "/students/:id/credit",
   "dir": "fees",
