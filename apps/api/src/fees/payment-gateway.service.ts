@@ -373,21 +373,13 @@ export class PaymentGatewayService {
           throw new ServiceUnavailableException(same.failureReason ?? "This payment could not be started — try again");
         }
       }
-      const open = await tx.paymentAttempt.findFirst({
-        where: {
-          invoiceId: a.invoiceId,
-          payerId: p.userId,
-          provider: a.provider,
-          currency: a.currency,
-          invoiceAmountMinor: a.balance,
-          chargedMinor: a.chargedMinor,
-          status: "PENDING",
-          expiresAt: { gt: now },
-          authorizationUrl: { not: null },
-        },
-        orderBy: { createdAt: "desc" },
-      });
-      if (open) return { kind: "reuse" as const, dto: dto({ ...open, authorizationUrl: open.authorizationUrl! }, true) };
+      // THE EARLIER STATE FIRST. An attempt only moves forward (CREATED ->
+      // PENDING), and each statement here reads its own snapshot. Asking "is
+      // one live?" before "is one being opened?" let the first click move from
+      // CREATED to PENDING BETWEEN the two reads and be seen by neither — and a
+      // second checkout was opened for the same bill. Asked this way round, a
+      // CREATED row seen here is refused, and one that has just become PENDING
+      // is found by the next read and handed back.
       const starting = await tx.paymentAttempt.findFirst({
         where: { invoiceId: a.invoiceId, payerId: p.userId, status: "CREATED" },
         select: { id: true, createdAt: true },
@@ -403,6 +395,21 @@ export class PaymentGatewayService {
           data: { status: "FAILED", failureReason: "Never completed — the server stopped while opening the checkout" },
         });
       }
+      const open = await tx.paymentAttempt.findFirst({
+        where: {
+          invoiceId: a.invoiceId,
+          payerId: p.userId,
+          provider: a.provider,
+          currency: a.currency,
+          invoiceAmountMinor: a.balance,
+          chargedMinor: a.chargedMinor,
+          status: "PENDING",
+          expiresAt: { gt: now },
+          authorizationUrl: { not: null },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (open) return { kind: "reuse" as const, dto: dto({ ...open, authorizationUrl: open.authorizationUrl! }, true) };
       const created = await tx.paymentAttempt
         .create({
         data: {

@@ -21917,3 +21917,31 @@ case. Driven live: bursar asked, own approval 403, principal approved, old code
 "VOIDED", new code genuine, parent and student told. The probe was reverted as
 superuser.
 
+### Two clicks on Pay, and a checkout that moved between two reads (stage 4 race)
+
+`withAttempt` serialises two clicks on Pay with an advisory lock. The second
+click then asked two questions, in two STATEMENTS: is there a live checkout to
+hand back (PENDING with a URL), and is one still being opened (CREATED)? Under
+READ COMMITTED each statement has its own snapshot. The first click, already
+committed as CREATED, finishes asking the provider and moves to PENDING in its
+own transaction. If that lands BETWEEN the two reads, the second click sees it
+in neither, opens a SECOND attempt, and asks the provider again. That is two
+live checkouts for one bill, the double payment stage 4 exists to stop.
+
+Found as one `toHaveBeenCalledTimes(1)` failure in a full `test:db` run (the
+6b run), never in 8 isolated runs. The window is milliseconds and needs load.
+Fix: ask about the EARLIER state first. An attempt only moves forward (CREATED
+→ PENDING), so a CREATED row is refused (409) and one that has just become
+PENDING is found by the next read and handed back. Spec
+`a-checkout-that-moved-between-two-reads` makes the interleaving deterministic
+with a double that moves the attempt forward after a chosen read: on the old
+order exactly the between-reads case fails, and with the fix all three pass.
+// GOTCHA: **a lock that serialises the WRITERS does not make a reader's two
+// statements one snapshot.** The advisory lock was right; the reads after it
+// still saw two different moments. Where state only moves forward, read the
+// earlier state first, or read every state in ONE statement.
+// GOTCHA: running four copies of this suite at once to "add load" produced
+// different failures that meant nothing: the suite's provider event ids
+// (`charge.success:900001`) are fixed, so concurrent copies collide on the
+// global unique key. A concurrency harness must give each copy its own keys,
+// or it tests the harness.
