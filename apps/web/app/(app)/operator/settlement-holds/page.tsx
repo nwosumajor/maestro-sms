@@ -1,4 +1,4 @@
-import type { Serialized, SettlementHoldDto } from "@sms/types";
+import type { Serialized, SettlementHoldPageDto } from "@sms/types";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -25,15 +25,19 @@ const WHY: Record<string, string> = {
  * schools' charges, which is usually why it was held. Oldest first; resolved
  * ones are kept for the record.
  */
-export default async function SettlementHoldsPage({ searchParams }: { searchParams?: Promise<{ resolved?: string }> }) {
+export default async function SettlementHoldsPage({ searchParams }: { searchParams?: Promise<{ resolved?: string; page?: string }> }) {
   const sp = (await searchParams) ?? {};
   const session = await auth();
   const user = session!.user;
   if (!hasPermission(user.permissions, "fee.reconcile.run")) redirect("/operator");
   const region = regionOf(user);
   const resolved = sp.resolved === "1";
-  const qs = new URLSearchParams(resolved ? { resolved: "1" } : {});
-  const holds = await apiGet<Serialized<SettlementHoldDto>[]>(`/operator/settlement-holds?${qs.toString()}`);
+  const page = /^[1-9]\d{0,5}$/.test(sp.page ?? "") ? Number(sp.page) : 1;
+  const qs = new URLSearchParams({ ...(resolved ? { resolved: "1" } : {}), page: String(page) });
+  const data = await apiGet<Serialized<SettlementHoldPageDto>>(`/operator/settlement-holds?${qs.toString()}`);
+  const holds = data?.items ?? null;
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const pageHref = (n: number) => `/operator/settlement-holds?${new URLSearchParams({ ...(resolved ? { resolved: "1" } : {}), page: String(n) }).toString()}`;
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="operator" permissions={user.permissions}>
@@ -49,6 +53,11 @@ export default async function SettlementHoldsPage({ searchParams }: { searchPara
           <Link href="/operator/settlement-holds" className={!resolved ? "font-semibold" : "text-muted-foreground hover:underline"}>Open</Link>
           <Link href="/operator/settlement-holds?resolved=1" className={resolved ? "font-semibold" : "text-muted-foreground hover:underline"}>Resolved</Link>
         </nav>
+        {data && data.total > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {data.total} {resolved ? "resolved" : "held"} · page {data.page} of {pages}
+          </p>
+        )}
         {!holds ? (
           <p className="text-sm text-muted-foreground">The holds could not be loaded — try again in a moment.</p>
         ) : holds.length === 0 ? (
@@ -71,6 +80,12 @@ export default async function SettlementHoldsPage({ searchParams }: { searchPara
               </CardContent>
             </Card>
           ))
+        )}
+        {pages > 1 && (
+          <nav className="flex gap-3 text-sm">
+            {page > 1 && <Link href={pageHref(page - 1)} className="hover:underline">← Previous</Link>}
+            {page < pages && <Link href={pageHref(page + 1)} className="hover:underline">Next →</Link>}
+          </nav>
         )}
       </div>
     </AppShell>

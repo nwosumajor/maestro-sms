@@ -222,7 +222,7 @@ d("each school sees only its own settlements (real Postgres)", () => {
     await sync.resolveHold({ schoolId: A, userId: OWNER, roles: ["super_admin"], permissions: [] } as never, holdId, "mis-filed charge corrected");
     charges.set(`S-MIX-${tag}`, { lines: [line(`PSK-A1-${tag}-again`, 100_000)], complete: true });
     expect((await sync.sync("MANUAL")).recorded).toBe(1);
-    expect((await sync.listHolds({ open: false })).some((x) => x.providerSettlementId === `S-MIX-${tag}`)).toBe(true);
+    expect((await sync.listHolds({ open: false })).items.some((x) => x.providerSettlementId === `S-MIX-${tag}`)).toBe(true);
   });
 
   it("lists card payments not seen in any settlement — only once settlements are pulled, only past the grace days", async () => {

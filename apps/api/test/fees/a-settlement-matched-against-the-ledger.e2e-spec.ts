@@ -225,4 +225,30 @@ d("a settlement, matched against the ledger (real Postgres)", () => {
     console.log(`20,000-line settlement imported in ${ms} ms`);
     expect(ms).toBeLessThan(60_000);
   });
+
+  it("re-matches thousands of lines in a few set-based statements, not one per line", async () => {
+    // 5,000 of the big settlement's charges turn out to be ours after all.
+    const inv = await bill(S, BURSAR, 500_000_000);
+    await admin.query(
+      `WITH p AS (
+         INSERT INTO payment (id,"schoolId","invoiceId","amountMinor",method,reference,"recordedById",status,manual)
+         SELECT gen_random_uuid(), $1, $2, 10000, 'CARD', 'BIG-' || $4 || '-' || g, $3, 'POSTED', false FROM generate_series(0, 4999) g
+         RETURNING id, "amountMinor")
+       INSERT INTO payment_allocation (id,"schoolId","paymentId","invoiceId","amountMinor","allocatedById")
+       SELECT gen_random_uuid(), $1, p.id, $2, p."amountMinor", $3 FROM p`,
+      [S, inv, BURSAR, tag],
+    );
+    const sid = ((await admin.query(`SELECT id FROM settlement WHERE "providerSettlementId" = $1`, [`STL-BIG-${tag}`])).rows[0] as { id: string }).id;
+    const started = Date.now();
+    const r = await svc.rematch(bursar as never, sid);
+    const ms = Date.now() - started;
+    // eslint-disable-next-line no-console -- reason: the measurement is the point
+    console.log(`re-matched 20,000 lines (${r.changed} changed) in ${ms} ms`);
+    expect(r).toMatchObject({ rematched: 20_000, changed: 5_000, matchCounts: { MATCHED: 5_000, UNMATCHED: 15_000 } });
+    expect(ms).toBeLessThan(30_000);
+    // The school-wide counts — a sum of settlements' line counts and the exceptions — still add up.
+    const page = await svc.list(bursar as never, {});
+    const totalLines = Object.values(page.lineCounts).reduce((n, v) => n + v, 0);
+    expect(totalLines).toBe(Number(((await admin.query(`SELECT count(*) AS n FROM settlement_transaction WHERE "schoolId" = $1`, [S])).rows[0] as { n: string }).n));
+  });
 });

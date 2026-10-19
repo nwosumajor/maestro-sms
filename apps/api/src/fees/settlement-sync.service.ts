@@ -33,7 +33,7 @@
 
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma, type PrismaClient } from "@sms/db";
-import type { SettlementHoldDto } from "@sms/types";
+import type { SettlementHoldPageDto } from "@sms/types";
 import { AUDIT_LOG_SERVICE, TENANT_DATABASE, type AuditLogService, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
@@ -47,7 +47,18 @@ export const SETTLEMENT_SYNC_JOB = "settlement-sync";
 export const SETTLEMENT_SYNC_SCHEDULER_ID = "settlement-sync-scheduler";
 /** Daily at 05:40 — after the 04:40 ledger-integrity sweep, before the office opens. */
 export const DEFAULT_SETTLEMENT_SYNC_CRON = "40 5 * * *";
-const DEFAULT_WINDOW_DAYS = 7;
+/** Three days, overlapping: a daily run re-reads two days it has seen (an
+ *  idempotent no-op per settlement) so one missed run loses nothing. A longer
+ *  outage is the manual run's `days`, up to MAX_WINDOW_DAYS. */
+const DEFAULT_WINDOW_DAYS = 3;
+const HOLD_PAGE_SIZE = 50;
+/** Pages of 100 the listing may read: enough for the WHOLE fleet's window in
+ *  one run (5,000 schools settling daily is ~15,000 in three days). A cap a
+ *  run cannot get past is one that re-reads the same first pages forever. */
+const MAX_LIST_PAGES = 1_000;
+/** Settlements processed at once — each is independent and written in its own
+ *  school's transaction. Small, to stay polite to the provider's rate limit. */
+const CONCURRENCY = 4;
 /** A manual run may reach back this far — a backfill, bounded. */
 const MAX_WINDOW_DAYS = 90;
 const CHUNK = 1_000;
@@ -96,7 +107,7 @@ export class SettlementSyncService {
     const days = Math.min(MAX_WINDOW_DAYS, Math.max(1, Math.floor(opts.fromDays ?? DEFAULT_WINDOW_DAYS)));
     const to = new Date();
     const from = new Date(to.getTime() - days * 86_400_000);
-    const listed = await this.paystack.listSettlements({ from, to });
+    const listed = await this.paystack.listSettlements({ from, to, maxPages: MAX_LIST_PAGES });
     if (!listed.complete) {
       // A floor, not the whole: what was read is processed; the rest next run.
       result.failed++;
@@ -108,31 +119,58 @@ export class SettlementSyncService {
     const schools = await client.school.findMany({ where: { paystackSubaccountCode: { not: null } }, select: { id: true, paystackSubaccountCode: true } });
     const schoolOf = new Map(schools.map((s) => [s.paystackSubaccountCode as string, s.id]));
 
-    for (const st of listed.settlements) {
-      try {
-        await this.one(client, st, schoolOf, result);
-      } catch (err) {
-        // One settlement's failure does not end the run — counted and named.
-        result.failed++;
-        this.logger.error(`settlement pull: ${st.id} could not be recorded — ${(err as Error).message}`);
-      }
+    // What is already recorded or held, read in BATCHES for the whole listing —
+    // not two queries per settlement, most of which (the overlap) are no-ops.
+    const ids = [...new Set(listed.settlements.map((x) => x.id))];
+    const recorded = new Set<string>();
+    const held = new Set<string>();
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const part = ids.slice(i, i + CHUNK);
+      const [r, h] = await Promise.all([
+        client.settlement.findMany({ where: { provider: "PAYSTACK", providerSettlementId: { in: part } }, select: { providerSettlementId: true } }),
+        client.settlementHold.findMany({ where: { provider: "PAYSTACK", providerSettlementId: { in: part }, resolvedAt: null }, select: { providerSettlementId: true } }),
+      ]);
+      for (const x of r) recorded.add(x.providerSettlementId);
+      for (const x of h) held.add(x.providerSettlementId);
     }
+
+    // A small pool: one school's slow or failing settlement does not hold up the rest.
+    const queue = [...listed.settlements];
+    const worker = async () => {
+      for (let st = queue.shift(); st; st = queue.shift()) {
+        try {
+          await this.one(client, st, schoolOf, recorded, held, result);
+        } catch (err) {
+          // One settlement's failure does not end the run — counted and named.
+          result.failed++;
+          this.logger.error(`settlement pull: ${st.id} could not be recorded — ${(err as Error).message}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
     if (trigger === "SCHEDULED" || result.held || result.failed) {
       this.logger.log(`settlement pull: ${JSON.stringify(result)}`);
     }
     return result;
   }
 
-  private async one(client: PrismaClient, st: PaystackSettlement, schoolOf: Map<string, string>, result: SettlementSyncResult): Promise<void> {
+  private async one(
+    client: PrismaClient,
+    st: PaystackSettlement,
+    schoolOf: Map<string, string>,
+    recorded: Set<string>,
+    held: Set<string>,
+    result: SettlementSyncResult,
+  ): Promise<void> {
     if (st.status.toLowerCase() !== "success") {
       result.notFinal++;
       return;
     }
-    if (await client.settlement.findFirst({ where: { provider: "PAYSTACK", providerSettlementId: st.id }, select: { id: true } })) {
+    if (recorded.has(st.id)) {
       result.alreadyRecorded++;
       return;
     }
-    if (await client.settlementHold.findFirst({ where: { provider: "PAYSTACK", providerSettlementId: st.id, resolvedAt: null }, select: { id: true } })) {
+    if (held.has(st.id)) {
       result.stillHeld++;
       return;
     }
@@ -299,17 +337,25 @@ export class SettlementSyncService {
   // The operator's view (platform permission; privileged reads)
   // ---------------------------------------------------------------------------
 
-  async listHolds(opts: { open: boolean }): Promise<SettlementHoldDto[]> {
+  async listHolds(opts: { open: boolean; page?: number }): Promise<SettlementHoldPageDto> {
+    const page = opts.page ?? 1;
     const client = this.privileged.client;
-    if (!client) return [];
-    const rows = await client.settlementHold.findMany({
-      where: opts.open ? { resolvedAt: null } : { resolvedAt: { not: null } },
-      orderBy: opts.open ? [{ createdAt: "asc" }, { id: "asc" }] : [{ resolvedAt: "desc" }, { id: "desc" }],
-      take: 200,
-    });
+    if (!client) return { items: [], total: 0, page, pageSize: HOLD_PAGE_SIZE };
+    // Paged and COUNTED: resolved holds are kept for the record and only grow,
+    // and an open backlog after an incident is exactly when every row matters.
+    const where = opts.open ? { resolvedAt: null } : { resolvedAt: { not: null } };
+    const [rows, total] = await Promise.all([
+      client.settlementHold.findMany({
+        where,
+        orderBy: opts.open ? [{ createdAt: "asc" }, { id: "asc" }] : [{ resolvedAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * HOLD_PAGE_SIZE,
+        take: HOLD_PAGE_SIZE,
+      }),
+      client.settlementHold.count({ where }),
+    ]);
     const schools = await client.school.findMany({ where: { id: { in: rows.map((r) => r.paidToSchoolId).filter((x): x is string => Boolean(x)) } }, select: { id: true, name: true } });
     const nameOf = new Map(schools.map((s) => [s.id, s.name]));
-    return rows.map((r) => ({
+    const items = rows.map((r) => ({
       id: r.id,
       provider: r.provider,
       providerSettlementId: r.providerSettlementId,
@@ -320,6 +366,7 @@ export class SettlementSyncService {
       createdAt: r.createdAt,
       resolvedAt: r.resolvedAt,
     }));
+    return { items, total, page, pageSize: HOLD_PAGE_SIZE };
   }
 
   /** The cause is fixed (a subaccount re-mapped, a mis-filed charge explained):

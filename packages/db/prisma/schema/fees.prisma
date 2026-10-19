@@ -934,6 +934,10 @@ model Settlement {
   /// lines: when it agrees with neither the gross nor the net, the screen says
   /// so rather than choosing.
   reportedTotalMinor   Int?
+  /// How many lines it was written with — they are written once, with it, and
+  /// never added to. Summed for the school-wide total rather than counting every
+  /// line the school ever settled.
+  lineCount            Int      @default(0)
   createdAt            DateTime @default(now())
 
   school  School                  @relation(fields: [schoolId], references: [id])
@@ -976,6 +980,10 @@ model SettlementTransaction {
   @@index([schoolId, providerReference])
   @@index([schoolId, matchStatus])
   @@index([matchedPaymentId])
+  /// NOTE: also a PARTIAL index settlement_transaction_exception_idx —
+  /// ("schoolId", "matchStatus") WHERE "matchStatus" <> 'MATCHED' — in migration
+  /// 20270619000000: the page counts only the exceptions. Query it with the
+  /// LITERAL 'MATCHED' — a bound parameter cannot prove the partial predicate.
   @@map("settlement_transaction")
 }
 
@@ -1006,5 +1014,7 @@ model SettlementHold {
 
   @@index([provider, providerSettlementId])
   @@index([createdAt])
+  /// NOTE: partial indexes settlement_hold_open_idx / _resolved_idx (migration
+  /// 20270619000000) page the operator's two lists in the order they are read.
   @@map("settlement_hold")
 }

@@ -22486,3 +22486,36 @@ page or a charge without a reference is an INCOMPLETE read.
 // FOLLOW-UP, recorded not done: "alert every super_admin" exists in EIGHT
 // services. New code uses the one `alertPlatformOwners`; converging the eight
 // is its own change.
+
+### Settlements at ten years and at fleet scale — counts that do not grow with history, a pull that reaches the whole fleet (finance 7c, follow-up)
+
+Measured on a realistic cadence — a settlement a DAY for ten years: 2,987
+settlements, 195,469 lines, as the app role with generic plans.
+- **The page's school-wide line counts** grouped every line the school had ever
+  settled: 28.5 ms at ten years, growing with every charge, on every view.
+  - The fix: a settlement's lines are written once, with it, so each now
+    carries `lineCount`. The total is a sum over settlements (3.3 ms). The
+    EXCEPTIONS are counted on a partial index holding only them (0.28 ms), and
+    "matched" is the rest. Migration `20270619000000`.
+  - Mutation: the writer recording no count turned two tests red.
+  - The settlement list (0.2 ms page 1, 1.2 ms last page, 2 ms count) and its
+    per-settlement counts (0.7 ms) needed nothing.
+- **Re-match wrote one UPDATE per changed line inside one transaction.** It is
+  now set-based, `UPDATE … FROM (VALUES …)`, a thousand lines a statement. A
+  20,000-line settlement with 5,000 lines changed re-matches in 5.7 s, and the
+  school-wide counts still add up to the real line count.
+- **The daily pull could not reach the fleet.**
+  - Seven days, with the listing capped at 50 pages (5,000 settlements). At
+    5,000 schools settling daily that is ~35,000 a week, so every run read the
+    same first pages and never the rest — a cap that cannot advance, counted
+    only as one `failed`.
+  - Now: three overlapping days (a missed run loses nothing; a longer outage is
+    the manual run's `days`) and up to 1,000 pages.
+  - What is already recorded or held is read in BATCHES of a thousand ids, not
+    two queries per settlement — most of a daily listing is the overlap, all
+    no-ops.
+  - Settlements are processed four at a time. Each is written in its own
+    school's transaction, so one slow school does not hold up the rest.
+- **The operator's resolved holds** were the 200 most recent, with no count:
+  that list only grows. Both lists are paged and counted, on partial indexes in
+  the order each is read.

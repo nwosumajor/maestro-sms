@@ -575,7 +575,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1011 routes across 1
 | GET | `/invoices/summary` | 🔑 `fee.read` · 📦 `fees` | Outstanding / collected / overdue over the caller's VISIBLE set — one SQL aggregate, never a sum of the page currently on screen. |
 | GET | `/operator/gateway-events` | 🔑 `fee.reconcile.run` | Deliveries needing attention (FAILED or stuck) by default, oldest first. |
 | POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
-| GET | `/operator/settlement-holds` | 🔑 `fee.reconcile.run` | Open holds, oldest first; or recently resolved ones (`?resolved=1`). |
+| GET | `/operator/settlement-holds` | 🔑 `fee.reconcile.run` | Open holds, oldest first; or resolved ones, newest first (`?resolved=1`). |
 | POST | `/operator/settlement-holds/:id/resolve` | 🔑 `fee.reconcile.run` · ⬆️ step-up | The cause is fixed: the next pull tries the settlement again. |
 | GET | `/payments/:id` | 🔑 `fee.read` · 📦 `fees` | Payment |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |

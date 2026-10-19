@@ -210,18 +210,28 @@ export class SettlementImportService {
           select: { id: true, providerReference: true, currency: true, amountMinor: true, matchStatus: true, matchedPaymentId: true, expectedMinor: true },
         });
         const f = await settlementFacts(tx, lines.map((l) => l.providerReference), settlementId);
-        let changed = 0;
+        const changes: Array<{ id: string; status: string; paymentId: string | null; expectedMinor: number | null }> = [];
         for (const l of lines) {
           // A re-match never invents a duplicate: it asks only whether the
           // ledger now explains the line.
           const m = matchLine(f, { reference: l.providerReference, currency: l.currency, amountMinor: l.amountMinor }, false);
           if (m.status === l.matchStatus && m.paymentId === l.matchedPaymentId && m.expectedMinor === l.expectedMinor) continue;
-          await tx.settlementTransaction.update({
-            where: { id: l.id },
-            data: { matchStatus: m.status, matchedPaymentId: m.paymentId, expectedMinor: m.expectedMinor, matchedAt: new Date() },
-          });
-          changed++;
+          changes.push({ id: l.id, status: m.status, paymentId: m.paymentId, expectedMinor: m.expectedMinor });
         }
+        // SET-BASED, a thousand lines a statement — never one UPDATE per line
+        // inside the transaction (a large settlement re-matched after a backlog
+        // cleared could be thousands of round trips).
+        for (let i = 0; i < changes.length; i += 1_000) {
+          const values = Prisma.join(
+            changes.slice(i, i + 1_000).map((c) => Prisma.sql`(${c.id}::uuid, ${c.status}, ${c.paymentId}::uuid, ${c.expectedMinor}::int)`),
+          );
+          await tx.$executeRaw`
+            UPDATE settlement_transaction t
+               SET "matchStatus" = v.status, "matchedPaymentId" = v.pid, "expectedMinor" = v.exp, "matchedAt" = now()
+              FROM (VALUES ${values}) AS v(id, status, pid, exp)
+             WHERE t.id = v.id`;
+        }
+        const changed = changes.length;
         const grouped = await tx.settlementTransaction.groupBy({ by: ["matchStatus"], where: { settlementId }, _count: { _all: true } });
         const matchCounts = Object.fromEntries(grouped.map((g) => [g.matchStatus, g._count._all]));
         await this.audit.record(
@@ -243,7 +253,7 @@ export class SettlementImportService {
     this.assertFinance(p);
     const page = Math.max(1, Math.floor(opts.page ?? 1));
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const [rows, total, all] = await Promise.all([
+      const [rows, total, lines, exceptions] = await Promise.all([
         tx.settlement.findMany({
           orderBy: [{ settledOn: "desc" }, { id: "desc" }],
           skip: (page - 1) * PAGE_SIZE,
@@ -251,11 +261,18 @@ export class SettlementImportService {
           include: { import: { select: { importedById: true } } },
         }),
         tx.settlement.count(),
-        tx.settlementTransaction.groupBy({ by: ["matchStatus"], _count: { _all: true } }),
+        // BOUNDED, not a count of every line ever settled: each settlement
+        // carries its line count; only the EXCEPTIONS are counted, on a partial
+        // index that holds only them — with the LITERAL 'MATCHED', which a bound
+        // parameter could not prove to the planner. Matched is the rest.
+        tx.settlement.aggregate({ _sum: { lineCount: true } }),
+        tx.$queryRaw<Array<{ matchStatus: string; n: number }>>`
+          SELECT "matchStatus", count(*)::int AS n FROM settlement_transaction WHERE "matchStatus" <> 'MATCHED' GROUP BY "matchStatus"`,
       ]);
       const items = await this.toDtos(tx, rows);
       const lineCounts: Record<string, number> = Object.fromEntries(SETTLEMENT_MATCH_STATUSES.map((s) => [s, 0]));
-      for (const g of all) lineCounts[g.matchStatus] = g._count._all;
+      for (const g of exceptions) lineCounts[g.matchStatus] = g.n;
+      lineCounts.MATCHED = (lines._sum.lineCount ?? 0) - exceptions.reduce((n, g) => n + g.n, 0);
       return { items, total, page, pageSize: PAGE_SIZE, lineCounts };
     });
   }

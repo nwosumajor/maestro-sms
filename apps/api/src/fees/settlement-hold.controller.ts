@@ -9,7 +9,8 @@
 
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
-import { FEES_PERMISSIONS, type SettlementHoldDto } from "@sms/types";
+import { FEES_PERMISSIONS, type SettlementHoldPageDto } from "@sms/types";
+import { pageNumber } from "../common/status-filter";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
@@ -23,11 +24,11 @@ const resolveSchema = z.object({ note: z.string().trim().min(3).max(500) });
 export class SettlementHoldController {
   constructor(private readonly sync: SettlementSyncService) {}
 
-  /** Open holds, oldest first; or recently resolved ones (`?resolved=1`). */
+  /** Open holds, oldest first; or resolved ones, newest first (`?resolved=1`). Paged and counted. */
   @Get()
   @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_RUN)
-  list(@Query("resolved") resolved?: string): Promise<SettlementHoldDto[]> {
-    return this.sync.listHolds({ open: resolved !== "1" });
+  list(@Query("resolved") resolved?: string, @Query("page") page?: string): Promise<SettlementHoldPageDto> {
+    return this.sync.listHolds({ open: resolved !== "1", page: pageNumber(page) });
   }
 
   /** The cause is fixed: the next pull tries the settlement again. */

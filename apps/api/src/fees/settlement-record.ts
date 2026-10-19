@@ -116,6 +116,7 @@ export async function recordSettlementInTx(
       source: s.source,
       providerStatus: s.providerStatus,
       reportedTotalMinor: s.reportedTotalMinor,
+      lineCount: s.lines.length,
     },
   });
   const counts: Record<string, number> = {};

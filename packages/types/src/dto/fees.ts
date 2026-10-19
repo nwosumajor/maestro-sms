@@ -1147,6 +1147,15 @@ export interface SettlementHoldDto {
   resolvedAt: Date | null;
 }
 
+/** One page of held settlements, with how many there are — a list that only
+ *  grows (resolved holds are kept for the record) is paged, never capped. */
+export interface SettlementHoldPageDto {
+  items: SettlementHoldDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 /** A card payment the provider has not yet been seen to settle (stage 7c). */
 export interface UnsettledPaymentDto {
   paymentId: string;

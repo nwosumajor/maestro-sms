@@ -3784,7 +3784,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": null,
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Open holds, oldest first; or recently resolved ones (`?resolved=1`)."
+  "purpose": "Open holds, oldest first; or resolved ones, newest first (`?resolved=1`)."
  },
  {
   "method": "POST",
