@@ -22628,3 +22628,25 @@ Tests:
   taken from payments again, and a pupil not shown themself.
 - The pure rule's edges are pinned: due today is not late; a pending refund
   does not raise what is owed; a currency with only credit still appears.
+
+### "Overdue" by the school's day everywhere, and one "outstanding" per page (finance 8a, follow-up)
+
+Putting the per-child cards on the parent's Fees page put them beside two older
+figures that disagreed with them. Both disagreements were the older figures'
+fault.
+- **`/invoices/summary`** counted a bill overdue when `"dueDate" < now()`. A
+  due date is a `@db.Date`, midnight UTC, so EVERY bill due TODAY was overdue
+  from the first minute of the day, on /fees and /admin, for every school. The
+  page said "1 overdue" above a card saying nothing was late. It now compares
+  with the school's calendar day (`schoolDateString`), the rule the cards
+  use. A test asserts the two counts agree, and putting `now()` back fails it.
+- **The invoice page's own `overdue` flag** used the UTC day. So a Toronto
+  bill due today turned overdue at 7 pm local, and a Lagos one due yesterday
+  was not overdue until 1 am. It now takes the school's day. The test pins
+  due-today against overdue; the time-zone edge itself only shows in the hour
+  either side of midnight and is fixed by construction, not by a test.
+- **Two "outstanding" figures.** The school-wide headline counts money awaiting
+  approval as owed; a family's card, rightly, does not. Both were on one page.
+  A family now reads its cards only, which is one aggregate fewer per load. The
+  headline stays the office's.
+Swept: no other due-date comparison against the server clock remains in the API.

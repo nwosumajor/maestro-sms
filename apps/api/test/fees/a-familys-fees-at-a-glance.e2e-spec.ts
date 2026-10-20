@@ -23,6 +23,8 @@ import { prisma } from "@sms/db";
 import { PrismaTenantService } from "../../src/foundation/prisma-tenant.service";
 import { FamilyFeesController } from "../../src/fees/family-fees.controller";
 import { ParentService } from "../../src/parent/parent.service";
+import { FeesService } from "../../src/fees/fees.service";
+import { AuditLogService } from "../../src/foundation/audit-log.service";
 
 jest.setTimeout(120_000);
 
@@ -34,6 +36,9 @@ d("a family's fees at a glance (real Postgres)", () => {
   let admin: Pool;
   let controller: FamilyFeesController;
   let parents: ParentService;
+  let fees: FeesService;
+  let dueToday = "";
+  let tuition = "";
   const S = randomUUID();
   const MUM = randomUUID();
   const OTHER_PARENT = randomUUID();
@@ -82,7 +87,7 @@ d("a family's fees at a glance (real Postgres)", () => {
       await admin.query(`INSERT INTO parent_child (id,"schoolId","parentId","studentId") VALUES ($1,$2,$3,$4)`, [randomUUID(), S, p, c]);
     }
     // Ada: two naira bills, one payment spread across both, naming only the first.
-    const tuition = await bill(ADA, "INV-T", "NGN", 100_000, day(-30), "PARTIALLY_PAID");
+    tuition = await bill(ADA, "INV-T", "NGN", 100_000, day(-30), "PARTIALLY_PAID");
     const books = await bill(ADA, "INV-B", "NGN", 40_000, day(10), "PARTIALLY_PAID");
     await paid(tuition, [[tuition, 60_000], [books, 30_000]]);
     // A later bill, not yet due; and money recorded against it awaiting approval.
@@ -92,12 +97,17 @@ d("a family's fees at a glance (real Postgres)", () => {
     await bill(ADA, "INV-USD", "USD", 2_000, day(5));
     // Credit held, in naira (a legacy NULL row counts as the school's currency).
     await admin.query(`INSERT INTO student_credit_entry (id,"schoolId","studentId","deltaMinor",reason,currency,reference) VALUES ($1,$2,$3,7000,'OVERPAYMENT',NULL,'cr-1')`, [randomUUID(), S, ADA]);
-    // Ben owes nothing. The stranger's child owes a lot — nobody else may see it.
+    // Ben's bill is due TODAY, by the school's calendar: owed, not late.
+    dueToday = await bill(BEN, "INV-TODAY", "NGN", 3_000, new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date()));
+    // The stranger's child owes a lot — nobody else may see it.
     await bill(STRANGER, "INV-S", "NGN", 999_000, day(-5));
 
     const tenant = new PrismaTenantService();
     controller = new FamilyFeesController(tenant as never);
     parents = new ParentService(tenant as never, { record: async () => undefined } as never);
+    const quiet = { enqueue: async () => ({}), enqueueMany: async () => ({ created: 0, failed: 0 }), notifyPermissionHolders: async () => 0 };
+    const region = { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos", locale: "en-NG" }) };
+    fees = new FeesService(tenant as never, new AuditLogService(), quiet as never, { isConfigured: () => false } as never, region as never, {} as never);
   });
 
   afterAll(async () => {
@@ -129,7 +139,18 @@ d("a family's fees at a glance (real Postgres)", () => {
       nextDue: { reference: "INV-B", outstandingMinor: 10_000, dueOn: day(10) },
     });
     expect(a.currencies.find((c) => c.currency === "USD")).toMatchObject({ outstandingMinor: 2_000, overdueMinor: 0, creditMinor: 0 });
-    expect(b.currencies).toEqual([]);
+    expect(b.currencies).toEqual([expect.objectContaining({ currency: "NGN", outstandingMinor: 3_000, overdueMinor: 0, overdueInvoices: 0, nextDue: expect.objectContaining({ reference: "INV-TODAY" }) })]);
+  });
+
+  it("the invoice summary counts overdue bills by the same day the cards do", async () => {
+    const cards = await controller.summary(mum as never);
+    const late = cards.flatMap((c) => c.currencies).reduce((n, c) => n + c.overdueInvoices, 0);
+    const summary = await fees.invoiceSummary(mum as never);
+    expect(late).toBe(1);
+    expect(summary.overdueCount).toBe(late);
+    // And the invoice page's own flag, by the same day.
+    expect((await fees.getInvoice(mum as never, dueToday)).overdue).toBe(false);
+    expect((await fees.getInvoice(mum as never, tuition)).overdue).toBe(true);
   });
 
   it("says the same on the family page", async () => {

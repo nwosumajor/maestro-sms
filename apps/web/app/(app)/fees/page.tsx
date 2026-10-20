@@ -39,7 +39,11 @@ export default async function FeesPage({
   const family = !inFinanceReadScope(user.roles);
   const [page, summary, children] = await Promise.all([
     apiGet<{ items: InvoiceRow[]; nextCursor: string | null }>("/invoices"),
-    apiGet<Serialized<InvoiceSummaryDto>>("/invoices/summary"),
+    // The office reads the school's headline; a family reads its per-child cards
+    // instead — showing both put two "outstanding" figures on one page (the
+    // headline counts money awaiting approval as owed; a family's card, rightly,
+    // does not), and it was one more aggregate per load for nothing.
+    family ? Promise.resolve(null) : apiGet<Serialized<InvoiceSummaryDto>>("/invoices/summary"),
     family ? apiGet<Serialized<PupilFeeSummaryDto>[]>("/fees/family-summary") : Promise.resolve(null),
   ]);
   const region = regionOf(user);

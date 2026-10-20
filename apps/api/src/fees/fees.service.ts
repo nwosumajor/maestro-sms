@@ -9,7 +9,9 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
-import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
+import {
+  resolveRegion,
+  schoolDateString, FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
@@ -103,6 +105,9 @@ export interface PaymentInput {
 /** One page of the approver queue. Oldest first — a queue is worked from the
  *  front, and a cap then drops the newest arrival rather than the longest wait. */
 const PENDING_PAGE_SIZE = 200;
+
+/** What `resolveRegion` reads off a school row. */
+const SCHOOL_REGION_SELECT = { currency: true, country: true, timezone: true, locale: true, complianceRegime: true } as const;
 
 @Injectable()
 export class FeesService {
@@ -1010,8 +1015,14 @@ export class FeesService {
    */
   async invoiceSummary(p: Principal): Promise<InvoiceSummaryDto> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const schoolCurrency =
-        (await tx.school.findFirst({ where: { id: p.schoolId }, select: { currency: true } }))?.currency ?? PLATFORM_HOME_CURRENCY;
+      const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: SCHOOL_REGION_SELECT });
+      const schoolCurrency = school?.currency ?? PLATFORM_HOME_CURRENCY;
+      // "Overdue" is from the day AFTER the due day, by the SCHOOL's calendar —
+      // the rule the family's per-child summary uses. A due date is a @db.Date
+      // (midnight UTC), so comparing it with now() made every bill due TODAY
+      // overdue from the first minute of the day, and the parent's fees page
+      // then said "1 overdue" above a card saying nothing was late.
+      const today = schoolDateString(resolveRegion(school ?? {}).timezone);
       const none: InvoiceSummaryDto = {
         outstandingMinor: 0,
         collectedMinor: 0,
@@ -1073,7 +1084,7 @@ export class FeesService {
           COALESCE(SUM(COALESCE(pd.amt, 0)), 0)::float8                  AS "collectedMinor",
           COUNT(*) FILTER (
             WHERE b."dueDate" IS NOT NULL
-              AND b."dueDate" < now()
+              AND b."dueDate" < ${today}::date
               AND b."totalMinor" - COALESCE(pd.amt, 0) > 0
           )::int AS "overdueCount"
         FROM billable b
@@ -1108,7 +1119,11 @@ export class FeesService {
       // A pending cancellation names who asked and why — office business, so
       // only the finance read scope sees it; a family sees the bill as it is.
       const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
-      const withBalance = this.withBalance(inv);
+      // Overdue by the SCHOOL's calendar day, as the summary and the family cards
+      // count it — it was the UTC day, so a Toronto bill due today turned overdue
+      // at 7 pm local, and a Lagos one due yesterday was not overdue till 1 am.
+      const today = await this.schoolDayInTx(tx, p.schoolId);
+      const withBalance = this.withBalance(inv, today);
       // Decided refunds not yet sent (stage 7a) — by the invoice index, a few rows.
       const refundsInProgress = await tx.refundRequest.findMany({
         where: { invoiceId: id, status: { in: ["APPROVED", "PROCESSING", "FAILED"] } },
@@ -1791,6 +1806,13 @@ export class FeesService {
   private money(minor: number, currency: string): string {
     return formatMoney(minor, currency);
   }
+  /** The SCHOOL's calendar day (YYYY-MM-DD), read in the caller's transaction —
+   *  the day "overdue" is judged by, in the summary and on the invoice alike. */
+  private async schoolDayInTx(tx: TenantTx, schoolId: string): Promise<string> {
+    const school = await tx.school.findFirst({ where: { id: schoolId }, select: SCHOOL_REGION_SELECT });
+    return schoolDateString(resolveRegion(school ?? {}).timezone);
+  }
+
   private dateOnly(d: Date): string {
     return new Date(d).toISOString().slice(0, 10);
   }
@@ -1858,7 +1880,7 @@ export class FeesService {
       payments: { amountMinor: number; kind: string; status: string }[];
       allocations: { amountMinor: number }[];
     },
-  >(inv: T) {
+  >(inv: T, today: string) {
     // What the invoice has been PAID is the signed sum of the money APPLIED to
     // it — not of the payment rows that name it (stage 5: one payment can be
     // spread over several invoices, or moved by reversal).
@@ -1871,7 +1893,8 @@ export class FeesService {
       balanceMinor > 0 &&
       inv.status !== "PAID" &&
       inv.status !== "CANCELLED" &&
-      new Date(inv.dueDate) < new Date(this.dateOnly(new Date()));
+      // A @db.Date is a DAY: compared as the day it stores, never as an instant.
+      inv.dueDate.toISOString().slice(0, 10) < today;
     return { ...inv, amountPaidMinor, balanceMinor, pendingApprovalMinor, overdue };
   }
 
