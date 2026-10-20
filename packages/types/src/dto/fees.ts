@@ -1399,4 +1399,9 @@ export interface FeeQueryPageDto {
   pageSize: number;
   /** Office view only: waiting on the school (OPEN), across every page. */
   waitingOnSchool: number | null;
+  /** Office CLOSED view only: read a school calendar year at a time (the
+   *  record only grows); defaults to the year of the latest close. */
+  year: number | null;
+  firstYear: number | null;
+  lastYear: number | null;
 }

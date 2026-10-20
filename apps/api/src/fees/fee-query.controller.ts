@@ -6,7 +6,7 @@
 // their own child's money, the office (fee.manage) answering. 404 otherwise.
 // =============================================================================
 
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import { FEES_PERMISSIONS, FEE_QUERY_CATEGORIES, FEE_QUERY_MESSAGE_MAX, MODULES, type FeeQueryDetailDto, type FeeQueryDto, type FeeQueryPageDto } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
@@ -41,8 +41,10 @@ export class FeeQueryController {
 
   @Get()
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)
-  list(@CurrentPrincipal() p: Principal, @Query("view") view?: string, @Query("page") page?: string): Promise<FeeQueryPageDto> {
-    return this.queries.list(p, { view: narrowStatus(view, ["open", "closed"] as const, "view"), page: pageNumber(page) });
+  list(@CurrentPrincipal() p: Principal, @Query("view") view?: string, @Query("page") page?: string, @Query("year") year?: string): Promise<FeeQueryPageDto> {
+    const y = pageNumber(year, "year", 2100);
+    if (y !== undefined && y < 2000) throw new BadRequestException("year must be between 2000 and 2100");
+    return this.queries.list(p, { view: narrowStatus(view, ["open", "closed"] as const, "view"), page: pageNumber(page), year: y });
   }
 
   @Get(":id")

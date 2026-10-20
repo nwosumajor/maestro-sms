@@ -41,6 +41,7 @@ import {
 import { NotificationService } from "../notifications/notification.service";
 import { holdersOf } from "../common/approvers";
 import { reserveDocumentNumbers } from "./invoice-number";
+import { closedYearWindow, type ClosedYearWindow } from "./closed-year";
 
 const PAGE_SIZE = 50;
 const OPEN = ["OPEN", "ANSWERED"];
@@ -151,7 +152,8 @@ export class FeeQueryService {
     });
     await this.tell(p, created.answerers.filter((id) => id !== p.userId), {
       title: `Question ${created.dto.number} from a family`,
-      body: `${FEE_QUERY_CATEGORY_LABELS[input.category as FeeQueryCategory]}${created.dto.invoiceReference ? ` — ${created.dto.invoiceReference}` : ""}: "${body.slice(0, 160)}"`,
+      // The inbox carries no links — the message says where to go.
+      body: `${FEE_QUERY_CATEGORY_LABELS[input.category as FeeQueryCategory]}${created.dto.invoiceReference ? ` — ${created.dto.invoiceReference}` : ""}: "${body.slice(0, 160)}" Answer it under Fees → Family questions.`,
       queryId: created.dto.id,
     });
     return created.dto;
@@ -166,16 +168,30 @@ export class FeeQueryService {
    * longest), closed ones newest closed first. A family: their own children's,
    * most recent conversation first. Paged and counted in SQL.
    */
-  async list(p: Principal, opts: { view?: "open" | "closed"; page?: number }): Promise<FeeQueryPageDto> {
+  async list(p: Principal, opts: { view?: "open" | "closed"; page?: number; year?: number }): Promise<FeeQueryPageDto> {
     const view = opts.view ?? "open";
     const page = Math.max(1, Math.floor(opts.page ?? 1));
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const office = inFinanceReadScope(p.roles);
       const family = office ? null : await this.familyOf(tx, p);
-      if (family && family.length === 0) return { view, items: [], total: 0, page, pageSize: PAGE_SIZE, waitingOnSchool: null };
+      const none = { view, items: [], total: 0, page, pageSize: PAGE_SIZE, waitingOnSchool: null, year: null, firstYear: null, lastYear: null };
+      if (family && family.length === 0) return none;
+      // The OFFICE's closed record grows with the school's age — read a year
+      // at a time (79 ms and growing as one count at ten years). A family's own
+      // questions are a handful and are read whole.
+      let window: ClosedYearWindow | null = null;
+      if (office && view === "closed") {
+        const [newest, oldest] = await Promise.all([
+          tx.feeQuery.findFirst({ where: { status: "CLOSED" }, orderBy: [{ closedAt: "desc" }, { id: "desc" }], select: { closedAt: true } }),
+          tx.feeQuery.findFirst({ where: { status: "CLOSED" }, orderBy: [{ closedAt: "asc" }, { id: "asc" }], select: { closedAt: true } }),
+        ]);
+        window = await closedYearWindow(tx, p.schoolId, newest?.closedAt, oldest?.closedAt, opts.year);
+        if (!window) return { ...none, waitingOnSchool: await tx.feeQuery.count({ where: { status: "OPEN" } }) };
+      }
       const where: Prisma.FeeQueryWhereInput = {
         status: view === "open" ? { in: OPEN } : "CLOSED",
         ...(family ? { studentId: { in: family } } : {}),
+        ...(window ? { closedAt: { gte: window.from, lt: window.to } } : {}),
       };
       const orderBy: Prisma.FeeQueryOrderByWithRelationInput[] = family
         ? [{ lastMessageAt: "desc" }, { id: "desc" }]
@@ -187,7 +203,17 @@ export class FeeQueryService {
         tx.feeQuery.count({ where }),
         office ? tx.feeQuery.count({ where: { status: "OPEN" } }) : Promise.resolve(null),
       ]);
-      return { view, items: await this.toDtos(tx, rows), total, page, pageSize: PAGE_SIZE, waitingOnSchool: waiting };
+      return {
+        view,
+        items: await this.toDtos(tx, rows),
+        total,
+        page,
+        pageSize: PAGE_SIZE,
+        waitingOnSchool: waiting,
+        year: window?.year ?? null,
+        firstYear: window?.firstYear ?? null,
+        lastYear: window?.lastYear ?? null,
+      };
     });
   }
 
@@ -261,7 +287,7 @@ export class FeeQueryService {
     });
     await this.tell(p, out.to, {
       title: out.asSchool ? `The school answered ${out.dto.number}` : `${out.dto.number}: the family replied`,
-      body: `"${body.slice(0, 160)}"`,
+      body: `"${body.slice(0, 160)}" ${out.asSchool ? "Read and reply under Fees → Your questions about fees." : "Open it under Fees → Family questions."}`,
       queryId: id,
     });
     return out.dto;

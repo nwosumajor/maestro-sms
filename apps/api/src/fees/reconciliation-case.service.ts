@@ -33,9 +33,6 @@ import {
   reconAgeingBucket,
   reconCaseFigures,
   reconCaseReason,
-  resolveRegion,
-  schoolDateString,
-  schoolMidnight,
   type ReconAssigneeDto,
   type ReconCaseDetailDto,
   type ReconCaseDto,
@@ -58,6 +55,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { hasSecondApprover, holdersOf, noSecondApproverMessage } from "../common/approvers";
 import { assertStillHere } from "../common/still-here";
 import { reserveDocumentNumbers } from "./invoice-number";
+import { closedYearWindow, type ClosedYearWindow } from "./closed-year";
 
 const PAGE_SIZE = 50;
 const OPEN = [...OPEN_RECON_CASE_STATUSES] as string[];
@@ -202,20 +200,14 @@ export class ReconciliationCaseService {
       // school's year, so the page and its count stay the size of a year.
       // Measured at 180,000 closed cases: the lifetime count 135 ms (a scan),
       // one year's 0.05 ms.
-      let window: { year: number; firstYear: number; lastYear: number; from: Date; to: Date } | null = null;
+      let window: ClosedYearWindow | null = null;
       if (view === "closed") {
-        const [newest, oldest, school] = await Promise.all([
+        const [newest, oldest] = await Promise.all([
           tx.reconciliationCase.findFirst({ where: { status: { in: CLOSED } }, orderBy: [{ resolvedAt: "desc" }, { id: "desc" }], select: { resolvedAt: true } }),
           tx.reconciliationCase.findFirst({ where: { status: { in: CLOSED } }, orderBy: [{ resolvedAt: "asc" }, { id: "asc" }], select: { resolvedAt: true } }),
-          tx.school.findFirst({ where: { id: p.schoolId }, select: { country: true, timezone: true, locale: true, currency: true, complianceRegime: true } }),
         ]);
-        if (!newest?.resolvedAt || !oldest?.resolvedAt) return { view, items: [], total: 0, page, pageSize: PAGE_SIZE, year: null, firstYear: null, lastYear: null };
-        const tz = resolveRegion(school ?? {}).timezone;
-        const yearOf = (d: Date) => Number(schoolDateString(tz, d).slice(0, 4));
-        // Anchored on the RECORD, not on today: a school that closed nothing
-        // this year still opens on the year it last did.
-        const year = opts.year ?? yearOf(newest.resolvedAt);
-        window = { year, firstYear: yearOf(oldest.resolvedAt), lastYear: yearOf(newest.resolvedAt), from: schoolMidnight(`${year}-01-01`, tz), to: schoolMidnight(`${year + 1}-01-01`, tz) };
+        window = await closedYearWindow(tx, p.schoolId, newest?.resolvedAt, oldest?.resolvedAt, opts.year);
+        if (!window) return { view, items: [], total: 0, page, pageSize: PAGE_SIZE, year: null, firstYear: null, lastYear: null };
       }
       const where: Prisma.ReconciliationCaseWhereInput = {
         status: opts.status ? opts.status : { in: statuses },

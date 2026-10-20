@@ -22740,3 +22740,28 @@ with this bill" on every bill a family can see.
 mutations: the pupil taken from the request, a family list left unscoped, and
 the office answering without `fee.manage`. The second was first written so it
 did not compile ("Tests: 0 total") and was rewritten until it did.
+
+### Families' questions at ten years — the office's closed record read a year at a time, one shared rule (finance 8c, follow-up)
+
+I measured a pessimistic fixture as the app role: one school with 100,000 fee
+questions and 300,000 messages, 5,000 still open.
+- **Bounded already:** the open queue page 0.33 ms, its count 0.95 ms,
+  "waiting on the school" 4.5 ms, a family's own lists 0.13–0.21 ms, a page's
+  first messages and counts 0.63/0.40 ms.
+- **Growing:** the office's CLOSED record, the one list that only grows. Its
+  count was a sequential scan at 79 ms, its last page 38 ms, both growing with
+  the school's age. It is now read a school calendar year at a time, as 7d's
+  closed reconciliation cases already were: a year's count 1.9 ms, its last
+  page 7.8 ms. A family's own questions are a handful and stay whole.
+- **One rule, not two.** The window (`closedYearWindow`, `closed-year.ts`:
+  the school's calendar year, defaulting to the year of the LATEST close) is
+  now ONE shared helper. Reconciliation's inline copy moved onto it in the same
+  change — the second copy is where a rule starts to drift.
+- **The test was wrong, not the code.** It back-dated the only closed question
+  and expected the default page to be empty. It correctly opened on last year,
+  the latest close, which is the anchoring the rule exists for. Fixed.
+
+The notification inbox carries no links for ANY type. Every message names
+where to go in words, and the question messages did not; they now say "under
+Fees → Family questions" / "Fees → Your questions about fees". Real links in the
+inbox would be a platform-wide change, noted rather than made here.

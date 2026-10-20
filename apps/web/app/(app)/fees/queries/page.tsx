@@ -19,7 +19,7 @@ const STATUS: Record<string, string> = { OPEN: "Waiting on the school", ANSWERED
  * QUESTIONS ABOUT FEES (finance stage 8c). The office reads every family's,
  * open ones oldest first; a family reads their own, most recent first.
  */
-export default async function FeeQueriesPage({ searchParams }: { searchParams?: Promise<{ view?: string; page?: string }> }) {
+export default async function FeeQueriesPage({ searchParams }: { searchParams?: Promise<{ view?: string; page?: string; year?: string }> }) {
   const sp = (await searchParams) ?? {};
   const session = await auth();
   const user = session!.user;
@@ -29,9 +29,12 @@ export default async function FeeQueriesPage({ searchParams }: { searchParams?: 
   const office = inFinanceReadScope(user.roles);
   const view = sp.view === "closed" ? "closed" : "open";
   const page = Math.max(1, Number(sp.page) || 1);
-  const data = await apiGet<Serialized<FeeQueryPageDto>>(`/fees/queries?${new URLSearchParams({ view, page: String(page) }).toString()}`);
+  // The office's closed record is read a year at a time; no year = the latest.
+  const year = view === "closed" && /^\d{4}$/.test(sp.year ?? "") ? sp.year : undefined;
+  const data = await apiGet<Serialized<FeeQueryPageDto>>(`/fees/queries?${new URLSearchParams({ view, page: String(page), ...(year ? { year } : {}) }).toString()}`);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  const href = (v: string, p = 1) => `/fees/queries?${new URLSearchParams({ ...(v === "closed" ? { view: v } : {}), ...(p > 1 ? { page: String(p) } : {}) }).toString()}`;
+  const href = (v: string, p = 1, y?: string | number) =>
+    `/fees/queries?${new URLSearchParams({ ...(v === "closed" ? { view: v } : {}), ...(p > 1 ? { page: String(p) } : {}), ...(v === "closed" && y ? { year: String(y) } : {}) }).toString()}`;
   const chip = (on: boolean) => `rounded-md border px-3 py-1.5 text-sm ${on ? "border-primary bg-primary/10 font-medium" : "border-border text-muted-foreground hover:bg-muted"}`;
 
   return (
@@ -53,6 +56,13 @@ export default async function FeeQueriesPage({ searchParams }: { searchParams?: 
             <span className={`ml-2 text-sm ${data.waitingOnSchool > 0 ? "text-destructive" : "text-muted-foreground"}`}>{data.waitingOnSchool} waiting on the school</span>
           )}
         </nav>
+        {view === "closed" && data?.year && (
+          <div className="flex items-center gap-3 text-sm">
+            {data.firstYear !== null && data.year > data.firstYear && <Link href={href("closed", 1, data.year - 1)} className="hover:underline">← {data.year - 1}</Link>}
+            <span className="font-medium">Closed in {data.year}</span>
+            {data.lastYear !== null && data.year < data.lastYear && <Link href={href("closed", 1, data.year + 1)} className="hover:underline">{data.year + 1} →</Link>}
+          </div>
+        )}
         <Card>
           <CardContent className="p-0">
             {!data ? (
@@ -85,9 +95,9 @@ export default async function FeeQueriesPage({ searchParams }: { searchParams?: 
         </Card>
         {data && pages > 1 && (
           <div className="flex items-center gap-3 text-sm">
-            {page > 1 && <Link href={href(view, page - 1)} className="hover:underline">← Previous</Link>}
-            <span className="text-muted-foreground">Page {page} of {pages} · {data.total} question(s)</span>
-            {page < pages && <Link href={href(view, page + 1)} className="hover:underline">Next →</Link>}
+            {page > 1 && <Link href={href(view, page - 1, data.year ?? undefined)} className="hover:underline">← Previous</Link>}
+            <span className="text-muted-foreground">Page {page} of {pages} · {data.total} question(s){view === "closed" && data.year ? ` closed in ${data.year}` : ""}</span>
+            {page < pages && <Link href={href(view, page + 1, data.year ?? undefined)} className="hover:underline">Next →</Link>}
           </div>
         )}
       </div>

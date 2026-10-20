@@ -171,7 +171,22 @@ d("a family asks about a bill (real Postgres)", () => {
     } finally {
       c.release();
     }
-    expect((await svc.list(bursar as never, { view: "closed" })).items.map((q) => q.id)).toContain(qid);
+    const closedNow = await svc.list(bursar as never, { view: "closed" });
+    expect(closedNow.items.map((q) => q.id)).toContain(qid);
+    // The office's closed record is a year at a time, anchored on the latest close.
+    const thisYear = new Date().getUTCFullYear();
+    expect(closedNow).toMatchObject({ year: thisYear, lastYear: thisYear });
+    await admin.query(`ALTER TABLE fee_query DISABLE TRIGGER fee_query_transition`);
+    await admin.query(`UPDATE fee_query SET "closedAt" = $2 WHERE id = $1`, [qid, new Date(Date.UTC(thisYear - 1, 5, 1))]);
+    await admin.query(`ALTER TABLE fee_query ENABLE TRIGGER fee_query_transition`);
+    // Not in THIS year's page…
+    expect((await svc.list(bursar as never, { view: "closed", year: thisYear })).items.map((q) => q.id)).not.toContain(qid);
+    expect((await svc.list(bursar as never, { view: "closed", year: thisYear - 1 })).items.map((q) => q.id)).toEqual([qid]);
+    // …and with no year asked, the page opens on the year of the LATEST close
+    // (now last year), never on an empty "this year".
+    expect(await svc.list(bursar as never, { view: "closed" })).toMatchObject({ year: thisYear - 1, firstYear: thisYear - 1, lastYear: thisYear - 1, total: 1 });
+    // A family's own questions are read whole, whatever year they closed in.
+    expect((await svc.list(mum as never, { view: "closed" })).items.map((q) => q.id)).toContain(qid);
   });
 
   it(`a family can have at most ${MAX_OPEN_FEE_QUERIES} questions open at once`, async () => {
