@@ -22588,3 +22588,43 @@ case opened, a matched line's case left open, a non-holder made owner, a
 resolve round a pending write-off, and a settlement leaving "not yet settled"
 open. The first version of the last mutation did not compile and was
 rewritten until it did.
+
+### A family's fees at a glance — and the family page that summed every currency, from payments (finance 8a)
+
+The plan's parent screen is a per-child summary: what is owed, overdue, paid,
+outstanding, the credit held and the next bill due. Building it found the
+family page's own fee figure wrong in TWO ways, each a rule already written down
+elsewhere in this repo:
+- **Currencies.** It summed a child's open bills into ONE number whatever their
+  currency, and printed it with the school's currency symbol. (Never sum across
+  currencies.)
+- **Payments.** It took "paid" from the POSTED payments that name each bill.
+  Since stage 5b a payment can pay several bills and names only the first, so
+  the second read as unpaid and the first was clamped. ("Paid" is the sum of an
+  invoice's ALLOCATIONS.)
+- Its own comment said "the SCHOOL's currency" two lines above the sum. It also
+  kept a private copy of the open-invoice statuses.
+
+**Now.** There is ONE rule, `summarisePupilFees` in `@sms/types` (pure,
+per currency), fed by ONE batched reader, `pupilFeeSummaries`. It is a fixed
+handful of grouped queries for any number of children. Both
+`GET /fees/family-summary` (the parent's or pupil's Fees page) and the family
+overview read it; a test asserts the two say the same thing.
+- **The figures.** Each bill's outstanding is total − allocations − money
+  awaiting approval: the pay-across definition. Pending is shown as pending,
+  never as paid. Credit sits beside the balance, never taken off it. "Paid
+  lately" is allocations over 120 days, signed, so a move between bills nets
+  out and a refund subtracts.
+- **The dates.** A bill is late from the day AFTER its due day, by the
+  school's calendar. The next bill due is the soonest not yet late.
+- **Who.** Guardian links and the caller's own id, never a request parameter.
+  The finance office gets an empty list, not the school.
+
+Measured at ten years (the busiest pupil, 30 invoices): paid lately for three
+children 0.20 ms, open bills 0.36 ms, credit 0.06 ms.
+
+Tests:
+- Real-Postgres `a-familys-fees-at-a-glance` caught two mutations: "paid"
+  taken from payments again, and a pupil not shown themself.
+- The pure rule's edges are pinned: due today is not late; a pending refund
+  does not raise what is owed; a currency with only credit still appears.

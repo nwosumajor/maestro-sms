@@ -16,7 +16,9 @@ function makeService(over: {
   results?: { studentId: string; termId: string; total: number | null }[];
   complaints?: { id: string; subject: string; status: string; createdAt: Date; againstId: string }[];
   assignments?: { id: string; assigneeId: string; status: string; task: { title: string; dueAt: Date | null } }[];
-  invoices?: { studentId: string; totalMinor: number; payments: { amountMinor: number; kind: string }[] }[];
+  invoices?: { id: string; studentId: string; reference: string; currency: string; status: string; dueDate: Date; totalMinor: number }[];
+  /** Net allocations per invoice — "paid" is the sum of an invoice's allocations. */
+  allocations?: { invoiceId: string; _sum: { amountMinor: number } }[];
 }) {
   const parentChildFindMany = jest.fn().mockResolvedValue(over.links ?? []);
   const resultFindMany = jest.fn().mockResolvedValue(over.results ?? []);
@@ -38,6 +40,10 @@ function makeService(over: {
     classSubjectTeacher: { findMany: jest.fn().mockResolvedValue([]) },
     class: { findMany: jest.fn().mockResolvedValue([{ id: "c1", name: "JSS1" }]) },
     invoice: { findMany: jest.fn().mockResolvedValue(over.invoices ?? []) },
+    school: { findFirst: jest.fn().mockResolvedValue({ country: "NG", timezone: "Africa/Lagos", locale: "en-NG", currency: "NGN", complianceRegime: null }) },
+    paymentAllocation: { groupBy: jest.fn().mockResolvedValue(over.allocations ?? []) },
+    payment: { groupBy: jest.fn().mockResolvedValue([]) },
+    studentCreditEntry: { groupBy: jest.fn().mockResolvedValue([]) },
   } as unknown as TenantTx;
   const db = { runAsTenant: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -88,7 +94,12 @@ describe("ParentService — family overview", () => {
       ],
       complaints: [{ id: "d1", subject: "Late", status: "OPEN", createdAt: new Date(), againstId: "kid1" }],
       assignments: [{ id: "a1", assigneeId: "kid1", status: "ASSIGNED", task: { title: "Essay", dueAt: null } }],
-      invoices: [{ studentId: "kid1", totalMinor: 10000, payments: [{ amountMinor: 4000, kind: "PAYMENT" }] }],
+      invoices: [
+        { id: "i1", studentId: "kid1", reference: "INV-1", currency: "NGN", status: "PARTIALLY_PAID", dueDate: new Date("2000-01-10T00:00:00Z"), totalMinor: 10000 },
+        // Another currency is its own figure, never added to the naira one.
+        { id: "i2", studentId: "kid1", reference: "INV-2", currency: "USD", status: "ISSUED", dueDate: new Date("2999-01-10T00:00:00Z"), totalMinor: 500 },
+      ],
+      allocations: [{ invoiceId: "i1", _sum: { amountMinor: 4000 } }],
     });
     const { children } = await service.getFamilyOverview(parent());
     const c = children[0];
@@ -97,8 +108,11 @@ describe("ParentService — family overview", () => {
     expect(c.grades?.sessionAverage).toBe(75);
     expect(c.discipline).toHaveLength(1);
     expect(c.tasks[0].title).toBe("Essay");
-    expect(c.fees.outstandingMinor).toBe(6000); // 10000 - 4000 paid
-    expect(c.fees.unpaidInvoices).toBe(1);
+    expect(c.fees.currencies).toEqual([
+      // 10000 billed, 4000 allocated, due long ago: all of the 6000 is late.
+      expect.objectContaining({ currency: "NGN", outstandingMinor: 6000, overdueMinor: 6000, openInvoices: 1, overdueInvoices: 1, nextDue: null }),
+      expect.objectContaining({ currency: "USD", outstandingMinor: 500, overdueMinor: 0, nextDue: expect.objectContaining({ reference: "INV-2", dueOn: "2999-01-10" }) }),
+    ]);
   });
 
   it("only PUBLISHED results are queried (status filter present)", async () => {

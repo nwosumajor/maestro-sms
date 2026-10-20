@@ -2862,6 +2862,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/family-summary",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Summary"
+ },
+ {
+  "method": "GET",
   "path": "/fees/items",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

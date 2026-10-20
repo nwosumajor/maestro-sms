@@ -605,6 +605,10 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 
 **Stage 7d — reconciliation cases and the dashboard (branch `feat/finance-stage-7`).** `reconciliation_case` (rls/126), `ReconciliationCaseService`, `/fees/reconciliation` + `/fees/reconciliation/cases/[id]`. Every exception line of a recorded settlement opens a numbered case (RC-…) in the same transaction, by the one writer import and pull share; a re-match closes what the ledger now explains and supersedes a changed problem with a new case; a card payment no settlement covers is opened by hand and closed by the settlement that covers it. Owned only by somebody still here who holds `fee.reconcile.manage` (told on assignment); closed by a person saying what it was; written off by a different fee approver (`RECON_WRITE_OFF`). Figures fixed by a column grant, a closed case fixed by a trigger, one live case per line by a unique index. The dashboard ages every open case per currency, and its figures are never narrowed by the list; the closed record is read a school calendar year at a time. Deviations: **OPEN → ASSIGNED → RESOLVED | WRITTEN_OFF as planned, plus ASSIGNED → OPEN** (an owner can be taken off); **a write-off records the decision and moves no money** (the books are corrected on the payment itself); **the "reconciliation exception report" is the dashboard and its list** — an export is left for stage 8's reports.
 
+**Stage 8 — built in slices.** 8a the per-child fee summary · 8b one online checkout across several bills · 8c "report a problem" · 8d the remaining reports · 8e the teacher's paid/owing chip (D4) and the missing notifications.
+
+**Stage 8a — each child's fees at a glance (branch `feat/finance-stage-8`).** `GET /fees/family-summary`, the per-child cards on the parent's `/fees`, and the family page: per child, per currency — owed, overdue, not yet due, awaiting approval, paid in the last 120 days, credit, next bill due — from ONE pure rule (`summarisePupilFees`) and ONE batched reader. It replaced the family page's own figure, which summed every currency into one number and read "paid" from payments, not allocations.
+
 
 ---
 

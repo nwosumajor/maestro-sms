@@ -4,6 +4,8 @@
 // attendance counts, discipline complaints ABOUT the child, assigned tasks,
 // and the family's outstanding fees. No drafts, no raw integrity telemetry.
 
+import type { PupilFeeCurrencySummary } from "../pupil-fee-summary";
+
 export interface ChildAttendanceSummaryDto {
   present: number;
   absent: number;
@@ -67,7 +69,14 @@ export interface ChildOverviewDto {
   grades: ChildGradesSummaryDto | null;
   discipline: ChildDisciplineItemDto[];
   tasks: ChildTaskItemDto[];
-  fees: { outstandingMinor: number; unpaidInvoices: number };
+  /**
+   * Per CURRENCY — the same rule as the parent's fees page
+   * (`summarisePupilFees`). It used to be one number summed across a child's
+   * bills whatever their currency, with "paid" taken from the payments that
+   * name each bill, so a bill paid by a payment spread across several read as
+   * unpaid.
+   */
+  fees: { currencies: PupilFeeCurrencySummary[] };
 }
 
 export interface FamilyOverviewDto {

@@ -14,6 +14,7 @@ import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement
 import { SettlementController } from "./settlement.controller";
 import { SettlementHoldController } from "./settlement-hold.controller";
 import { ReconciliationCaseController } from "./reconciliation-case.controller";
+import { FamilyFeesController } from "./family-fees.controller";
 import { ReconciliationCaseService } from "./reconciliation-case.service";
 import { SETTLEMENT_SYNC_QUEUE, SettlementSyncService } from "./settlement-sync.service";
 import { SettlementSyncProcessor } from "./settlement-sync.processor";
@@ -80,7 +81,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
     BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController],
   providers: [
     FeesService,
     PaymentGatewayService,

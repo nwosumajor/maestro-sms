@@ -1429,6 +1429,10 @@
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
+    "GET /fees/family-summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/page.tsx \u2014 each child's fees at a glance (8a)"
+    },
     "GET /fees/reconciliation/summary": {
       "kind": "ui",
       "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"

@@ -1,5 +1,6 @@
 import type { FamilyOverviewDto, Serialized } from "@sms/types";
 import Link from "next/link";
+import { PupilFeeFigures } from "@/components/fees/PupilFeeFigures";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { apiGet } from "@/lib/api";
@@ -27,12 +28,10 @@ export default async function FamilyPage() {
   // Gate matches this section's AppShell nav entry ("family.read"), so the page
   // cannot be reached by URL by someone the nav hides it from.
   if (!hasPermission(user.permissions, "family.read")) redirect("/dashboard");
-  // The SCHOOL's currency, from the session. A parent whose child is at a
-  // Ghanaian or British school read their outstanding fees with a naira sign in
-  // front, divided by 100 — this being the one page whose whole purpose is to
-  // tell a family what they owe.
+  // Money is printed in EACH bill's own currency (PupilFeeFigures), never the
+  // school's: this said "the school's currency" and then summed every bill,
+  // whatever it was in, into one figure.
   const region = regionOf(user);
-  const fees = (minor: number) => money(minor, region.currency, region.locale);
   // Each child's account statement (finance 6d) — offered only where it opens:
   // the plan includes fees and the parent holds fee.read, as the page requires.
   const canSeeStatement =
@@ -204,24 +203,15 @@ export default async function FamilyPage() {
                       ))}
                     </ul>
                   )}
-                  <p className="mt-2 text-sm">
-                    {c.fees.outstandingMinor > 0 ? (
-                      <>
-                        <span className="font-medium text-destructive">{fees(c.fees.outstandingMinor)}</span>
-                        <span className="text-muted-foreground"> outstanding on {c.fees.unpaidInvoices} invoice{c.fees.unpaidInvoices === 1 ? "" : "s"}</span>
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">No outstanding fees.</span>
-                    )}
+                  <div className="mt-2">
+                    {/* Per currency, by the same rule as the fees page (8a). */}
+                    <PupilFeeFigures currencies={c.fees.currencies} region={region} compact />
                     {canSeeStatement && (
-                      <>
-                        {" · "}
-                        <Link className="text-primary hover:underline" href={`/fees/students/${c.studentId}/statement`}>
-                          Statement
-                        </Link>
-                      </>
+                      <Link className="mt-1 inline-block text-sm text-primary hover:underline" href={`/fees/students/${c.studentId}/statement`}>
+                        Statement
+                      </Link>
                     )}
-                  </p>
+                  </div>
                 </div>
               </CardContent>
             </Card>

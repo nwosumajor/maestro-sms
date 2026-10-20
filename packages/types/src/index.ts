@@ -152,3 +152,4 @@ export * from "./calendar-day";
 export * from "./refund";
 export * from "./settlement";
 export * from "./reconciliation";
+export * from "./pupil-fee-summary";

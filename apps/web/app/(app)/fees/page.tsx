@@ -1,4 +1,4 @@
-import type { InvoiceListItemDto, InvoiceSummaryDto, Serialized } from "@sms/types";
+import type { InvoiceListItemDto, InvoiceSummaryDto, PupilFeeSummaryDto, Serialized } from "@sms/types";
 import { hasPermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -12,6 +12,9 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
 import { MODULES, inFinanceReadScope } from "@sms/types";
 import Link from "next/link";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PupilFeeFigures } from "@/components/fees/PupilFeeFigures";
+import { regionOf } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
@@ -31,10 +34,15 @@ export default async function FeesPage({
   // page loaded for roles that hold none of it and asked twice anyway.
   if (!hasPermission(user.permissions, "fee.read")) redirect("/dashboard");
 
-  const [page, summary] = await Promise.all([
+  // A family reads each child's money at a glance (finance 8a); the finance
+  // office reads the school's, below.
+  const family = !inFinanceReadScope(user.roles);
+  const [page, summary, children] = await Promise.all([
     apiGet<{ items: InvoiceRow[]; nextCursor: string | null }>("/invoices"),
     apiGet<Serialized<InvoiceSummaryDto>>("/invoices/summary"),
+    family ? apiGet<Serialized<PupilFeeSummaryDto>[]>("/fees/family-summary") : Promise.resolve(null),
   ]);
+  const region = regionOf(user);
   const canManage = hasPermission(user.permissions, "fee.manage");
   const canApprove = hasPermission(user.permissions, "fee.approve");
   const [students, feeItems] = canManage
@@ -100,6 +108,25 @@ export default async function FeesPage({
             </div>
           )}
         </div>
+
+        {children && children.length > 0 && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {children.map((c) => (
+              <Card key={c.studentId}>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">{c.studentName}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  <PupilFeeFigures currencies={c.currencies} region={region} />
+                  <p className="text-xs text-muted-foreground">
+                    &ldquo;Paid lately&rdquo; is the last {c.paidWindowDays} days.{" "}
+                    <Link href={`/fees/students/${c.studentId}/statement`} className="text-primary hover:underline">Full statement →</Link>
+                  </p>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
 
         {canApprove && pending && pending.total > 0 && <PendingPayments page={pending} />}
 

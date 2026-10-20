@@ -1300,3 +1300,26 @@ export interface ReconAssigneeDto {
   id: string;
   name: string;
 }
+
+// --- A pupil's fees at a glance (finance stage 8a) -----------------------------
+
+/** One child's money, per currency (see summarisePupilFees). */
+export interface PupilFeeSummaryDto {
+  studentId: string;
+  studentName: string;
+  /** "Paid recently" covers this many days back from the school's today. */
+  paidWindowDays: number;
+  currencies: Array<{
+    currency: string;
+    outstandingMinor: number;
+    overdueMinor: number;
+    notYetDueMinor: number;
+    pendingMinor: number;
+    paidRecentlyMinor: number;
+    creditMinor: number;
+    openInvoices: number;
+    overdueInvoices: number;
+    /** `dueOn` is a calendar day, YYYY-MM-DD. */
+    nextDue: { invoiceId: string; reference: string; dueOn: string; outstandingMinor: number } | null;
+  }>;
+}

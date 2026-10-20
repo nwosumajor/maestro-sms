@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 101 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1020 routes across 102 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -507,6 +507,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | GET | `/fees/disputes/:id` | 🔑 `fee.manage` · 📦 `fees` | Get — disputes |
 | POST | `/fees/disputes/:id/respond` | 🔑 `fee.manage` · 📦 `fees` | Record the school's evidence response on an OPEN dispute |
 | GET | `/fees/export/journal.csv` | 🔑 `fee.manage` · 📦 `fees` | Posted-payments journal CSV (formula-guarded; audited) |
+| GET | `/fees/family-summary` | 🔑 `fee.read` · 📦 `fees` | Summary |
 | GET · POST | `/fees/items` | 🔑 `fee.manage` · 📦 `fees` | Fee catalog |
 | PATCH | `/fees/items/:id` | 🔑 `fee.manage` · 📦 `fees` | Edit a fee item |
 | GET | `/fees/late-fee-config` | 🔑 `fee.manage` · 📦 `fees` | Per-school automatic late-fee policy (flat + grace days) |
