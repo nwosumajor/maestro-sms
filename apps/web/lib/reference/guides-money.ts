@@ -20,7 +20,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     ],
     summary:
       "Integer minor-unit money in the invoice's own currency; DRAFT → ISSUED → PARTIALLY_PAID → PAID; one posting path for every rail (card, dedicated account, mobile money, reconciliation) that refuses a currency mismatch; maker-checker on large payments, refunds and adjustments; disputes; the platform's convenience fee shown before paying.",
-    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account", "/students/:id/open-invoices", "/students/:id/payments", "/students/:id/statement", "/students/:id/statement.pdf", "/public/receipt", "/receipts", "/operator/settlement-holds"],
+    paths: ["/fees", "/invoices", "/payments", "/students/:id/credit", "/students/:id/prepay", "/students/:id/virtual-account", "/students/:id/open-invoices", "/students/:id/payments", "/students/:id/statement", "/students/:id/statement.pdf", "/students/:id/pay/init", "/public/receipt", "/receipts", "/operator/settlement-holds"],
     flows: [
       {
         title: "A term's fees, from one schedule",
@@ -54,6 +54,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
         title: "Get paid online",
         steps: [
           { who: "Guardian / pupil", text: "Fees (and each child on My children): per child, per currency — owed, overdue, not yet due, awaiting the school's approval, paid in the last 120 days, credit held, and the next bill due. Paid is what reached the bills (allocations), so a payment spread over several bills counts on each. Only the caller's own children, or a pupil themself.", routes: ["GET /fees/family-summary"] },
+          { who: "Guardian / pupil", text: "Pay bills → on a child's card: choose several of the child's open bills (one currency) and pay them in ONE card checkout. It is named against the first bill and records every bill it covers; when the money arrives — by webhook, on return from the card page, or found by the reconciliation sweep — it is spread over the bills in the order shown, each taking what it still owes. A bill paid or cancelled meanwhile takes nothing (the rest is an overpayment on the first open bill, and finance is told).", routes: ["GET /fees/family/:studentId/bills", "POST /students/:id/pay/init"] },
           { who: "Guardian", text: "See which ways to pay are available for this invoice, then pay by card (hosted checkout; USD invoices go to Stripe), and come back to a verified receipt.", routes: ["GET /invoices/:id/pay/availability", "POST /invoices/:id/pay/init", "POST /invoices/:id/pay/confirm"] },
           { who: "Guardian", text: "Mobile money (M-Pesa, MTN MoMo, Airtel) where the school's country has it: choose a provider, approve the prompt on the phone, and the page follows the status.", routes: ["GET /payments/mobile-money/options", "POST /payments/mobile-money/charge", "GET /payments/mobile-money/status"] },
           { who: "Gateway", text: "Signed webhooks and mobile-money callbacks post the payment through the one settlement path — idempotent on the gateway reference; a callback is a doorbell, the amount comes from the school's own record.", routes: ["POST /payments/webhook", "POST /payments/mobile-money/callback/:provider", "PUT /payments/mobile-money/callback/:provider"] },

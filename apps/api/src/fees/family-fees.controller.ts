@@ -8,13 +8,16 @@
 // family's figures.
 // =============================================================================
 
-import { Controller, Get, Inject } from "@nestjs/common";
-import { FEES_PERMISSIONS, MODULES, type PupilFeeSummaryDto } from "@sms/types";
+import { Controller, Get, Inject, NotFoundException, Param } from "@nestjs/common";
+import { FEES_PERMISSIONS, MODULES, type FamilyBillsDto, type PupilFeeSummaryDto } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { TENANT_DATABASE, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 import { PUPIL_FEE_PAID_WINDOW_DAYS, pupilFeeSummaries } from "./pupil-fee-summary";
+import { netPaidByInvoice } from "./net-paid";
+import { OPEN_INVOICE_STATUSES, pendingByInvoice } from "./open-invoices";
+import { MAX_BILLS_PER_CHECKOUT } from "./payment-gateway.service";
 
 @RequireModule(MODULES.FEES)
 @Controller("fees")
@@ -37,6 +40,56 @@ export class FamilyFeesController {
       return people
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
         .map((u) => ({ studentId: u.id, studentName: u.name, paidWindowDays: PUPIL_FEE_PAID_WINDOW_DAYS, currencies: sums.get(u.id) ?? [] }));
+    });
+  }
+
+  /** One child's open bills, to choose what to pay in one checkout (stage 8b).
+   *  The caller's own child, or a pupil themself — 404 otherwise. */
+  @Get("family/:studentId/bills")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  bills(@CurrentPrincipal() p: Principal, @Param("studentId") studentId: string): Promise<FamilyBillsDto> {
+    return this.db.runAsTenantReadOnly({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
+      const mine =
+        (p.roles.includes("student") && p.userId === studentId) ||
+        Boolean(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));
+      if (!mine) throw new NotFoundException("Not found");
+      const [pupil, invoices] = await Promise.all([
+        tx.user.findFirst({ where: { id: studentId }, select: { name: true } }),
+        tx.invoice.findMany({
+          where: { studentId, status: { in: [...OPEN_INVOICE_STATUSES] } },
+          select: { id: true, reference: true, currency: true, dueDate: true, totalMinor: true },
+          // Oldest due first — the order the money goes if the family keeps it.
+          orderBy: [{ dueDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        }),
+      ]);
+      if (!pupil) throw new NotFoundException("Not found");
+      const ids = invoices.map((i) => i.id);
+      const [paid, pending] = await Promise.all([
+        ids.length ? netPaidByInvoice(tx, { invoiceId: { in: ids } }) : Promise.resolve(new Map<string, number>()),
+        pendingByInvoice(tx, ids),
+      ]);
+      return {
+        studentId,
+        studentName: pupil.name,
+        maxPerCheckout: MAX_BILLS_PER_CHECKOUT,
+        bills: invoices
+          .map((i) => {
+            const paidMinor = paid.get(i.id) ?? 0;
+            return {
+              invoiceId: i.id,
+              reference: i.reference,
+              currency: i.currency,
+              dueOn: i.dueDate.toISOString().slice(0, 10),
+              totalMinor: i.totalMinor,
+              paidMinor,
+              pendingMinor: pending.get(i.id) ?? 0,
+              // What the checkout charges — the same figure the one-bill
+              // checkout uses, so choosing one bill here or there costs the same.
+              toPayMinor: Math.max(0, i.totalMinor - paidMinor),
+            };
+          })
+          .filter((b) => b.toPayMinor > 0),
+      };
     });
   }
 }

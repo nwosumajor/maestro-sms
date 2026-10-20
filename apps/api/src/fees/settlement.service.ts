@@ -13,7 +13,7 @@
 // =============================================================================
 
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
-import { FINANCE_OFFICE_ROLES } from "@sms/types";
+import { FINANCE_OFFICE_ROLES, planAllocation } from "@sms/types";
 import { formatMoney } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
@@ -27,7 +27,8 @@ import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { NotificationService } from "../notifications/notification.service";
 import { SchoolStatusService } from "../foundation/school-status.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
-import { allocatePayment, invoiceStatusForNet, netPaidMinor } from "./net-paid";
+import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
+import { lockInvoices } from "./open-invoices";
 
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
@@ -232,6 +233,16 @@ export class InvoiceSettlementService {
     }
     // System-context write (no user): the audit actor is the invoice's creator.
     const receipt = await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
+      // ONE CHECKOUT ACROSS SEVERAL BILLS (stage 8b). Whether this charge covers
+      // more than the bill it names is OUR record — the attempt opened with
+      // this reference — never the gateway's metadata. Read here, in the one
+      // posting path, so the webhook, verify-on-return and the reconciliation
+      // sweep all spread it the same way.
+      const covering = await tx.paymentAttempt.findFirst({
+        where: { reference: input.reference, invoiceId },
+        select: { spreadInvoiceIds: true },
+      });
+      if (covering && covering.spreadInvoiceIds.length > 1) return this.postAcross(tx, input, covering.spreadInvoiceIds);
       // LOCK THE INVOICE BEFORE READING IT, the same way `recordPayment` and
       // `approvePayment` do. This path did not, and its safety therefore rested
       // entirely on the OTHER writer taking the lock — which held for a staff
@@ -477,6 +488,106 @@ export class InvoiceSettlementService {
       }
     }
     return "posted";
+  }
+
+  /**
+   * Post ONE charge across the bills its checkout covered (stage 8b), in the
+   * caller's transaction — the same guards as one bill, applied to all of them:
+   * every bill locked (in id order, the order every multi-invoice writer takes),
+   * the currency checked against each, a duplicate recognised on ANY of them
+   * (so a retry that finds a different first bill open cannot post twice), and
+   * only bills still OPEN take money. It is spread by the one rule
+   * (`planAllocation`) in the order the payer chose, each bill taking at most
+   * what it still owes; what is left — a bill paid meanwhile by somebody else —
+   * stays on the first open bill as an overpayment and finance is told, exactly
+   * as for one bill. A bill cancelled since the checkout opened takes nothing
+   * and keeps its status.
+   */
+  private async postAcross(tx: TenantTx, input: OnlinePaymentInput, covers: string[]) {
+    const { schoolId } = input;
+    await lockInvoices(tx, covers);
+    const found = await tx.invoice.findMany({ where: { id: { in: covers } } });
+    if (found.length !== new Set(covers).size) return "invoice_missing" as const;
+    if (found.some((i) => i.currency !== input.currency)) return "currency_mismatch" as const;
+    const already = await tx.payment.findFirst({ where: { reference: input.reference, invoiceId: { in: covers } }, select: { id: true } });
+    if (already) return "duplicate" as const;
+    const byId = new Map(found.map((i) => [i.id, i]));
+    const open = covers.map((id) => byId.get(id)!).filter((i) => i.status === "ISSUED" || i.status === "PARTIALLY_PAID");
+    if (open.length === 0) return { kind: "invoice_not_open" as const, status: byId.get(input.invoiceId)?.status ?? "CLOSED" };
+    const paidBefore = await netPaidByInvoice(tx, { invoiceId: { in: open.map((i) => i.id) } });
+    const plan = planAllocation(
+      open.map((i) => ({ id: i.id, dueDate: i.dueDate, createdAt: i.createdAt, outstandingMinor: i.totalMinor - (paidBefore.get(i.id) ?? 0) })),
+      input.creditMinor,
+      open.map((i) => i.id),
+    );
+    const named = open[0];
+    const lines = [...plan.lines];
+    if (plan.excessMinor > 0) {
+      const onNamed = lines.find((l) => l.invoiceId === named.id);
+      if (onNamed) onNamed.amountMinor += plan.excessMinor;
+      else lines.unshift({ invoiceId: named.id, amountMinor: plan.excessMinor });
+    }
+    let paymentId: string;
+    try {
+      ({ id: paymentId } = await tx.payment.create({
+        select: { id: true },
+        data: {
+          schoolId,
+          invoiceId: named.id,
+          amountMinor: input.creditMinor,
+          method: input.method ?? "CARD",
+          kind: "PAYMENT",
+          status: "POSTED",
+          reference: input.reference,
+          platformFeeMinor: input.platformFeeMinor ?? 0,
+          settledToPlatform: await settledToPlatform(tx, schoolId),
+          note: input.note,
+          recordedById: named.createdById,
+        },
+      }));
+    } catch (e) {
+      if ((e as { code?: string }).code === "P2002") return "duplicate" as const;
+      throw e;
+    }
+    await allocatePayment(tx, { id: paymentId, schoolId, invoiceId: named.id, amountMinor: input.creditMinor, kind: "PAYMENT" }, named.createdById, {
+      lines,
+      reason: `one online checkout across ${open.length} bills`,
+    });
+    const attempts = await tx.paymentAttempt.updateMany({
+      where: { reference: input.reference, status: { in: ["CREATED", "PENDING", "FAILED"] } },
+      data: { status: "SUCCEEDED", paymentId, settledAt: new Date(), failureReason: null },
+    });
+    const touched = lines.map((l) => byId.get(l.invoiceId)!);
+    const paidAfter = await netPaidByInvoice(tx, { invoiceId: { in: open.map((i) => i.id) } });
+    for (const inv of touched) {
+      await tx.invoice.update({ where: { id: inv.id }, data: { status: invoiceStatusForNet(paidAfter.get(inv.id) ?? 0, inv.totalMinor) } });
+    }
+    await this.audit.record(
+      {
+        actorId: named.createdById,
+        action: "fee.payment.online",
+        entity: "invoice",
+        entityId: named.id,
+        schoolId,
+        metadata: { reference: input.reference, paymentId, attemptSettled: attempts.count > 0, across: lines.map((l) => ({ invoiceId: l.invoiceId, amountMinor: l.amountMinor })), skipped: covers.filter((id) => !open.some((o) => o.id === id)) },
+      },
+      tx,
+    );
+    const students = [...new Set(found.map((i) => i.studentId))];
+    const guardians = await tx.parentChild.findMany({ where: { studentId: { in: students } }, select: { parentId: true } });
+    let financeRecipients: string[] = [];
+    if (plan.excessMinor > 0) {
+      const finance = await tx.userRole.findMany({ where: { role: { name: { in: FINANCE_ROLES } } }, select: { userId: true }, distinct: ["userId"] });
+      financeRecipients = [...new Set([...finance.map((f: { userId: string }) => f.userId), named.createdById])];
+    }
+    return {
+      invoiceRef: touched.map((i) => i.reference).join(", "),
+      currency: named.currency,
+      balanceAfter: open.reduce((n, i) => n + Math.max(0, i.totalMinor - (paidAfter.get(i.id) ?? 0)), 0),
+      overpaidMinor: plan.excessMinor,
+      financeRecipients,
+      recipients: [...new Set([...guardians.map((g: { parentId: string }) => g.parentId), ...students, ...(input.payerId ? [input.payerId] : [])])],
+    };
   }
 
   /**

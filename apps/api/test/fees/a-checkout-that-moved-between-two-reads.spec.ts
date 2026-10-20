@@ -44,6 +44,9 @@ function harness(flipAfterRead: number) {
         const o = v as { gt?: Date; not?: unknown };
         if ("gt" in o) return r[k] instanceof Date && (r[k] as Date) > (o.gt as Date);
         if ("not" in o) return r[k] !== o.not;
+        // An array column (stage 8b's spreadInvoiceIds): a row that predates it
+        // is a one-bill attempt, i.e. the empty list.
+        if ("equals" in o) return JSON.stringify(r[k] ?? []) === JSON.stringify(o.equals);
         return false;
       }
       return r[k] === v;

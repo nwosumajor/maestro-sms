@@ -2875,6 +2875,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/family/:studentId/bills",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "One child's open bills, to choose what to pay in one checkout (stage 8b)."
+ },
+ {
+  "method": "GET",
   "path": "/fees/items",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -4109,6 +4122,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Open Invoices"
+ },
+ {
+  "method": "POST",
+  "path": "/students/:id/pay/init",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "ONE checkout across several of a pupil's bills (stage 8b): the bills, in the order the payer wants them paid."
  },
  {
   "method": "POST",

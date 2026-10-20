@@ -30,7 +30,9 @@ function makeService(opts: { subaccount?: string | null }) {
     $queryRaw: invoiceSequenceQueryRaw(),
     // Settlement marks the checkout attempt that became this payment (stage 4),
     // by reference; none was opened here, so it matches nothing.
-    paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    // No attempt covers several bills here — settlement asks (stage 8b) and
+    // finds a one-bill charge, as a real client answers for one.
+    paymentAttempt: { findFirst: jest.fn(async () => null), updateMany: jest.fn(async () => ({ count: 0 })) },
     // Settlement now locks the invoice row before reading it (SELECT ... FOR
     // UPDATE), so a real TenantTx answers `$executeRaw`. A double missing a
     // method every real client has fails as a CODE fault and says nothing about

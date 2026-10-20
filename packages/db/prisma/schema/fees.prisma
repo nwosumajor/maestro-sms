@@ -649,6 +649,10 @@ model PaymentAttempt {
   /// What the card is charged — the invoice amount plus any payer-borne fee.
   chargedMinor       Int
   platformFeeMinor   Int     @default(0)
+  /// Every bill this ONE checkout covers, in the order the payer chose (stage
+  /// 8b); the first is the bill the attempt names. Empty = that one bill only.
+  /// Fixed once the checkout opens (trigger in migration 20270621000000).
+  spreadInvoiceIds   String[] @default([]) @db.Uuid
 
   /// CREATED → PENDING → SUCCEEDED | FAILED. PENDING NEVER auto-fails: one past
   /// `expiresAt` is shown as abandoned, and still settles if the money arrives.

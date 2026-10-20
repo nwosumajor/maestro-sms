@@ -161,6 +161,17 @@ d("a family's fees at a glance (real Postgres)", () => {
     }
   });
 
+  it("lists a child's open bills to pay at once — the guardian's own child or the pupil themself, 404 otherwise", async () => {
+    const b = await controller.bills(mum as never, ADA);
+    // Oldest due first; what a checkout charges is total less paid (books 10,000).
+    expect(b.bills.map((x) => [x.reference, x.toPayMinor])).toEqual([["INV-T", 40_000], ["INV-USD", 2_000], ["INV-B", 10_000], ["INV-X", 25_000]]);
+    expect(b.bills.find((x) => x.reference === "INV-X")).toMatchObject({ pendingMinor: 5_000 });
+    expect((await controller.bills(ada as never, ADA)).studentId).toBe(ADA);
+    await expect(controller.bills(mum as never, STRANGER)).rejects.toMatchObject({ status: 404 });
+    await expect(controller.bills(ada as never, BEN)).rejects.toMatchObject({ status: 404 });
+    await expect(controller.bills(bursar as never, ADA)).rejects.toMatchObject({ status: 404 });
+  });
+
   it("shows a guardian only their own children, a pupil only themself, the office nothing", async () => {
     const mine = await controller.summary(mum as never);
     expect(mine.map((r) => r.studentId)).not.toContain(STRANGER);

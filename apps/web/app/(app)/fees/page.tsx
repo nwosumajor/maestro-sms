@@ -125,6 +125,12 @@ export default async function FeesPage({
                   <p className="text-xs text-muted-foreground">
                     &ldquo;Paid lately&rdquo; is the last {c.paidWindowDays} days.{" "}
                     <Link href={`/fees/students/${c.studentId}/statement`} className="text-primary hover:underline">Full statement →</Link>
+                    {c.currencies.some((x) => x.outstandingMinor > 0) && (
+                      <>
+                        {" "}
+                        <Link href={`/fees/students/${c.studentId}/checkout`} className="text-primary hover:underline">Pay bills →</Link>
+                      </>
+                    )}
                   </p>
                 </CardContent>
               </Card>

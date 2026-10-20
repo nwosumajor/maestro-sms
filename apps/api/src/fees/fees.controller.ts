@@ -17,7 +17,7 @@ import { pageNumber } from "../common/status-filter";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { FeesService } from "./fees.service";
-import { PaymentGatewayService } from "./payment-gateway.service";
+import { MAX_BILLS_PER_CHECKOUT, PaymentGatewayService } from "./payment-gateway.service";
 import { PaymentReconciliationService } from "./reconciliation.service";
 import { VirtualAccountsService } from "./virtual-accounts.service";
 import { PaymentPlansService } from "./payment-plans.service";
@@ -107,6 +107,9 @@ const planSchema = z.object({
     .max(24),
 });
 
+/** One checkout across a pupil's bills (stage 8b): the bills, in pay order. */
+const payAcrossSchema = z.object({ invoiceIds: z.array(z.string().uuid()).min(2).max(MAX_BILLS_PER_CHECKOUT) });
+
 @RequireModule(MODULES.FEES)
 @Controller()
 export class FeesController {
@@ -148,6 +151,21 @@ export class FeesController {
     const k = key?.trim();
     if (k && !/^[A-Za-z0-9_-]{8,100}$/.test(k)) throw new BadRequestException("Idempotency-Key must be 8–100 letters, digits, - or _");
     return this.gateway.initInvoicePayment(p, id, { idempotencyKey: k || undefined });
+  }
+
+  /** ONE checkout across several of a pupil's bills (stage 8b): the bills, in
+   *  the order the payer wants them paid. */
+  @Post("students/:id/pay/init")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  payAcrossInit(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(payAcrossSchema)) body: z.infer<typeof payAcrossSchema>,
+    @Headers("idempotency-key") key?: string,
+  ) {
+    const k = key?.trim();
+    if (k && !/^[A-Za-z0-9_-]{8,100}$/.test(k)) throw new BadRequestException("Idempotency-Key must be 8–100 letters, digits, - or _");
+    return this.gateway.initAcrossPayment(p, id, body.invoiceIds, { idempotencyKey: k || undefined });
   }
 
   /** Every online payment attempt on the invoice (family or finance scope). */

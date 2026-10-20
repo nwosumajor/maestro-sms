@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1020 routes across 102 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1022 routes across 102 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -508,6 +508,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1020 routes across 1
 | POST | `/fees/disputes/:id/respond` | 🔑 `fee.manage` · 📦 `fees` | Record the school's evidence response on an OPEN dispute |
 | GET | `/fees/export/journal.csv` | 🔑 `fee.manage` · 📦 `fees` | Posted-payments journal CSV (formula-guarded; audited) |
 | GET | `/fees/family-summary` | 🔑 `fee.read` · 📦 `fees` | Summary |
+| GET | `/fees/family/:studentId/bills` | 🔑 `fee.read` · 📦 `fees` | One child's open bills, to choose what to pay in one checkout (stage 8b). |
 | GET · POST | `/fees/items` | 🔑 `fee.manage` · 📦 `fees` | Fee catalog |
 | PATCH | `/fees/items/:id` | 🔑 `fee.manage` · 📦 `fees` | Edit a fee item |
 | GET | `/fees/late-fee-config` | 🔑 `fee.manage` · 📦 `fees` | Per-school automatic late-fee policy (flat + grace days) |
@@ -601,6 +602,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1020 routes across 1
 | POST | `/receipts/:id/void` | 🔑 `fee.manage` · 📦 `fees` | Ask to void a receipt — with or without a replacement (stage 6b). |
 | GET | `/students/:id/credit` | 🔑 `fee.read` · 📦 `fees` | Student credit balance + append-only ledger (self/guardian/staff) |
 | GET | `/students/:id/open-invoices` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Open Invoices |
+| POST | `/students/:id/pay/init` | 🔑 `fee.read` · 📦 `fees` | ONE checkout across several of a pupil's bills (stage 8b): the bills, in the order the payer wants them paid. |
 | POST | `/students/:id/payments` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Either opens the route; a record-only holder's payment always waits. |
 | POST | `/students/:id/prepay/init` | 🔑 `fee.read` · 📦 `fees` | Prepay into the credit balance (hosted checkout) |
 | GET | `/students/:id/statement` | 🔑 `fee.read` · 📦 `fees` | A pupil's account statement (stage 6d): per currency, opening, running and closing balance over `from`..`to` (school days). |

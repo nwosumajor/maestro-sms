@@ -1323,3 +1323,24 @@ export interface PupilFeeSummaryDto {
     nextDue: { invoiceId: string; reference: string; dueOn: string; outstandingMinor: number } | null;
   }>;
 }
+
+/** A child's open bills, for a family choosing what to pay in one checkout (8b). */
+export interface FamilyBillsDto {
+  studentId: string;
+  studentName: string;
+  bills: Array<{
+    invoiceId: string;
+    reference: string;
+    currency: string;
+    /** A calendar day, YYYY-MM-DD. */
+    dueOn: string;
+    totalMinor: number;
+    paidMinor: number;
+    /** Recorded and awaiting the school's approval — shown, not deducted. */
+    pendingMinor: number;
+    /** What a checkout charges for it: the total less what is paid. */
+    toPayMinor: number;
+  }>;
+  /** The most bills one checkout may cover. */
+  maxPerCheckout: number;
+}

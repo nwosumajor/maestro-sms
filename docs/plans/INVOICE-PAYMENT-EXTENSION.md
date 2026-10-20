@@ -609,6 +609,8 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 
 **Stage 8a — each child's fees at a glance (branch `feat/finance-stage-8`).** `GET /fees/family-summary`, the per-child cards on the parent's `/fees`, and the family page: per child, per currency — owed, overdue, not yet due, awaiting approval, paid in the last 120 days, credit, next bill due — from ONE pure rule (`summarisePupilFees`) and ONE batched reader. It replaced the family page's own figure, which summed every currency into one number and read "paid" from payments, not allocations.
 
+**Stage 8b — one checkout across several bills (branch `feat/finance-stage-8`).** `POST /students/:id/pay/init`, `GET /fees/family/:studentId/bills`, `/fees/students/[id]/checkout` ("Pay bills →" on each child's card). An ordinary charge named against the first bill; the attempt records every bill it covers (`spreadInvoiceIds`, fixed by a trigger), and the ONE settlement path reads that record by reference to spread the money — so the webhook, verify-on-return and the reconciliation sweep all spread it with no new door. Every one-bill guard applies to every bill. Deviation: **one pupil per checkout** (siblings are separate checkouts) — the 5b rule that money moves between one pupil's bills only.
+
 
 ---
 

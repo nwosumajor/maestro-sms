@@ -22650,3 +22650,46 @@ fault.
   A family now reads its cards only, which is one aggregate fewer per load. The
   headline stays the office's.
 Swept: no other due-date comparison against the server clock remains in the API.
+
+### One checkout, several bills — spread by OUR record of what it covered, on every door that posts it (finance 8b)
+
+A family can now pay several of a child's bills in one card payment
+(`POST /students/:id/pay/init`, `/fees/students/[id]/checkout`, migration
+`20270621000000`).
+
+**The decision that keeps it to one door.** The charge is an ordinary one, named
+against the FIRST bill and sealed exactly as a one-bill checkout. So the webhook,
+verify-on-return and the reconciliation sweep accept it unchanged. The attempt
+records every bill it covers (`spreadInvoiceIds`, in the order chosen). The ONE
+posting path, `InvoiceSettlementService.applyOnlinePayment`, reads that record by
+the charge's reference — never the gateway's metadata — and spreads the money
+(`postAcross`). Every door therefore spreads it the same way, and no new door
+exists. The list is fixed by a trigger once the checkout opens: settlement
+trusts it.
+
+**At settlement, the one-bill guards apply to every bill:**
+- **Order.** Every bill is locked, in id order.
+- **Currency.** It is checked against each bill.
+- **Duplicates.** A duplicate is recognised on ANY of them, because the payment
+  is named against the first OPEN bill, which can differ between deliveries.
+- **Which bills take money.** Only open bills take money, by `planAllocation`
+  in the order chosen, each at most what it still owes. A bill paid or cancelled
+  meanwhile takes nothing and keeps its status; the rest is an overpayment on
+  the first open bill and finance is told, exactly as for one bill.
+
+**At the start:** every bill must be the same pupil's (404 otherwise), issued,
+in the same currency and owing something — refused NAMING the bill, never
+silently left out. A live checkout is handed back only for the SAME bills in
+the same order.
+
+Real-Postgres `one-checkout-several-bills` (7 cases) covers start/reuse, every
+refusal, the webhook, a replay, a bill paid meanwhile, a bill cancelled
+meanwhile, verify-on-return, and the fixed list. It caught three mutations: the
+spread ignored, money onto a closed bill, and duplicates checked only on the
+named bill.
+// GOTCHA, the third: it SURVIVED at first. The unique (invoiceId, reference)
+// key still stopped a second payment, so the payment count stayed at one. But
+// a replay of a now fully-paid checkout came back as "not open" and told
+// finance a payment "could not be applied". It had been applied, the first
+// time. The test now asserts that a replay raises no alert: a false alarm about
+// money is its own defect, invisible to a test that only counts rows.

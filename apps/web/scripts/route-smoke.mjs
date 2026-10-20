@@ -154,6 +154,7 @@ function fillKnown(route, ids) {
     .replace("/fees/reconciliation/cases/[id]", `/fees/reconciliation/cases/${ids.reconCaseId}`)
     .replace("/fees/students/[studentId]/pay", `/fees/students/${ids.billedStudentId}/pay`)
     .replace("/fees/students/[studentId]/statement", `/fees/students/${ids.billedStudentId}/statement`)
+    .replace("/fees/students/[studentId]/checkout", `/fees/students/${ids.billedStudentId}/checkout`)
     .replace("/fees/[id]", `/fees/${ids.invoiceId}`)
     .replace("/hr/staff/[userId]", `/hr/staff/${ids.userId}`)
     // Game detail pages: a syntactically valid but non-existent id — a healthy

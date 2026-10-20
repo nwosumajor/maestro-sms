@@ -18,6 +18,13 @@ import { MoneyControlService } from "./money-control.service";
 import { inFinanceOffice } from "@sms/types";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, Logger } from "@nestjs/common";
 
+/** One checkout across a pupil's bills covers at most this many (stage 8b). */
+export const MAX_BILLS_PER_CHECKOUT = 20;
+/** Same bills, same order — an attempt's spread against the one asked for. */
+function sameBills(stored: string[], asked: string[] | null): boolean {
+  const a = asked ?? [];
+  return stored.length === a.length && stored.every((id, i) => id === a[i]);
+}
 /** How long an opened checkout is handed back instead of opening another. */
 const ATTEMPT_REUSE_MS = 30 * 60_000;
 /** A CREATED attempt older than this belongs to a process that died. */
@@ -139,7 +146,26 @@ export class PaymentGatewayService {
     return this.channels.availabilityFor(currency);
   }
 
-  async initInvoicePayment(p: Principal, invoiceId: string, opts: { idempotencyKey?: string } = {}): Promise<InvoicePayInitDto> {
+  /**
+   * ONE checkout across several of a pupil's bills (stage 8b). The charge is
+   * named against the FIRST bill, for the bills' combined balance, and the
+   * attempt records every bill it covers — settlement reads that record to
+   * spread the money, whichever door the charge arrives through. Every bill must
+   * be the same pupil's, issued, in one currency and owing something; one bill
+   * is the ordinary checkout.
+   */
+  async initAcrossPayment(p: Principal, studentId: string, invoiceIds: string[], opts: { idempotencyKey?: string } = {}): Promise<InvoicePayInitDto> {
+    const ids = [...new Set(invoiceIds)];
+    if (ids.length !== invoiceIds.length) throw new BadRequestException("A bill is chosen twice.");
+    if (ids.length < 2) throw new BadRequestException("Choose at least two bills — one bill is paid from its own page.");
+    if (ids.length > MAX_BILLS_PER_CHECKOUT) throw new BadRequestException(`At most ${MAX_BILLS_PER_CHECKOUT} bills in one checkout.`);
+    const first = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => tx.invoice.findFirst({ where: { id: ids[0] }, select: { studentId: true } }));
+    if (!first || first.studentId !== studentId) throw new NotFoundException("Invoice not found");
+    return this.initInvoicePayment(p, ids[0], { ...opts, spread: ids });
+  }
+
+  async initInvoicePayment(p: Principal, invoiceId: string, opts: { idempotencyKey?: string; spread?: string[] } = {}): Promise<InvoicePayInitDto> {
+    const spread = opts.spread && opts.spread.length > 1 ? opts.spread : null;
     const { email, balance, reference, subaccount, feeBearerOverride, currency } = await this.db.runAsTenant(
       this.ctx(p),
       async (tx) => {
@@ -175,8 +201,25 @@ export class PaymentGatewayService {
                 : "This invoice is not open for payment",
           );
         }
-        const balance = inv.totalMinor - (await netPaidMinor(tx, invoiceId));
-        if (balance <= 0) throw new ForbiddenException("Nothing to pay");
+        let balance = inv.totalMinor - (await netPaidMinor(tx, invoiceId));
+        if (balance <= 0) throw new ForbiddenException(spread ? `${inv.reference} has nothing left to pay — leave it out.` : "Nothing to pay");
+        if (spread) {
+          // Every other bill: the SAME pupil's (so the same guardians may pay
+          // it), issued, in the same currency, owing something. Refused naming
+          // the bill, never silently left out — a checkout for less than the
+          // payer chose would be a surprise on the card statement.
+          const others = await tx.invoice.findMany({ where: { id: { in: spread.slice(1) } } });
+          const byId = new Map(others.map((o) => [o.id, o]));
+          for (const id of spread.slice(1)) {
+            const o = byId.get(id);
+            if (!o || o.studentId !== inv.studentId) throw new NotFoundException("Invoice not found");
+            if (o.status !== "ISSUED" && o.status !== "PARTIALLY_PAID") throw new BadRequestException(`${o.reference} is not open for payment — leave it out.`);
+            if (o.currency !== inv.currency) throw new BadRequestException(`${o.reference} is in ${o.currency}, not ${inv.currency} — one checkout is one currency.`);
+            const left = o.totalMinor - (await netPaidMinor(tx, o.id));
+            if (left <= 0) throw new BadRequestException(`${o.reference} has nothing left to pay — leave it out.`);
+            balance += left;
+          }
+        }
         const user = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
         // The school's settlement subaccount (global registry, readable in-tenant):
         // when configured, this charge SPLITS to the school's own bank.
@@ -228,7 +271,7 @@ export class PaymentGatewayService {
         throw new ServiceUnavailableException("USD payments are not configured");
       }
       const base = publicWebUrl();
-      return this.withAttempt(p, { invoiceId, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey }, () => this.stripe.createCheckoutSession({
+      return this.withAttempt(p, { invoiceId, spread, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey }, () => this.stripe.createCheckoutSession({
         email,
         amountMinor: balance,
         reference,
@@ -267,7 +310,7 @@ export class PaymentGatewayService {
       feeBearerOverride && isPlatformFeeBearer(feeBearerOverride) ? feeBearerOverride : cfg.bearer;
     const chargedMinor = bearer === PLATFORM_FEE_BEARERS.PARENT ? balance + feeMinor : balance;
 
-    return this.withAttempt(p, { invoiceId, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey }, () => this.paystack.initialize({
+    return this.withAttempt(p, { invoiceId, spread, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey }, () => this.paystack.initialize({
       email,
       amountMinor: chargedMinor,
       // The INVOICE's currency. Anything Paystack cannot settle is refused by the
@@ -337,6 +380,8 @@ export class PaymentGatewayService {
     p: Principal,
     a: {
       invoiceId: string;
+      /** Every bill this checkout covers, first = `invoiceId` (stage 8b); null = that one. */
+      spread: string[] | null;
       provider: "PAYSTACK" | "STRIPE";
       currency: string;
       balance: number;
@@ -364,7 +409,7 @@ export class PaymentGatewayService {
       if (a.idempotencyKey) {
         const same = await tx.paymentAttempt.findFirst({ where: { idempotencyKey: a.idempotencyKey } });
         if (same) {
-          if (same.invoiceId !== a.invoiceId || same.payerId !== p.userId) {
+          if (same.invoiceId !== a.invoiceId || same.payerId !== p.userId || !sameBills(same.spreadInvoiceIds, a.spread)) {
             throw new ConflictException("This request key was already used for a different payment");
           }
           if (same.status === "PENDING" && same.authorizationUrl) return { kind: "reuse" as const, dto: dto({ ...same, authorizationUrl: same.authorizationUrl }, true) };
@@ -403,6 +448,8 @@ export class PaymentGatewayService {
           currency: a.currency,
           invoiceAmountMinor: a.balance,
           chargedMinor: a.chargedMinor,
+          // The SAME bills — a live checkout for one bill is not a checkout for three.
+          spreadInvoiceIds: { equals: a.spread ?? [] },
           status: "PENDING",
           expiresAt: { gt: now },
           authorizationUrl: { not: null },
@@ -423,6 +470,7 @@ export class PaymentGatewayService {
           invoiceAmountMinor: a.balance,
           chargedMinor: a.chargedMinor,
           platformFeeMinor: a.feeMinor,
+          spreadInvoiceIds: a.spread ?? [],
         },
         select: { id: true },
       })
@@ -439,7 +487,7 @@ export class PaymentGatewayService {
           entity: "payment_attempt",
           entityId: created.id,
           schoolId: p.schoolId,
-          metadata: { invoiceId: a.invoiceId, reference: a.reference, provider: a.provider, chargedMinor: a.chargedMinor, currency: a.currency },
+          metadata: { invoiceId: a.invoiceId, ...(a.spread ? { spreadInvoiceIds: a.spread } : {}), reference: a.reference, provider: a.provider, chargedMinor: a.chargedMinor, currency: a.currency },
         },
         tx,
       );
