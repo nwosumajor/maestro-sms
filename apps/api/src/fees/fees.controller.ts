@@ -6,7 +6,7 @@ import { RequireModule } from "../auth/require-module.decorator";
 import type { RawBodyRequest } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
-import { FEES_PERMISSIONS, INVOICE_STATUSES, PAYMENT_METHODS } from "@sms/types";
+import { FEES_PERMISSIONS, INVOICE_SEARCH_MAX, INVOICE_STATUSES, PAYMENT_METHODS } from "@sms/types";
 import type { PaymentAttemptDto } from "@sms/types";
 import type { CreditBalanceDto, FeeItemDto, FeeReportDto, InvoiceAdjustmentDto, InvoiceDetailDto, InvoicePageDto, InvoiceSummaryDto, LateFeeConfigDto, PaymentPlanDto, PendingPaymentPageDto, SettlementAccountDto, VirtualAccountDto, FeeSourceReportDto } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
@@ -519,10 +519,19 @@ export class FeesController {
     // label the user picked. Same reasoning, same module, opposite behaviour.
     const parsed = narrowStatus(status, INVOICE_STATUSES);
     const n = boundedInt(limit, { field: "limit" });
+    // Every query value checked AT THE BOUNDARY: a search that is text of a
+    // sane length with no control characters, and ids that are ids — a typo is
+    // a 400 that says so, never something the database chokes on.
+    const search = q?.trim() ?? "";
+    if (search.length > INVOICE_SEARCH_MAX) throw new BadRequestException(`Search for at most ${INVOICE_SEARCH_MAX} characters.`);
+    if ([...search].some((ch) => ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127)) throw new BadRequestException("The search contains characters that are not text.");
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (studentId && !uuid.test(studentId)) throw new BadRequestException("studentId must be an id.");
+    if (cursor && !uuid.test(cursor)) throw new BadRequestException("cursor must be an id.");
     return this.fees.listInvoices(p, {
       studentId,
       status: parsed,
-      q,
+      q: search || undefined,
       cursor,
       limit: n,
     }) as Promise<InvoicePageDto>;

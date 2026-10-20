@@ -49,6 +49,7 @@ import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoic
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
 import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
 import { assertCanSeePupilMoney } from "./pupil-money-scope";
+import { likeLiteral } from "../common/like-literal";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -108,6 +109,10 @@ const PENDING_PAGE_SIZE = 200;
 
 /** What `resolveRegion` reads off a school row. */
 const SCHOOL_REGION_SELECT = { currency: true, country: true, timezone: true, locale: true, complianceRegime: true } as const;
+
+/** A bill search matching more pupils than this asks for more of the name. */
+const INVOICE_SEARCH_PUPIL_CAP = 500;
+type InvoiceRowForList = { id: string; studentId: string; scheduleId: string | null; status: string; totalMinor: number; currency: string; reference: string; dueDate: Date };
 
 @Injectable()
 export class FeesService {
@@ -947,7 +952,25 @@ export class FeesService {
       const where: Record<string, unknown> = {};
       if (opts?.status) where.status = opts.status;
       const q = opts?.q?.trim();
-      if (q) where.reference = { contains: q, mode: "insensitive" };
+      if (q) {
+        // The bill's number, the PUPIL's name or their admission number — how
+        // staff actually look one up when a parent calls. The pupils matching
+        // are found first (a bounded set), then their bills; the visible-set
+        // scope below still applies on top.
+        // LIKE's wildcards in what was TYPED are characters, not patterns —
+        // escaped for both reads (Prisma's `contains` passes them through as
+        // wildcards: a search for "%" matched every bill).
+        const literal = likeLiteral(q);
+        const like = `%${literal}%`;
+        const pupils = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT u.id FROM "user" u WHERE u.name ILIKE ${like}
+          UNION SELECT sp."studentId" FROM student_profile sp WHERE sp."admissionNumber" ILIKE ${like}
+          LIMIT ${INVOICE_SEARCH_PUPIL_CAP + 1}`;
+        if (pupils.length > INVOICE_SEARCH_PUPIL_CAP) {
+          throw new BadRequestException(`More than ${INVOICE_SEARCH_PUPIL_CAP} pupils match "${q}" — type more of the name, or the admission number.`);
+        }
+        where.OR = [{ reference: { contains: literal, mode: "insensitive" } }, ...(pupils.length ? [{ studentId: { in: pupils.map((x) => x.id) } }] : [])];
+      }
 
       if (this.isBillingWide(p)) {
         if (opts?.studentId) where.studentId = opts.studentId;
@@ -997,8 +1020,53 @@ export class FeesService {
       })) as Array<{ id: string }>;
 
       const hasMore = rows.length > limit;
-      const items = hasMore ? rows.slice(0, limit) : rows;
+      const page = hasMore ? rows.slice(0, limit) : rows;
+      const items = await this.identifyInvoices(tx, page as unknown as InvoiceRowForList[]);
       return { items, nextCursor: hasMore ? (items[items.length - 1]?.id ?? null) : null };
+    });
+  }
+
+  /**
+   * WHOSE bill each one is and what it is for (finance 8d follow-up): the pupil,
+   * their admission number and current class, the purpose, and what is paid and
+   * left. A page of bills in a fixed handful of batched reads — never per row.
+   */
+  private async identifyInvoices(tx: TenantTx, rows: InvoiceRowForList[]) {
+    if (rows.length === 0) return [];
+    const ids = rows.map((r) => r.id);
+    const students = [...new Set(rows.map((r) => r.studentId))];
+    const scheduleIds = [...new Set(rows.map((r) => r.scheduleId).filter((x): x is string => Boolean(x)))];
+    const [users, profiles, classes, schedules, lines, paid] = await Promise.all([
+      tx.user.findMany({ where: { id: { in: students } }, select: { id: true, name: true } }),
+      tx.studentProfile.findMany({ where: { studentId: { in: students } }, select: { studentId: true, admissionNumber: true } }),
+      // The current class — ACTIVE enrolment, the first by name: the same rule
+      // the finance reports use.
+      tx.$queryRaw<Array<{ studentId: string; name: string }>>`
+        SELECT DISTINCT ON (e."studentId") e."studentId", c.name FROM enrollment e JOIN class c ON c.id = e."classId"
+         WHERE e."studentId" = ANY(${students}::uuid[]) AND e.status = 'ACTIVE' ORDER BY e."studentId", c.name, c.id`,
+      scheduleIds.length ? tx.feeSchedule.findMany({ where: { id: { in: scheduleIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+      tx.invoiceLineItem.findMany({ where: { invoiceId: { in: ids }, amountMinor: { gt: 0 } }, select: { invoiceId: true, description: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+      netPaidByInvoice(tx, { invoiceId: { in: ids } }),
+    ]);
+    const nameOf = new Map(users.map((u) => [u.id, u.name]));
+    const admOf = new Map(profiles.map((x) => [x.studentId, x.admissionNumber]));
+    const classOf = new Map(classes.map((x) => [x.studentId, x.name]));
+    const scheduleOf = new Map(schedules.map((x) => [x.id, x.name]));
+    const linesOf = new Map<string, string[]>();
+    for (const l of lines) linesOf.set(l.invoiceId, [...(linesOf.get(l.invoiceId) ?? []), l.description]);
+    return rows.map((r) => {
+      const ls = linesOf.get(r.id) ?? [];
+      const purpose = (r.scheduleId && scheduleOf.get(r.scheduleId)) || (ls.length === 0 ? "—" : ls.length === 1 ? ls[0] : `${ls[0]} + ${ls.length - 1} more`);
+      const paidMinor = paid.get(r.id) ?? 0;
+      return {
+        ...r,
+        studentName: nameOf.get(r.studentId) ?? null,
+        admissionNumber: admOf.get(r.studentId) ?? null,
+        className: classOf.get(r.studentId) ?? null,
+        purpose,
+        paidMinor,
+        balanceMinor: r.status === "CANCELLED" || r.status === "DRAFT" ? 0 : Math.max(0, r.totalMinor - paidMinor),
+      };
     });
   }
 

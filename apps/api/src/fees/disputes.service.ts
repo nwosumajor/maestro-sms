@@ -50,6 +50,7 @@ import { StripeService, type StripeEvent } from "../payments/stripe.service";
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { reverseChargebackInTx, type ChargebackReversal } from "./chargeback";
+import { likeLiteral } from "../common/like-literal";
 
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
 // The finance office — the ONE shared definition (@sms/types).
@@ -661,8 +662,8 @@ export class DisputesService {
       ...(needle
         ? {
             OR: [
-              { transactionReference: { contains: needle, mode: "insensitive" as const } },
-              { gatewayDisputeId: { contains: needle, mode: "insensitive" as const } },
+              { transactionReference: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+              { gatewayDisputeId: { contains: likeLiteral(needle), mode: "insensitive" as const } },
             ],
           }
         : {}),

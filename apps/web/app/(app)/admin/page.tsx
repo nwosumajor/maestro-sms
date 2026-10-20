@@ -24,12 +24,19 @@ export default async function AdminPage() {
   // The SCHOOL's region, not the platform's — see lib/format.ts.
   const region = regionOf(user);
 
+  // ASK ONLY FOR WHAT THIS READER MAY READ. The finance office (accountant,
+  // bursar) opens this page on fee.manage and holds no class.read, so the pupil
+  // and class reads were REFUSED for them on every load — and a refusal renders
+  // exactly like a failure: "Some figures below could not be loaded". Nothing
+  // had failed. A figure that is not theirs is a tile not shown, not a dash.
+  const canRoster = hasPermission(user.permissions, "class.read");
+  const canApprovals = hasPermission(user.permissions, "workflow.read");
   const [students, classes, invoices, workflows] = await Promise.all([
     // The COUNT, not the roster. This tile counting `.length` of /students is why
     // that list had to stay uncapped — and why the whole roster was shipped to
     // five pages to render one number.
-    apiGet<{ students: number }>("/students/count"),
-    apiGet<{ id: string }[]>("/classes/mine"),
+    canRoster ? apiGet<{ students: number }>("/students/count") : Promise.resolve(undefined),
+    canRoster ? apiGet<{ id: string }[]>("/classes/mine") : Promise.resolve(undefined),
     // The SUMMARY aggregate, not a page of rows. Summing rows in Node only ever
     // covered the most recent page, so "Total invoiced" quietly under-reported once
     // a school passed that many invoices.
@@ -37,7 +44,7 @@ export default async function AdminPage() {
     // A PAGE, not an array — /workflows is filtered and paged. This tile counts
     // what is waiting on THIS person, which the API already computes, so ask for
     // exactly that instead of counting a page of the whole school's register.
-    apiGet<{ items: WorkflowRow[]; total: number }>("/workflows?mine=1"),
+    canApprovals ? apiGet<{ items: WorkflowRow[]; total: number }>("/workflows?mine=1") : Promise.resolve(undefined),
   ]);
 
   // A FAILED READ IS NOT A ZERO. `?? 0` here printed "Outstanding ₦0.00",
@@ -62,13 +69,15 @@ export default async function AdminPage() {
   const num = (value: number, unknown: boolean) => (unknown ? "—" : String(value));
   const cash = (minor: number, unknown: boolean) => (unknown ? "—" : money(minor, currency));
 
+  // `undefined` = not this reader's to ask (no tile); `null` = asked and the
+  // read FAILED (a dash, and the warning). The two used to be one.
   const stats = [
-    { label: "Students", value: num(students?.students ?? 0, students === null), href: "/students" },
-    { label: "Classes", value: num((classes ?? []).length, classes === null), href: "/classes" },
+    ...(canRoster ? [{ label: "Students", value: num(students?.students ?? 0, students === null), href: "/students" }] : []),
+    ...(canRoster ? [{ label: "Classes", value: num((classes ?? []).length, classes === null), href: "/classes" }] : []),
     { label: "Outstanding", value: cash(invoices?.outstandingMinor ?? 0, feesUnknown), href: "/fees" },
     { label: "Collected", value: cash(invoices?.collectedMinor ?? 0, feesUnknown), href: "/fees" },
     { label: "Past due", value: num(invoices?.overdueCount ?? 0, feesUnknown), href: "/fees" },
-    { label: "Approvals pending", value: num(pendingApprovals, workflows === null), href: "/workflows" },
+    ...(canApprovals ? [{ label: "Approvals pending", value: num(pendingApprovals, workflows === null), href: "/workflows" }] : []),
   ];
   const anyFigureMissing = students === null || classes === null || feesUnknown || workflows === null;
   const otherCurrencyNote =

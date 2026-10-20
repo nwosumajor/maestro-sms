@@ -44,6 +44,7 @@ import {
   NOTIFICATION_COUNT_CAP,
   NOTIFY_CHUNK,
 } from "./notification.constants";
+import { likeLiteral } from "../common/like-literal";
 
 const SCHOOL_WIDE_ROLES = new Set(["school_admin", "principal"]);
 
@@ -342,8 +343,8 @@ export class NotificationService {
         ...(needle
           ? {
               OR: [
-                { title: { contains: needle, mode: "insensitive" as const } },
-                { body: { contains: needle, mode: "insensitive" as const } },
+                { title: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+                { body: { contains: likeLiteral(needle), mode: "insensitive" as const } },
               ],
             }
           : {}),

@@ -160,6 +160,12 @@ d("a pupil's statement agrees with the ledger (real Postgres)", () => {
     // Opening: the pre-F-1 bill — 8,000 charged, 2,000 paid, cancelled — leaves
     // -2,000: the family's money on no live bill, owed back to them.
     expect(n).toMatchObject({ openingMinor: -2_000, closingMinor: 87_000 });
+    // The two legs (debits charged, credits paid) and the balance agree:
+    // opening + debits − credits = closing, and each leg is the sum of its side.
+    expect(n.openingMinor + n.debitsMinor - n.creditsMinor).toBe(n.closingMinor);
+    expect(n.debitsMinor).toBe(n.lines.filter((l) => l.amountMinor > 0).reduce((t, l) => t + l.amountMinor, 0));
+    expect(n.creditsMinor).toBe(n.lines.filter((l) => l.amountMinor < 0).reduce((t, l) => t - l.amountMinor, 0));
+    expect(n.creditsMinor).toBeGreaterThan(0);
   });
 
   it("shows a bill cancelled before cancelledAt existed, dated by its last change, and says money was left on it", async () => {

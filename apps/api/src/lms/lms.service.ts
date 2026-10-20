@@ -29,6 +29,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { assertStillHere, STILL_HERE } from "../common/still-here";
 import { assertClassCapacity } from "../common/class-capacity";
+import { likeLiteral } from "../common/like-literal";
 
 // Staff whose duties span the whole school: they may view ANY class roster, the
 // full class list, AND the school-wide student directory (req: principal, school
@@ -1568,7 +1569,7 @@ export class LmsService {
     // list being complete any more. Pure read → replica path (Phase 1).
     const search = q?.trim();
     const nameFilter: { name?: { contains: string; mode: "insensitive" } } = search
-      ? { name: { contains: search, mode: "insensitive" } }
+      ? { name: { contains: likeLiteral(search), mode: "insensitive" } }
       : {};
     const searchLimit: { take?: number } = search ? { take: SEARCH_CAP } : {};
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
@@ -1660,8 +1661,8 @@ export class LmsService {
             ...(needle
               ? {
                   OR: [
-                    { name: { contains: needle, mode: "insensitive" as const } },
-                    { email: { contains: needle, mode: "insensitive" as const } },
+                    { name: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+                    { email: { contains: likeLiteral(needle), mode: "insensitive" as const } },
                   ],
                 }
               : {}),

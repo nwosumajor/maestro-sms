@@ -22816,3 +22816,48 @@ a total is an aggregate over the whole filter.
 
 Real-Postgres `the-finance-reports` (8 cases) caught two mutations: totals taken
 off the page, and the end day excluded.
+
+### The accountant's admin page "could not load" what was never theirs; a bill says whose it is; typed text is not a pattern; the statement shows its two legs
+
+Reported by the school: the admin page warned "Some figures below could not be
+loaded" for accountants. **Reproduced, per role, against the running stack**:
+- **The cause.** The page opens on `fee.manage`, and asked every reader for
+  the pupil count and class list, which need `class.read`. The accountant and
+  bursar hold `fee.manage` and not `class.read`, so both reads were REFUSED on
+  every load. A refusal renders exactly like a failure: the dashes, and the
+  warning, about figures that had not failed.
+- **The fix.** It asks only for what the reader may read: the pupil, class and
+  approvals tiles show only to their own permissions. `undefined` (not yours: no
+  tile) and `null` (asked and failed: a dash and the warning) are now different
+  things; they used to be one.
+
+**A bill says whose it is.** The fees list showed a reference, a due date, a
+status and an amount — nothing saying whose bill or what for. Each row now
+carries:
+- the pupil's name, their admission number and current class (the reports'
+  rule: ACTIVE enrolment, first by name);
+- the PURPOSE: the schedule that raised it, else its lines, "X + n more";
+- what is paid (allocations) and the balance.
+
+All of it comes from a page of bills in a fixed handful of batched reads. The
+search now finds a bill by its number, the pupil's name or their admission
+number; a family's search still never widens past their own children (the
+visible-set scope applies on top).
+
+**Typed text is not a pattern.** Prisma's `contains` / `startsWith` /
+`endsWith` pass `%` and `_` through as LIKE wildcards: a search for "%" matched
+every bill. RLS kept it inside the school, but a search box was a pattern
+language nobody controlled.
+- **55 sites in 30 files** now go through ONE `likeLiteral()`, and so do the two
+  raw-SQL searches that escaped by hand.
+- **Gate:** `typed-text-is-not-a-pattern` fails on any such value that is not a
+  literal, a constant or `likeLiteral(...)`, naming the line. It went red when
+  one site's wrapper was removed.
+- **The bill search is bounded at the box and the API** (80 characters, no
+  control characters); its `studentId` and `cursor` must be ids — a 400 that
+  says so, never something the database chokes on.
+
+**The statement shows its two legs.** It had ONE signed "Amount" column. It
+now has DEBIT (charged) and CREDIT (paid, reduced, moved off) columns with the
+period's totals, on the page and the PDF: opening + debits − credits = closing,
+asserted on the real ledger.

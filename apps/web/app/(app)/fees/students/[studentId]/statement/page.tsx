@@ -100,12 +100,13 @@ export default async function StatementPage({
               </CardHeader>
               <CardContent className="space-y-3 p-0 pb-4">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table className="w-full min-w-[40rem] text-sm">
                     <thead>
                       <tr className="border-b border-border text-left text-xs text-muted-foreground">
                         <th className="px-6 py-1.5 font-medium">Date</th>
                         <th className="py-1.5 font-medium">Entry</th>
-                        <th className="py-1.5 text-right font-medium">Amount</th>
+                        <th className="py-1.5 text-right font-medium">Debit (charged)</th>
+                        <th className="py-1.5 pl-4 text-right font-medium">Credit (paid)</th>
                         <th className="px-6 py-1.5 text-right font-medium">Balance</th>
                       </tr>
                     </thead>
@@ -113,6 +114,7 @@ export default async function StatementPage({
                       <tr className="border-b border-border/60">
                         <td className="px-6 py-1.5 text-muted-foreground">{st.from}</td>
                         <td className="py-1.5 text-muted-foreground">Opening balance</td>
+                        <td />
                         <td />
                         <td className="px-6 py-1.5 text-right tabular-nums">{m(c.openingMinor)}</td>
                       </tr>
@@ -126,12 +128,19 @@ export default async function StatementPage({
                               <span className="ml-1 text-xs text-muted-foreground">({l.invoiceReference})</span>
                             )}
                           </td>
-                          <td className={`py-1.5 text-right tabular-nums ${l.amountMinor < 0 ? "text-emerald-700 dark:text-emerald-400" : ""}`}>
-                            {m(l.amountMinor)}
-                          </td>
+                          {/* The two legs apart: a charge is a debit, money off is a credit. */}
+                          <td className="py-1.5 text-right tabular-nums">{l.amountMinor > 0 ? m(l.amountMinor) : ""}</td>
+                          <td className="py-1.5 pl-4 text-right tabular-nums text-emerald-700 dark:text-emerald-400">{l.amountMinor < 0 ? m(-l.amountMinor) : ""}</td>
                           <td className="px-6 py-1.5 text-right tabular-nums">{m(l.balanceMinor)}</td>
                         </tr>
                       ))}
+                      <tr className="border-t border-border font-medium">
+                        <td className="px-6 py-1.5" />
+                        <td className="py-1.5">Totals for the period</td>
+                        <td className="py-1.5 text-right tabular-nums">{m(c.debitsMinor)}</td>
+                        <td className="py-1.5 pl-4 text-right tabular-nums">{m(c.creditsMinor)}</td>
+                        <td className="px-6 py-1.5 text-right tabular-nums">{m(c.closingMinor)}</td>
+                      </tr>
                     </tbody>
                   </table>
                 </div>

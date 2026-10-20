@@ -16,6 +16,7 @@ import { type AuditLogService } from "../foundation/audit-log.service";
 import { Prisma } from "@sms/db";
 import { EVER_ENROLLED_STUDENT } from "../common/student-scope";
 import { decodeCursor, pageLimit, seekWhereOn, toPageOn } from "../common/keyset-cursor";
+import { likeLiteral } from "../common/like-literal";
 
 // =============================================================================
 // Who may START a conversation with whom
@@ -147,7 +148,7 @@ export class MessagingService {
         where: {
           id: { not: p.userId },
           ...(scope ?? {}),
-          ...(term ? { name: { contains: term, mode: Prisma.QueryMode.insensitive } } : {}),
+          ...(term ? { name: { contains: likeLiteral(term), mode: Prisma.QueryMode.insensitive } } : {}),
         },
         select: { id: true, name: true, roles: { select: { role: { select: { name: true } } } } },
         orderBy: { name: "asc" },

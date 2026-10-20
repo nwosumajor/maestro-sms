@@ -181,7 +181,7 @@ export class StatementService {
       const get = (currency: string) => {
         let c = byCurrency.get(currency);
         if (!c) {
-          c = { currency, openingMinor: 0, lines: [], closingMinor: 0, awaitingApprovalMinor: 0, creditMinor: 0 };
+          c = { currency, openingMinor: 0, lines: [], closingMinor: 0, debitsMinor: 0, creditsMinor: 0, awaitingApprovalMinor: 0, creditMinor: 0 };
           byCurrency.set(currency, c);
         }
         return c;
@@ -206,7 +206,12 @@ export class StatementService {
           balanceMinor: balance,
         });
       }
-      for (const c of byCurrency.values()) c.closingMinor = c.lines.at(-1)?.balanceMinor ?? c.openingMinor;
+      for (const c of byCurrency.values()) {
+        c.closingMinor = c.lines.at(-1)?.balanceMinor ?? c.openingMinor;
+        // The two legs, from the same signed lines the balance runs on.
+        c.debitsMinor = c.lines.reduce((n, l) => n + Math.max(0, l.amountMinor), 0);
+        c.creditsMinor = c.lines.reduce((n, l) => n + Math.max(0, -l.amountMinor), 0);
+      }
       for (const x of pending) get(x.invoice.currency).awaitingApprovalMinor += x.amountMinor;
       const home = resolveRegion(school ?? {}).currency;
       for (const g of credit) {
@@ -242,8 +247,8 @@ export class StatementService {
       doc.on("error", reject);
       const L = doc.page.margins.left;
       const W = doc.page.width - L - doc.page.margins.right;
-      // Date | Entry | Amount | Balance
-      const cols = [70, W - 70 - 95 - 95, 95, 95];
+      // Date | Entry | Debit | Credit | Balance — the two legs apart.
+      const cols = [62, W - 62 - 82 - 82 - 88, 82, 82, 88];
       const xs = cols.map((_, i) => L + cols.slice(0, i).reduce((a, b) => a + b, 0));
       const bottom = () => doc.page.height - doc.page.margins.bottom - 30;
       const row = (cells: string[], opts: { bold?: boolean } = {}) => {
@@ -272,21 +277,22 @@ export class StatementService {
         const m = (n: number) => formatMoneyPdf(n, c.currency);
         doc.moveDown(1.2).font("Helvetica-Bold").fontSize(11).text(c.currency, L);
         doc.moveDown(0.3);
-        row(["Date", "Entry", "Amount", "Balance"], { bold: true });
-        row([st.from, "Opening balance", "", m(c.openingMinor)]);
+        row(["Date", "Entry", "Debit (charged)", "Credit (paid)", "Balance"], { bold: true });
+        row([st.from, "Opening balance", "", "", m(c.openingMinor)]);
         for (const l of c.lines) {
           const entry = [l.description, l.receiptNumber ? `receipt ${l.receiptNumber}` : null, l.kind === "INVOICE" ? null : l.invoiceReference ? `(${l.invoiceReference})` : null]
             .filter(Boolean)
             .join(" · ");
-          row([day(l.at), entry, m(l.amountMinor), m(l.balanceMinor)]);
+          row([day(l.at), entry, l.amountMinor > 0 ? m(l.amountMinor) : "", l.amountMinor < 0 ? m(-l.amountMinor) : "", m(l.balanceMinor)]);
         }
-        row([st.to, "Closing balance — owed", "", m(c.closingMinor)], { bold: true });
+        row(["", "Totals for the period", m(c.debitsMinor), m(c.creditsMinor), ""], { bold: true });
+        row([st.to, "Closing balance — owed", "", "", m(c.closingMinor)], { bold: true });
         doc.moveDown(0.4).font("Helvetica").fontSize(8.5).fillColor("#444444");
         if (c.awaitingApprovalMinor > 0) doc.text(`Payments of ${m(c.awaitingApprovalMinor)} are recorded and awaiting approval — not yet in the balance.`, L);
         if (c.creditMinor !== 0) doc.text(`Credit held: ${m(c.creditMinor)} — applied to a bill only when the school applies it.`, L);
         doc.fillColor("black");
       }
-      doc.moveDown(2).fontSize(7.5).fillColor("#666666").text("A positive balance is owed to the school. Each currency is a separate account.", L, doc.y, { width: W, align: "center" });
+      doc.moveDown(2).fontSize(7.5).fillColor("#666666").text("A positive balance is owed to the school. Debits add to it; credits take it off. Each currency is a separate account.", L, doc.y, { width: W, align: "center" });
       doc.end();
     });
     const safe = st.studentName.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "pupil";

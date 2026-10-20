@@ -34,6 +34,7 @@ import {
 import { WorkflowService } from "../workflow/workflow.service";
 import { WorkflowHooksService, type FinalizedRequest } from "../workflow/workflow-hooks.service";
 import { dateWindow } from "../common/status-filter";
+import { likeLiteral } from "../common/like-literal";
 
 interface LeavePayload {
   leaveTypeId: string;
@@ -346,7 +347,7 @@ export class LeaveService implements OnModuleInit {
       let userIds: string[] | null = null;
       if (q) {
         const people = (await tx.user.findMany({
-          where: { name: { contains: q, mode: "insensitive" } },
+          where: { name: { contains: likeLiteral(q), mode: "insensitive" } },
           select: { id: true },
           take: SEARCH_CAP,
         })) as Array<{ id: string }>;

@@ -27,6 +27,7 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { likeLiteral } from "../common/like-literal";
 
 /** Most-recent ledger rows shown on a school's drill-down — an oversight view,
  *  not a full statement; matches the notifications-inbox-style cap elsewhere. */
@@ -65,7 +66,7 @@ export class OperatorCreditsService {
     const pageSize = Math.min(Math.max(Math.floor(f.pageSize ?? 20), 1), 50);
     const where = {
       isPlatform: false,
-      ...(f.q ? { name: { contains: f.q, mode: "insensitive" as const } } : {}),
+      ...(f.q ? { name: { contains: likeLiteral(f.q), mode: "insensitive" as const } } : {}),
     };
     const [total, schools] = await Promise.all([
       client.school.count({ where }),

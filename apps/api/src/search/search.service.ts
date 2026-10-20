@@ -21,6 +21,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from "../integrity/integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 const PER_CATEGORY = 6;
 // Kept in step with LmsService.ROSTER_WIDE_ROLES, which decides the same
@@ -84,7 +85,7 @@ export class SearchService {
   async search(p: Principal, rawQuery: string): Promise<SearchResultDto> {
     const q = rawQuery.trim();
     if (q.length < 2) return { query: q, hits: [], categories: [] };
-    const like = { contains: q, mode: "insensitive" as const };
+    const like = { contains: likeLiteral(q), mode: "insensitive" as const };
 
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const hits: SearchHitDto[] = [];

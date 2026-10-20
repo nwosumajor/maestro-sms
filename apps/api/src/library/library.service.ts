@@ -45,6 +45,7 @@ import {
 import { dateWindow } from "../common/status-filter";
 import { allocatePayment, netPaidMinor } from "../fees/net-paid";
 import { invoiceStatusForNet } from "../fees/net-paid";
+import { likeLiteral } from "../common/like-literal";
 
 type Json = Record<string, string>;
 
@@ -215,10 +216,10 @@ export class LibraryService {
       const where = q?.trim()
         ? {
             OR: [
-              { title: { contains: q.trim(), mode: Prisma.QueryMode.insensitive } },
-              { author: { contains: q.trim(), mode: Prisma.QueryMode.insensitive } },
-              { isbn: { contains: q.trim(), mode: Prisma.QueryMode.insensitive } },
-              { barcode: { contains: q.trim(), mode: Prisma.QueryMode.insensitive } },
+              { title: { contains: likeLiteral(q.trim()), mode: Prisma.QueryMode.insensitive } },
+              { author: { contains: likeLiteral(q.trim()), mode: Prisma.QueryMode.insensitive } },
+              { isbn: { contains: likeLiteral(q.trim()), mode: Prisma.QueryMode.insensitive } },
+              { barcode: { contains: likeLiteral(q.trim()), mode: Prisma.QueryMode.insensitive } },
             ],
           }
         : {};
@@ -769,7 +770,7 @@ export class LibraryService {
           // A leaver is not somebody to lend a book to — the rule this platform
           // already applies to every surface that hands out future work.
           status: "ACTIVE",
-          ...(term ? { name: { contains: term, mode: "insensitive" as const } } : {}),
+          ...(term ? { name: { contains: likeLiteral(term), mode: "insensitive" as const } } : {}),
         },
         select: { id: true, name: true },
         orderBy: { name: "asc" },

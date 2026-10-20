@@ -32,6 +32,19 @@ export interface InvoiceListItemDto {
   currency: string;
   totalMinor: number;
   dueDate: Date;
+  /** WHOSE bill and what it is for — so a list of bills can be read without
+   *  opening each one. */
+  studentId: string;
+  studentName: string | null;
+  /** The school's own number for the pupil, when it has one. */
+  admissionNumber: string | null;
+  /** The pupil's current class (the first by name if in several), or null. */
+  className: string | null;
+  /** What it is for: the fee schedule that raised it, or its lines. */
+  purpose: string;
+  /** Net paid (its allocations) and what is left on it now. */
+  paidMinor: number;
+  balanceMinor: number;
 }
 
 export interface InvoiceLineItemDto {
@@ -974,6 +987,11 @@ export interface StatementCurrencyDto {
   lines: StatementLineDto[];
   /** Owed at the end of the period. */
   closingMinor: number;
+  /** The period's two legs: DEBITS (charges — what was added to what is owed)
+   *  and CREDITS (payments, reductions, money moved off — what came off it).
+   *  opening + debits − credits = closing, always. */
+  debitsMinor: number;
+  creditsMinor: number;
   /** Payments recorded but awaiting a second signature — NOT in the balance yet. */
   awaitingApprovalMinor: number;
   /** Credit held for the pupil in this currency (spent on a bill only when applied). */
@@ -1424,3 +1442,7 @@ export interface FinanceReportPageDto {
   /** Over EVERY matching row, per currency — never the page on screen. */
   totals: Array<{ currency: string; rows: number; values: Record<string, number> }>;
 }
+
+/** The longest bill search (number, pupil name or admission number) — the
+ *  same bound in the box and at the API. */
+export const INVOICE_SEARCH_MAX = 80;

@@ -57,6 +57,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
+import { likeLiteral } from "../common/like-literal";
 
 const PAGE_SIZE = 25;
 /** Pupils a picker search returns; the total says how many more matched. */
@@ -165,7 +166,7 @@ export class FeeDiscountService {
     const term = q.trim();
     if (term.length < 1) return { items: [], total: 0 };
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const where: Prisma.UserWhereInput = { ...ON_ROLL_STUDENT, name: { contains: term, mode: "insensitive" } };
+      const where: Prisma.UserWhereInput = { ...ON_ROLL_STUDENT, name: { contains: likeLiteral(term), mode: "insensitive" } };
       const [items, total] = await Promise.all([
         tx.user.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: PICKER_LIMIT, select: { id: true, name: true } }),
         tx.user.count({ where }),
@@ -203,7 +204,7 @@ export class FeeDiscountService {
         // so a one-letter search at year ten shipped thousands of uuids twice
         // (the count and the page). The page and its total come from the same
         // predicate, in the database.
-        const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+        const like = `%${likeLiteral(q)}%`;
         const cond = Prisma.sql`
           FROM "student_discount" d JOIN "user" u ON u.id = d."studentId"
           WHERE u.name ILIKE ${like}

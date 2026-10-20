@@ -56,6 +56,7 @@ import { Inject } from "@nestjs/common";
 import { toMinor } from "../common/money";
 import { formatMoney } from "@sms/types";
 import { invoiceStatusForNet } from "../fees/net-paid";
+import { likeLiteral } from "../common/like-literal";
 
 /**
  * THE CURRENCY A SCHOLARSHIP IS DENOMINATED IN.
@@ -1910,7 +1911,7 @@ export class ScholarshipAdminService {
     const q = filter.q?.trim() || undefined;
     const where: Prisma.ScholarshipQuestionWhereInput = {
       ...(subject ? { subject } : {}),
-      ...(q ? { text: { contains: q, mode: "insensitive" as const } } : {}),
+      ...(q ? { text: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
     };
     const [rows, total, subjects] = await Promise.all([
       db.scholarshipQuestion.findMany({

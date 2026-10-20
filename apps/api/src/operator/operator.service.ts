@@ -44,6 +44,7 @@ import { headcountBySchool, headcountInTenant, type SchoolHeadcount } from "./op
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { ModuleEntitlementService } from "../foundation/module-entitlement.service";
 import { SchoolStatusService } from "../foundation/school-status.service";
+import { likeLiteral } from "../common/like-literal";
 
 const IMPERSONATION_TTL = 900; // 15 min
 
@@ -218,8 +219,8 @@ export class OperatorService {
       ...(f.q
         ? {
             OR: [
-              { name: { contains: f.q, mode: "insensitive" as const } },
-              { slug: { contains: f.q, mode: "insensitive" as const } },
+              { name: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
+              { slug: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
             ],
           }
         : {}),

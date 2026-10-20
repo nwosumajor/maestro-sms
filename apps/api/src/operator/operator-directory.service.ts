@@ -36,6 +36,7 @@ import { STILL_HERE } from "../common/still-here";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { ModuleEntitlementService } from "../foundation/module-entitlement.service";
 import { toMinor, toMinorOrNull } from "../common/money";
+import { likeLiteral } from "../common/like-literal";
 
 type SchoolRow = {
   id: string;
@@ -96,10 +97,10 @@ export class OperatorDirectoryService {
       ...(f.q
         ? {
             OR: [
-              { name: { contains: f.q, mode: "insensitive" as const } },
-              { slug: { contains: f.q, mode: "insensitive" as const } },
-              { ownerName: { contains: f.q, mode: "insensitive" as const } },
-              { ownerPhone: { contains: f.q, mode: "insensitive" as const } },
+              { name: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
+              { slug: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
+              { ownerName: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
+              { ownerPhone: { contains: likeLiteral(f.q), mode: "insensitive" as const } },
             ],
           }
         : {}),

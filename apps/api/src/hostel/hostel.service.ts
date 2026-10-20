@@ -38,6 +38,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { assertStillHere } from "../common/still-here";
 import { asDuplicate } from "../common/unique-violation";
 import { SchoolRegionService } from "../foundation/school-region.service";
+import { likeLiteral } from "../common/like-literal";
 
 type Json = Record<string, string>;
 
@@ -463,7 +464,7 @@ export class HostelService {
       const needle = q?.trim();
       if (needle) {
         const matches = (await tx.user.findMany({
-          where: { name: { contains: needle, mode: "insensitive" } },
+          where: { name: { contains: likeLiteral(needle), mode: "insensitive" } },
           select: { id: true },
           take: ALLOCATION_PAGE_MAX,
         })) as Array<{ id: string }>;

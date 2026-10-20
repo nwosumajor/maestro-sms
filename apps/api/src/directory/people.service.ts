@@ -40,6 +40,7 @@ import {
   type TenantContext,
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 /** Enough for a picker; a longer roll is a search, not a dropdown. */
 const PICKER_LIMIT = 500;
@@ -90,7 +91,7 @@ export class PeopleOptionsService {
           ...(roleFilter ? { roles: roleFilter } : {}),
           // Name only. Searching by email here would leak whether an address
           // exists, which is the thing this endpoint is built not to expose.
-          ...(term ? { name: { contains: term, mode: Prisma.QueryMode.insensitive } } : {}),
+          ...(term ? { name: { contains: likeLiteral(term), mode: Prisma.QueryMode.insensitive } } : {}),
         },
         select: { id: true, name: true, roles: { select: { role: { select: { name: true } } } } },
         orderBy: { name: "asc" },

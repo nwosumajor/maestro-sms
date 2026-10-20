@@ -8,6 +8,7 @@
 // =============================================================================
 import { formatAdmissionNumber, nextAdmissionSeq, resolveRegion, schoolToday } from "@sms/types";
 import type { TenantTx } from "../integrity/integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 /**
  * Admission numbers already in use in this school (RLS-scoped).
@@ -21,7 +22,7 @@ import type { TenantTx } from "../integrity/integrity.foundation";
  */
 export async function loadUsedAdmissionNumbers(tx: TenantTx, forYear?: number): Promise<Set<string>> {
   const rows = await tx.studentProfile.findMany({
-    where: forYear ? { admissionNumber: { startsWith: `${forYear}/` } } : { admissionNumber: { not: null } },
+    where: forYear ? { admissionNumber: { startsWith: likeLiteral(`${forYear}/`) } } : { admissionNumber: { not: null } },
     select: { admissionNumber: true },
   });
   return new Set(rows.map((r) => r.admissionNumber).filter(Boolean) as string[]);

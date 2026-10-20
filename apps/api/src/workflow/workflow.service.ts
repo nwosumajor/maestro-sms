@@ -68,6 +68,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { holdersOf, noApproverAtAllMessage, noSecondApproverMessage } from "../common/approvers";
 import { WorkflowHooksService } from "./workflow-hooks.service";
+import { likeLiteral } from "../common/like-literal";
 
 /**
  * How many pending requests the `mine` queue reads at a time, and the point at
@@ -450,7 +451,7 @@ export class WorkflowService {
         // `mine` is only ever about live work; an explicit state still wins for
         // anyone browsing history.
         ...(opts.mine ? { state: "PENDING_REVIEW" } : opts.state ? { state: opts.state } : {}),
-        ...(q ? { title: { contains: q, mode: "insensitive" as const } } : {}),
+        ...(q ? { title: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
       };
       const page = Math.max(1, Math.floor(opts.page ?? 1));
       // THE CAP WAS THE ANSWER, AND IT WAS WRONG.

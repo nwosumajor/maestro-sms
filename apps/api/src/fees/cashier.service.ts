@@ -35,6 +35,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { isIsoDay } from "../common/calendar-day";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
+import { likeLiteral } from "../common/like-literal";
 
 /** One desk's day is bounded by what a person can key in a day; this is a
  *  safety cap, and the total says if it was ever reached. */
@@ -151,7 +152,7 @@ export class CashierService {
     if (!inFinanceReadScope(p.roles)) throw new NotFoundException("Not found");
     const term = q.trim();
     if (term.length < 2) return { items: [], total: 0 };
-    const where = { ...ON_ROLL_STUDENT, name: { contains: term, mode: "insensitive" as const } };
+    const where = { ...ON_ROLL_STUDENT, name: { contains: likeLiteral(term), mode: "insensitive" as const } };
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const [items, total] = await Promise.all([
         tx.user.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: PUPIL_SEARCH_CAP, select: { id: true, name: true } }),
