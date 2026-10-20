@@ -116,7 +116,7 @@ d("a settlement, matched against the ledger (real Postgres)", () => {
 
   afterAll(async () => {
     for (const sch of [S, OTHER]) {
-      for (const t of ["audit_log", "settlement_transaction", "settlement", "settlement_import", "student_credit_entry", "payment_attempt", "receipt", "payment_allocation", "payment", "invoice", "document_sequence"]) {
+      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import", "student_credit_entry", "payment_attempt", "receipt", "payment_allocation", "payment", "invoice", "document_sequence"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sch]);
       }
     }

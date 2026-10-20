@@ -22519,3 +22519,72 @@ settlements, 195,469 lines, as the app role with generic plans.
 - **The operator's resolved holds** were the 200 most recent, with no count:
   that list only grows. Both lists are paged and counted, on partial indexes in
   the order each is read.
+
+### A mismatch becomes a case — numbered, owned, aged, and closed only by saying what it was (finance 7d)
+
+Stage 7c could say a settled charge disagreed with the ledger. It could not say
+whose problem that was, how long it had waited, or how it ended. Every settled
+charge the books do not explain is now a `reconciliation_case` (migration
+`20270620000000`, rls/126, `/fees/reconciliation`), and so is a card payment no
+settlement has covered, opened by hand.
+
+**How cases open and close.**
+- **One writer.** Cases are opened in the same transaction as the settlement,
+  by the writer the import and the daily pull share. "Match again" closes the
+  case of a line the ledger now explains (MATCHED) and SUPERSEDES the case of a
+  line whose problem changed, opening a new one. A case's figures never move,
+  so a different problem is a different case. A settlement covering a card
+  payment closes its "not yet settled" case.
+- **Fixed figures.** The figures, type and reason are fixed by a column-level
+  grant; only ownership and outcome are granted. A trigger refuses any change
+  once a case is closed. At most one live case per line, and per unsettled
+  payment, is a partial UNIQUE index.
+- **Owners.** A case goes only to somebody STILL HERE who holds
+  `fee.reconcile.manage`, and they are told (`FINANCE_EXCEPTION`). The daily
+  pull tells the school's reconcile staff once per settlement, never once per
+  case. An import tells nobody, because the importer is looking at the result.
+- **Closing.** A person closes a case by saying what it was, in a note.
+- **Write-off.** A write-off is maker-checker (`RECON_WRITE_OFF`, a different
+  fee approver):
+  - while it waits, the case cannot be resolved round the approver;
+  - a rejection returns the case to work;
+  - an approval of a case the ledger closed meanwhile is refused, and the
+    approver is told to reject it.
+- **No money moves.** The books are corrected through their own doors, and the
+  case then closes.
+- **The difference is never negative**, so the dashboard can add it up per
+  currency. The direction is in the reason.
+
+**Measured.** I measured a pessimistic ten-year fixture as the app role: one
+school with 200,000 cases, 20,000 still open.
+- **Bounded by the backlog, not by age:** the dashboard's five aggregates total
+  about 60 ms at 20,000 open, and the open queue's last page is 9.9 ms.
+- **The closed record** was the one read that grew with the school's age: its
+  lifetime count took 135 ms (a sequential scan), and 30 ms even forced onto the
+  index. It is now read one SCHOOL calendar year at a time
+  (`schoolMidnight`). The default is the year of the most recent close, not
+  today, so a school that closed nothing this year still lands on a page with
+  rows. A busy year's count is 3.9 ms, its last page 8.7 ms.
+
+// GOTCHA, and the reason no opener reads the case table: straight after a large
+// import the table's statistics are stale. The planner then took "lines with no
+// case" as a scan of every case per line: 48.5 s inside a re-match of 15,000
+// lines. Chunked lookups still cost 4.9 s (a scan per thousand ids).
+// Neither caller can hand over a line that already has a live case — import
+// lines were created a moment ago, and a re-match opens only where it has just
+// closed one — so nothing is looked up, and the unique index is the backstop.
+// The lines recorded before cases existed (stage 7c, never released) are
+// backfilled by the migration, not searched for on every re-match.
+// Re-match is back to 5.3 s for 20,000 lines. The 20,000-line all-unmatched
+// import is 7.6 s, because it writes 20,000 cases in the same transaction.
+// GOTCHA: the re-match lock is an ADVISORY lock. A settlement is append-only,
+// the app role holds no UPDATE on it, and `FOR UPDATE` is refused (42501).
+// GOTCHA: a case's `createdAt` is stamped by the writer, not the column
+// DEFAULT. Ageing compares it with a bound UTC instant, and a DEFAULT is the
+// database session's wall clock.
+
+Real-Postgres `a-mismatch-becomes-a-case` (8 cases) caught five mutations: no
+case opened, a matched line's case left open, a non-holder made owner, a
+resolve round a pending write-off, and a settlement leaving "not yet settled"
+open. The first version of the last mutation did not compile and was
+rewritten until it did.

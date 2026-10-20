@@ -82,7 +82,8 @@ export default async function SettlementPage({ params, searchParams }: { params:
                       <th className="py-2 pr-3 text-right font-medium">Settled</th>
                       <th className="py-2 pr-3 text-right font-medium">Fee</th>
                       <th className="py-2 pr-3 font-medium">Turned out to be</th>
-                      <th className="px-6 py-2 font-medium">Payment</th>
+                      <th className="py-2 pr-3 font-medium">Payment</th>
+                      <th className="px-6 py-2 font-medium">Case</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -97,11 +98,21 @@ export default async function SettlementPage({ params, searchParams }: { params:
                             <span className="block text-xs">we charged {m(l.expectedMinor ?? 0)} — {m(Math.abs(l.differenceMinor))} {l.differenceMinor > 0 ? "short" : "over"}</span>
                           )}
                         </td>
-                        <td className="px-6 py-2.5">
+                        <td className="py-2.5 pr-3">
                           {l.paymentId ? (
                             <Link href={`/fees/payments/${l.paymentId}`} className="hover:underline">
                               {l.invoiceReference ?? "Open"}
                               {l.studentName && <span className="block text-xs text-muted-foreground">{l.studentName}</span>}
+                            </Link>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-6 py-2.5">
+                          {l.caseId ? (
+                            <Link href={`/fees/reconciliation/cases/${l.caseId}`} className="font-mono text-xs hover:underline">
+                              {l.caseNumber}
+                              <span className="block font-sans text-muted-foreground">{l.caseStatus === "OPEN" || l.caseStatus === "ASSIGNED" ? "open" : "closed"}</span>
                             </Link>
                           ) : (
                             <span className="text-muted-foreground">—</span>

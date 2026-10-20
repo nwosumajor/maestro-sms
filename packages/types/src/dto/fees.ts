@@ -1108,6 +1108,10 @@ export interface SettlementLineDto {
   paymentId: string | null;
   invoiceReference: string | null;
   studentName: string | null;
+  /** The line's reconciliation case (stage 7d): the live one, else the latest. */
+  caseId: string | null;
+  caseNumber: string | null;
+  caseStatus: string | null;
 }
 
 export interface SettlementDetailDto {
@@ -1128,6 +1132,8 @@ export interface SettlementImportResultDto {
   settlementsSkipped: string[];
   linesImported: number;
   matchCounts: Record<string, number>;
+  /** Reconciliation cases opened for this file's exception lines (stage 7d). */
+  casesOpened: number;
   /** A file with any error is imported not at all. */
   errors: Array<{ line: number; message: string }>;
 }
@@ -1165,6 +1171,9 @@ export interface UnsettledPaymentDto {
   paidAt: Date;
   invoiceReference: string;
   studentName: string;
+  /** Its live "not yet settled" case, once somebody has opened one (stage 7d). */
+  caseId: string | null;
+  caseNumber: string | null;
 }
 
 export interface UnsettledPaymentPageDto {
@@ -1182,4 +1191,112 @@ export interface UnsettledPaymentPageDto {
   total: number;
   page: number;
   pageSize: number;
+}
+
+// --- Reconciliation cases (finance stage 7d) -----------------------------------
+
+/** One reconciliation case. The figures are what was found when it opened and
+ *  never change; ownership and the outcome do. */
+export interface ReconCaseDto {
+  id: string;
+  /** RC-<year>-<n>, from the school's own sequence. */
+  number: string;
+  /** A RECON_CASE_TYPES value. */
+  type: string;
+  /** A RECON_CASE_STATUSES value. */
+  status: string;
+  currency: string;
+  expectedMinor: number | null;
+  actualMinor: number;
+  /** The money needing explanation — never negative (see reconCaseFigures). */
+  differenceMinor: number;
+  reason: string;
+  /** The provider's reference for the charge (or our payment's, if unsettled). */
+  reference: string | null;
+  settlementId: string | null;
+  /** The day the provider paid — a calendar day. */
+  settledOn: Date | null;
+  paymentId: string | null;
+  invoiceReference: string | null;
+  studentName: string | null;
+  assignedToId: string | null;
+  assignedToName: string | null;
+  assignedAt: Date | null;
+  /** A RECON_RESOLUTIONS or RECON_SYSTEM_RESOLUTIONS value, once closed. */
+  resolution: string | null;
+  resolutionNote: string | null;
+  resolvedByName: string | null;
+  resolvedAt: Date | null;
+  /** A write-off is awaiting a second fee approver. */
+  writeOffPending: boolean;
+  writeOffRequestId: string | null;
+  /** Whole days since it was opened (or until it was closed). */
+  ageDays: number;
+  createdAt: Date;
+}
+
+export interface ReconCasePageDto {
+  /** "open" (OPEN + ASSIGNED, oldest first — a queue) or "closed" (newest
+   *  closed first — a record). */
+  view: "open" | "closed";
+  items: ReconCaseDto[];
+  /** Matching cases — for the closed view, those closed in `year`. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** CLOSED view only: the closed record is read a year at a time (the school's
+   *  calendar year), so neither the page nor its count grows with the school's
+   *  age. Defaults to the year of the most recent close; null when none. */
+  year: number | null;
+  /** The years any case was closed in, oldest and newest — for the year picker. */
+  firstYear: number | null;
+  lastYear: number | null;
+}
+
+/** The money in one ageing bucket, per currency — never summed across them. */
+export interface ReconAgeingDto {
+  /** A RECON_AGEING_BUCKETS key. */
+  bucket: string;
+  label: string;
+  count: number;
+  amounts: Array<{ currency: string; minor: number }>;
+}
+
+/** The reconciliation dashboard's figures — over EVERY open case of the school,
+ *  never narrowed by the list's filter below them. */
+export interface ReconSummaryDto {
+  open: number;
+  assigned: number;
+  unassigned: number;
+  /** Assigned to the reader. */
+  mine: number;
+  writeOffsPending: number;
+  /** Open cases per type (only types present). */
+  byType: Record<string, number>;
+  ageing: ReconAgeingDto[];
+  oldestOpenAt: Date | null;
+  /** Closed in the last 30 days, resolved and written off. */
+  closedLast30: number;
+  writtenOffLast30: number;
+}
+
+export interface ReconCaseDetailDto {
+  case: ReconCaseDto;
+  /** The settled line, when the case is about one. */
+  line: {
+    providerReference: string;
+    amountMinor: number;
+    feeMinor: number;
+    matchStatus: string;
+    provider: string;
+    providerSettlementId: string;
+  } | null;
+  /** The reader may assign, resolve and ask for a write-off. */
+  canManage: boolean;
+}
+
+/** Somebody a case can be given to: still here, and able to work it. */
+export interface ReconAssigneeDto {
+  id: string;
+  name: string;
 }

@@ -633,6 +633,18 @@ FROM settlement_hold WHERE "resolvedAt" IS NULL ORDER BY "createdAt";
 A settlement whose charges could not all be read is NOT held: it counts in the
 run's `failed` and is retried next run.
 
+A settlement that IS recorded opens a reconciliation case (`reconciliation_case`,
+finance 7d) for every charge the books do not explain. Those are the SCHOOL's to
+work, under Fees → Reconciliation — not the operator's. A school asking why a
+case will not close: a closed case never changes (a trigger refuses it); one
+whose write-off is awaiting approval cannot be closed round the approver; and a
+case the books now explain closes when its settlement is matched again.
+
+```sql
+SELECT status, type, count(*), min("createdAt") AS oldest
+FROM reconciliation_case WHERE "schoolId" = '<school>' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
 **Before suspecting the code, check the rail was ever switched on properly.** No
 provider sandbox has been exercised end to end — the adapters are pinned against
 each provider's published contract, which is necessary but not sufficient. A

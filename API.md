@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1011 routes across 100 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 101 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -516,7 +516,15 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1011 routes across 1
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
+| GET | `/fees/reconciliation/assignees` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Who a case can be given to. |
+| GET | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — cases |
+| POST | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Open a case for a card payment no settlement has covered. |
+| GET | `/fees/reconciliation/cases/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
+| POST | `/fees/reconciliation/cases/:id/assign` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Assign |
+| POST | `/fees/reconciliation/cases/:id/resolve` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Resolve |
+| POST | `/fees/reconciliation/cases/:id/write-off` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Ask a DIFFERENT fee approver to write the case off (decided under Approvals). |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
+| GET | `/fees/reconciliation/summary` | 🔑 `fee.reconcile.read` · 📦 `fees` | The dashboard: every open case by age, owner and money. |
 | GET | `/fees/refunds` | 🔑 `fee.read` · 📦 `fees` | The refunds queue, one status at a time, oldest first; counted. |
 | POST | `/fees/refunds/:id/cancel` | 🔑 `fee.refund.request` · 🔑 `fee.refund.process` · 📦 `fees` | Cancel |
 | POST | `/fees/refunds/:id/check` | 🔑 `fee.refund.process` · 📦 `fees` | Ask the provider what became of a card refund that is in flight. |

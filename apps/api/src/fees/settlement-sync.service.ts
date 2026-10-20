@@ -33,7 +33,8 @@
 
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma, type PrismaClient } from "@sms/db";
-import type { SettlementHoldPageDto } from "@sms/types";
+import { FEES_PERMISSIONS, type SettlementHoldPageDto } from "@sms/types";
+import { holdersOf } from "../common/approvers";
 import { AUDIT_LOG_SERVICE, TENANT_DATABASE, type AuditLogService, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
@@ -230,12 +231,13 @@ export class SettlementSyncService {
     }
 
     // Written in the SCHOOL's tenant transaction: RLS refuses any other school's row.
+    let casesOpened = 0;
     try {
       await this.db.runAsTenant(
         { schoolId, userId: SYSTEM_ACTOR_ID },
         async (tx) => {
           const facts = await settlementFacts(tx, lines.map((l) => l.reference));
-          const written = await recordSettlementInTx(tx, facts, new Set<string>(), {
+          const written = await recordSettlementInTx(tx, facts, new Set<string>(), SYSTEM_ACTOR_ID, {
             schoolId,
             importId: null,
             provider: "PAYSTACK",
@@ -254,14 +256,16 @@ export class SettlementSyncService {
               entity: "settlement",
               entityId: written.settlementId,
               schoolId,
-              metadata: { provider: "PAYSTACK", providerSettlementId: st.id, lines: written.lines, matchCounts: written.counts, reportedTotalMinor: st.totalMinor },
+              metadata: { provider: "PAYSTACK", providerSettlementId: st.id, lines: written.lines, matchCounts: written.counts, reportedTotalMinor: st.totalMinor, casesOpened: written.casesOpened, unsettledClosed: written.unsettledClosed },
             },
             tx,
           );
+          casesOpened = written.casesOpened;
         },
         { timeoutMs: 60_000 },
       );
       result.recorded++;
+      if (casesOpened > 0) await this.announceCases(schoolId, st.id, casesOpened);
     } catch (err) {
       // Two runs at once: the second meets the unique key. It is recorded.
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
@@ -269,6 +273,23 @@ export class SettlementSyncService {
         return;
       }
       throw err;
+    }
+  }
+
+  /** Nobody watched the pull, so the people who work cases are told what it
+   *  opened — one message per settlement, never one per case. Best-effort. */
+  private async announceCases(schoolId: string, settlementId: string, n: number): Promise<void> {
+    try {
+      const ctx = { schoolId, userId: SYSTEM_ACTOR_ID };
+      const ids = await this.db.runAsTenantReadOnly(ctx, (tx) => holdersOf(tx, FEES_PERMISSIONS.FEE_RECONCILE_MANAGE));
+      await this.notifications.enqueueMany(ctx, ids, {
+        type: "FINANCE_EXCEPTION",
+        title: `${n} reconciliation case${n === 1 ? "" : "s"} from a Paystack settlement`,
+        body: `Paystack settlement ${settlementId} has ${n} charge${n === 1 ? "" : "s"} our records do not explain. Open Fees → Reconciliation to give each one an owner.`,
+        data: { providerSettlementId: settlementId, casesOpened: n },
+      });
+    } catch (err) {
+      this.logger.error(`settlement pull: could not tell ${schoolId} about ${n} new case(s) — ${(err as Error).message}`);
     }
   }
 

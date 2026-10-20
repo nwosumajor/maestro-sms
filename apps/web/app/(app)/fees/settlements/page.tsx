@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { money, regionOf, shortDate } from "@/lib/format";
 import { SettlementImportForm } from "@/components/fees/SettlementImportForm";
+import { OpenUnsettledCaseButton } from "@/components/fees/OpenUnsettledCaseButton";
 import { SETTLEMENT_STATUS_LABEL } from "@/lib/settlement-labels";
 
 export const dynamic = "force-dynamic";
@@ -46,9 +47,14 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
       <div className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <PageHeader title={<>Settlements</>} subtitle={<>What the payment providers actually paid into the school&apos;s bank, and how each charge matched what was recorded.</>} />
-          <Link href="/fees" className="text-sm text-muted-foreground hover:underline">
-            ← Fees
-          </Link>
+          <div className="flex gap-4">
+            <Link href="/fees/reconciliation" className="text-sm text-muted-foreground hover:underline">
+              Reconciliation cases →
+            </Link>
+            <Link href="/fees" className="text-sm text-muted-foreground hover:underline">
+              ← Fees
+            </Link>
+          </div>
         </div>
 
         {data && (
@@ -58,7 +64,11 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
                 {SETTLEMENT_STATUS_LABEL[s].label} <span className="tabular-nums">{data.lineCounts[s] ?? 0}</span>
               </span>
             ))}
-            {problems > 0 && <span className="self-center text-xs text-muted-foreground">{problems} settled charge(s) need a look — open a settlement to see which.</span>}
+            {problems > 0 && (
+              <span className="self-center text-xs text-muted-foreground">
+                {problems} settled charge(s) need a look — each is a <Link href="/fees/reconciliation" className="underline">reconciliation case</Link>.
+              </span>
+            )}
           </div>
         )}
 
@@ -87,7 +97,14 @@ export default async function SettlementsPage({ searchParams }: { searchParams?:
                               <Link href={`/fees/payments/${u.paymentId}`} className="hover:underline">{u.invoiceReference}</Link>
                               <span className="block text-xs text-muted-foreground">{u.studentName} · ref {u.reference ?? "—"}</span>
                             </td>
-                            <td className="whitespace-nowrap px-6 py-2 text-right tabular-nums">{money(u.amountMinor, u.currency)}</td>
+                            <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums">{money(u.amountMinor, u.currency)}</td>
+                            <td className="whitespace-nowrap px-6 py-2 text-right">
+                              {u.caseId ? (
+                                <Link href={`/fees/reconciliation/cases/${u.caseId}`} className="font-mono text-xs hover:underline">{u.caseNumber}</Link>
+                              ) : canImport ? (
+                                <OpenUnsettledCaseButton paymentId={u.paymentId} />
+                              ) : null}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

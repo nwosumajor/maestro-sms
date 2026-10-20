@@ -885,6 +885,61 @@ model RefundRequest {
   @@map("refund_request")
 }
 
+/// A RECONCILIATION CASE (finance stage 7d): a settled line the ledger does not
+/// explain, or a card payment no settlement has covered — numbered, owned, aged,
+/// and closed by a person saying what it was, by the ledger catching up, or by a
+/// two-person write-off. The DISCREPANCY columns (type, figures, reason, what it
+/// is about) are fixed by a column-level grant; only ownership and the outcome
+/// change, and the transition trigger refuses anything after a terminal state.
+model ReconciliationCase {
+  id                      String    @id @default(uuid()) @db.Uuid
+  schoolId                String    @db.Uuid
+  /// `RC-2026-000001` from the school's own RECON_CASE sequence (D5).
+  number                  String
+  /// A RECON_CASE_TYPES value.
+  type                    String
+  /// Scalar + DB FK to settlement_transaction: the line, when it is about one.
+  settlementTransactionId String?   @db.Uuid
+  /// Scalar + DB FK to payment: the payment, when one is known.
+  paymentId               String?   @db.Uuid
+  reference               String?
+  currency                String
+  expectedMinor           Int?
+  actualMinor             Int
+  /// The money needing explanation, never negative (reconCaseFigures).
+  differenceMinor         Int
+  reason                  String
+  /// Scalar + DB FK to user: who opened it by hand (null when a settlement did).
+  openedById              String?   @db.Uuid
+
+  /// OPEN | ASSIGNED | RESOLVED | WRITTEN_OFF.
+  status                  String    @default("OPEN")
+  /// Scalar + DB FK to user.
+  assignedToId            String?   @db.Uuid
+  assignedAt              DateTime?
+  /// RECON_RESOLUTIONS (a person) or RECON_SYSTEM_RESOLUTIONS (the ledger).
+  resolution              String?
+  resolutionNote          String?
+  /// Scalar + DB FK to user.
+  resolvedById            String?   @db.Uuid
+  resolvedAt              DateTime?
+  /// The pending (or decided) write-off approval.
+  writeOffRequestId       String?   @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, number])
+  @@index([settlementTransactionId])
+  @@index([paymentId])
+  /// NOTE: partial indexes in migration 20270620000000 — the open queue
+  /// (oldest first), the closed record (newest first), one OPEN case per line
+  /// and per unsettled payment (UNIQUE), and each person column.
+  @@map("reconciliation_case")
+}
+
 /// ONE uploaded settlement file (finance stage 7c). Idempotent on the SHA-256 of
 /// its content: the same file twice is the first import, handed back. APPEND-ONLY.
 model SettlementImport {

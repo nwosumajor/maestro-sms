@@ -8,8 +8,10 @@
 // charge; this is one.
 // =============================================================================
 
+import { randomUUID } from "node:crypto";
 import { matchSettlementLine } from "@sms/types";
 import type { TenantTx } from "../integrity/integrity.foundation";
+import { closeUnsettledCasesInTx, openLineCasesInTx } from "./reconciliation-case-record";
 
 const CHUNK = 1_000;
 
@@ -82,11 +84,17 @@ export function matchLine(f: SettlementFacts, line: { reference: string; currenc
  * Write ONE settlement and its lines, matched. `seen` carries the references
  * already written in this run, so a charge settled twice within one file or
  * one pull is a DUPLICATE as surely as one settled in an earlier run.
+ *
+ * And the reconciliation that follows from it (stage 7d), in the same
+ * transaction: every exception line opens a case, and a card payment this
+ * settlement covers closes its "not yet settled" case. `actorId` is who did it
+ * — the importer, or the SYSTEM actor for the daily pull.
  */
 export async function recordSettlementInTx(
   tx: TenantTx,
   facts: SettlementFacts,
   seen: Set<string>,
+  actorId: string,
   s: {
     schoolId: string;
     importId: string | null;
@@ -99,7 +107,7 @@ export async function recordSettlementInTx(
     reportedTotalMinor: number | null;
     lines: Array<{ reference: string; amountMinor: number; feeMinor: number }>;
   },
-): Promise<{ settlementId: string; lines: number; counts: Record<string, number> }> {
+): Promise<{ settlementId: string; lines: number; counts: Record<string, number>; casesOpened: number; unsettledClosed: number }> {
   const gross = s.lines.reduce((n, l) => n + l.amountMinor, 0);
   const fee = s.lines.reduce((n, l) => n + l.feeMinor, 0);
   const row = await tx.settlement.create({
@@ -125,6 +133,9 @@ export async function recordSettlementInTx(
     seen.add(l.reference);
     counts[m.status] = (counts[m.status] ?? 0) + 1;
     return {
+      // Named here, not by the database, so the cases below can point at
+      // their lines without reading 20,000 rows back.
+      id: randomUUID(),
       schoolId: s.schoolId,
       settlementId: row.id,
       providerReference: l.reference,
@@ -138,5 +149,17 @@ export async function recordSettlementInTx(
     };
   });
   for (const part of chunks(data)) await tx.settlementTransaction.createMany({ data: part });
-  return { settlementId: row.id, lines: data.length, counts };
+  const casesOpened = await openLineCasesInTx(
+    tx,
+    s.schoolId,
+    data.map((l) => ({ id: l.id, matchStatus: l.matchStatus, providerReference: l.providerReference, currency: l.currency, amountMinor: l.amountMinor, expectedMinor: l.expectedMinor, matchedPaymentId: l.matchedPaymentId })),
+    null,
+  );
+  const unsettledClosed = await closeUnsettledCasesInTx(
+    tx,
+    data.filter((l) => l.matchStatus === "MATCHED" && l.matchedPaymentId).map((l) => l.matchedPaymentId as string),
+    actorId,
+    `Settled by the provider in ${s.providerSettlementId}.`,
+  );
+  return { settlementId: row.id, lines: data.length, counts, casesOpened, unsettledClosed };
 }

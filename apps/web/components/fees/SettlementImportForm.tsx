@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SETTLEMENT_CSV_TEMPLATE, SETTLEMENT_PROVIDERS, parseSettlementCsv, type SettlementImportResultDto } from "@sms/types";
 import { Button } from "@/components/ui/button";
@@ -109,6 +110,12 @@ export function SettlementImportForm() {
           {Object.entries(result.matchCounts)
             .map(([k, v]) => `${v} ${k.toLowerCase().replace(/_/g, " ")}`)
             .join(" · ")}
+          {result.casesOpened > 0 && (
+            <>
+              {" "}— {result.casesOpened} reconciliation case(s) to give an owner under{" "}
+              <Link href="/fees/reconciliation" className="underline">Reconciliation</Link>.
+            </>
+          )}
         </p>
       )}
     </form>

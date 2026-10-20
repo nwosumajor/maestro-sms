@@ -2992,6 +2992,97 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Find a pupil to take a payment for — searched, capped, with a total."
  },
  {
+  "method": "GET",
+  "path": "/fees/reconciliation/assignees",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Who a case can be given to."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/cases",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — cases"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open a case for a card payment no settlement has covered."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/cases/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/assign",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Assign"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/resolve",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Resolve"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/write-off",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask a DIFFERENT fee approver to write the case off (decided under Approvals)."
+ },
+ {
   "method": "POST",
   "path": "/fees/reconciliation/run",
   "dir": "fees",
@@ -3003,6 +3094,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ)"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/summary",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The dashboard: every open case by age, owner and money."
  },
  {
   "method": "GET",

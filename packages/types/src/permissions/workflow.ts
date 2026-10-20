@@ -84,6 +84,12 @@ export const WORKFLOW_PERMISSIONS = {
    * checker authority as every other money decision.
    */
   REFUND_REQUEST_REVIEW: "fee.approve",
+  /**
+   * Approve WRITING OFF a reconciliation case (stage 7d): accepting that money
+   * the provider and the ledger disagree about will not be recovered or
+   * explained. The same checker authority as every other money decision.
+   */
+  RECON_WRITE_OFF_REVIEW: "fee.approve",
 } as const;
 
 export type WorkflowPermission =
@@ -230,6 +236,11 @@ export const REFUND_REQUEST_CHAIN: WorkflowStage[] = [
   { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.REFUND_REQUEST_REVIEW },
 ];
 
+/** Writing off a reconciliation case (stage 7d): ONE fee approver who is not the requester. */
+export const RECON_WRITE_OFF_CHAIN: WorkflowStage[] = [
+  { key: "FEE_APPROVER", label: "Fee approver (bursar / principal / school admin)", permission: WORKFLOW_PERMISSIONS.RECON_WRITE_OFF_REVIEW },
+];
+
 /** Attendance amendment: a teacher's edit to a register older than 7 days needs
  *  ONE senior approver — a head teacher, school admin or principal (a DIFFERENT
  *  person from the teacher, engine-enforced). Leadership edits such registers
@@ -354,6 +365,10 @@ export const WORKFLOW_TYPES = [
   // Stage 7a. Refunding a payment (POST /payments/:id/refunds). Raised by
   // RefundService only, finalised by its hook.
   "REFUND_REQUEST",
+  // Stage 7d. Writing off a reconciliation case (POST
+  // /fees/reconciliation/cases/:id/write-off). Raised by ReconciliationCaseService
+  // only, finalised by its hook.
+  "RECON_WRITE_OFF",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -459,6 +474,7 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   INVOICE_CANCEL_TO_CREDIT: { label: "Cancel invoice into credit", selfService: false, systemOnly: true },
   RECEIPT_VOID: { label: "Void a receipt", selfService: false, systemOnly: true },
   REFUND_REQUEST: { label: "Refund a payment", selfService: false, systemOnly: true },
+  RECON_WRITE_OFF: { label: "Write off a reconciliation case", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
@@ -609,6 +625,11 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
       // refund of it — open or done.
       const paymentId = id(pl.paymentId);
       return paymentId ? `/fees/payments/${paymentId}` : null;
+    }
+    case "RECON_WRITE_OFF": {
+      // The case: what the provider paid, what we expected, and who has looked.
+      const caseId = id(pl.caseId);
+      return caseId ? `/fees/reconciliation/cases/${caseId}` : null;
     }
     default:
       return null;

@@ -38,6 +38,7 @@ import {
 } from "@sms/types";
 import { Prisma } from "@sms/db";
 import { matchLine, recordSettlementInTx, settlementFacts } from "./settlement-record";
+import { closeLineCasesInTx, closeUnsettledCasesInTx, isExceptionStatus, openLineCasesInTx } from "./reconciliation-case-record";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -138,8 +139,10 @@ export class SettlementImportService {
         const seenInFile = new Set<string>();
         const counts: Record<string, number> = {};
         let lines = 0;
+        let casesOpened = 0;
+        let unsettledClosed = 0;
         for (const s of fresh) {
-          const written = await recordSettlementInTx(tx, facts, seenInFile, {
+          const written = await recordSettlementInTx(tx, facts, seenInFile, p.userId, {
             schoolId: p.schoolId,
             importId: imp.id,
             provider,
@@ -153,6 +156,8 @@ export class SettlementImportService {
           });
           for (const [k, v] of Object.entries(written.counts)) counts[k] = (counts[k] ?? 0) + v;
           lines += written.lines;
+          casesOpened += written.casesOpened;
+          unsettledClosed += written.unsettledClosed;
         }
         await this.audit.record(
           {
@@ -161,11 +166,11 @@ export class SettlementImportService {
             entity: "settlement_import",
             entityId: imp.id,
             schoolId: p.schoolId,
-            metadata: { provider, importHash, fileName, settlementsCreated: fresh.length, settlementsSkipped: [...held], lines, matchCounts: counts },
+            metadata: { provider, importHash, fileName, settlementsCreated: fresh.length, settlementsSkipped: [...held], lines, matchCounts: counts, casesOpened, unsettledClosed },
           },
           tx,
         );
-        return { importId: imp.id, skipped: [...held], lines, counts, created: fresh.length };
+        return { importId: imp.id, skipped: [...held], lines, counts, created: fresh.length, casesOpened };
       },
       { timeoutMs: IMPORT_TIMEOUT_MS },
     );
@@ -176,6 +181,7 @@ export class SettlementImportService {
       settlementsSkipped: outcome.skipped,
       linesImported: outcome.lines,
       matchCounts: outcome.counts,
+      casesOpened: outcome.casesOpened,
       errors: [],
     };
   }
@@ -184,7 +190,14 @@ export class SettlementImportService {
   private async summaryOf(p: Principal, importId: string, alreadyImported: boolean): Promise<SettlementImportResultDto> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const imp = await tx.settlementImport.findFirst({ where: { id: importId }, select: { id: true, settlementsCreated: true } });
-      const grouped = await tx.settlementTransaction.groupBy({ by: ["matchStatus"], where: { settlement: { importId } }, _count: { _all: true } });
+      const [grouped, cases] = await Promise.all([
+        tx.settlementTransaction.groupBy({ by: ["matchStatus"], where: { settlement: { importId } }, _count: { _all: true } }),
+        tx.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM reconciliation_case c
+            JOIN settlement_transaction t ON t.id = c."settlementTransactionId"
+            JOIN settlement s ON s.id = t."settlementId"
+           WHERE s."importId" = ${importId}::uuid`,
+      ]);
       return {
         importId,
         alreadyImported,
@@ -192,17 +205,23 @@ export class SettlementImportService {
         settlementsSkipped: [],
         linesImported: grouped.reduce((n, g) => n + g._count._all, 0),
         matchCounts: Object.fromEntries(grouped.map((g) => [g.matchStatus, g._count._all])),
+        casesOpened: cases[0]?.n ?? 0,
         errors: [],
       };
     });
   }
 
   /** Match a settlement's unsettled lines again — after the ledger has moved. */
-  async rematch(p: Principal, settlementId: string): Promise<{ rematched: number; changed: number; matchCounts: Record<string, number> }> {
+  async rematch(p: Principal, settlementId: string): Promise<{ rematched: number; changed: number; matchCounts: Record<string, number>; casesOpened: number; casesClosed: number }> {
     this.assertFinance(p);
     return this.db.runAsTenant(
       this.ctx(p),
       async (tx) => {
+        // Serialised: two re-matches of one settlement at once would each close
+        // and open the same cases. The second waits, then finds nothing changed.
+        // An ADVISORY lock — a settlement is append-only, so the app role holds
+        // no UPDATE on it and FOR UPDATE is refused.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"settlement_rematch:" + settlementId}))`;
         const s = await tx.settlement.findFirst({ where: { id: settlementId }, select: { id: true } });
         if (!s) throw new NotFoundException("Settlement not found");
         const lines = await tx.settlementTransaction.findMany({
@@ -232,13 +251,35 @@ export class SettlementImportService {
              WHERE t.id = v.id`;
         }
         const changed = changes.length;
+
+        // The reconciliation follows the lines (stage 7d). A line the ledger now
+        // explains closes its case; a line with a DIFFERENT problem closes its
+        // case and opens one naming the new problem (a case's figures never
+        // change). Lines recorded before cases existed were given theirs by
+        // migration 20270620000000, so no re-match has to look for them.
+        const nowExplained = changes.filter((c) => !isExceptionStatus(c.status)).map((c) => c.id);
+        const nowDifferent = changes.filter((c) => isExceptionStatus(c.status)).map((c) => c.id);
+        let casesClosed = await closeLineCasesInTx(tx, nowExplained, "MATCHED", p.userId, "The ledger explains this charge now (matched again).");
+        casesClosed += await closeLineCasesInTx(tx, nowDifferent, "SUPERSEDED", p.userId, "Matched again: the charge has a different problem now, named in a new case.");
+        casesClosed += await closeUnsettledCasesInTx(
+          tx,
+          changes.filter((c) => c.status === "MATCHED" && c.paymentId).map((c) => c.paymentId as string),
+          p.userId,
+          "Matched again: a settlement now covers this payment.",
+        );
+        const fresh = nowDifferent.length === 0 ? [] : await tx.settlementTransaction.findMany({
+          where: { id: { in: nowDifferent } },
+          select: { id: true, matchStatus: true, providerReference: true, currency: true, amountMinor: true, expectedMinor: true, matchedPaymentId: true },
+        });
+        const casesOpened = await openLineCasesInTx(tx, p.schoolId, fresh, null);
+
         const grouped = await tx.settlementTransaction.groupBy({ by: ["matchStatus"], where: { settlementId }, _count: { _all: true } });
         const matchCounts = Object.fromEntries(grouped.map((g) => [g.matchStatus, g._count._all]));
         await this.audit.record(
-          { actorId: p.userId, action: "fee.settlement.rematch", entity: "settlement", entityId: settlementId, schoolId: p.schoolId, metadata: { rematched: lines.length, changed, matchCounts } },
+          { actorId: p.userId, action: "fee.settlement.rematch", entity: "settlement", entityId: settlementId, schoolId: p.schoolId, metadata: { rematched: lines.length, changed, matchCounts, casesOpened, casesClosed } },
           tx,
         );
-        return { rematched: lines.length, changed, matchCounts };
+        return { rematched: lines.length, changed, matchCounts, casesOpened, casesClosed };
       },
       { timeoutMs: IMPORT_TIMEOUT_MS },
     );
@@ -294,7 +335,22 @@ export class SettlementImportService {
         where: { id: { in: rows.map((r) => r.matchedPaymentId).filter((x): x is string => Boolean(x)) } },
         select: { id: true, invoice: { select: { reference: true, studentId: true } } },
       });
-      const pupils = await tx.user.findMany({ where: { id: { in: [...new Set(pays.map((x) => x.invoice.studentId))] } }, select: { id: true, name: true } });
+      const [pupils, caseRows] = await Promise.all([
+        tx.user.findMany({ where: { id: { in: [...new Set(pays.map((x) => x.invoice.studentId))] } }, select: { id: true, name: true } }),
+        // The page's cases, in one read: newest first, so a line's live case
+        // (there is at most one) or else its latest comes first.
+        tx.reconciliationCase.findMany({
+          where: { settlementTransactionId: { in: rows.map((r) => r.id) } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true, number: true, status: true, settlementTransactionId: true },
+        }),
+      ]);
+      const caseOf = new Map<string, { id: string; number: string; status: string }>();
+      for (const c of caseRows) {
+        const key = c.settlementTransactionId as string;
+        const had = caseOf.get(key);
+        if (!had || (!["OPEN", "ASSIGNED"].includes(had.status) && ["OPEN", "ASSIGNED"].includes(c.status))) caseOf.set(key, c);
+      }
       const payOf = new Map(pays.map((x) => [x.id, x.invoice]));
       const nameOf = new Map(pupils.map((u) => [u.id, u.name]));
       const lines: SettlementLineDto[] = rows.map((r) => {
@@ -311,6 +367,9 @@ export class SettlementImportService {
           paymentId: r.matchedPaymentId,
           invoiceReference: inv?.reference ?? null,
           studentName: inv ? (nameOf.get(inv.studentId) ?? null) : null,
+          caseId: caseOf.get(r.id)?.id ?? null,
+          caseNumber: caseOf.get(r.id)?.number ?? null,
+          caseStatus: caseOf.get(r.id)?.status ?? null,
         };
       });
       return { settlement: (await this.toDtos(tx, [s]))[0], lines, total, page, pageSize: PAGE_SIZE };
@@ -347,9 +406,12 @@ export class SettlementImportService {
         AND EXISTS (SELECT 1 FROM payment_attempt a WHERE a."paymentId" = p.id AND a.provider = 'PAYSTACK')
         AND NOT EXISTS (SELECT 1 FROM settlement_transaction t WHERE t."matchedPaymentId" = p.id)`;
       const [rows, counted] = await Promise.all([
-        tx.$queryRaw<Array<{ id: string; reference: string | null; amountMinor: number; currency: string; paidAt: Date; invoiceReference: string; studentName: string }>>`
-          SELECT p.id, p.reference, p."amountMinor", i.currency, p."paidAt", i.reference AS "invoiceReference", u.name AS "studentName"
+        tx.$queryRaw<Array<{ id: string; reference: string | null; amountMinor: number; currency: string; paidAt: Date; invoiceReference: string; studentName: string; caseId: string | null; caseNumber: string | null }>>`
+          SELECT p.id, p.reference, p."amountMinor", i.currency, p."paidAt", i.reference AS "invoiceReference", u.name AS "studentName",
+                 c.id AS "caseId", c.number AS "caseNumber"
             FROM payment p JOIN invoice i ON i.id = p."invoiceId" JOIN "user" u ON u.id = i."studentId"
+            -- At most one: a payment's live UNSETTLED case is a partial unique index.
+            LEFT JOIN reconciliation_case c ON c."paymentId" = p.id AND c.type = 'UNSETTLED' AND c.status IN ('OPEN', 'ASSIGNED')
            WHERE ${where}
            ORDER BY p."paidAt" ASC, p.id ASC
            LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
@@ -359,7 +421,7 @@ export class SettlementImportService {
         ...base,
         active: true,
         since,
-        items: rows.map((r) => ({ paymentId: r.id, reference: r.reference, amountMinor: r.amountMinor, currency: r.currency, paidAt: r.paidAt, invoiceReference: r.invoiceReference, studentName: r.studentName })),
+        items: rows.map((r) => ({ paymentId: r.id, reference: r.reference, amountMinor: r.amountMinor, currency: r.currency, paidAt: r.paidAt, invoiceReference: r.invoiceReference, studentName: r.studentName, caseId: r.caseId, caseNumber: r.caseNumber })),
         total: counted[0]?.n ?? 0,
       };
     });

@@ -79,9 +79,14 @@ export default async function FeesPage({
                 Refunds →
               </Link>
               {hasPermission(user.permissions, "fee.reconcile.read") && (
-                <Link href="/fees/settlements" className="text-sm text-muted-foreground hover:underline">
-                  Settlements →
-                </Link>
+                <>
+                  <Link href="/fees/settlements" className="text-sm text-muted-foreground hover:underline">
+                    Settlements →
+                  </Link>
+                  <Link href="/fees/reconciliation" className="text-sm text-muted-foreground hover:underline">
+                    Reconciliation →
+                  </Link>
+                </>
               )}
               <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
                 Fee schedules →

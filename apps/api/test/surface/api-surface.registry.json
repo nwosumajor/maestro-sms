@@ -1429,6 +1429,38 @@
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
+    "GET /fees/reconciliation/summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"
+    },
+    "GET /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the case queue, oldest first (7d)"
+    },
+    "GET /fees/reconciliation/assignees": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx \u2014 who a case can be given to (7d)"
+    },
+    "GET /fees/reconciliation/cases/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "components/fees/OpenUnsettledCaseButton.tsx \u2014 a card payment no settlement covers (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/assign": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/resolve": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/write-off": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx \u2014 decided by a different fee approver under Approvals (7d)"
+    },
     "POST /fees/settlements/sync/run": {
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job (fees.settlementSync, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"

@@ -13,6 +13,8 @@ import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
 import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
 import { SettlementController } from "./settlement.controller";
 import { SettlementHoldController } from "./settlement-hold.controller";
+import { ReconciliationCaseController } from "./reconciliation-case.controller";
+import { ReconciliationCaseService } from "./reconciliation-case.service";
 import { SETTLEMENT_SYNC_QUEUE, SettlementSyncService } from "./settlement-sync.service";
 import { SettlementSyncProcessor } from "./settlement-sync.processor";
 import { SettlementSyncScheduler } from "./settlement-sync.scheduler";
@@ -78,7 +80,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
     BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -116,6 +118,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     SettlementSyncService,
     SettlementSyncProcessor,
     SettlementSyncScheduler,
+    // Reconciliation cases (stage 7d): RECON_WRITE_OFF requests finalised by its hook.
+    ReconciliationCaseService,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get

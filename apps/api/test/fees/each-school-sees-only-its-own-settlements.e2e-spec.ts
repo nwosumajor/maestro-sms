@@ -128,7 +128,7 @@ d("each school sees only its own settlements (real Postgres)", () => {
     delete process.env.PAYSTACK_SETTLEMENT_SYNC;
     await admin.query(`DELETE FROM settlement_hold WHERE "providerSettlementId" LIKE $1`, [`%${tag}%`]);
     for (const sch of [A, B]) {
-      for (const t of ["audit_log", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "user_role"]) {
+      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "document_sequence", "user_role"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sch]);
       }
     }

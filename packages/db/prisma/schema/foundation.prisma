@@ -244,6 +244,7 @@ model School {
   receipts             Receipt[]
   paymentEvidence      PaymentEvidence[]
   refundRequests       RefundRequest[]
+  reconciliationCases  ReconciliationCase[]
   settlementImports    SettlementImport[]
   settlements          Settlement[]
   settlementLines      SettlementTransaction[]
