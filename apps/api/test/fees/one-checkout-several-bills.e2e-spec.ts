@@ -52,7 +52,7 @@ d("one checkout, several bills (real Postgres)", () => {
   const verified = new Map<string, { status: string; amountMinor: number; currency: string; metadata: Record<string, unknown> }>();
   const paystack = {
     isConfigured: () => true,
-    initialize: jest.fn(async (_x: { amountMinor: number }) => ({ authorizationUrl: `https://checkout.test/${++urlN}` })),
+    initialize: jest.fn(async (_x: { amountMinor: number; callbackUrl?: string }) => ({ authorizationUrl: `https://checkout.test/${++urlN}` })),
     verify: (raw: Buffer | undefined) => (raw ? (JSON.parse(raw.toString()) as PaystackEvent) : null),
     verifyTransaction: async (ref: string) => verified.get(ref) ?? null,
   };
@@ -132,7 +132,9 @@ d("one checkout, several bills (real Postgres)", () => {
     // Books FIRST: the order the family chose is the order it is paid.
     const r = await gateway.initAcrossPayment(mum as never, ADA, [books, tuition]);
     expect(r).toMatchObject({ invoiceAmountMinor: 80_000, chargedMinor: 80_000, reused: false });
-    expect(paystack.initialize).toHaveBeenLastCalledWith(expect.objectContaining({ amountMinor: 80_000, metadata: expect.objectContaining({ invoiceId: books }) }));
+    expect(paystack.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ amountMinor: 80_000, metadata: expect.objectContaining({ invoiceId: books }), callbackUrl: expect.stringContaining(`/fees/${books}?verify=1&across=2`) }),
+    );
     const [row] = (await admin.query(`SELECT "invoiceId", "spreadInvoiceIds" FROM payment_attempt WHERE reference = $1`, [r.reference])).rows;
     expect(row).toEqual({ invoiceId: books, spreadInvoiceIds: [books, tuition] });
     const again = await gateway.initAcrossPayment(mum as never, ADA, [books, tuition]);

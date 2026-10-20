@@ -22693,3 +22693,19 @@ named bill.
 // finance a payment "could not be applied". It had been applied, the first
 // time. The test now asserts that a replay raises no alert: a false alarm about
 // money is its own defect, invisible to a test that only counts rows.
+
+### A checkout across several bills says so when the family comes back (finance 8b, follow-up)
+
+Measured at ten years with 200,000 checkout attempts, as the app role:
+- settlement's new lookup of the attempt by reference: 0.085 ms (the unique
+  `reference` index);
+- the "hand back a live checkout for the SAME bills" read: 0.062 ms;
+- the duplicate check across the bills: 0.045 ms;
+- a child's open bills: 0.31 ms.
+Nothing in 8b grows with a school's history.
+
+The card page returns the payer to the FIRST bill's page, whose banner said
+"Payment confirmed and recorded" — true, and it left a family that paid four
+bills looking at one of them. The return URL now carries `across=<n>` (Paystack
+and Stripe alike), and the banner says the payment covered n bills and links to
+every bill's balance. Asserted on the URL handed to the provider.

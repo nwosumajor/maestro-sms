@@ -285,7 +285,7 @@ export class PaymentGatewayService {
         },
         // {CHECKOUT_SESSION_ID} is substituted by Stripe — the return page
         // confirms the session directly (USD verify-on-return, layer 1).
-        successUrl: `${base}/fees/${invoiceId}?stripe=1&session_id={CHECKOUT_SESSION_ID}`,
+        successUrl: `${base}/fees/${invoiceId}?stripe=1${spread ? `&across=${spread.length}` : ""}&session_id={CHECKOUT_SESSION_ID}`,
         cancelUrl: `${base}/fees/${invoiceId}?canceled=1`,
       }));
     }
@@ -321,7 +321,9 @@ export class PaymentGatewayService {
       // and the invoice page confirms the charge against the gateway directly —
       // the payment posts even if the webhook never arrives (lost-webhook
       // recovery, layer 1; the reconciliation sweep is layer 2).
-      callbackUrl: `${publicWebUrl()}/fees/${invoiceId}?verify=1`,
+      // A checkout across several bills (8b) returns to the FIRST one, saying how
+      // many it paid — or the family reads one bill paid and wonders about the rest.
+      callbackUrl: `${publicWebUrl()}/fees/${invoiceId}?verify=1${spread ? `&across=${spread.length}` : ""}`,
       // payerId: the signed-in user who clicked pay — the receipt goes to them
       // (plus the guardians and the student) when the webhook confirms.
       // invoiceAmountMinor/platformFeeMinor: the webhook credits the LEDGER with

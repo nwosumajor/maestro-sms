@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { postSms } from "@/components/game/play-ui";
 
@@ -14,6 +15,8 @@ export function VerifyPaymentBanner({ invoiceId }: { invoiceId: string }) {
   const router = useRouter();
   const search = useSearchParams();
   const reference = search.get("reference") ?? search.get("trxref") ?? search.get("session_id");
+  // One checkout across several bills (8b) comes back to its first bill.
+  const across = Math.max(0, Math.min(99, Number(search.get("across")) || 0));
   const [state, setState] = React.useState<"checking" | "posted" | "already" | "pending" | null>(
     reference ? "checking" : null,
   );
@@ -53,5 +56,15 @@ export function VerifyPaymentBanner({ invoiceId }: { invoiceId: string }) {
     pending:
       "The gateway hasn't confirmed this charge yet. If you completed payment it will be recorded automatically shortly — no need to pay again.",
   };
-  return <div className={`rounded-md border px-4 py-2 text-sm ${styles[state]}`}>{text[state]}</div>;
+  return (
+    <div className={`rounded-md border px-4 py-2 text-sm ${styles[state]}`}>
+      {text[state]}
+      {across > 1 && state !== "checking" && (
+        <>
+          {" "}This payment covered {across} bills, this one first —{" "}
+          <Link href="/fees" className="underline">see every bill&apos;s balance</Link>.
+        </>
+      )}
+    </div>
+  );
 }
