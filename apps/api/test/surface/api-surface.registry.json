@@ -1429,6 +1429,14 @@
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
+    "GET /fees/finance-reports/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 any of the eight finance reports (8d)"
+    },
+    "GET /fees/finance-reports/:p/export.csv": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 the same rows as a spreadsheet (8d)"
+    },
     "GET /fees/queries": {
       "kind": "ui",
       "note": "app/(app)/fees/queries/page.tsx \u2014 families' questions about fees (8c)"

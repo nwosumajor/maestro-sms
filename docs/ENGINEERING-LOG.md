@@ -22765,3 +22765,54 @@ The notification inbox carries no links for ANY type. Every message names
 where to go in words, and the question messages did not; they now say "under
 Fees → Family questions" / "Fees → Your questions about fees". Real links in the
 inbox would be a platform-wide change, noted rather than made here.
+
+### The finance reports — eight on one engine, and why a period could not use its index under RLS (finance 8d)
+
+`FinanceReportsService` + `/fees/finance-reports/:key` (+ `/export.csv`),
+`/fees/reports/[key]`, catalogue `FINANCE_REPORTS` in `@sms/types`, new
+permission `fee.report.read` (finance office, auditor, board). The eight
+reports: invoice register, outstanding by class, payment methods, discounts &
+waivers, credit balances, refunds, reconciliation exceptions (the export 7d left
+for here), fee-category performance.
+
+**ONE engine.** Each report is a single SQL source of rows. The page, the totals
+and the CSV all read FROM it, so an export cannot disagree with the screen, and
+a total is an aggregate over the whole filter.
+- **Money.** Totals are per currency, never added across. The CSV prints money
+  in the currency's own units (`toMajor`), never "minor units".
+- **Period.** The school's calendar, the END day included; a test pays at 22:00
+  Lagos on the last day and asserts it is in.
+- **Export size.** Exports stream in chunks and refuse, naming the count, above
+  100,000 rows rather than cut short.
+- **Collected per category** is SHARED OUT by each category's net share of its
+  bill (a payment pays a bill, not a line), and the report says so.
+
+**Measured at ten years** (405,000 invoices, one school), app role, warm plans:
+- Before, three reports over an EMPTY month took 345 / 389 / 267 ms. The
+  issue-day predicate was `COALESCE("issuedAt","createdAt")`, and an index ON
+  that expression did not help.
+  // GOTCHA: **under RLS, a predicate Postgres cannot prove LEAKPROOF is applied
+  // AFTER the policy and cannot drive an index**. The expression index answered
+  // the school id alone (405,000 rows) and the dates filtered the heap. Rewritten
+  // as plain column comparisons ("issued in range, OR never issued and created
+  // in range") with two partial indexes: a BitmapOr, 0.18 ms. `enum_eq` is not
+  // leakproof either. A partial index whose PREDICATE names the status still
+  // works (predicate proof does not need leakproofness) — what fails is a
+  // non-leakproof INDEX CONDITION.
+  // GOTCHA: dates bound by Prisma must be cast `::timestamp` in raw SQL against
+  // a `timestamp(3)` column. Uncast, the payment-date index went unused (389 ms
+  // for an empty month); cast, 13 ms.
+- **Outstanding by class**: 1.76 s → 116 ms. A covering partial index of OPEN
+  bills only (13,500 of 405,000) makes that read index-only (249 ms → 3.7 ms),
+  each pupil's class is looked up once rather than per bill, and the bills'
+  payments are summed in one grouped pass.
+- **Grouped reports** (rows that are already totals) are read ONCE and paged,
+  counted and totalled from that read — exact, and one pass not three: a year
+  of payment methods 412 → 141 ms. Row reports take their count from the
+  totals' row counts, so two passes, not three.
+- **Now:** every report over a month is 8–16 ms, outstanding by class 116 ms.
+  A whole YEAR's invoice register is 409 ms for 40,500 bills — proportional to
+  the period asked for, not to the school's age.
+
+Real-Postgres `the-finance-reports` (8 cases) caught two mutations: totals taken
+off the page, and the end day excluded.

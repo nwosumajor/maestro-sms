@@ -109,6 +109,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
       {
         title: "Reports and fee operations",
         steps: [
+          { who: "Finance office / auditor / board", text: "Fees → Reports → any of eight: the invoice register, outstanding by class, payment methods, discounts & waivers, credit balances, refunds, reconciliation exceptions and fee-category performance. A period of the school's calendar days (the end day included) or \"as at now\"; every figure in its own currency with a total per currency over EVERY matching row (never the page on screen); and the same rows as a CSV, money in the currency's own units. Read with fee.report.read — never a family.", routes: ["GET /fees/finance-reports/:key", "GET /fees/finance-reports/:key/export.csv"] },
           { who: "Leadership", text: "Receivables ageing and collection; revenue by source; the journal export.", routes: ["GET /fees/reports", "GET /fees/revenue-by-source", "GET /fees/export/journal.csv"] },
           { who: "Bursar", text: "The late-fee policy (applied once per overdue invoice by a daily sweep) and the overdue reminder run. On the same card only a fee approver may change the payment-approval threshold: lowering it applies at once, raising it waits for a second fee approver.", routes: ["GET /fees/late-fee-config", "PUT /fees/late-fee-config", "POST /fees/reminders/run"] },
         ],

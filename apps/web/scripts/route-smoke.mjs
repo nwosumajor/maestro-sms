@@ -155,6 +155,7 @@ function fillKnown(route, ids) {
     .replace("/fees/settlements/[id]", `/fees/settlements/${ids.settlementId}`)
     .replace("/fees/reconciliation/cases/[id]", `/fees/reconciliation/cases/${ids.reconCaseId}`)
     .replace("/fees/queries/[id]", `/fees/queries/${ids.feeQueryId}`)
+    .replace("/fees/reports/[key]", "/fees/reports/invoice-register")
     .replace("/fees/students/[studentId]/pay", `/fees/students/${ids.billedStudentId}/pay`)
     .replace("/fees/students/[studentId]/statement", `/fees/students/${ids.billedStudentId}/statement`)
     .replace("/fees/students/[studentId]/checkout", `/fees/students/${ids.billedStudentId}/checkout`)

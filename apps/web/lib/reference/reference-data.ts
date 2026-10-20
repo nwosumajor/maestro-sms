@@ -2888,6 +2888,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/finance-reports/:key",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.report.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Page"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/finance-reports/:key/export.csv",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.report.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Csv"
+ },
+ {
+  "method": "GET",
   "path": "/fees/items",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

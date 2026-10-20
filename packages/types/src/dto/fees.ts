@@ -1405,3 +1405,22 @@ export interface FeeQueryPageDto {
   firstYear: number | null;
   lastYear: number | null;
 }
+
+// --- The finance reports (plan §12, stage 8d) -----------------------------------
+
+export interface FinanceReportPageDto {
+  key: string;
+  title: string;
+  /** The period asked for (YYYY-MM-DD, the school's calendar), null for "as at". */
+  from: string | null;
+  to: string | null;
+  /** When an "as at" report was read. */
+  asAt: Date;
+  /** One page of rows, in the report's own order. Values: string | number | null. */
+  rows: Array<Record<string, string | number | null>>;
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Over EVERY matching row, per currency — never the page on screen. */
+  totals: Array<{ currency: string; rows: number; values: Record<string, number> }>;
+}

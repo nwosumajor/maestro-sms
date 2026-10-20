@@ -613,6 +613,8 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 
 **Stage 8c — "report a problem" (branch `feat/finance-stage-8`).** `fee_query` + `fee_query_message` (rls/127), `/fees/queries`, "Report a problem with this bill". A family raises a numbered question (FQ-…) about their own child's bill or payment — whose money it is comes from the bill, never the request; the finance office (`fee.manage`) answers in a thread that is append-only; OPEN/ANSWERED says whose turn it is; either side closes it. Deviation: **called a question, not a dispute** — "dispute" is the gateway chargeback (stage 7b), and a family's question moves no money; a refund is still asked for on the payment, by the office.
 
+**Stage 8d — the remaining reports (branch `feat/finance-stage-8`).** `FinanceReportsService`, `/fees/finance-reports/:key` (+ `export.csv`), `/fees/reports/[key]`, `fee.report.read` (finance office, auditor, board). Eight reports on ONE engine — invoice register, outstanding by class (optionally one term), payment methods, discounts & waivers, credit balances, refunds, reconciliation exceptions, fee-category performance — each a single SQL source that the page, the per-currency totals and the streamed CSV all read, so an export equals the screen. Deviations: **collected per category is shared out pro rata** (allocations name a bill, not a line) and the report says so; **"cashier collection (EOD)" and "student account statement" were already built** in 6c and 6d.
+
 
 ---
 

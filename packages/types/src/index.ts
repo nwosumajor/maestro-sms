@@ -154,3 +154,4 @@ export * from "./settlement";
 export * from "./reconciliation";
 export * from "./pupil-fee-summary";
 export * from "./fee-query";
+export * from "./finance-reports";

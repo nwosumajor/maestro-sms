@@ -85,6 +85,12 @@ export const FEES_PERMISSIONS = {
    * platform-wide `fee.reconcile.run`, which sweeps every school.
    */
   FEE_RECONCILE_MANAGE: "fee.reconcile.manage",
+  /**
+   * READ the finance reports (plan §12, stage 8d) — school-wide figures and
+   * the per-pupil rows behind them, and their exports. Reading only; held by
+   * the finance office, the auditor and the board, never a family.
+   */
+  FEE_REPORT_READ: "fee.report.read",
 } as const;
 
 /**
