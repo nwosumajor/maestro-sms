@@ -245,6 +245,8 @@ model School {
   paymentEvidence      PaymentEvidence[]
   refundRequests       RefundRequest[]
   reconciliationCases  ReconciliationCase[]
+  feeQueries           FeeQuery[]
+  feeQueryMessages     FeeQueryMessage[]
   settlementImports    SettlementImport[]
   settlements          Settlement[]
   settlementLines      SettlementTransaction[]

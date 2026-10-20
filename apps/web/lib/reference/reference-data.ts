@@ -3019,6 +3019,71 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/queries",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — queries"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Raise"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/queries/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries/:id/close",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Close"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries/:id/reply",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Reply"
+ },
+ {
+  "method": "GET",
   "path": "/fees/reconciliation/assignees",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

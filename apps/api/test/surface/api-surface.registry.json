@@ -1429,6 +1429,26 @@
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
+    "GET /fees/queries": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/page.tsx \u2014 families' questions about fees (8c)"
+    },
+    "GET /fees/queries/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/[id]/page.tsx (8c)"
+    },
+    "POST /fees/queries": {
+      "kind": "ui",
+      "note": "components/fees/ReportProblemForm.tsx \u2014 report a problem with a bill (8c)"
+    },
+    "POST /fees/queries/:p/reply": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
+    "POST /fees/queries/:p/close": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
     "GET /fees/family/:p/bills": {
       "kind": "ui",
       "note": "app/(app)/fees/students/[studentId]/checkout/page.tsx \u2014 a child's open bills to pay at once (8b)"

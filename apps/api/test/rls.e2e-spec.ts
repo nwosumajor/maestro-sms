@@ -74,6 +74,8 @@ d("RLS cross-tenant isolation", () => {
   const settlementA = randomUUID();
   const settlementLineA = randomUUID();
   const reconCaseA = randomUUID();
+  const feeQueryA = randomUUID();
+  const feeQueryMessageA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -415,6 +417,16 @@ const documentSubmissionA = randomUUID();
       `INSERT INTO reconciliation_case (id,"schoolId",number,type,"settlementTransactionId",currency,"actualMinor","differenceMinor",reason,"updatedAt")
        VALUES ($1,$2,$3,'AMOUNT_MISMATCH',$4,'NGN',50000,750,'rls case',now())`,
       [reconCaseA, A, `RC-RLS-${reconCaseA.slice(0, 6)}`, settlementLineA],
+    );
+    // A family's question about that bill, and its first message (stage 8c).
+    await a.query(
+      `INSERT INTO fee_query (id,"schoolId",number,category,"studentId","invoiceId","raisedById","lastMessageAt","updatedAt")
+       VALUES ($1,$2,$3,'WRONG_AMOUNT',$4,$5,$4,now(),now())`,
+      [feeQueryA, A, `FQ-RLS-${feeQueryA.slice(0, 6)}`, userA, invoiceA],
+    );
+    await a.query(
+      `INSERT INTO fee_query_message (id,"schoolId","queryId","authorId","fromFamily",body) VALUES ($1,$2,$3,$4,true,'rls question')`,
+      [feeQueryMessageA, A, feeQueryA, userA],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1517,7 +1529,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
+      "fee_query_message", "fee_query", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
       "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
@@ -1605,6 +1617,8 @@ const documentSubmissionA = randomUUID();
     ["settlement", settlementA],
     ["settlement_transaction", settlementLineA],
     ["reconciliation_case", reconCaseA],
+    ["fee_query", feeQueryA],
+    ["fee_query_message", feeQueryMessageA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2085,6 +2099,11 @@ const documentSubmissionA = randomUUID();
       // and outcome are a column-level grant pinned below, and a trigger refuses
       // any change after it closes.
       "reconciliation_case",
+      // A family's question (8c): what it is about is never rewritten (status,
+      // owner and close are a column grant, pinned below), and what was said in
+      // its thread is never edited.
+      "fee_query",
+      "fee_query_message",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role
@@ -2353,6 +2372,7 @@ const documentSubmissionA = randomUUID();
       ]),
     );
     expect(columnUpdate.get("settlement_transaction")).toEqual(new Set(["matchStatus", "matchedPaymentId", "expectedMinor", "matchedAt"]));
+    expect(columnUpdate.get("fee_query")).toEqual(new Set(["status", "assignedToId", "lastMessageAt", "closedAt", "closedById", "updatedAt"]));
     expect(columnUpdate.get("reconciliation_case")).toEqual(
       new Set(["status", "assignedToId", "assignedAt", "resolution", "resolutionNote", "resolvedById", "resolvedAt", "writeOffRequestId", "updatedAt"]),
     );

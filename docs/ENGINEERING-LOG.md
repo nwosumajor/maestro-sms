@@ -22709,3 +22709,34 @@ The card page returns the payer to the FIRST bill's page, whose banner said
 bills looking at one of them. The return URL now carries `across=<n>` (Paystack
 and Stripe alike), and the banner says the payment covered n bills and links to
 every bill's balance. Asserted on the URL handed to the provider.
+
+### "Report a problem": a family's question about a bill, answered in a thread nobody can edit (finance 8c)
+
+`fee_query` + `fee_query_message` (migration `20270622000000`, rls/127),
+`FeeQueryService`, `/fees/queries` + `/fees/queries/[id]`, and "Report a problem
+with this bill" on every bill a family can see.
+
+**The rules.**
+- **Whose money.** It is taken from the BILL or the PAYMENT the question is
+  about — a pupil id sent alongside is ignored. Only a family member may raise
+  one, about their OWN child (or a pupil about themself). The office answers
+  questions; it does not raise them on a family's behalf, and anybody else gets
+  404, the same as an unknown id.
+- **States.** OPEN means waiting on the school; ANSWERED means waiting on the
+  family. So the office's queue — oldest first, with a "waiting on the school"
+  count no page narrows — shows what is waiting on IT, not every conversation.
+- **Who answers.** The finance office with `fee.manage`; the auditor reads and
+  cannot answer. The first member of staff to answer is the one handling it.
+- **Who is told.** A new question goes to everybody who can answer. A school
+  reply goes to whoever raised it and the pupil's guardians. A family reply
+  goes to whoever is handling it if still here, else everybody who can answer.
+  A family reads "the school", not a name.
+- **Fixed records.** What a question is ABOUT is fixed by a column grant. The
+  thread is append-only (INSERT + SELECT). A closed question takes no message,
+  enforced by a trigger at the database as well as in the service.
+- **A cap.** A family may hold at most 20 open questions.
+
+**Tests.** Real-Postgres `a-family-asks-about-a-bill` (7 cases) caught three
+mutations: the pupil taken from the request, a family list left unscoped, and
+the office answering without `fee.manage`. The second was first written so it
+did not compile ("Tests: 0 total") and was rewritten until it did.

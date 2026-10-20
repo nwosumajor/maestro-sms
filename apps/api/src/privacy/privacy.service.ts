@@ -117,6 +117,7 @@ export class PrivacyService {
       credits,
       discounts,
       refunds,
+      feeQueries,
       virtualAccounts,
       consents,
       exemptions,
@@ -190,6 +191,17 @@ export class PrivacyService {
           number: true, status: true, invoiceId: true, paymentId: true, amountMinor: true, currency: true, reason: true,
           destinationType: true, maskedDestination: true, createdAt: true, decidedAt: true, processedAt: true,
           payoutMethod: true, failureReason: true, cancelReason: true, cancelledAt: true,
+        },
+      }),
+      // The family's questions about this pupil's fees (stage 8c) and every
+      // message in each — what the school was told about the money, and what it
+      // said back. The office's messages are "the school", as the family reads them.
+      tx.feeQuery.findMany({
+        where: { studentId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          number: true, category: true, status: true, invoiceId: true, paymentId: true, createdAt: true, closedAt: true,
+          messages: { orderBy: { createdAt: "asc" }, select: { fromFamily: true, body: true, createdAt: true } },
         },
       }),
       tx.studentVirtualAccount.findMany({
@@ -282,6 +294,7 @@ export class PrivacyService {
       credits,
       discounts,
       refunds,
+      feeQueries,
       virtualAccounts,
       consents,
       exemptions,
@@ -320,6 +333,7 @@ export class PrivacyService {
           "credits",
           "discounts",
           "refunds",
+          "feeQueries",
           "virtualAccounts",
           "consents",
           "exemptions",

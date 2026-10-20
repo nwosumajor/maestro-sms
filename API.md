@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1022 routes across 102 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1027 routes across 103 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -518,6 +518,11 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1022 routes across 1
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
+| GET | `/fees/queries` | 🔑 `fee.read` · 📦 `fees` | List — queries |
+| POST | `/fees/queries` | 🔑 `fee.read` · 📦 `fees` | Raise |
+| GET | `/fees/queries/:id` | 🔑 `fee.read` · 📦 `fees` | Detail |
+| POST | `/fees/queries/:id/close` | 🔑 `fee.read` · 📦 `fees` | Close |
+| POST | `/fees/queries/:id/reply` | 🔑 `fee.read` · 📦 `fees` | Reply |
 | GET | `/fees/reconciliation/assignees` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Who a case can be given to. |
 | GET | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — cases |
 | POST | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Open a case for a card payment no settlement has covered. |

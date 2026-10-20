@@ -889,6 +889,65 @@ model RefundRequest {
   @@map("refund_request")
 }
 
+/// A FAMILY'S QUESTION about a bill or a payment (finance stage 8c): raised by a
+/// guardian or the pupil, answered by the finance office, closed by either side.
+/// What it is ABOUT is fixed (a column-level grant); only its status, owner and
+/// close change. The conversation is `FeeQueryMessage`, append-only.
+model FeeQuery {
+  id           String    @id @default(uuid()) @db.Uuid
+  schoolId     String    @db.Uuid
+  /// `FQ-2026-000001` from the school's own FEE_QUERY sequence.
+  number       String
+  /// A FEE_QUERY_CATEGORIES value.
+  category     String
+  /// Scalar + DB FK to user: whose money it is about.
+  studentId    String    @db.Uuid
+  /// Scalar + DB FK: the bill or payment it is about, when one is named.
+  invoiceId    String?   @db.Uuid
+  paymentId    String?   @db.Uuid
+  /// Scalar + DB FK to user: the guardian or pupil who raised it.
+  raisedById   String    @db.Uuid
+  /// OPEN (waiting on the school) | ANSWERED (waiting on the family) | CLOSED.
+  status       String    @default("OPEN")
+  /// Scalar + DB FK to user: who in the office has it.
+  assignedToId String?   @db.Uuid
+  lastMessageAt DateTime
+  closedAt     DateTime?
+  /// Scalar + DB FK to user.
+  closedById   String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  school   School            @relation(fields: [schoolId], references: [id])
+  messages FeeQueryMessage[]
+
+  @@unique([schoolId, number])
+  @@index([studentId])
+  @@index([raisedById])
+  /// NOTE: partial indexes in migration 20270622000000 — the office's open
+  /// queue (oldest first) and the closed record (newest first).
+  @@map("fee_query")
+}
+
+/// One message on a family's fee question (stage 8c). APPEND-ONLY: what was said
+/// to a family about their money is never edited afterwards.
+model FeeQueryMessage {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolId   String   @db.Uuid
+  queryId    String   @db.Uuid
+  /// Scalar + DB FK to user.
+  authorId   String   @db.Uuid
+  fromFamily Boolean
+  body       String
+  createdAt  DateTime @default(now())
+
+  school School   @relation(fields: [schoolId], references: [id])
+  query  FeeQuery @relation(fields: [queryId], references: [id])
+
+  @@index([queryId, createdAt])
+  @@map("fee_query_message")
+}
+
 /// A RECONCILIATION CASE (finance stage 7d): a settled line the ledger does not
 /// explain, or a card payment no settlement has covered — numbered, owned, aged,
 /// and closed by a person saying what it was, by the ledger catching up, or by a

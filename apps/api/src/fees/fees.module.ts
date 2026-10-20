@@ -15,6 +15,8 @@ import { SettlementController } from "./settlement.controller";
 import { SettlementHoldController } from "./settlement-hold.controller";
 import { ReconciliationCaseController } from "./reconciliation-case.controller";
 import { FamilyFeesController } from "./family-fees.controller";
+import { FeeQueryController } from "./fee-query.controller";
+import { FeeQueryService } from "./fee-query.service";
 import { ReconciliationCaseService } from "./reconciliation-case.service";
 import { SETTLEMENT_SYNC_QUEUE, SettlementSyncService } from "./settlement-sync.service";
 import { SettlementSyncProcessor } from "./settlement-sync.processor";
@@ -81,7 +83,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
     BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController, FeeQueryController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -121,6 +123,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     SettlementSyncScheduler,
     // Reconciliation cases (stage 7d): RECON_WRITE_OFF requests finalised by its hook.
     ReconciliationCaseService,
+    // A family's questions about bills and payments (stage 8c).
+    FeeQueryService,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get

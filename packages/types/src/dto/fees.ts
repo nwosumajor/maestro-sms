@@ -1344,3 +1344,59 @@ export interface FamilyBillsDto {
   /** The most bills one checkout may cover. */
   maxPerCheckout: number;
 }
+
+// --- A family's question about a bill or a payment (finance stage 8c) -----------
+
+export interface FeeQueryMessageDto {
+  id: string;
+  body: string;
+  /** True when a guardian or the pupil wrote it; false for the school. */
+  fromFamily: boolean;
+  authorName: string | null;
+  createdAt: Date;
+}
+
+export interface FeeQueryDto {
+  id: string;
+  /** FQ-<year>-<n>, from the school's own sequence. */
+  number: string;
+  /** A FEE_QUERY_CATEGORIES value. */
+  category: string;
+  /** A FEE_QUERY_STATUSES value. */
+  status: string;
+  studentId: string;
+  studentName: string | null;
+  invoiceId: string | null;
+  invoiceReference: string | null;
+  paymentId: string | null;
+  raisedByName: string | null;
+  assignedToName: string | null;
+  /** The first message, for the list. */
+  preview: string;
+  messageCount: number;
+  lastMessageAt: Date;
+  /** Whole days since it was raised (or until it closed). */
+  ageDays: number;
+  createdAt: Date;
+  closedAt: Date | null;
+}
+
+export interface FeeQueryDetailDto {
+  query: FeeQueryDto;
+  messages: FeeQueryMessageDto[];
+  /** The reader may answer as the school (fee.manage, finance office). */
+  canAnswer: boolean;
+  /** The reader is the family (may reply and close their own question). */
+  isFamily: boolean;
+}
+
+export interface FeeQueryPageDto {
+  /** "open" (OPEN + ANSWERED, oldest first for the office) or "closed". */
+  view: "open" | "closed";
+  items: FeeQueryDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Office view only: waiting on the school (OPEN), across every page. */
+  waitingOnSchool: number | null;
+}

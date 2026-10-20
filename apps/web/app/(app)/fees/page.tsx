@@ -80,6 +80,11 @@ export default async function FeesPage({
               Statements, by child →
             </Link>
           )}
+          {!inFinanceReadScope(user.roles) && (
+            <Link href="/fees/queries" className="text-sm text-primary hover:underline">
+              Your questions about fees →
+            </Link>
+          )}
           {/* Every role that sees the whole school's billing sees its reports —
               the board and the auditor had the scope and no route to them. */}
           {inFinanceReadScope(user.roles) && (
@@ -89,6 +94,9 @@ export default async function FeesPage({
               </Link>
               <Link href="/fees/refunds" className="text-sm text-muted-foreground hover:underline">
                 Refunds →
+              </Link>
+              <Link href="/fees/queries" className="text-sm text-muted-foreground hover:underline">
+                Family questions →
               </Link>
               {hasPermission(user.permissions, "fee.reconcile.read") && (
                 <>

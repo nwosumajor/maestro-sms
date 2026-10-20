@@ -611,6 +611,8 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 
 **Stage 8b — one checkout across several bills (branch `feat/finance-stage-8`).** `POST /students/:id/pay/init`, `GET /fees/family/:studentId/bills`, `/fees/students/[id]/checkout` ("Pay bills →" on each child's card). An ordinary charge named against the first bill; the attempt records every bill it covers (`spreadInvoiceIds`, fixed by a trigger), and the ONE settlement path reads that record by reference to spread the money — so the webhook, verify-on-return and the reconciliation sweep all spread it with no new door. Every one-bill guard applies to every bill. Deviation: **one pupil per checkout** (siblings are separate checkouts) — the 5b rule that money moves between one pupil's bills only.
 
+**Stage 8c — "report a problem" (branch `feat/finance-stage-8`).** `fee_query` + `fee_query_message` (rls/127), `/fees/queries`, "Report a problem with this bill". A family raises a numbered question (FQ-…) about their own child's bill or payment — whose money it is comes from the bill, never the request; the finance office (`fee.manage`) answers in a thread that is append-only; OPEN/ANSWERED says whose turn it is; either side closes it. Deviation: **called a question, not a dispute** — "dispute" is the gateway chargeback (stage 7b), and a family's question moves no money; a refund is still asked for on the payment, by the office.
+
 
 ---
 

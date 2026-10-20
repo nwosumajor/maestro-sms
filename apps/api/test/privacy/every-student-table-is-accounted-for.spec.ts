@@ -69,6 +69,7 @@ const ACCOUNTED: Record<string, string> = {
   StudentCreditEntry: "credits",
   StudentDiscount: "discounts",
   RefundRequest: "refunds",
+  FeeQuery: "feeQueries",
   StudentVirtualAccount: "virtualAccounts",
   IntegrityConsent: "consents",
   StudentIntegrityExemption: "exemptions",
