@@ -76,6 +76,7 @@ d("RLS cross-tenant isolation", () => {
   const reconCaseA = randomUUID();
   const feeQueryA = randomUUID();
   const feeQueryMessageA = randomUUID();
+  const nameTokenA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -293,6 +294,9 @@ const documentSubmissionA = randomUUID();
       `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,$3,'U','x',now())`,
       [userA, A, `u_${userA}@t`],
     );
+    // The name-search token the TRIGGER wrote for userA ("U" -> "u"), given a
+    // known id so the deny case below can name it.
+    await a.query(`UPDATE user_name_token SET id = $1 WHERE "userId" = $2 AND token = 'u'`, [nameTokenA, userA]);
     await a.query(
       `INSERT INTO assessment (id,"schoolId",title,"createdById","updatedAt") VALUES ($1,$2,'T',$3,now())`,
       [assessmentA, A, userA],
@@ -1619,6 +1623,7 @@ const documentSubmissionA = randomUUID();
     ["reconciliation_case", reconCaseA],
     ["fee_query", feeQueryA],
     ["fee_query_message", feeQueryMessageA],
+    ["user_name_token", nameTokenA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2122,7 +2127,8 @@ const documentSubmissionA = randomUUID();
     // NO_DELETE: a financial record may be corrected, never made to disappear.
     const NO_DELETE = ["payment", "invoice", "payment_dispute", "platform_subscription_payment"];
     // READ_ONLY: operator-owned; writes go through the privileged client.
-    const READ_ONLY = ["plan_price"];
+    // user_name_token: written only by the SECURITY DEFINER trigger on "user".
+    const READ_ONLY = ["plan_price", "user_name_token"];
     // DENY_ALL: the app role holds nothing at all.
     const DENY_ALL = ["agent_commission", "settlement_hold"];
 

@@ -128,6 +128,10 @@ const PERSON_KEYED: Record<string, string> = {
   UserRole: "accountRecords",
   LegalAcceptance: "accountRecords",
   IssuedCertificate: "accountRecords",
+  // The words of the account's name, lower-cased, for search — a derived copy
+  // of the name the profile section already carries, rewritten by a trigger
+  // whenever the name changes (so an erasure that clears the name clears it).
+  UserNameToken: "accountRecords",
   DocumentSubmission: "accountRecords",
   GamePlayer: "gamesAndCompetitions",
   GameResult: "gamesAndCompetitions",

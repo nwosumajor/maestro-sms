@@ -22861,3 +22861,64 @@ language nobody controlled.
 now has DEBIT (charged) and CREDIT (paid, reduced, moved off) columns with the
 period's totals, on the page and the PDF: opening + debits − credits = closing,
 asserted on the real ledger.
+
+### The bill search scanned every bill and every person — no index can serve ILIKE under RLS
+
+The search added in the previous entry matched the typed text ANYWHERE
+(`ILIKE '%q%'`). Measured at ten years (405,000 bills, 43,506 people, one
+school), as the app role through the real service:
+
+| Search | Anywhere (ILIKE) | Now |
+|---|---|---|
+| a bill number | 264 ms | 13 ms |
+| the end of a bill number | (264 ms) | 20 ms |
+| a surname | 402 ms | refused as too broad (see below) |
+| a first name and surname | — | 60 ms (435 people, 4,050 bills) |
+| matches nothing | 238 ms | 3 ms |
+
+All of the ILIKE cost grew with the school's age, and was paid on every search.
+
+**Why no index helped.** Under RLS Postgres applies a predicate it cannot
+prove LEAKPROOF after the policy. `texticlike` and `textlike` are not
+leakproof, so no index — trigram included — can serve an ILIKE here. The
+PATTERN comparison operators are (`text_pattern_ge` / `text_pattern_lt`), so
+a PREFIX becomes an index range, `col ~>=~ q AND col ~<~ next(q)`, on a
+`text_pattern_ops` index.
+
+**Each kind of search got its own index:**
+- **A name, word by word.** A prefix of the whole name finds first names only,
+  so `user_name_token` (migration `20270624000000`, rls/128) holds each word
+  of every name, lower-cased. It is kept by a SECURITY DEFINER trigger on
+  `"user"`, so every writer of a name — app, importer, seed, operator — keeps
+  it true; the app role holds SELECT only. "oka" finds Ada Okafor, "ada oka"
+  narrows, a renamed pupil is found by the new name and not the old. The NDPR
+  gate counts it under account records: a derived copy of the name, cleared
+  when the name is.
+- **The END of a bill number.** The existing fee-ops test went red on the
+  first, prefix-only version, because staff type a bill's tail ("FO-LATE",
+  "000123") as often as its head. `reverse(reference)` is not leakproof either,
+  so the reversed text is a plain column, `invoice.referenceReversed`
+  (migration `20270624000001`), set by a BEFORE trigger on every insert and
+  update — so nothing can leave it disagreeing with the reference, even by
+  writing it directly.
+
+**Three plans were wrong before one was right**, each measured:
+1. **Ids handed back to Prisma: 108–132 ms.** `id IN ($1…$1350)` is one bind
+   parameter per id and a new statement shape each time, so it is re-planned
+   on every call. The matches now stay in SQL and the page is picked there,
+   with scope, status and cursor included; only the page's ids cross the wire.
+2. **An `OR` across the two match subqueries: 497 ms.** It could use neither
+   index and scanned the bills, so it is a UNION now.
+3. **A join from the matched people to their bills: 723 ms, then 332 ms.** The
+   planner misjudged how many people matched and scanned every bill twice, and
+   it flattened a `LATERAL` back into the same join. `OFFSET 0` fences it,
+   giving one indexed probe per person; unlike a LIMIT it drops nothing.
+
+The family scope rides into the SQL unchanged: removing it fails the
+family-search test. A searched list now pages like the plain list (a test
+walks it one bill at a time).
+
+**The refusal stays.** More than 500 matching people, or 2,000 bill numbers, is
+a 400 telling the reader to type more, rather than a silently truncated list.
+It is counted with a capped count, not by fetching ids. The ten-year fixture's
+surname search is refused only because it has 16 surnames over 43,506 people.

@@ -49,7 +49,6 @@ import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoic
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
 import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
 import { assertCanSeePupilMoney } from "./pupil-money-scope";
-import { likeLiteral } from "../common/like-literal";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -112,6 +111,8 @@ const SCHOOL_REGION_SELECT = { currency: true, country: true, timezone: true, lo
 
 /** A bill search matching more pupils than this asks for more of the name. */
 const INVOICE_SEARCH_PUPIL_CAP = 500;
+/** …and one matching more bill numbers than this, more of the number. */
+const INVOICE_SEARCH_BILL_CAP = 2_000;
 type InvoiceRowForList = { id: string; studentId: string; scheduleId: string | null; status: string; totalMinor: number; currency: string; reference: string; dueDate: Date };
 
 @Injectable()
@@ -951,27 +952,6 @@ export class FeesService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const where: Record<string, unknown> = {};
       if (opts?.status) where.status = opts.status;
-      const q = opts?.q?.trim();
-      if (q) {
-        // The bill's number, the PUPIL's name or their admission number — how
-        // staff actually look one up when a parent calls. The pupils matching
-        // are found first (a bounded set), then their bills; the visible-set
-        // scope below still applies on top.
-        // LIKE's wildcards in what was TYPED are characters, not patterns —
-        // escaped for both reads (Prisma's `contains` passes them through as
-        // wildcards: a search for "%" matched every bill).
-        const literal = likeLiteral(q);
-        const like = `%${literal}%`;
-        const pupils = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT u.id FROM "user" u WHERE u.name ILIKE ${like}
-          UNION SELECT sp."studentId" FROM student_profile sp WHERE sp."admissionNumber" ILIKE ${like}
-          LIMIT ${INVOICE_SEARCH_PUPIL_CAP + 1}`;
-        if (pupils.length > INVOICE_SEARCH_PUPIL_CAP) {
-          throw new BadRequestException(`More than ${INVOICE_SEARCH_PUPIL_CAP} pupils match "${q}" — type more of the name, or the admission number.`);
-        }
-        where.OR = [{ reference: { contains: literal, mode: "insensitive" } }, ...(pupils.length ? [{ studentId: { in: pupils.map((x) => x.id) } }] : [])];
-      }
-
       if (this.isBillingWide(p)) {
         if (opts?.studentId) where.studentId = opts.studentId;
       } else {
@@ -1011,19 +991,111 @@ export class FeesService {
         where.status = opts?.status && opts.status !== "DRAFT" ? opts.status : { not: "DRAFT" };
       }
 
+      const q = opts?.q?.trim();
       // Fetch one extra to learn whether another page exists without a second query.
-      const rows = (await tx.invoice.findMany({
-        where,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: limit + 1,
-        ...(opts?.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
-      })) as Array<{ id: string }>;
+      const rows = q
+        ? await this.searchInvoicePage(tx, q, where, limit + 1, opts?.cursor)
+        : ((await tx.invoice.findMany({
+            where,
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            take: limit + 1,
+            ...(opts?.cursor ? { cursor: { id: opts.cursor }, skip: 1 } : {}),
+          })) as Array<{ id: string }>);
 
       const hasMore = rows.length > limit;
       const page = hasMore ? rows.slice(0, limit) : rows;
       const items = await this.identifyInvoices(tx, page as unknown as InvoiceRowForList[]);
       return { items, nextCursor: hasMore ? (items[items.length - 1]?.id ?? null) : null };
     });
+  }
+
+  /**
+   * One page of bills matching a typed search: the bill's number (its START or
+   * its END), the PUPIL's name (every word typed starts a word of the name) or
+   * their admission number — how staff look one up when a parent calls.
+   *
+   * Every branch is a range on a `text_pattern_ops` index (`~>=~`/`~<~` are
+   * leakproof, so usable under RLS — ILIKE is not, and scanned every bill and
+   * every person at ten years: 499 ms / 114 ms). The matches stay IN SQL and
+   * the page is picked there, scope, status and cursor included — as a UNION
+   * of the match sets, each driven by its own index (an `OR` across two
+   * subqueries could use neither and scanned the bills: 497 ms; a join from the
+   * matched people let the planner misjudge them and scan every bill twice:
+   * 723 ms — hence the LATERAL probe per person). Handing the
+   * matched ids back to Prisma sent `id IN ($1…$1350)`, one bind parameter per
+   * id and a new statement shape each time, re-planned on every call
+   * (108–132 ms). Only the page's ids cross the wire.
+   *
+   * `scope` is the same `where` the unsearched list uses — status and the
+   * visible-set studentId rule — so a search never widens what a family sees.
+   */
+  private async searchInvoicePage(
+    tx: TenantTx,
+    q: string,
+    scope: Record<string, unknown>,
+    take: number,
+    cursor?: string,
+  ): Promise<Array<{ id: string }>> {
+    const range = (v: string) => ({ lo: v, hi: v.slice(0, -1) + String.fromCharCode(v.charCodeAt(v.length - 1) + 1) });
+    const upper = range(q.toUpperCase());
+    // …and the END of a bill number ("000123", "FO-LATE"), on the reversed
+    // column the trigger keeps (migration 20270624000001).
+    const tail = range([...q.toUpperCase()].reverse().join(""));
+    const asTyped = range(q);
+    const words = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).slice(0, 4).map(range);
+    const byName = words.map((w) => Prisma.sql`SELECT "userId" FROM user_name_token WHERE token ~>=~ ${w.lo} AND token ~<~ ${w.hi}`);
+    const people = Prisma.sql`
+      ${byName.length ? Prisma.sql`(${Prisma.join(byName, " INTERSECT ")})` : Prisma.sql`SELECT NULL::uuid AS "userId" WHERE false`}
+      UNION SELECT sp."studentId" FROM student_profile sp
+       WHERE sp."admissionNumber" IS NOT NULL
+         AND ((sp."admissionNumber" ~>=~ ${asTyped.lo} AND sp."admissionNumber" ~<~ ${asTyped.hi})
+           OR (sp."admissionNumber" ~>=~ ${upper.lo} AND sp."admissionNumber" ~<~ ${upper.hi}))`;
+    const numbers = Prisma.sql`
+      SELECT id FROM invoice WHERE reference ~>=~ ${upper.lo} AND reference ~<~ ${upper.hi}
+      UNION SELECT id FROM invoice WHERE "referenceReversed" ~>=~ ${tail.lo} AND "referenceReversed" ~<~ ${tail.hi}`;
+
+    // Too broad to be a lookup: say so, rather than page through half the school.
+    const [{ people: nPeople, numbers: nNumbers }] = await tx.$queryRaw<Array<{ people: number; numbers: number }>>`
+      SELECT (SELECT count(*)::int FROM (SELECT 1 FROM (${people}) AS x LIMIT ${INVOICE_SEARCH_PUPIL_CAP + 1}) AS a) AS people,
+             (SELECT count(*)::int FROM (SELECT 1 FROM (${numbers}) AS y LIMIT ${INVOICE_SEARCH_BILL_CAP + 1}) AS b) AS numbers`;
+    if (nPeople > INVOICE_SEARCH_PUPIL_CAP) {
+      throw new BadRequestException(`More than ${INVOICE_SEARCH_PUPIL_CAP} people match "${q}" — type more of the name, or the admission number.`);
+    }
+    if (nNumbers > INVOICE_SEARCH_BILL_CAP) {
+      throw new BadRequestException(`More than ${INVOICE_SEARCH_BILL_CAP.toLocaleString()} bill numbers start or end with "${q}" — type more of the number.`);
+    }
+    if (nPeople === 0 && nNumbers === 0) return [];
+
+    // The scope, as SQL: the same three rules the unsearched list applies.
+    const filters: Prisma.Sql[] = [];
+    const status = scope.status as string | { not: string } | undefined;
+    if (typeof status === "string") filters.push(Prisma.sql`i.status::text = ${status}`);
+    else if (status?.not) filters.push(Prisma.sql`i.status::text <> ${status.not}`);
+    const student = scope.studentId as string | { in: string[] } | undefined;
+    if (typeof student === "string") filters.push(Prisma.sql`i."studentId" = ${student}::uuid`);
+    else if (student?.in) filters.push(Prisma.sql`i."studentId" = ANY(${student.in}::uuid[])`);
+    if (cursor) {
+      filters.push(Prisma.sql`(i."createdAt", i.id) < (SELECT c."createdAt", c.id FROM invoice c WHERE c.id = ${cursor}::uuid)`);
+    }
+    const page = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT i.id FROM (
+        SELECT id, "createdAt", "studentId", status FROM invoice WHERE reference ~>=~ ${upper.lo} AND reference ~<~ ${upper.hi}
+        UNION SELECT id, "createdAt", "studentId", status FROM invoice WHERE "referenceReversed" ~>=~ ${tail.lo} AND "referenceReversed" ~<~ ${tail.hi}
+        -- A pupil's bills, one indexed probe per matched person: a plain join let
+        -- the planner misjudge how many people matched and scan every bill.
+        UNION SELECT pb.id, pb."createdAt", pb."studentId", pb.status
+          FROM (${people}) AS x("userId")
+          -- OFFSET 0 keeps the planner from flattening this back into that join;
+          -- unlike a LIMIT it drops nothing.
+          CROSS JOIN LATERAL (SELECT id, "createdAt", "studentId", status FROM invoice WHERE "studentId" = x."userId" OFFSET 0) AS pb
+      ) AS i
+       ${filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, " AND ")}` : Prisma.empty}
+       ORDER BY i."createdAt" DESC, i.id DESC
+       LIMIT ${take}`;
+    if (page.length === 0) return [];
+    const order = new Map(page.map((r, n) => [r.id, n]));
+    const rows = (await tx.invoice.findMany({ where: { id: { in: page.map((r) => r.id) } } })) as Array<{ id: string }>;
+    return rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   }
 
   /**

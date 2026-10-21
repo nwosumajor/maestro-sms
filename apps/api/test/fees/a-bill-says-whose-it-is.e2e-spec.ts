@@ -106,8 +106,35 @@ d("a bill says whose it is (real Postgres)", () => {
     expect((await list(bursar, "BI-ZED")).map((r) => r.reference)).toEqual(["BI-ZED"]);
     expect((await list(bursar, "okafor")).map((r) => r.reference).sort()).toEqual(["BI-BUS", "BI-TERM"]);
     expect((await list(bursar, "ADM-0042")).map((r) => r.reference).sort()).toEqual(["BI-BUS", "BI-TERM"]);
+    // A PREFIX of any word of the name — the surname as well as the first name.
+    expect((await list(bursar, "oka")).map((r) => r.reference).sort()).toEqual(["BI-BUS", "BI-TERM"]);
+    expect((await list(bursar, "ada oka")).map((r) => r.reference).sort()).toEqual(["BI-BUS", "BI-TERM"]);
+    expect((await list(bursar, "ada bello")).map((r) => r.reference)).toEqual([]);
+    // A bill number, typed in lower case, as a prefix.
+    expect((await list(bursar, "bi-t")).map((r) => r.reference)).toEqual(["BI-TERM"]);
+    // …or by its END, the way a bill number is read off a parent's copy.
+    expect((await list(bursar, "-zed")).map((r) => r.reference)).toEqual(["BI-ZED"]);
+    expect((await list(bursar, "us")).map((r) => r.reference)).toEqual(["BI-BUS"]);
     // A LIKE wildcard typed in a search is a character, not "everything".
     expect(await list(bursar, "%")).toEqual([]);
+    expect(await list(bursar, "_")).toEqual([]);
+    // A renamed pupil is found by the NEW name and not the old one — the
+    // trigger on "user" keeps the name's words true, whoever renames them.
+    await admin.query(`UPDATE "user" SET name = 'Zed Adeyemi' WHERE id = $1`, [ZED]);
+    expect((await list(bursar, "adey")).map((r) => r.reference)).toEqual(["BI-ZED"]);
+    expect(await list(bursar, "bello")).toEqual([]);
+  });
+
+  it("a search pages like the list does — every match once, newest first, then nothing", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 5; i++) {
+      const page = await fees.listInvoices(bursar as never, { q: "oka", limit: 1, cursor });
+      seen.push(...(page.items as Row[]).map((r) => r.reference));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    expect(seen.sort()).toEqual(["BI-BUS", "BI-TERM"]);
   });
 
   it("a family's search never widens past their own children", async () => {

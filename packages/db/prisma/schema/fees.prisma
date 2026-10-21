@@ -86,6 +86,10 @@ model Invoice {
   studentId   String        @db.Uuid
   /// Human-friendly invoice number, unique within the school.
   reference   String
+  /// reverse(upper(reference)), kept by a BEFORE trigger on every write
+  /// (migration 20270624000001) — never set by the app. It lets a search by the
+  /// END of a bill number use an index under RLS; see that migration.
+  referenceReversed String?
   status      InvoiceStatus @default(DRAFT)
   currency    String        @default("NGN")
   /// Sum of line totals (amountMinor * quantity), in minor units.
