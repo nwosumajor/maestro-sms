@@ -11,6 +11,7 @@
 import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { openBillSqlDouble } from "../support/open-bill-sql-double";
 
 const p: Principal = { schoolId: "S", userId: "u1", roles: ["accountant"], permissions: ["fee.manage"] };
 
@@ -27,19 +28,9 @@ function makeService(bills: number, guardiansPer = 2) {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
-    invoice: {
-      findMany: jest.fn(() => { calls.push("invoice.findMany"); return Promise.resolve(invoices); }),
-      // Counted, not walked: the count is one query and must not be mistaken
-      // for the per-bill transactions this spec is about.
-      count: jest.fn(() => { calls.push("invoice.count"); return Promise.resolve(invoices.length); }),
-      // The sweep stamps what it chased so the NEXT run advances past it. One
-      // statement for the whole page, which is the same rule this spec is
-      // about: the work must not grow one-per-person.
-      updateMany: jest.fn((a: { where: { id: { in: string[] } } }) => {
-        calls.push("invoice.updateMany");
-        return Promise.resolve({ count: a.where.id.in.length });
-      }),
-    },
+    // Page, count and stamp are raw SQL now; the double records them under the
+    // same names, so "one statement, not one per bill" is still what is asked.
+    ...openBillSqlDouble(invoices, (c) => calls.push(c)),
     payment: { findMany: jest.fn(() => { calls.push("payment.findMany"); return Promise.resolve([]); }) },
     parentChild: {
       findMany: jest.fn((a: { where: { studentId: unknown } }) => {

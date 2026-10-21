@@ -73,6 +73,10 @@ export const LATE_FEE_JOB = "fee-late-fee-sweep";
 export const REMINDER_JOB = "fee-reminder-sweep";
 export const LATE_FEE_SCHEDULER_ID = "fee-late-fee-daily";
 export const REMINDER_SCHEDULER_ID = "fee-reminder-weekly";
+/** "Due in a few days" (stage 8e): daily, once per bill. */
+export const DUE_SOON_JOB = "fee-due-soon-sweep";
+export const DUE_SOON_SCHEDULER_ID = "fee-due-soon-daily";
+export const DEFAULT_DUE_SOON_CRON = "40 6 * * *";
 /** 05:20 daily (late fees) / 06:00 Mondays (reminders). Env-overridable. */
 export const DEFAULT_LATE_FEE_CRON = "20 5 * * *";
 export const DEFAULT_REMINDER_CRON = "0 6 * * 1";
@@ -768,6 +772,36 @@ export class FeeOpsService {
       } catch (e) {
         failed += 1;
         this.logger.warn(`reminder sweep failed for school ${school.id}: ${(e as Error).message}`);
+      }
+    }
+    return { schools: schools.length, reminded, unreachable, failed, backlog };
+  }
+
+  /** Daily "due soon" sweep (stage 8e): every ACTIVE school under a SYSTEM
+   *  principal, once per bill. Counted like the overdue reminder beside it —
+   *  a school this run could not do is `failed`, never a quiet line. */
+  async dueSoonSweep(): Promise<{ schools: number; reminded: number; unreachable: number; failed: number; backlog: number; skipped?: boolean }> {
+    const client = this.privileged.client;
+    if (!client) {
+      this.logger.warn("Due-soon sweep requested but no privileged DB — skipping. No family was told a bill is due.");
+      return { schools: 0, reminded: 0, unreachable: 0, failed: 0, backlog: 0, skipped: true };
+    }
+    // A switched-off school does not write to its families.
+    const schools = await client.school.findMany({ where: { isPlatform: false, status: "ACTIVE" }, select: { id: true } });
+    let reminded = 0;
+    let unreachable = 0;
+    let failed = 0;
+    let backlog = 0;
+    for (const school of schools) {
+      try {
+        const system: Principal = { userId: SYSTEM_ACTOR_ID, schoolId: school.id, roles: [], permissions: [] };
+        const r = await this.fees.sendDueSoonNotices(system);
+        reminded += r.reminded;
+        unreachable += r.unreachable;
+        backlog += r.backlog;
+      } catch (e) {
+        failed += 1;
+        this.logger.warn(`due-soon sweep failed for school ${school.id}: ${(e as Error).message}`);
       }
     }
     return { schools: schools.length, reminded, unreachable, failed, backlog };

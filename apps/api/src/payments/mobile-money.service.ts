@@ -394,12 +394,25 @@ export class MobileMoneyService {
     const ctx = { schoolId: intent.schoolId, userId: intent.payerId ?? SYSTEM_ACTOR_ID };
 
     if (reading.outcome === "FAILED") {
-      await this.db.runAsTenant(ctx, (tx) =>
-        tx.mobileMoneyIntent.update({
-          where: { id: intent.id },
+      // CLAIMED from PENDING, so the callback and the recovery sweep — which can
+      // both read the same failure — move it once, and the payer is told once.
+      const moved = await this.db.runAsTenant(ctx, (tx) =>
+        tx.mobileMoneyIntent.updateMany({
+          where: { id: intent.id, status: "PENDING" },
           data: { status: "FAILED", failureReason: reading.failureReason ?? "Payment was not completed" },
         }),
       );
+      // Told by SETTLEMENT, which owns every payment message to a family.
+      if (moved.count === 1 && intent.payerId) {
+        await this.settlement.tellPayerNotCompleted({
+          schoolId: intent.schoolId,
+          payerId: intent.payerId,
+          invoiceId: intent.invoiceId,
+          amountMinor: intent.amountMinor,
+          currency: intent.currency,
+          what: "mobile money payment",
+        });
+      }
       return;
     }
 

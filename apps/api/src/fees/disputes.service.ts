@@ -555,7 +555,11 @@ export class DisputesService {
       });
       const where = reversal.lines.map((l) => l.reference).join(", ");
       await this.notifications.enqueueMany({ schoolId, userId: SYSTEM_ACTOR_ID }, recipients, {
-        type: "BILLING",
+        // PAYMENT_REVERSED, not BILLING: BILLING is the school's own subscription
+        // to the platform, so a family's chargeback notice was filed (and
+        // mutable) as a platform-billing message (stage 8e). This one cannot be
+        // muted — it says a paid bill is owed again.
+        type: "PAYMENT_REVERSED",
         title: "A card payment was reversed by your bank",
         body: `After a chargeback, your bank returned ${this.formatAmount(reversal.reversedMinor, currency)} to your card, so ${where} ${reversal.lines.length > 1 ? "are" : "is"} owed again. Contact the school's finance office if you did not expect this.`,
         data: { reversalPaymentId: reversal.reversalPaymentId },

@@ -22988,3 +22988,70 @@ status chip and no amounts. Built as narrowly as that allows:
 // hand. `the-api-boots` caught it, and the run then HUNG rather than exiting,
 // because the failed boot left the app open: a test:db that runs far past its
 // usual time has failed, not stalled.
+
+### Stage 8e, part 2 — the notices a family was missing; and two sweeps whose index was never used
+
+**The notices** (plan §11). Each is sent after its transaction commits,
+through the existing guardian path.
+- `PAYMENT_PENDING`: a payment recorded at the desk and held for a second
+  signature tells the family it was received and is being confirmed. Nothing
+  says "paid" while the balance has not moved. Payments only, never a refund.
+- `PAYMENT_FAILED`:
+  - when a held payment is rejected, the family is told it is not on the
+    balance and to bring their receipt;
+  - when a mobile-money prompt did not complete, the payer is told nothing was
+    taken. This is sent on the CLAIM out of PENDING, so a callback and the
+    recovery sweep reading the same failure tell them once (mutation-tested).
+    // GOTCHA: it goes through `InvoiceSettlementService`. `module-graph` forbids
+    // mobile money importing NotificationModule (settlement owns every payment
+    // message), and the first version did exactly that.
+- `PAYMENT_REVERSED` (ESSENTIAL): the lost-chargeback notice was typed
+  `BILLING` — the school's subscription to the platform — so a family's "your
+  paid bill is owed again" was filed, and mutable, as platform billing.
+- `INVOICE_DUE_SOON` (mutable): a daily sweep, three days ahead on each school's
+  calendar.
+  - Sent once per bill, stamped only when a family was told; a pupil with no
+    guardian is counted `unreachable`, not marked done.
+  - Owed means net of allocations AND money awaiting approval, so it never asks
+    for cash already handed over.
+  - Counted with `failed`/`backlog` like its siblings.
+
+**Fixed beside it:**
+- The overdue reminder compared a `@db.Date` due day with the SERVER's clock. A
+  bill due today was chased the same day, or in a zone west of UTC the evening
+  before. It now uses the school's day (tested: due today is not chased).
+- `FeeOpsProcessor` returned `{ schools, reminded }`, dropping the `failed` and
+  `backlog` both services computed. The jobs console therefore read a clean line
+  for a run that skipped schools or fell behind — "a processor must also RETURN
+  the count", again. Every count now passes through.
+
+**The finding: a partial index on `status IN (…)` is invisible to Prisma.**
+Prisma sends an enum filter as `CAST($1::text AS "InvoiceStatus")`, and
+Postgres cannot prove that matches a partial index's literal predicate, even on
+a custom plan. Measured at ten years (405,000 bills, one school, the app's real
+statements read off the server log):
+- **The overdue reminder's `invoice_reminder_rotation_idx` had NEVER been used.**
+  The count took 830 ms and the page 311 ms, per school, per run, growing with
+  every bill the school has raised. The new due-soon read was 62 + 64 ms the
+  same way.
+- Both reads are now raw SQL with the statuses as LITERALS — an Index Only Scan
+  each:
+
+  | Sweep | Before | After |
+  |---|---|---|
+  | overdue reminder | 1,237 ms | 99 ms |
+  | an empty due-soon run | 139 ms | 18 ms |
+
+- Their stamps are one `= ANY($1::uuid[])` (1,500 binds had cost 229 ms).
+- Unique partial indexes are unaffected: a constraint is enforced on write,
+  whatever the reader's plan.
+- Not swept yet: other read-serving partial indexes reached through Prisma. Those
+  checked are bounded by a pupil or bill id, so they cannot grow with a school's
+  age; the rest is unmeasured.
+
+**Doubles follow.** The two reminder doubles answered Prisma's `findMany`, so
+they now model the raw SQL by what it MEANS:
+- `open-bill-sql-double` counts the same open set and stamps in one statement;
+- it reads the ORDER BY off the query's own text, so dropping `NULLS FIRST`
+  fails two tests rather than passing on the double's own sort;
+- a real-database case drives the reminder's date boundary (mutation-tested).

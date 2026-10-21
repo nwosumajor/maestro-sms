@@ -17,6 +17,10 @@ export const ESSENTIAL_NOTIFICATION_TYPES: readonly NotificationTypeValue[] = [
   // A refund being sent, or sent (stage 7a): money moving to the family. As
   // essential as the receipt for money they paid.
   "REFUND_UPDATE",
+  // A payment taken back OFF the family's bills — by their bank after a lost
+  // chargeback (stage 7b). It says the bills are owed again; a family must not
+  // be able to mute the message that tells them a paid bill is unpaid.
+  "PAYMENT_REVERSED",
   "INVOICE_ISSUED",
   "BILLING",
   "OPERATOR_ALERT",
@@ -57,6 +61,9 @@ export const ESSENTIAL_NOTIFICATION_TYPES: readonly NotificationTypeValue[] = [
 export const MUTABLE_NOTIFICATION_TYPES: { type: NotificationTypeValue; label: string }[] = [
   { type: "ANNOUNCEMENT", label: "School announcements" },
   { type: "FEE_REMINDER", label: "Fee reminders" },
+  // The heads-up a few days before a bill falls due (stage 8e) — a courtesy,
+  // so as optional as the overdue reminder beside it.
+  { type: "INVOICE_DUE_SOON", label: "Bills due soon" },
   { type: "LMS_CONTENT_PUBLISH", label: "New lessons & materials" },
   // A term result going live, one subject at a time as each is approved. Its
   // own switch: "results are out" is the alert a family most wants, and the one

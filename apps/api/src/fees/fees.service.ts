@@ -45,7 +45,7 @@ import { nextInvoiceNumber } from "./invoice-number";
 import { EVER_ENROLLED_STUDENT, ON_ROLL_STUDENT } from "../common/student-scope";
 import { AllocationService, pendingCancellationOf } from "./allocation.service";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
-import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoices";
+import { lockInvoices, openInvoicesOf, pendingByInvoice, type OpenInvoiceRow } from "./open-invoices";
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
 import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
 import { assertCanSeePupilMoney } from "./pupil-money-scope";
@@ -110,6 +110,11 @@ const PENDING_PAGE_SIZE = 200;
 const SCHOOL_REGION_SELECT = { currency: true, country: true, timezone: true, locale: true, complianceRegime: true } as const;
 
 /** A bill search matching more pupils than this asks for more of the name. */
+/** How many days ahead the "due soon" notice looks (stage 8e). */
+export const DUE_SOON_DAYS = 3;
+/** One school's due-soon run touches at most this many bills; the rest is
+ *  reported as backlog, never silently left. */
+const DUE_SOON_SWEEP_LIMIT = 2000;
 const INVOICE_SEARCH_PUPIL_CAP = 500;
 /** …and one matching more bill numbers than this, more of the number. */
 const INVOICE_SEARCH_BILL_CAP = 2_000;
@@ -280,42 +285,44 @@ export class FeesService {
     p: Principal,
     opts: { overdueOnly?: boolean } = {},
   ): Promise<{ reminded: number; invoices: number; unreachable: number; backlog: number }> {
-    const today = new Date();
+    // OVERDUE IS JUDGED ON THE SCHOOL'S CALENDAR DAY. This compared the due
+    // day (a `@db.Date`, midnight UTC) with the server's clock, so a Lagos bill
+    // due today read as overdue from 01:00 local, and in a zone west of UTC a
+    // bill was chased the evening BEFORE it fell due.
+    let today = new Date();
     const { rows: targets, backlog } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const where: Record<string, unknown> = { status: { in: ["ISSUED", "PARTIALLY_PAID"] } };
-      if (opts.overdueOnly) where.dueDate = { lt: today };
+      today = new Date(`${await this.schoolDayInTx(tx, p.schoolId)}T00:00:00Z`);
+      // RAW, with the statuses as LITERALS — see sendDueSoonNotices. Prisma's
+      // `CAST($1::text AS "InvoiceStatus")` cannot be matched to the partial
+      // `invoice_reminder_rotation_idx`, so the index this sweep's ordering was
+      // built for was NEVER used: measured at ten years, the count took 830 ms
+      // and the page 311 ms, per school, per run, growing every year — against
+      // 3.6 ms as an Index Only Scan.
+      const overdueBefore = opts.overdueOnly ? Prisma.sql`AND "dueDate" < ${today}` : Prisma.empty;
       // COUNTED IN THE DATABASE over the same predicate the page is drawn from,
       // so `backlog` is due work queued behind the cap rather than an estimate.
       // An unpaid invoice never closes itself, so arrears only accumulate:
       // measured at five years, 5,001 overdue against a cap of 2,000, and the
       // sweep reported a clean run having left 3,001 families unchased.
-      const due = await tx.invoice.count({ where });
-      const invoices = await tx.invoice.findMany({
-        where,
-        // LEAST RECENTLY CHASED FIRST, and never-chased before either.
-        //
-        // An unpaid invoice never leaves this predicate — the sweep writes a
-        // notification, not the invoice — so ordering by DUE DATE alone took
-        // the identical page every week for ever. That was the previous fix
-        // here, and it made the problem deterministic rather than solving it:
-        // measured on 2,100 overdue invoices against a cap of 2,000, two full
-        // runs each sent 2,000 reminders about the SAME 2,000 invoices, and the
-        // 100 newest arrears were never chased once — the most collectable end
-        // of the book. `backlog` read 105 on both runs, which says "behind",
-        // not "stuck".
-        //
-        // `lastRemindedAt` is the one thing the sweep changes, so ordering by
-        // it rotates: a school with more arrears than the cap now chases
-        // everybody over a few runs instead of 2,000 families weekly and the
-        // rest never. Due date breaks the tie, so within one rotation the
-        // oldest debt is still asked for first.
-        orderBy: [{ lastRemindedAt: { sort: "asc", nulls: "first" } }, { dueDate: "asc" }, { id: "asc" }],
-        // `currency` is selected because the reminder QUOTES the balance. An
-        // invoice carries its own currency per row, so an NGN invoice prints in
-        // naira whatever the school has since moved to.
-        select: { id: true, studentId: true, reference: true, totalMinor: true, dueDate: true, currency: true },
-        take: 2000,
-      });
+      const due = Number(
+        (await tx.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM invoice WHERE status IN ('ISSUED', 'PARTIALLY_PAID') ${overdueBefore}`)[0]?.n ?? 0,
+      );
+      // LEAST RECENTLY CHASED FIRST, and never-chased before either.
+      //
+      // An unpaid invoice never leaves this predicate — the sweep writes a
+      // notification, not the invoice — so ordering by DUE DATE alone took the
+      // identical page every week for ever: measured on 2,100 overdue invoices
+      // against a cap of 2,000, two full runs each reminded the SAME 2,000 and
+      // the 100 newest arrears were never chased once. `lastRemindedAt` is the
+      // one thing the sweep changes, so ordering by it rotates; due date breaks
+      // the tie, so within one rotation the oldest debt is asked for first.
+      // `currency` because the reminder QUOTES the balance in the bill's own.
+      const invoices = await tx.$queryRaw<Array<{ id: string; studentId: string; reference: string; totalMinor: number; dueDate: Date; currency: string }>>`
+        SELECT id, "studentId", reference, "totalMinor", "dueDate", currency FROM invoice
+         WHERE status IN ('ISSUED', 'PARTIALLY_PAID') ${overdueBefore}
+         ORDER BY "lastRemindedAt" ASC NULLS FIRST, "dueDate", id
+         LIMIT 2000`;
       // NET paid — POSTED payments MINUS POSTED refunds.
       //
       // This summed every POSTED row as a positive, so a refund made the family
@@ -408,12 +415,94 @@ export class FeesService {
     // rotation for ever and hide the very gap `unreachable` exists to report.
     if (remindedIds.length) {
       await this.db.runAsTenant(this.ctx(p), (tx) =>
-        tx.invoice.updateMany({ where: { id: { in: remindedIds } }, data: { lastRemindedAt: new Date() } }),
+        tx.$executeRaw`UPDATE invoice SET "lastRemindedAt" = now(), "updatedAt" = now() WHERE id = ANY(${remindedIds}::uuid[])`,
       );
     }
     // A FOURTH FACT beside reminded / unreachable / failed: due work left behind
     // the cap. Not `failed` (tried and could not), not `unreachable` (nobody to
     // tell) — invoices due a reminder that did not get one.
+    return { reminded, invoices: targets.length, unreachable, backlog };
+  }
+
+  /**
+   * "Your bill is due in a few days" — ONCE per bill, to the pupil's guardians
+   * (finance stage 8e). The bills falling due in the next `DUE_SOON_DAYS` days
+   * of the SCHOOL's calendar that are open, owe something and have not had the
+   * notice. Oldest due first, capped, counted like the overdue reminder:
+   * families told, pupils with nobody to tell, and the backlog behind the cap.
+   *
+   * Stamped (`dueSoonNotifiedAt`) only for bills a family was told about, so a
+   * pupil with no guardian linked is reported, not silently marked done. A bill
+   * already paid down to nothing — by money, a waiver or a credit note — owes
+   * nothing and is not chased; it stays unstamped and simply ages out.
+   */
+  async sendDueSoonNotices(p: Principal): Promise<{ reminded: number; invoices: number; unreachable: number; backlog: number }> {
+    const { rows: targets, backlog } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const today = await this.schoolDayInTx(tx, p.schoolId);
+      const until = new Date(Date.parse(`${today}T00:00:00Z`) + DUE_SOON_DAYS * 86_400_000).toISOString().slice(0, 10);
+      // RAW, with the statuses as LITERALS. Prisma sends an enum filter as
+      // `CAST($1::text AS "InvoiceStatus")`, which Postgres cannot match to a
+      // partial index's `status IN (…)` predicate — so the read SCANNED every
+      // bill the school ever raised: 62 + 64 ms a run at ten years, per school,
+      // growing every year. As literals it is an Index Only Scan on
+      // `invoice_due_soon_idx` (1 ms). Due AFTER today and within the window: a
+      // bill due today is the overdue reminder's business from tomorrow.
+      const due = Number(
+        (await tx.$queryRaw<Array<{ n: number }>>`
+          SELECT count(*)::int AS n FROM invoice
+           WHERE status IN ('ISSUED', 'PARTIALLY_PAID') AND "dueSoonNotifiedAt" IS NULL
+             AND "dueDate" > ${today}::date AND "dueDate" <= ${until}::date`)[0]?.n ?? 0,
+      );
+      const invoices = await tx.$queryRaw<Array<{ id: string; studentId: string; reference: string; totalMinor: number; dueDate: Date; currency: string }>>`
+        SELECT id, "studentId", reference, "totalMinor", "dueDate", currency FROM invoice
+         WHERE status IN ('ISSUED', 'PARTIALLY_PAID') AND "dueSoonNotifiedAt" IS NULL
+           AND "dueDate" > ${today}::date AND "dueDate" <= ${until}::date
+         ORDER BY "dueDate", id
+         LIMIT ${DUE_SOON_SWEEP_LIMIT}`;
+      const ids = invoices.map((i) => i.id);
+      const paidByInvoice = ids.length ? await netPaidByInvoice(tx, { invoiceId: { in: ids } }) : new Map<string, number>();
+      const pending = await pendingByInvoice(tx, ids);
+      return {
+        rows: invoices
+          // Owed = total less what reached it, less what is recorded and awaiting
+          // approval — the family's own summary rule, so the notice never asks
+          // for money they have already handed over.
+          .map((inv) => ({ ...inv, outstanding: inv.totalMinor - (paidByInvoice.get(inv.id) ?? 0) - Math.max(0, pending.get(inv.id) ?? 0) }))
+          .filter((inv) => inv.outstanding > 0),
+        backlog: Math.max(0, due - invoices.length),
+      };
+    });
+    const guardiansBy = new Map<string, string[]>();
+    if (targets.length) {
+      const links = await this.db.runAsTenant(this.ctx(p), (tx) =>
+        tx.parentChild.findMany({ where: { studentId: { in: [...new Set(targets.map((t) => t.studentId))] } }, select: { studentId: true, parentId: true } }),
+      );
+      for (const l of links) guardiansBy.set(l.studentId, [...(guardiansBy.get(l.studentId) ?? []), l.parentId]);
+    }
+    let reminded = 0;
+    let unreachable = 0;
+    const told: string[] = [];
+    for (const inv of targets) {
+      const guardians = guardiansBy.get(inv.studentId) ?? [];
+      if (guardians.length === 0) {
+        unreachable++;
+        continue;
+      }
+      await this.notifyGuardians(p, inv.studentId, {
+        type: "INVOICE_DUE_SOON",
+        title: "A school bill is due soon",
+        body: `Invoice ${inv.reference} is due on ${this.dateOnly(inv.dueDate)}, with ${this.money(inv.outstanding, inv.currency)} still to pay.`,
+        data: { invoiceId: inv.id, outstandingMinor: inv.outstanding },
+      }, [], guardians);
+      reminded++;
+      told.push(inv.id);
+    }
+    if (told.length) {
+      // ONE array parameter, not one bind per bill (1,500 binds: 229 ms).
+      await this.db.runAsTenant(this.ctx(p), (tx) =>
+        tx.$executeRaw`UPDATE invoice SET "dueSoonNotifiedAt" = now(), "updatedAt" = now() WHERE id = ANY(${told}::uuid[])`,
+      );
+    }
     return { reminded, invoices: targets.length, unreachable, backlog };
   }
 
@@ -1442,8 +1531,39 @@ export class FeesService {
         { amountMinor: input.amountMinor, method: input.method, reference: input.reference, kind },
         result.balanceAfter,
       );
+    } else if (kind === "PAYMENT") {
+      // HELD for a second signature: the family is told it was RECEIVED and is
+      // being confirmed — pending, never paid — so a parent who handed over
+      // cash is not left wondering, and is not told the bill is settled when
+      // the balance has not moved (stage 8e).
+      await this.sendPaymentPending(p, result.invoice.studentId, input.amountMinor, result.invoice.currency, input.method, input.reference ?? null, [result.invoice.reference]);
     }
     return result.payment;
+  }
+
+  /** "We have received this and it is being confirmed" (PAYMENT_PENDING). */
+  private async sendPaymentPending(
+    p: Principal,
+    studentId: string,
+    amountMinor: number,
+    currency: string,
+    method: string,
+    reference: string | null,
+    bills: string[],
+  ) {
+    await this.notifyGuardians(
+      p,
+      studentId,
+      {
+        type: "PAYMENT_PENDING",
+        title: "Payment received — being confirmed",
+        body:
+          `The school has recorded ${this.money(amountMinor, currency)} (${method.toLowerCase()}${reference ? `, ref ${reference}` : ""}) towards ${bills.join(", ")}. ` +
+          "It is being confirmed by a second member of the finance office and will show on the balance once it is; you will get a receipt then.",
+        data: { studentId, amountMinor },
+      },
+      [studentId],
+    );
   }
 
   // --- one payment across a pupil's invoices (stage 5b) ----------------------
@@ -1591,6 +1711,8 @@ export class FeesService {
     });
     if (result.payment.status === "POSTED") {
       await this.sendAcrossReceipt(p, studentId, input.currency, result.payment, result.lines, result.excessMinor, result.outstandingAfter ?? 0);
+    } else {
+      await this.sendPaymentPending(p, studentId, input.amountMinor, input.currency, input.method, input.reference ?? null, result.lines.map((l) => l.reference).filter(Boolean));
     }
     return {
       paymentId: result.payment.id,
@@ -1868,7 +1990,7 @@ export class FeesService {
   }
 
   async rejectPayment(p: Principal, paymentId: string) {
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const out = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const pay = await tx.payment.findFirst({ where: { id: paymentId } });
       if (!pay) throw new NotFoundException("Payment not found");
       if (pay.status !== "PENDING_APPROVAL") throw new BadRequestException("Payment is not pending");
@@ -1880,8 +2002,28 @@ export class FeesService {
       });
       if (claimed.count === 0) throw new BadRequestException("Payment is not pending");
       await this.log(tx, p, "fee.payment.reject", "invoice", pay.invoiceId, { paymentId });
-      return { id: paymentId, status: "REJECTED" };
+      const inv = await tx.invoice.findFirst({ where: { id: pay.invoiceId }, select: { studentId: true, reference: true, currency: true } });
+      return { id: paymentId, status: "REJECTED" as const, pay, inv };
     });
+    // The family was told it was being confirmed (PAYMENT_PENDING); they are
+    // told it was NOT — after the decision commits, and only for money they
+    // paid (a refund held and rejected is the office's own business).
+    if (out.pay.kind === "PAYMENT" && out.inv) {
+      await this.notifyGuardians(
+        p,
+        out.inv.studentId,
+        {
+          type: "PAYMENT_FAILED",
+          title: "A recorded payment was not accepted",
+          body:
+            `The ${this.money(out.pay.amountMinor, out.inv.currency)} recorded towards ${out.inv.reference}${out.pay.reference ? ` (ref ${out.pay.reference})` : ""} was not accepted by the school's finance office, so it is not on the balance. ` +
+            "If you made this payment, please contact the finance office with your receipt or bank reference.",
+          data: { paymentId, invoiceId: out.pay.invoiceId },
+        },
+        [out.inv.studentId],
+      );
+    }
+    return { id: out.id, status: out.status };
   }
 
   /** Recompute invoice status from a net-paid figure (PAID / PARTIALLY_PAID / ISSUED). */

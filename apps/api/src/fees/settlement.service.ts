@@ -137,6 +137,29 @@ export class InvoiceSettlementService {
   ) {}
 
   /**
+   * The payer started a payment and the rail says it did NOT complete
+   * (PAYMENT_FAILED, stage 8e): nothing was taken and the bill still stands.
+   * Here because settlement owns every payment message to a family, whichever
+   * rail moved the money. Best-effort: a notice that fails never changes what
+   * was recorded. The caller tells it ONCE (on the claim out of PENDING).
+   */
+  async tellPayerNotCompleted(n: { schoolId: string; payerId: string; invoiceId: string; amountMinor: number; currency: string; what: string }): Promise<void> {
+    try {
+      const ctx = { schoolId: n.schoolId, userId: SYSTEM_ACTOR_ID };
+      const inv = await this.db.runAsTenantReadOnly(ctx, (tx) => tx.invoice.findFirst({ where: { id: n.invoiceId }, select: { reference: true } }));
+      await this.notifications.enqueueMany(ctx, [n.payerId], {
+        type: "PAYMENT_FAILED",
+        title: "Payment not completed",
+        body: `The ${formatMoney(n.amountMinor, n.currency)} ${n.what}${inv ? ` towards ${inv.reference}` : ""} did not go through, so nothing was taken and the bill still stands. You can try again from the bill.`,
+        data: { invoiceId: n.invoiceId },
+        channels: ["EMAIL"],
+      });
+    } catch (err) {
+      this.logger.error(`payment-not-completed notice failed: ${(err as Error).message}`);
+    }
+  }
+
+  /**
    * Tell the platform owner that money arrived for a school that is switched
    * off. Best-effort, and deliberately not fatal: failing to send the alert
    * must not turn into a non-2xx that makes the rail retry for days.

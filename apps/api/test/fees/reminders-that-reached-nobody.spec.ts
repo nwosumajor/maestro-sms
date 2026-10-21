@@ -29,6 +29,7 @@
 import { allocationsFromPayments } from "../support/allocations-from-payments";
 import { FeesService } from "../../src/fees/fees.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { openBillSqlDouble } from "../support/open-bill-sql-double";
 
 const bursar: Principal = {
   schoolId: "A",
@@ -85,28 +86,10 @@ function makeService(invoices: Inv[], linkedFor: string[] = []) {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
-    invoice: {
-      // HONOURS `orderBy` AND `take`. The previous double returned the whole
-      // fixture whatever was asked for, which is why nothing here could see
-      // that a capped sweep chased the same page every week for ever: with no
-      // cap, one run always cleared everything.
-      findMany: jest.fn(async ({ orderBy, take }: { orderBy?: unknown; take?: number }) => {
-        const ordered = [...invoices].sort(compareBy(orderBy));
-        return typeof take === "number" ? ordered.slice(0, take) : ordered;
-      }),
-      // The sweep counts what is DUE before taking its page, so `backlog` is
-      // work left behind the cap rather than an estimate. A double missing
-      // `count` fails as a code fault; one answering a fixed number would vouch
-      // for a backlog drawn from a different predicate than the page.
-      count: jest.fn(async () => invoices.length),
-      // Where the sweep records that it chased somebody — the only write it
-      // makes to an invoice, and the thing that makes the next run advance.
-      updateMany: jest.fn(async ({ where, data }: { where: { id: { in: string[] } }; data: { lastRemindedAt: Date } }) => {
-        const ids = new Set(where.id.in);
-        for (const inv of invoices) if (ids.has(inv.id)) inv.lastRemindedAt = data.lastRemindedAt;
-        return { count: ids.size };
-      }),
-    },
+    // The page, its count and the stamp are raw SQL now (statuses as literals,
+    // so the partial index serves them); the double models what that SQL
+    // MEANS — order, cap, count of the same set, one stamping statement.
+    ...openBillSqlDouble(invoices),
     payment: { findMany: jest.fn(async () => []) },
     parentChild: {
       findMany: jest.fn(async () => linkedFor.map((studentId) => ({ studentId, parentId: `parent-of-${studentId}` }))),

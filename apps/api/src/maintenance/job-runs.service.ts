@@ -79,7 +79,9 @@ export const SCHEDULED_JOBS = [
   },
   {
     key: "fees.ops",
-    label: "Late fees + overdue reminders",
+    // Three schedules on one queue, one entry: daily late fees, weekly overdue
+    // reminders, and (stage 8e) the daily "due soon" notice, once per bill.
+    label: "Late fees + overdue reminders + due-soon notices",
     everyMinutes: 1440,
     // Per-school: the fees page has the button, and it bills THAT school.
     manual: { path: "fees/reminders/run", permission: "fee.manage", scope: "SCHOOL", where: "Fees → reports" },

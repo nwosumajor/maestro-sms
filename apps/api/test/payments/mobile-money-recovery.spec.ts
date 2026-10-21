@@ -40,8 +40,18 @@ const INTENT = {
 
 function makeService(over: Record<string, unknown> = {}) {
   const updates: Array<Record<string, unknown>> = [];
+  const claimed = new Set<string>();
   const tx = {
     mobileMoneyIntent: {
+      // The claim's contract: the FIRST move out of PENDING succeeds, a repeat
+      // (callback and recovery reading the same failure) moves nothing.
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        if (claimed.has(where.id)) return { count: 0 };
+        claimed.add(where.id);
+        updates.push(data);
+        return { count: 1 };
+      }),
+
       update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         updates.push(data);
         return data;
@@ -58,7 +68,7 @@ function makeService(over: Record<string, unknown> = {}) {
     runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
   };
   const region = { forSchool: jest.fn().mockResolvedValue({ country: "KE" }) };
-  const settlement = { applyOnlinePayment: jest.fn().mockResolvedValue((over.settleOutcome as string) ?? "posted") };
+  const settlement = { tellPayerNotCompleted: jest.fn(async () => undefined), applyOnlinePayment: jest.fn().mockResolvedValue((over.settleOutcome as string) ?? "posted") };
   const events = { record: jest.fn() };
 
   const pendingRows = (over.pending as unknown[]) ?? [];

@@ -108,9 +108,17 @@ describe("every door the switch now closes", () => {
     expect(read("branding/branding.service.ts")).toMatch(/where: \{ slug, isPlatform: false, status: "ACTIVE" \}/);
   });
 
-  it("the two sweeps that bill and message its families", () => {
+  it("every fee sweep that bills or messages its families", () => {
+    // EACH sweep, by name — a count of the string said "two" and went red the
+    // day a third (the due-soon notice, stage 8e) arrived doing the right thing.
     const fees = read("fees/fee-ops.service.ts");
-    expect(fees.match(/status: "ACTIVE"/g) ?? []).toHaveLength(2);
+    const sweeps = [...fees.matchAll(/\n  async (\w+Sweep)\(\)/g)].map((m) => m[1]);
+    expect(sweeps.sort()).toEqual(["dueSoonSweep", "lateFeeSweep", "reminderSweep"]);
+    for (const name of sweeps) {
+      const at = fees.indexOf(`async ${name}()`);
+      const next = fees.indexOf("\n  async ", at + 1);
+      expect([name, /status: "ACTIVE"/.test(fees.slice(at, next > 0 ? next : undefined))]).toEqual([name, true]);
+    }
   });
 
   it("subscription dunning, which had nowhere to send anybody", () => {

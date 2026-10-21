@@ -34,6 +34,8 @@ const INTENT = {
 
 function makeService(over: Record<string, unknown> = {}) {
   const intentUpdate = jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...INTENT, ...data }));
+  const claimed = new Set<string>();
+  const updates: Array<Record<string, unknown>> = [];
   const tx = {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
@@ -47,6 +49,15 @@ function makeService(over: Record<string, unknown> = {}) {
     mobileMoneyIntent: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...INTENT, ...data })),
       update: intentUpdate,
+      // The claim's contract: the FIRST move out of PENDING succeeds, a repeat
+      // (callback and recovery reading the same failure) moves nothing.
+      updateMany: jest.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        if (claimed.has(where.id)) return { count: 0 };
+        claimed.add(where.id);
+        updates.push(data);
+        return { count: 1 };
+      }),
+
       findFirst: jest.fn().mockResolvedValue((over.intent as unknown) ?? null),
     },
   } as unknown as TenantTx;
@@ -56,7 +67,7 @@ function makeService(over: Record<string, unknown> = {}) {
     runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
   };
   const region = { forSchool: jest.fn().mockResolvedValue({ country: (over.country as string) ?? "KE" }) };
-  const settlement = { applyOnlinePayment: jest.fn().mockResolvedValue("posted") };
+  const settlement = { tellPayerNotCompleted: jest.fn(async () => undefined), applyOnlinePayment: jest.fn().mockResolvedValue("posted") };
   const events = { record: jest.fn() };
   const privilegedFind = jest.fn().mockResolvedValue((over.intent as unknown) ?? null);
   const privileged = {
@@ -292,15 +303,21 @@ describe("callback — unsigned, so it is a doorbell and not a statement of fact
   });
 
   it("records a FAILURE without touching the ledger", async () => {
-    const { svc, settlement, intentUpdate } = makeService({
-      intent: INTENT,
+    const { svc, settlement, tx } = makeService({
+      intent: { ...INTENT, payerId: "parent-1" },
       reading: { reference: "MM-ABC123", outcome: "FAILED", failureReason: "Request cancelled by user" },
     });
     await svc.handleCallback("mpesa", {});
     expect(settlement.applyOnlinePayment).not.toHaveBeenCalled();
-    expect(intentUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }),
+    // Claimed FROM PENDING, so it moves once whoever reads the failure first.
+    expect(tx.mobileMoneyIntent.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: "PENDING" }), data: expect.objectContaining({ status: "FAILED" }) }),
     );
+    // The payer is told — once. The same failure read again (the recovery
+    // sweep after the callback) moves nothing and tells nobody twice.
+    await svc.handleCallback("mpesa", {});
+    expect(settlement.tellPayerNotCompleted).toHaveBeenCalledTimes(1);
+    expect(settlement.tellPayerNotCompleted).toHaveBeenCalledWith(expect.objectContaining({ payerId: "parent-1", amountMinor: INTENT.amountMinor }));
   });
 
   it("logs every callback to the shared gateway_event table", async () => {
