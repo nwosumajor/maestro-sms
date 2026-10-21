@@ -190,6 +190,10 @@ model InvoiceLineItem {
   @@index([invoiceId])
   // FK enforcement, and "how many bills has this discount reached".
   @@index([studentDiscountId])
+  /// NOTE: also a PARTIAL index invoice_line_item_late_fee_idx — ("invoiceId")
+  /// WHERE description LIKE 'Late payment fee%' — in migration 20270626000000:
+  /// the late-fee sweep's "not yet charged" test. The sweep states the pattern
+  /// as a LITERAL, or the index is never proven usable.
   @@map("invoice_line_item")
 }
 

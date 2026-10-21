@@ -23,18 +23,23 @@ import { join } from "path";
 
 const SRC = readFileSync(join(__dirname, "../../src/fees/fee-ops.service.ts"), "utf8");
 
-/** The `where` the sweep sends for overdue invoices. */
+/**
+ * The predicate the sweep sends for overdue invoices — the raw `overdueFrom`
+ * fragment, bounded to its own template literal, comments stripped (a
+ * comment explaining the fix must not be what satisfies the assertion).
+ */
 function sweepWhere(): string {
-  const at = SRC.indexOf("tx.invoice.findMany({");
+  const at = SRC.indexOf("const overdueFrom = Prisma.sql`");
   expect(at).toBeGreaterThan(-1);
-  return SRC.slice(at, at + 1600);
+  const end = SRC.indexOf("`;", at);
+  return SRC.slice(at, end).replace(/--.*$/gm, "");
 }
 
 describe("a late fee is money of one kind", () => {
   it("charges only invoices raised in the school's own currency", () => {
     // The filter is in the QUERY, not a skip in Node afterwards — same ordering
     // rule the marker check already follows, so `take` bounds the WORK.
-    expect(sweepWhere()).toMatch(/currency:\s*schoolCurrency/);
+    expect(sweepWhere()).toMatch(/i\.currency = \$\{schoolCurrency\}/);
   });
 
   it("resolves that currency the way every other read does", () => {
