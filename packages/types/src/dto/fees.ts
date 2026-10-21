@@ -1322,6 +1322,17 @@ export interface ReconAssigneeDto {
 // --- A pupil's fees at a glance (finance stage 8a) -----------------------------
 
 /** One child's money, per currency (see summarisePupilFees). */
+/**
+ * A form class's fee status, for its teacher (stage 8e, decision D4): one
+ * yes/no per pupil on the roll — never an amount, a bill or a currency. "Not
+ * yet due" is not overdue, and money recorded and awaiting the school's
+ * approval already counts as paid, exactly as the family's own summary says.
+ */
+export interface ClassFeeStatusDto {
+  classId: string;
+  pupils: Array<{ studentId: string; feesOverdue: boolean }>;
+}
+
 export interface PupilFeeSummaryDto {
   studentId: string;
   studentName: string;

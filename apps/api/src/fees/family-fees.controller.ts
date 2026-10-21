@@ -8,12 +8,12 @@
 // family's figures.
 // =============================================================================
 
-import { Controller, Get, Inject, NotFoundException, Param } from "@nestjs/common";
-import { FEES_PERMISSIONS, MODULES, type FamilyBillsDto, type PupilFeeSummaryDto } from "@sms/types";
+import { Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe } from "@nestjs/common";
+import { FEES_PERMISSIONS, MODULES, type ClassFeeStatusDto, type FamilyBillsDto, type PupilFeeSummaryDto } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
-import { TENANT_DATABASE, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
+import { AUDIT_LOG_SERVICE, TENANT_DATABASE, type AuditLogService, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 import { PUPIL_FEE_PAID_WINDOW_DAYS, pupilFeeSummaries } from "./pupil-fee-summary";
 import { netPaidByInvoice } from "./net-paid";
 import { OPEN_INVOICE_STATUSES, pendingByInvoice } from "./open-invoices";
@@ -22,7 +22,43 @@ import { MAX_BILLS_PER_CHECKOUT } from "./payment-gateway.service";
 @RequireModule(MODULES.FEES)
 @Controller("fees")
 export class FamilyFeesController {
-  constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
+  ) {}
+
+  /**
+   * Whether each pupil in the caller's FORM class has fees overdue (stage 8e,
+   * decision D4) — so a class teacher can have the quiet word a school expects
+   * of them without being handed a family's figures.
+   *
+   * WHO: the class's NAMED supervisor only — the person whose register it is
+   * (`canTakeRegister`'s rule without its cover role). A subject teacher, or a
+   * teacher of another class, gets 404, as for a class they cannot see.
+   * WHAT: a yes/no per pupil ACTIVE on the roll, from the same rule as the
+   * family's own summary (`pupilFeeSummaries`), so the two cannot disagree.
+   * Never an amount, a bill or a currency. Audited: it is a fact about a minor.
+   */
+  @Get("class/:classId/status")
+  @RequirePermission(FEES_PERMISSIONS.FEE_STATUS_READ)
+  classStatus(@CurrentPrincipal() p: Principal, @Param("classId", new ParseUUIDPipe()) classId: string): Promise<ClassFeeStatusDto> {
+    return this.db.runAsTenant({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
+      const klass = await tx.class.findFirst({ where: { id: classId }, select: { supervisorId: true } });
+      if (!klass || klass.supervisorId !== p.userId) throw new NotFoundException("Not found");
+      const roll = await tx.enrollment.findMany({ where: { classId, status: "ACTIVE" }, select: { studentId: true }, distinct: ["studentId"] });
+      const ids = roll.map((r) => r.studentId);
+      const sums = await pupilFeeSummaries(tx, p.schoolId, ids);
+      const pupils = ids.map((studentId) => ({
+        studentId,
+        feesOverdue: (sums.get(studentId) ?? []).some((c) => c.overdueMinor > 0),
+      }));
+      await this.audit.record(
+        { actorId: p.userId, action: "fee.status.read", entity: "class", entityId: classId, schoolId: p.schoolId, metadata: { pupils: pupils.length } },
+        tx,
+      );
+      return { classId, pupils };
+    });
+  }
 
   @Get("family-summary")
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)

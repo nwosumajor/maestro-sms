@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1029 routes across 104 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1030 routes across 104 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -496,6 +496,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1029 routes across 1
 | GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
 | POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
 | PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
+| GET | `/fees/class/:classId/status` | 🔑 `fee.status.read` · 📦 `fees` | Whether each pupil in the caller's FORM class has fees overdue (stage 8e, decision D4) — so a class teacher can have the quiet word a school expects of them without being handed a family's figures. |
 | GET | `/fees/credit-notes/:id/document.pdf` | 🔑 `fee.read` · 📦 `fees` | A credit note (an APPROVED adjustment) as a PDF — scoped as its invoice. |
 | GET | `/fees/discounts` | 🔑 `fee.read` · 📦 `fees` | List — discounts |
 | POST | `/fees/discounts` | 🔑 `fee.manage` · 📦 `fees` | Request |

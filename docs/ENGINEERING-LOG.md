@@ -22962,3 +22962,29 @@ run skipped a different page or few to the login rate limit; together they
 cover all). The pattern to remember: **gate the READ on the permission the
 endpoint names, not the one the page opens on** — a page's gate and its
 fetches' gates are different questions.
+
+### Stage 8e, part 1 — the form teacher's "fees overdue" marker (decision D4)
+
+Class teachers are expected to have a quiet word about unpaid fees, and had
+no way to know who owed without being handed a family's figures. D4 decided a
+status chip and no amounts. Built as narrowly as that allows:
+- **One fact per pupil**: whether fees are overdue. "Not yet due" is not
+  overdue, and money awaiting the school's approval already counts as paid.
+  It comes from the family summary's own rule (`pupilFeeSummaries`), so the
+  teacher and the family cannot disagree. Only `studentId` and `feesOverdue`
+  cross the wire; a test asserts the row's keys.
+- **The class's NAMED supervisor only** (`GET /fees/class/:classId/status`,
+  new `fee.status.read`, teachers). A subject teacher or another class's
+  teacher gets 404, and removing that check fails the test. Every read is
+  audited with the class and the number of pupils shown. Pupils who have left
+  the class are not shown.
+- **The roster** asks only when the reader IS the form teacher, so nobody else
+  makes a read the API would refuse. A failed read says that no markers are
+  shown, rather than looking like nobody owes.
+
+// GOTCHA: the first wiring injected `AuditLogService` by class. The fees
+// module provides it under `AUDIT_LOG_SERVICE`, so Nest could not build the
+// controller — every unit test of it passed, because tests construct it by
+// hand. `the-api-boots` caught it, and the run then HUNG rather than exiting,
+// because the failed boot left the app open: a test:db that runs far past its
+// usual time has failed, not stalled.

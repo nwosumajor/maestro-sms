@@ -175,7 +175,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     "hr.self", "admission.review", "directory.search",
     "lms.content.read",
   ],
-  teacher: ["directory.people.read", "member.scan", "hr.self", "task.assign", "task.participate", "poll.manage", "poll.vote",
+  teacher: ["directory.people.read", "fee.status.read", "member.scan", "hr.self", "task.assign", "task.participate", "poll.manage", "poll.vote",
     "discussion.participate", "discussion.moderate", "discipline.file", "discipline.manage", "certificate.issue", "cbt.manage", "alumni.manage", "form.manage", "form.respond",
     "assessment.read", "assessment.write", "submission.read",
     "integrity.report.read", "integrity.exemption.read", "integrity.exemption.write",

@@ -1,3 +1,4 @@
+import type { ClassFeeStatusDto, Serialized } from "@sms/types";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { hasPermission } from "@/lib/permissions";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 type Person = { id: string; name: string; email: string };
 type Roster = {
-  class: { id: string; name: string; subject: string | null };
+  class: { id: string; name: string; subject: string | null; supervisorId: string | null };
   teachers: Person[];
   students: Person[];
 };
@@ -34,6 +35,12 @@ export default async function ClassRosterPage({ params }: { params: { id: string
   if (!roster) notFound();
   const canWrite = hasPermission(user.permissions, "enrollment.write");
   const canRequestExit = hasPermission(user.permissions, "student.exit.request");
+  // The fees-overdue marker (D4): the FORM teacher of THIS class only — asked
+  // only when the reader is that person, so nobody else makes a read the API
+  // would refuse. A failed read shows no markers and says so below.
+  const isFormTeacher = roster.class.supervisorId === user.id && hasPermission(user.permissions, "fee.status.read");
+  const feeStatus = isFormTeacher ? await apiGet<Serialized<ClassFeeStatusDto>>(`/fees/class/${params.id}/status`) : null;
+  const feesOverdue = feeStatus ? feeStatus.pupils.filter((x) => x.feesOverdue).map((x) => x.studentId) : undefined;
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="classes" permissions={user.permissions}>
@@ -70,7 +77,18 @@ export default async function ClassRosterPage({ params }: { params: { id: string
               students={roster.students}
               canWrite={canWrite}
               canRequestExit={canRequestExit}
+              feesOverdue={feesOverdue}
             />
+            {isFormTeacher && feeStatus === null && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Fee status could not be loaded, so no &ldquo;fees overdue&rdquo; markers are shown — that is not the same as nobody owing.
+              </p>
+            )}
+            {isFormTeacher && feeStatus && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                As this class&rsquo;s form teacher you see whether a pupil has fees past their due date — never how much. The finance office holds the details.
+              </p>
+            )}
           </CardContent>
         </Card>
       </div>

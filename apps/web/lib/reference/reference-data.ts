@@ -2719,6 +2719,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/class/:classId/status",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.status.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Whether each pupil in the caller's FORM class has fees overdue (stage 8e, decision D4) — so a class teacher can have the quiet word a school expects of them without being handed a family's figures."
+ },
+ {
+  "method": "GET",
   "path": "/fees/credit-notes/:id/document.pdf",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",

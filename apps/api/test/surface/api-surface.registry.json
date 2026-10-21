@@ -1465,6 +1465,10 @@
       "kind": "ui",
       "note": "components/fees/PayBillsForm.tsx \u2014 one checkout across several bills (8b)"
     },
+    "GET /fees/class/:p/status": {
+      "kind": "ui",
+      "note": "app/(app)/classes/[id]/roster/page.tsx \u2014 the form teacher's fees-overdue markers (8e, D4)"
+    },
     "GET /fees/family-summary": {
       "kind": "ui",
       "note": "app/(app)/fees/page.tsx \u2014 each child's fees at a glance (8a)"
