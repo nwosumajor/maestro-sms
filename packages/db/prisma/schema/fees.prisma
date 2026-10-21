@@ -316,6 +316,10 @@ model Payment {
   /// Prisma cannot express partial or INCLUDE indexes, so it lives in SQL only;
   /// it serves every "net paid per invoice" aggregate (finance report, group
   /// console, ledger integrity). Declared here so it is not read as missing.
+  /// NOTE: also a PARTIAL index payment_pending_queue_idx — ("schoolId",
+  /// "createdAt", id) WHERE status = 'PENDING_APPROVAL' — in migration
+  /// 20270626000001: the approver queue, read oldest first. Under RLS the
+  /// [schoolId, status] index cannot use `status` (enum `=` is not leakproof).
   /// NOTE: also a PARTIAL index payment_card_settlement_idx — ("schoolId",
   /// "paidAt") WHERE method = 'CARD' AND NOT manual AND kind = 'PAYMENT' AND
   /// status = 'POSTED' — in migration 20270618000001: the "not yet settled"

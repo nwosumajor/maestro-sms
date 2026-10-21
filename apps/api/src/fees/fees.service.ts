@@ -1822,19 +1822,35 @@ export class FeesService {
   ): Promise<PendingPaymentPageDto> {
     const page = Math.max(1, opts.page ?? 1);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const where = { status: "PENDING_APPROVAL" as const };
-      const [items, total] = await Promise.all([
-        tx.payment.findMany({
-          where,
-          // `id` breaks ties: a billing run records many payments in the same
-          // second, and offset paging over a partial order skips and repeats.
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          take: PENDING_PAGE_SIZE,
-          skip: (page - 1) * PENDING_PAGE_SIZE,
-          include: { invoice: { select: { currency: true, reference: true } } },
-        }),
-        tx.payment.count({ where }),
+      // RAW, with the status as a LITERAL. Under RLS an enum `=` is not
+      // leakproof, so it can never be an index condition: `(schoolId, status)`
+      // narrowed to the school and FILTERED every payment it ever took. What
+      // works is a partial index whose predicate the query states verbatim
+      // (`payment_pending_queue_idx`, migration 20270626000001) — and Prisma
+      // sends the status as a parameter, which proves nothing. Measured at ten
+      // years (391,900 payments, 200 pending), app role, generic plan: page
+      // 116 ms -> 0.2 ms, count 29 ms -> 0.2 ms, both index-only. ONE fragment
+      // for the page and its count.
+      const pending = Prisma.sql`FROM payment WHERE status = 'PENDING_APPROVAL'`;
+      const [pageIds, counted] = await Promise.all([
+        // `id` breaks ties: a billing run records many payments in the same
+        // second, and offset paging over a partial order skips and repeats.
+        tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id ${pending} ORDER BY "createdAt", id
+           LIMIT ${PENDING_PAGE_SIZE} OFFSET ${(page - 1) * PENDING_PAGE_SIZE}`,
+        tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n ${pending}`,
       ]);
+      const total = Number(counted[0]?.n ?? 0);
+      // Hydrate the PAGE by id, then restore the queue's order — `IN` does not
+      // keep it, and the order is the point of this list.
+      const found = pageIds.length
+        ? await tx.payment.findMany({
+            where: { id: { in: pageIds.map((r) => r.id) } },
+            include: { invoice: { select: { currency: true, reference: true } } },
+          })
+        : [];
+      const byId = new Map(found.map((f) => [f.id, f]));
+      const items = pageIds.flatMap((r) => byId.get(r.id) ?? []);
       // ONE query for the page: each payment's reference, used anywhere else?
       // Each row excludes only ITSELF, so two queued payments carrying the same
       // slip each show the other — the likeliest duplicate of all.
