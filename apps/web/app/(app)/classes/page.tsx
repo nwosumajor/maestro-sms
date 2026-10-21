@@ -167,6 +167,11 @@ export default async function ClassesPage() {
           <ClassGrid
             classes={overview}
             canEnrol={hasPermission(user.permissions, "enrollment.read")}
+            // Offered only to a reader the content API will answer: the board
+            // and HR hold class.read without lms.content.read, and the button
+            // led them to a page whose every read was refused — shown as
+            // "could not load", which is not true.
+            canContent={hasPermission(user.permissions, "lms.content.read")}
             // So each card can say what the READER is to that class: the
             // register belongs to the form teacher, a subject does not.
             viewerId={user.id}

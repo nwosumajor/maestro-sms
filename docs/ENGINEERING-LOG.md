@@ -22922,3 +22922,43 @@ walks it one bill at a time).
 a 400 telling the reader to type more, rather than a silently truncated list.
 It is counted with a capped count, not by fetching ids. The ten-year fixture's
 surname search is refused only because it has 16 surnames over 43,506 people.
+
+### Twenty-one refused reads on seven pages — a refusal rendered as a failure
+
+After the accountant's admin page, the 403 log of a full route smoke (every
+page as every role) still showed 21 refused reads. Each was the same defect:
+a page asking the API for something the reader's role is not allowed to read,
+then showing the refusal as "could not load" or "not found" — or relying on it
+to hide a section. Grouped by cause:
+
+- **Class content and analytics** (board, hr_clerk, hr_manager — 9 refusals).
+  The pages open on `class.read`; both reads need `lms.content.read`, which
+  those roles do not hold. Worse, EVERY class card offered a **Content**
+  button, so the board met "could not load" by clicking what the product
+  offered. Fixed on both sides:
+  - the button shows only with `lms.content.read`;
+  - both pages send anyone without it back to `/classes`.
+- **The roster** (`/classes/:id`, board, parent, student). It needs
+  `enrollment.read`; the card already hid its button, but the page reached by
+  URL answered "not found" about a class the reader can see. It now redirects
+  to the class's info page.
+- **Published scholarship results** (board, school_admin, platform owner). The
+  page asked on `scholarship.read`; the route admitted only applicants and
+  final deciders. The results are public by design (school, position and score,
+  never a pupil's name) so the ROUTE was the wrong half: it now also admits
+  `scholarship.read` and `scholarship.admin`.
+- **The Ultimate arena entry** (platform owner). The page asked for "my entry",
+  which needs `game.play`; the owner watches without playing. It now asks only
+  when the reader can enter.
+- **Timetable class list** (head_admin, which holds `timetable.read` and not
+  `class.read`). It now asks only with `class.read`; a missing list already
+  rendered as no classes.
+- **A pupil's contacts and medical record** (teacher, junior_admin, student).
+  The page's own comment said it relied on the refusal to hide the sections;
+  each is now asked only with its own permission.
+
+Verified: two full smokes, every page as every role, ZERO refused reads (each
+run skipped a different page or few to the login rate limit; together they
+cover all). The pattern to remember: **gate the READ on the permission the
+endpoint names, not the one the page opens on** — a page's gate and its
+fetches' gates are different questions.

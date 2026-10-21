@@ -25,6 +25,10 @@ export default async function ClassRosterPage({ params }: { params: { id: string
   // Same gate as the section index — a detail page is reachable by URL
   // whether or not the list that links to it was.
   if (!hasPermission(user.permissions, "class.read")) redirect("/dashboard");
+  // The roster needs enrollment.read, which class.read does not imply: a pupil,
+  // a parent or the board asked for it and was refused, and the refusal read as
+  // "this class does not exist". The class's info page is what they may see.
+  if (!hasPermission(user.permissions, "enrollment.read")) redirect(`/classes/${params.id}/info`);
   // 404-not-403: the API returns 404 (null here) for a class the caller can't see.
   const roster = await apiGet<Roster>(`/classes/${params.id}`);
   if (!roster) notFound();

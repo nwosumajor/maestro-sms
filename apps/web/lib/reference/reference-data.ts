@@ -11895,10 +11895,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "path": "/scholarships/results",
   "dir": "scholarship",
   "section": "Scholarships (platform-sponsored)",
-  "permissions": [
-   "scholarship.apply",
-   "workflow.review.principal"
-  ],
+  "permissions": [],
   "module": "cbt",
   "stepUp": false,
   "isPublic": false,

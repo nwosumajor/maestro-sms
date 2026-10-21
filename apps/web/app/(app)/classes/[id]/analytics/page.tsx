@@ -23,6 +23,10 @@ export default async function ClassAnalyticsPage({ params }: { params: { id: str
   // Same gate as the section index — a detail page is reachable by URL
   // whether or not the list that links to it was.
   if (!hasPermission(user.permissions, "class.read")) redirect("/dashboard");
+  // Its reads need lms.content.read, which class.read does not imply (the board
+  // and HR hold one and not the other) — so ask before reading, rather than
+  // render the refusals as a failure to load.
+  if (!hasPermission(user.permissions, "lms.content.read")) redirect("/classes");
   const classId = params.id;
 
   const [data, statements] = await Promise.all([

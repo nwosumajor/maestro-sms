@@ -80,10 +80,20 @@ describe("nothing is public until the owner decides", () => {
 });
 
 describe("it is readable by every school, and bounded", () => {
-  it("opens to the same audience as the portal", () => {
-    expect(CONTROLLER).toMatch(
-      /@Get\("results"\)\s*\n\s*@RequirePermission\(SCHOLARSHIP_PERMISSIONS\.APPLY, WORKFLOW_PERMISSIONS\.REVIEW_PRINCIPAL\)/,
-    );
+  it("opens to the portal's audience, the school's oversight and the publishing owner — and nobody else", () => {
+    // The page asked on scholarship.read while the route refused it, so the
+    // board and school_admin were shown "could not load" about results that are
+    // public by design. The SET is the property, read as a set, so a fifth
+    // permission added quietly fails here as surely as one removed.
+    const m = CONTROLLER.match(/@Get\("results"\)\s*@RequirePermission\(([^)]*)\)/);
+    expect(m).not.toBeNull();
+    const perms = m![1].split(",").map((x) => x.trim()).filter(Boolean).sort();
+    expect(perms).toEqual([
+      "SCHOLARSHIP_PERMISSIONS.ADMIN",
+      "SCHOLARSHIP_PERMISSIONS.APPLY",
+      "SCHOLARSHIP_PERMISSIONS.READ",
+      "WORKFLOW_PERMISSIONS.REVIEW_PRINCIPAL",
+    ]);
   });
 
   it("is bounded at BOTH levels, because it grows with the platform's history", () => {

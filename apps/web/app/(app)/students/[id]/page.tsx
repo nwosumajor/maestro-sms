@@ -48,14 +48,15 @@ export default async function StudentProfilePage({ params }: { params: { id: str
   // Same gate as the section index — a detail page is reachable by URL
   // whether or not the list that links to it was.
   if (!hasPermission(user.permissions, "student.profile.read")) redirect("/dashboard");
-  // Each call returns null if the caller lacks the permission (RBAC) — we hide
-  // the section rather than fail the page.
+  // A section the reader may not see is not ASKED for: relying on the API's
+  // refusal to hide it cost a refused read per section on every visit (a
+  // teacher has no medical read; a pupil neither contacts nor medical).
   const canReadGrades = hasPermission(user.permissions, "grade.read");
   const canReadExemptions = hasPermission(user.permissions, "integrity.exemption.read");
   const [profile, contacts, medical, guardians, scans, sessions, exemptions] = await Promise.all([
     apiGet<Profile>(`/students/${params.id}/profile`),
-    apiGet<Contact[]>(`/students/${params.id}/contacts`),
-    apiGet<Medical>(`/students/${params.id}/medical`),
+    hasPermission(user.permissions, "student.contact.read") ? apiGet<Contact[]>(`/students/${params.id}/contacts`) : Promise.resolve(null),
+    hasPermission(user.permissions, "student.medical.read") ? apiGet<Medical>(`/students/${params.id}/medical`) : Promise.resolve(null),
     // Server-side, alongside the rest: the card only displays, so fetching it
     // from the browser bought nothing and cost a round trip plus a pop-in.
     apiGet<Serialized<StudentGuardianDto>[]>(`/students/${params.id}/guardians`),

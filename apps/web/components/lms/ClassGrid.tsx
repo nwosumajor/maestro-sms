@@ -51,7 +51,18 @@ function yourRole(c: Row, viewerId: string | undefined): { form: boolean; subjec
   };
 }
 
-export function ClassGrid({ classes, canEnrol, viewerId }: { classes: Row[]; canEnrol: boolean; viewerId?: string }) {
+export function ClassGrid({
+  classes,
+  canEnrol,
+  canContent,
+  viewerId,
+}: {
+  classes: Row[];
+  canEnrol: boolean;
+  /** lms.content.read — the Content page reads nothing for anyone without it. */
+  canContent: boolean;
+  viewerId?: string;
+}) {
   const [q, setQ] = React.useState("");
   const [only, setOnly] = React.useState<"all" | "attention">("all");
 
@@ -252,9 +263,11 @@ export function ClassGrid({ classes, canEnrol, viewerId }: { classes: Row[]; can
                         Roster
                       </Link>
                     )}
-                    <Link href={`/classes/${c.id}/content`} className={buttonVariants({ size: "sm", variant: "outline" })}>
-                      Content
-                    </Link>
+                    {canContent && (
+                      <Link href={`/classes/${c.id}/content`} className={buttonVariants({ size: "sm", variant: "outline" })}>
+                        Content
+                      </Link>
+                    )}
                   </div>
                 </CardContent>
               </Card>

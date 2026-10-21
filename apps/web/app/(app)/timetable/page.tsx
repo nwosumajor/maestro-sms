@@ -37,7 +37,9 @@ export default async function TimetablePage({
   const canWrite = hasPermission(user.permissions, "timetable.write");
   const [periods, classes, rooms, allTeachers, unstaffed, coverDuties] = await Promise.all([
     apiGet<Period[]>("/timetable/periods"),
-    apiGet<ClassRow[]>("/classes/mine"),
+    // class.read: timetable.read does not imply it (head_admin holds one and
+    // not the other), and asking anyway was a refused read on every visit.
+    hasPermission(user.permissions, "class.read") ? apiGet<ClassRow[]>("/classes/mine") : Promise.resolve(null),
     // Rooms are needed by the ROOM view too, not just the admin editor, so this is
     // no longer gated on write.
     apiGet<Room[]>("/timetable/rooms"),

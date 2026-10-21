@@ -1198,7 +1198,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1029 routes across 1
 | POST | `/scholarships/questions` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Create Library Question |
 | PUT | `/scholarships/questions/:id` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Update Library Question |
 | DELETE | `/scholarships/questions/:id` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Papers already built are UNAFFECTED — they hold a copy, not a reference. |
-| GET | `/scholarships/results` | 🔑 `scholarship.apply` · 🔑 `workflow.review.principal` · 📦 `cbt` | The published results, readable by EVERY SCHOOL on the platform. |
+| GET | `/scholarships/results` | 📦 `cbt` | The published results, readable by EVERY SCHOOL on the platform. |
 | GET | `/scholarships/school-applications` | 🔑 `scholarship.read` · 📦 `cbt` | School leadership's oversight of their OWN school's applications. |
 | GET | `/scholarships/sittings/:id` | 🔑 `scholarship.apply` · 📦 `cbt` | Exam Sitting |
 | POST | `/scholarships/sittings/:id/answer` | 🔑 `scholarship.apply` · 📦 `cbt` | Answer Exam |
