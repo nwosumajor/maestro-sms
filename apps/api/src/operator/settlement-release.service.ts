@@ -31,6 +31,7 @@
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { SettlementReleaseDto, SettlementHoldingDto, SettlementHeldDto } from "@sms/types";
+import { heldByCurrencyInTx, heldPaymentsInTx } from "../fees/held-settlement";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -127,29 +128,10 @@ export class SettlementReleaseService {
    * A SUM over unreleased rows rather than a stored total, so the balance cannot
    * drift from the payments it is made of.
    */
-  private async heldInTx(tx: TenantTx, schoolId: string): Promise<SettlementHeldDto[]> {
-    // A payment carries no currency of its own — the INVOICE does, per row, so
-    // an NGN invoice stays NGN whatever the school later charges in. Read
-    // through it rather than assuming the school's current currency, which
-    // would misdescribe every older payment.
-    const raw = (await tx.payment.findMany({
-      where: { schoolId, settledToPlatform: true, status: "POSTED", kind: "PAYMENT", platformReleaseId: null },
-      select: { id: true, amountMinor: true, invoice: { select: { currency: true } } },
-    })) as Array<{ id: string; amountMinor: number; invoice: { currency: string } | null }>;
-    const rows = raw.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: r.invoice?.currency ?? null }));
-    // Currency is per row on this ledger, so the ANSWER is per currency. It used
-    // to be one scalar with `currency: null` whenever there were two — kobo
-    // added to cents, printed under the platform's own symbol. The release path
-    // already settled one currency at a time and was right; the read was not.
-    const by = new Map<string, { currency: string; amountMinor: number; paymentCount: number }>();
-    for (const r of rows) {
-      if (!r.currency) continue;
-      const e = by.get(r.currency) ?? { currency: r.currency, amountMinor: 0, paymentCount: 0 };
-      e.amountMinor += r.amountMinor;
-      e.paymentCount += 1;
-      by.set(r.currency, e);
-    }
-    return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  private heldInTx(tx: TenantTx, schoolId: string): Promise<SettlementHeldDto[]> {
+    // Per currency, summed in SQL — see `fees/held-settlement.ts`, which the
+    // school's own settlement card and the release below read through too.
+    return heldByCurrencyInTx(tx, schoolId);
   }
 
   /**
@@ -175,11 +157,7 @@ export class SettlementReleaseService {
     if (!school) throw new NotFoundException("School not found");
 
     await this.db.runAsTenant({ schoolId, userId: p.userId }, async (tx) => {
-      const raw = (await tx.payment.findMany({
-        where: { schoolId, settledToPlatform: true, status: "POSTED", kind: "PAYMENT", platformReleaseId: null },
-        select: { id: true, amountMinor: true, invoice: { select: { currency: true } } },
-      })) as Array<{ id: string; amountMinor: number; invoice: { currency: string } | null }>;
-      const rows = raw.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: r.invoice?.currency ?? null }));
+      const rows = await heldPaymentsInTx(tx, schoolId);
 
       const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => !!c))];
       const currency = input.currency?.toUpperCase() ?? (currencies.length === 1 ? currencies[0] : null);

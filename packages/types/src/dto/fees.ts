@@ -424,10 +424,13 @@ export interface SettlementAccountDto {
    * and a school could go on collecting into someone else's balance believing
    * it had been paid. Surfaced so it is a visible balance rather than a silent
    * loss.
+   *
+   * PER CURRENCY, each in its INVOICES' currency. This was one
+   * `heldByPlatformMinor` summed across every currency and printed in the
+   * school's own — kobo added to cents — while the operator's view of the very
+   * same balance was already per currency. Empty = nothing held.
    */
-  heldByPlatformMinor: number;
-  /** How many payments make up `heldByPlatformMinor`. */
-  heldPaymentCount: number;
+  held: SettlementHeldDto[];
 }
 
 /** Returned by the pay-online init so the payer sees the full charge before the

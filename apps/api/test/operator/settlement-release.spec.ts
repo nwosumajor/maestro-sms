@@ -17,6 +17,7 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { SettlementReleaseService } from "../../src/operator/settlement-release.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { heldPaymentsQueryRaw, type HeldRow } from "../support/held-payments-double";
 
 const operator: Principal = {
   schoolId: "PLATFORM",
@@ -29,24 +30,21 @@ const SCHOOL = "school-a";
 type Held = { id: string; amountMinor: number; currency: string };
 
 function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?: boolean; noSchool?: boolean } = {}) {
-  const held = [...(opts.held ?? [])];
+  const held: HeldRow[] = (opts.held ?? []).map((h) => ({ ...h }));
+  const raw = heldPaymentsQueryRaw(() => held);
   const created: Array<Record<string, unknown>> = [];
   const stamped: Array<{ ids: string[]; releaseId: string }> = [];
   const audits: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
 
   const tx = {
+    // The held read is raw SQL; the double honours the predicate it is sent.
+    $queryRaw: raw.fn,
     payment: {
-      findMany: jest.fn(async () =>
-        held.map((h) => ({ id: h.id, amountMinor: h.amountMinor, invoice: { currency: h.currency } })),
-      ),
       updateMany: jest.fn(async (a: { where: { id: { in: string[] } }; data: { platformReleaseId: string } }) => {
         stamped.push({ ids: a.where.id.in, releaseId: a.data.platformReleaseId });
-        // Discharged rows leave the held set, exactly as the `platformReleaseId:
-        // null` filter would make them.
-        for (const id of a.where.id.in) {
-          const i = held.findIndex((h) => h.id === id);
-          if (i >= 0) held.splice(i, 1);
-        }
+        // Discharged rows are MARKED released, not removed: they leave the held
+        // set only because the read asks for `"platformReleaseId" IS NULL`.
+        for (const h of held) if (a.where.id.in.includes(h.id)) h.released = true;
         return { count: a.where.id.in.length };
       }),
     },
@@ -95,6 +93,7 @@ function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?:
     stamped,
     audits,
     tx,
+    sql: raw.seen,
   };
 }
 
@@ -117,11 +116,11 @@ describe("what the platform still owes", () => {
     // Invoice money carries its own currency per row, so an old NGN invoice
     // stays NGN whatever the school later charges in. Reading the school's
     // current currency would misdescribe every older payment.
-    const { service, tx } = makeService({ held: [NGN("p1", 100)] });
-    await service.holding(operator, SCHOOL);
-    expect((tx.payment.findMany as jest.Mock).mock.calls[0][0].select).toMatchObject({
-      invoice: { select: { currency: true } },
-    });
+    const { service, sql } = makeService({ held: [NGN("p1", 100)] });
+    const out = await service.holding(operator, SCHOOL);
+    expect(sql[0]).toMatch(/JOIN invoice i ON i\.id = p\."invoiceId"/);
+    expect(sql[0]).toMatch(/SELECT i\.currency/);
+    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 100, paymentCount: 1 }]);
   });
 });
 

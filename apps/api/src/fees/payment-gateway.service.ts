@@ -63,6 +63,7 @@ import { PaymentPlansService } from "./payment-plans.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 import { publicWebUrl } from "../common/public-url";
 import { invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../payments/checkout-seal";
+import { heldByCurrencyInTx } from "./held-settlement";
 
 /** Compare account names forgivingly: banks return them upper-cased with
  *  inconsistent spacing and punctuation, and the school is confirming that they
@@ -560,26 +561,14 @@ export class PaymentGatewayService {
           paymentFeeBearer: true,
         },
       });
-      // What the platform is holding for this school. An aggregate, not a
-      // hydrate: the count of these rows is unbounded over a school's lifetime
-      // and nothing here needs the rows themselves.
-      // UNRELEASED only. The platform can now record having paid this over, and
-      // a balance that still counted discharged payments would tell a school it
-      // was owed money it had already received.
-      const held = await tx.payment.aggregate({
-        where: {
-          schoolId: p.schoolId,
-          settledToPlatform: true,
-          status: "POSTED",
-          kind: "PAYMENT",
-          platformReleaseId: null,
-        },
-        _sum: { amountMinor: true },
-        _count: { _all: true },
-      });
+      // What the platform is holding for this school, PER CURRENCY — the same
+      // read the operator's holding view and the release use (one predicate,
+      // `fees/held-settlement.ts`). UNRELEASED only: a balance that still
+      // counted discharged payments would tell a school it was owed money it
+      // had already received.
+      const held = await heldByCurrencyInTx(tx, p.schoolId);
       return {
-        heldByPlatformMinor: held._sum.amountMinor ?? 0,
-        heldPaymentCount: held._count._all,
+        held,
         pendingChange,
         configured: !!school?.paystackSubaccountCode,
         countryName: country ? region.country : null,

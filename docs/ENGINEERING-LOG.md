@@ -23055,3 +23055,67 @@ they now model the raw SQL by what it MEANS:
 - it reads the ORDER BY off the query's own text, so dropping `NULLS FIRST`
   fails two tests rather than passing on the double's own sort;
 - a real-database case drives the reminder's date boundary (mutation-tested).
+
+### Stage 8e, part 3 — four reads swept for the index Prisma could not reach; one of them added kobo to cents
+
+Part 2 ended "not swept yet: other read-serving partial indexes reached through
+Prisma". This is that sweep, on the four reads a probe had already singled out
+(late-fee sweep, journal export, approver queue, held settlement). Each was
+measured at ten years (405,000 bills, 391,900 payments, one school) as the app
+role on a GENERIC plan — what a pooled connection runs after five executions —
+old Prisma shape against the new one, warm, three runs each.
+
+| Read | Before | After | What did it |
+|---|---|---|---|
+| late-fee page | 162 ms | 15 ms | statuses as literals -> `invoice_open_cover_idx` |
+| late-fee backlog count | 445 ms | 15 ms | new partial `invoice_line_item_late_fee_idx` + literal pattern |
+| approver queue page | 116 ms | 0.2 ms | new partial `payment_pending_queue_idx` + literal status |
+| approver queue count | 29 ms | 0.2 ms | same |
+| held settlement (x3 sites) | 120 ms | 0.5 ms | literal flags -> existing `payment_settledToPlatform_idx` |
+| journal export | 3.9 ms | 1.2 ms | **left alone** — a month window is already an index range |
+
+// GOTCHA, and the reason the queue needed an INDEX and not just a literal:
+// **under RLS a non-leakproof predicate can never be an index condition**, and
+// `enum_eq` is not leakproof. `payment_schoolId_status_idx (schoolId, status)`
+// looks made for the queue; it narrowed to the school and FILTERED every payment
+// the school ever took — with the literal too. What works is a partial index
+// whose predicate the query STATES: predicate proof needs no leakproofness, but
+// it needs the predicate to be a literal, which Prisma never sends (a bound
+// boolean defeated `WHERE "settledToPlatform"` the same way an enum cast does).
+// So the rule has two halves and both are required: the partial index, and raw
+// SQL that spells its predicate. Each pairing is pinned: the late-fee spec reads
+// the migration and fails if its pattern and the sweep's part; the queue spec
+// fails if the status goes back to a parameter. Both mutation-tested.
+
+// GOTCHA: **the perf fixture had drifted from production.** `sms_perf` carried
+// three hand-made indexes no migration creates — `(schoolId, status, paidAt)`,
+// `(schoolId, status, createdAt, id)`, `(schoolId, status, dueDate, id)` — and
+// lacked three the migrations do create (`payment_schoolId_status_idx`,
+// `payment_posted_paid_at_idx`, `invoice_schoolId_status_idx`). The first
+// journal and queue numbers were measured against indexes production does not
+// have. Found by listing every index on the three tables against the text of
+// all migrations; corrected to match. It also had ZERO line items, so the
+// late-fee anti-join had never been measured — 1.2M lines (three per bill, the
+// marker on half the overdue ones) are in it now. **Before trusting a fixture's
+// plan, diff its indexes against the migrations.**
+
+**Sibling asymmetry, found by sharing the read.** Three sites spelled out the
+held-settlement predicate. The operator's holding view and the release answered
+per currency (with a comment calling the alternative "kobo added to cents");
+the SCHOOL's own settlement card summed every currency into one
+`heldByPlatformMinor` and printed it in the school's currency — NGN 50,000 and
+USD 200 held read as NGN 50,200. All three now read `fees/held-settlement.ts`;
+`SettlementAccountDto.held` is a per-currency list and the card draws one notice
+per currency. The `a-balance-a-sum-cannot-express` exemption for that file went
+with the `_sum` (its reason — a refund to the payer is not a release to the
+school — now sits beside `kind = 'PAYMENT'` in the shared SQL).
+
+**Verified against Postgres, not only doubles:** the real sweep, with every
+write refused, took 500 and reported `backlog` 5,526 against a direct count of
+6,026; the real queue returned all 200 oldest-first with total 200; both held
+reads ran. Doubles for all three now model the SQL by meaning and honour its
+predicate (a shared `held-payments-double` returns released rows if
+`"platformReleaseId" IS NULL` is dropped). Mutations: marker exclusion removed,
+pattern as a parameter, migration predicate drifted, queue status as a
+parameter, queue order not restored after the by-id hydration, `IS NULL`
+dropped, grouping dropped — each fails the test named for it.
