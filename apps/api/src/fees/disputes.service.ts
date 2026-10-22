@@ -161,8 +161,13 @@ export class DisputesService {
     const resolved = await this.resolvePaystackSchoolId(tx?.metadata ?? null, reference, tx);
     const schoolId = resolved?.schoolId ?? null;
     if (!schoolId) {
-      this.logger.warn(`dispute ${disputeId}: could not resolve a school for reference ${reference} — dropped`);
-      return { ok: true };
+      // REFUSED, NOT DROPPED. A chargeback is money the provider has taken back,
+      // and this answered `{ ok: true }` after a log line: the inbox recorded it
+      // PROCESSED and nobody was ever shown a dispute nobody could attribute.
+      // It is still never guessed onto a school (payer-written metadata can name
+      // any school — F3); thrown, it waits FAILED in /operator/gateway-events
+      // with this reason, which is where an operator can see it and decide.
+      throw new Error(`dispute ${disputeId}: no school can be resolved for reference ${reference} — not filed; investigate, then replay`);
     }
     const amount = event.data.amount ?? event.data.transaction?.amount ?? 0;
     const n: NormalizedDispute = {
@@ -242,8 +247,9 @@ export class DisputesService {
       reference?: string;
     };
     if (!meta.schoolId) {
-      this.logger.warn(`stripe dispute ${disputeId}: no schoolId metadata on charge ${obj.charge ?? "?"} — dropped`);
-      return { ok: true };
+      // Refused, not dropped — see `applyDisputeEvent`: never guessed onto a
+      // school, but left FAILED in the operator's inbox rather than PROCESSED.
+      throw new Error(`stripe dispute ${disputeId}: no schoolId metadata on charge ${obj.charge ?? "?"} — not filed; investigate, then replay`);
     }
     const n: NormalizedDispute = {
       schoolId: meta.schoolId,

@@ -190,9 +190,11 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     // Paystack metadata can be written with the public key (finding F3). The
     // charge is unknown to every ledger and carries no seal, so it is dropped
     // rather than filed — with its alerts — against whichever school it named.
+    // REFUSED (thrown), so the delivery waits FAILED in the operator's inbox
+    // instead of being recorded PROCESSED with nothing anywhere.
     const ev = disputeEvent({ event: "charge.dispute.create", disputeId: `D-forged-${randomUUID().slice(0, 6)}`, reference: "PAY-not-ours" });
     (ev.data.transaction as { metadata: Record<string, unknown> }).metadata = { schoolId: SB };
-    await svc.applyDisputeEvent(ev);
+    await expect(svc.applyDisputeEvent(ev)).rejects.toThrow(/no school can be resolved/);
     expect((await svc.list(staffB())).items.filter((d) => d.transactionReference === "PAY-not-ours")).toHaveLength(0);
   });
 
@@ -377,16 +379,17 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
     expect(other.openTotal).toBe(0);
   });
 
-  it("STRIPE: an unmappable dispute (no schoolId metadata) is dropped, never guessed", async () => {
+  it("STRIPE: an unmappable dispute (no schoolId metadata) is refused, never guessed", async () => {
     const stripeStub = { getCharge: jest.fn().mockResolvedValue({ metadata: {} }) };
     const tenant = new PrismaTenantService() as never;
     const dropSvc = new DisputesService(tenant, new AuditLogService(), notifications, { client: null } as never, stripeStub as never, regionStub as never);
     const before = (await dropSvc.list(staffA())).items.length;
-    const res = await dropSvc.applyStripeDisputeEvent({
-      type: "charge.dispute.created",
-      data: { object: { id: "dp_unmapped", amount: 100, currency: "usd", charge: "ch_unknown" } },
-    } as never);
-    expect(res).toEqual({ ok: true });
+    await expect(
+      dropSvc.applyStripeDisputeEvent({
+        type: "charge.dispute.created",
+        data: { object: { id: "dp_unmapped", amount: 100, currency: "usd", charge: "ch_unknown" } },
+      } as never),
+    ).rejects.toThrow(/no schoolId metadata/);
     expect((await dropSvc.list(staffA())).items.length).toBe(before);
   });
 

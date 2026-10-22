@@ -165,18 +165,27 @@ export class VirtualAccountsService {
   async applyDedicatedCredit(event: PaystackEvent): Promise<{ ok: boolean }> {
     const code = event.data.customer?.customer_code;
     if (!code) return { ok: true };
+    // A TRANSFER WE CANNOT PLACE IS A FAILURE, NOT A SUCCESS. Both branches
+    // below used to log a warning and answer `{ ok: true }`: the webhook inbox
+    // recorded the delivery PROCESSED, the provider stopped retrying, and a
+    // family's money sat in the platform's account with no row anywhere — the
+    // one outcome the inbox exists to make visible. Throwing marks the event
+    // FAILED with this reason in /operator/gateway-events (replayable once the
+    // cause is fixed) and lets the provider retry; settlement is idempotent on
+    // the reference, so a retry can never post twice.
     const client = this.privileged.client;
     if (!client) {
-      this.logger.warn(`dedicated credit ${event.data.reference}: privileged client unavailable — event logged only`);
-      return { ok: true };
+      throw new Error(`dedicated transfer ${event.data.reference}: the privileged database is unavailable, so the account cannot be mapped to a pupil — retry`);
     }
     const va = await client.studentVirtualAccount.findFirst({
       where: { customerCode: code },
       select: { schoolId: true, studentId: true, active: true },
     });
     if (!va) {
-      this.logger.warn(`dedicated credit ${event.data.reference}: unknown customer ${code} — dropped`);
-      return { ok: true };
+      this.logger.error(`dedicated transfer ${event.data.reference}: no pupil holds customer ${code} — left FAILED for the operator`);
+      throw new Error(
+        `dedicated transfer ${event.data.reference}: customer ${code} is not any pupil's dedicated account — money received but not placed; find the payer, then replay`,
+      );
     }
     const target = await this.db.runAsTenant({ schoolId: va.schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
       const inv = await tx.invoice.findFirst({
