@@ -148,12 +148,21 @@ export class PendingApprovalsService {
   }
 
   private async feePayments(tx: TenantTx, p: Principal): Promise<RawItem[]> {
-    const rows = await tx.payment.findMany({
-      where: { status: "PENDING_APPROVAL", recordedById: { not: p.userId } },
-      orderBy: { paidAt: "desc" },
-      take: CAP,
-      select: { id: true, kind: true, amountMinor: true, recordedById: true, paidAt: true, invoiceId: true },
-    });
+    // RAW, with the status as a LITERAL — the same read as the fee approver's
+    // queue (`FeesService.listPendingPayments`), and the same reason: under RLS
+    // an enum `=` is never an index condition, and a Prisma parameter cannot
+    // prove `payment_pending_queue_idx`. Through Prisma this read every payment
+    // the school had ever taken on every load of /workflows: 118-262 ms at ten
+    // years (391,900 payments). `recordedById` is NOT NULL, so `<>` excludes
+    // exactly what Prisma's `not` did.
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; kind: string; amountMinor: number; recordedById: string; paidAt: Date; invoiceId: string }>
+    >`
+      SELECT id, kind::text AS kind, "amountMinor", "recordedById", "paidAt", "invoiceId"
+        FROM payment
+       WHERE status = 'PENDING_APPROVAL' AND "recordedById" <> ${p.userId}::uuid
+       ORDER BY "paidAt" DESC, id DESC
+       LIMIT ${CAP}`;
     return rows.map((r) => ({
       id: r.id,
       source: "FEE_PAYMENT",
