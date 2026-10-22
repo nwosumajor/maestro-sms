@@ -32,6 +32,7 @@ import { AuditLogService } from "../../src/foundation/audit-log.service";
 import { SettlementImportService } from "../../src/fees/settlement-import.service";
 import { SettlementSyncService } from "../../src/fees/settlement-sync.service";
 import type { PaystackSettlement, PaystackSettlementLine } from "../../src/payments/paystack.service";
+import { ensureSystemActor } from "../support/system-actor";
 
 jest.setTimeout(180_000);
 
@@ -105,11 +106,7 @@ d("each school sees only its own settlements (real Postgres)", () => {
     app = new Pool({ connectionString: APP_URL });
     privileged = new PrismaClient({ datasourceUrl: ADMIN_URL });
     // The SYSTEM actor every sweep records under — seeded in every real database.
-    await admin.query(`INSERT INTO school (id,name,slug,"updatedAt") SELECT gen_random_uuid(),'Platform','platform-sys-'||substr(md5(random()::text),1,6),now() WHERE NOT EXISTS (SELECT 1 FROM "user" WHERE id = $1)`, [SYSTEM]);
-    await admin.query(
-      `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") SELECT $1, (SELECT id FROM school ORDER BY "createdAt" LIMIT 1), 'system@sms.internal','System','!',now() ON CONFLICT (id) DO NOTHING`,
-      [SYSTEM],
-    );
+    await ensureSystemActor(admin);
     for (const [id, sub] of [[A, SUB_A], [B, SUB_B]]) {
       await admin.query(`INSERT INTO school (id,name,slug,status,currency,"paystackSubaccountCode","updatedAt") VALUES ($1,$2,$3,'ACTIVE','NGN',$4,now())`, [id, `Sync ${id.slice(0, 4)}`, "sy-" + id.slice(0, 8), sub]);
     }

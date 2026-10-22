@@ -36,6 +36,7 @@ import { FeesService } from "../../src/fees/fees.service";
 import { AllocationService } from "../../src/fees/allocation.service";
 import { SettlementImportService } from "../../src/fees/settlement-import.service";
 import { ReconciliationCaseService } from "../../src/fees/reconciliation-case.service";
+import { ensureSystemActor } from "../support/system-actor";
 
 jest.setTimeout(240_000);
 
@@ -118,7 +119,7 @@ d("a mismatch becomes a case (real Postgres)", () => {
     for (const [u, r] of [[BURSAR, MANAGE_ROLE], [CLERK, MANAGE_ROLE], [HEAD, MANAGE_ROLE], [LEFT, MANAGE_ROLE], [HEAD, APPROVE_ROLE]]) {
       await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), S, u, r]);
     }
-    await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ('00000000-0000-0000-0000-000000000000',$1,'system@rc.test','System','x',now()) ON CONFLICT (id) DO NOTHING`, [S]);
+    await ensureSystemActor(admin);
 
     const tenant = new PrismaTenantService();
     const audit = new AuditLogService();
