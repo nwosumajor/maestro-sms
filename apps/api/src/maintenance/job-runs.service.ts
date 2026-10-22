@@ -315,7 +315,8 @@ export const SCHEDULED_JOBS = [
     // HOURLY at :37 (`DEFAULT_STALE_GAME_CRON`). Closes duels and rings nobody
     // started after a day, class races left open after a day, and tournament
     // races once their tournament's window has ended — each by its module's own
-    // end-of-game path (results kept). Never a game somebody is mid-way through.
+    // end-of-game path (results kept). A duel or ring whose current turn has
+    // stood a day is FORFEITED by the player whose turn it is (spec §4).
     everyMinutes: 60,
     manual: {
       path: "operator/games/stale/run",

@@ -16,8 +16,11 @@
 //     `finishRace`, so whoever cracked the target keeps their place;
 //   - a TOURNAMENT race once its tournament's `endAt` has passed, by the same two
 //     rules — the principal chose that window, not this file.
-// NOT closed: a duel or ring abandoned mid-game. Somebody may be winning, and
-// whether that is a forfeit or a void is a rule of the game, not a sweep's call.
+//   - a DUEL or RING in play whose current turn has stood STALE_TURN_HOURS ->
+//     the player whose turn it is FORFEITS (spec §4: a player who will not take
+//     their turn forfeits). A duel finishes and the opponent wins; in a ring that
+//     player is eliminated and play passes on, one stalled turn per run.
+// League and knockout matches are NOT touched: their overdue sweep owns them.
 //
 // The scan is PRIVILEGED and cross-tenant, but it only FINDS. Every close runs
 // inside the game's own school (`runAsTenant`, as SYSTEM), re-checks the state
@@ -32,8 +35,10 @@ import type { AuditLogService } from "../foundation/audit-log.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { RaceService } from "./race.service";
+import { GameService } from "./game.service";
+import { RingService } from "./ring.service";
 import { GameEventsService } from "./game-events.service";
-import { STALE_GAME_BATCH, STALE_LOBBY_HOURS, STALE_RACE_HOURS } from "./stale-game.constants";
+import { STALE_GAME_BATCH, STALE_LOBBY_HOURS, STALE_RACE_HOURS, STALE_TURN_HOURS } from "./stale-game.constants";
 
 export type StaleGameResult = {
   /** Duels and rings that never started, now ABANDONED. */
@@ -42,6 +47,10 @@ export type StaleGameResult = {
   racesFinished: number;
   /** Races that never started, now ABANDONED. */
   racesAbandoned: number;
+  /** Duels left mid-game, forfeited by the player whose turn it was. */
+  duelsForfeited: number;
+  /** Ring turns left standing, forfeited by the player whose turn it was. */
+  ringTurnsForfeited: number;
   /** Chosen by the scan but changed before the close reached them (started, ended) — left alone. */
   changedMeanwhile: number;
   /** Games in schools whose close failed; retried next run. */
@@ -53,7 +62,11 @@ export type StaleGameResult = {
 
 type Candidate = { id: string; schoolId: string; mode: string; status: string; competitionId: string | null };
 
-const EMPTY: StaleGameResult = { lobbiesClosed: 0, racesFinished: 0, racesAbandoned: 0, changedMeanwhile: 0, failed: 0, backlog: 0 };
+const EMPTY: StaleGameResult = {
+  lobbiesClosed: 0, racesFinished: 0, racesAbandoned: 0, duelsForfeited: 0, ringTurnsForfeited: 0,
+  changedMeanwhile: 0, failed: 0, backlog: 0,
+};
+type Outcome = "LOBBY_CLOSED" | "FINISHED" | "ABANDONED" | "DUEL_FORFEITED" | "RING_TURN_FORFEITED";
 
 @Injectable()
 export class StaleGameService {
@@ -64,6 +77,8 @@ export class StaleGameService {
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
     private readonly races: RaceService,
+    private readonly duels: GameService,
+    private readonly rings: RingService,
     private readonly events: GameEventsService,
   ) {}
 
@@ -77,6 +92,7 @@ export class StaleGameService {
   private stale(now: Date): Prisma.Sql {
     const lobbyCutoff = new Date(now.getTime() - STALE_LOBBY_HOURS * 3_600_000);
     const raceCutoff = new Date(now.getTime() - STALE_RACE_HOURS * 3_600_000);
+    const turnCutoff = this.turnCutoff(now);
     return Prisma.sql`
       FROM game g
       LEFT JOIN competition c ON c.id = g."competitionId"
@@ -85,7 +101,16 @@ export class StaleGameService {
         OR (g.mode = 'RACE' AND g."competitionId" IS NULL AND g.status = 'LOBBY' AND g."createdAt" < ${raceCutoff})
         OR (g.mode = 'RACE' AND g."competitionId" IS NULL AND g.status = 'ACTIVE'
             AND COALESCE(g."startedAt", g."createdAt") < ${raceCutoff})
-        OR (g.mode = 'RACE' AND g."competitionId" IS NOT NULL AND g.status IN ('LOBBY', 'ACTIVE') AND c."endAt" < ${now})`;
+        OR (g.mode = 'RACE' AND g."competitionId" IS NOT NULL AND g.status IN ('LOBBY', 'ACTIVE') AND c."endAt" < ${now})
+        OR (g.mode = 'DUEL' AND g.status = 'ACTIVE' AND g."competitionId" IS NULL
+            AND COALESCE((SELECT max(gu."createdAt") FROM guess gu WHERE gu."schoolId" = g."schoolId" AND gu."gameId" = g.id),
+                         g."startedAt", g."createdAt") < ${turnCutoff})
+        OR (g.mode = 'RING' AND g.status = 'ACTIVE'
+            AND COALESCE(g."turnStartedAt", g."startedAt", g."createdAt") < ${turnCutoff})`;
+  }
+
+  private turnCutoff(now: Date): Date {
+    return new Date(now.getTime() - STALE_TURN_HOURS * 3_600_000);
   }
 
   async sweep(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<StaleGameResult> {
@@ -114,9 +139,10 @@ export class StaleGameService {
     for (const [schoolId, games] of bySchool) {
       try {
         const outcomes = await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
-          const out: Array<{ id: string; outcome: "LOBBY_CLOSED" | "FINISHED" | "ABANDONED" | null }> = [];
+          const out: Array<{ id: string; outcome: Outcome | null }> = [];
           for (const g of games) {
-            const outcome = await this.close(tx, g);
+            const closed = await this.close(tx, g, now);
+            const outcome = closed?.outcome ?? null;
             if (outcome) {
               await this.audit.record(
                 {
@@ -125,7 +151,13 @@ export class StaleGameService {
                   entity: "game",
                   entityId: g.id,
                   schoolId,
-                  metadata: { mode: g.mode, from: g.status, to: outcome === "FINISHED" ? "FINISHED" : "ABANDONED", trigger },
+                  metadata: {
+                    mode: g.mode,
+                    from: g.status,
+                    to: outcome === "LOBBY_CLOSED" || outcome === "ABANDONED" ? "ABANDONED" : outcome === "FINISHED" ? "FINISHED" : "FORFEIT",
+                    ...(closed?.forfeiterUserId ? { forfeiterUserId: closed.forfeiterUserId } : {}),
+                    trigger,
+                  },
                 },
                 tx,
               );
@@ -138,6 +170,8 @@ export class StaleGameService {
           if (o.outcome === "LOBBY_CLOSED") result.lobbiesClosed++;
           else if (o.outcome === "FINISHED") result.racesFinished++;
           else if (o.outcome === "ABANDONED") result.racesAbandoned++;
+          else if (o.outcome === "DUEL_FORFEITED") result.duelsForfeited++;
+          else if (o.outcome === "RING_TURN_FORFEITED") result.ringTurnsForfeited++;
           else result.changedMeanwhile++;
           if (o.outcome) closed.push(o.id);
         }
@@ -151,11 +185,12 @@ export class StaleGameService {
     // Live screens learn AFTER the commit, as every other close does.
     for (const id of closed) this.events.emitChanged(id);
 
-    const total = result.lobbiesClosed + result.racesFinished + result.racesAbandoned;
+    const total = result.lobbiesClosed + result.racesFinished + result.racesAbandoned + result.duelsForfeited + result.ringTurnsForfeited;
     if (total > 0 || result.failed > 0 || trigger === "MANUAL") {
       this.logger.log(
         `stale games (${trigger}): ${result.lobbiesClosed} lobbies closed, ${result.racesFinished} races finished, ` +
-          `${result.racesAbandoned} races abandoned` +
+          `${result.racesAbandoned} races abandoned, ${result.duelsForfeited} duels forfeited, ` +
+          `${result.ringTurnsForfeited} ring turns forfeited` +
           (result.changedMeanwhile ? `, ${result.changedMeanwhile} changed meanwhile (left)` : "") +
           (result.failed ? `, ${result.failed} failed` : "") +
           (result.backlog ? `, ${result.backlog} still queued` : ""),
@@ -165,10 +200,20 @@ export class StaleGameService {
   }
 
   /** Close ONE stale game by its module's own rule; null if it changed since the scan. */
-  private async close(tx: TenantTx, g: Candidate): Promise<"LOBBY_CLOSED" | "FINISHED" | "ABANDONED" | null> {
+  private async close(tx: TenantTx, g: Candidate, now: Date): Promise<{ outcome: Outcome; forfeiterUserId?: string } | null> {
     if (g.mode === "RACE") {
       if (g.status !== "LOBBY" && g.status !== "ACTIVE") return null;
-      return this.races.closeStaleRaceInTx(tx, g.id, g.status);
+      const r = await this.races.closeStaleRaceInTx(tx, g.id, g.status);
+      return r ? { outcome: r } : null;
+    }
+    // In play: the player whose turn it is forfeits (the module re-checks the stall).
+    if (g.status === "ACTIVE") {
+      if (g.mode === "DUEL") {
+        const f = await this.duels.forfeitStalledDuelInTx(tx, g.id, this.turnCutoff(now));
+        return f ? { outcome: "DUEL_FORFEITED", forfeiterUserId: f.forfeiterUserId } : null;
+      }
+      const f = await this.rings.forfeitStalledTurnInTx(tx, g.id, this.turnCutoff(now));
+      return f ? { outcome: "RING_TURN_FORFEITED", forfeiterUserId: f.forfeiterUserId } : null;
     }
     // A duel or ring that never started: exactly what the host's withdraw and a
     // moderator's end write — ABANDONED, no turn, secrets cleared. A CLAIM on
@@ -179,6 +224,6 @@ export class StaleGameService {
     });
     if (claimed.count === 0) return null;
     await tx.gamePlayer.updateMany({ where: { gameId: g.id }, data: { secret: null } });
-    return "LOBBY_CLOSED";
+    return { outcome: "LOBBY_CLOSED" };
   }
 }

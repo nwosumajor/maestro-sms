@@ -17,5 +17,11 @@ export const STALE_LOBBY_HOURS = 24;
  * instead, because the principal chose that window.
  */
 export const STALE_RACE_HOURS = 24;
+/**
+ * How long the player whose turn it is may leave a duel or ring untouched before
+ * they forfeit (spec §4: three missed 60-second turns forfeit — the live timers
+ * only run while a socket is open, so this is the durable backstop). A day.
+ */
+export const STALE_TURN_HOURS = 24;
 /** Games closed per run. */
 export const STALE_GAME_BATCH = 500;

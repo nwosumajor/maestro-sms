@@ -19,7 +19,10 @@ export class StaleGameProcessor extends WorkerHost {
   async process(job: Job): Promise<StaleGameResult> {
     return this.runs.record("game.staleSweep", "SCHEDULE", async () => {
       if (job.name !== STALE_GAME_JOB) {
-        return { lobbiesClosed: 0, racesFinished: 0, racesAbandoned: 0, changedMeanwhile: 0, failed: 0, backlog: 0 };
+        return {
+          lobbiesClosed: 0, racesFinished: 0, racesAbandoned: 0, duelsForfeited: 0, ringTurnsForfeited: 0,
+          changedMeanwhile: 0, failed: 0, backlog: 0,
+        };
       }
       // RETURN the whole summary: `record` files what it is given, and the
       // console reads `failed` and `backlog` off it.

@@ -44,15 +44,26 @@ function make(opts: { candidates: Cand[]; total?: number; failSchool?: string; c
     closeStaleRaceInTx: jest.fn(async (_tx: TenantTx, id: string, expected: string) =>
       (opts.claim ?? (() => true))(id) ? (expected === "ACTIVE" ? "FINISHED" : "ABANDONED") : null),
   };
+  const forfeit = (id: string) => ((opts.claim ?? (() => true))(id) ? { forfeiterUserId: `u-${id}`, winnerUserId: "w", finished: false } : null);
+  const duels = { forfeitStalledDuelInTx: jest.fn(async (_tx: TenantTx, id: string) => forfeit(id)) };
+  const rings = { forfeitStalledTurnInTx: jest.fn(async (_tx: TenantTx, id: string) => forfeit(id)) };
   const nudged: string[] = [];
+  const auditMeta: Array<Record<string, unknown>> = [];
   const svc = new StaleGameService(
     { client } as never,
     db as never,
-    { record: jest.fn(async (e: { entityId: string }) => audits.push(e.entityId)) } as never,
+    {
+      record: jest.fn(async (e: { entityId: string; metadata: Record<string, unknown> }) => {
+        audits.push(e.entityId);
+        auditMeta.push(e.metadata);
+      }),
+    } as never,
     races as never,
+    duels as never,
+    rings as never,
     { emitChanged: (id: string) => nudged.push(id) } as never,
   );
-  return { svc, sql, audits, nudged, races, db };
+  return { svc, sql, audits, auditMeta, nudged, races, duels, rings, db };
 }
 
 const c = (id: string, schoolId: string, mode: string, status: string): Cand => ({ id, schoolId, mode, status, competitionId: null });
@@ -111,12 +122,34 @@ describe("the stale-game sweep", () => {
     expect(t).toMatch(/g\.status IN \('LOBBY', 'ACTIVE'\)/);
   });
 
-  it("never touches a duel or ring that is mid-game", async () => {
-    const { svc, sql } = make({ candidates: [] });
+  it("a duel or ring left mid-game is forfeited by the player whose turn it is", async () => {
+    const { svc, duels, rings, auditMeta } = make({ candidates: [c("d1", "A", "DUEL", "ACTIVE"), c("r1", "A", "RING", "ACTIVE")] });
+    const r = await svc.sweep("SCHEDULED");
+    expect(r).toMatchObject({ duelsForfeited: 1, ringTurnsForfeited: 1, lobbiesClosed: 0 });
+    expect(duels.forfeitStalledDuelInTx).toHaveBeenCalledTimes(1);
+    expect(rings.forfeitStalledTurnInTx).toHaveBeenCalledTimes(1);
+    // The audit names WHO forfeited — the record a teacher would need to explain it.
+    expect(auditMeta.map((m) => [m.to, m.forfeiterUserId])).toEqual([["FORFEIT", "u-d1"], ["FORFEIT", "u-r1"]]);
+  });
+
+  it("asks the module to forfeit with the SAME stall cutoff the scan used, so the re-check agrees", async () => {
+    const { svc, duels, sql } = make({ candidates: [c("d1", "A", "DUEL", "ACTIVE")] });
     await svc.sweep("SCHEDULED");
-    // The duel/ring branches name only the unstarted states.
-    const t = sql[0];
-    for (const m of t.matchAll(/g\.mode IN \('DUEL', 'RING'\) AND g\.status = '([A-Z]+)'/g)) expect(["LOBBY", "SETUP"]).toContain(m[1]);
+    const cutoff = (duels.forfeitStalledDuelInTx.mock.calls[0] as unknown[])[2] as Date;
+    const hours = (Date.now() - cutoff.getTime()) / 3_600_000;
+    expect(hours).toBeGreaterThan(23.9);
+    expect(hours).toBeLessThan(24.1);
+    // The duel's stall is measured from its LAST MOVE, and league matches are never in it.
+    expect(sql[0]).toMatch(/g\.mode = 'DUEL' AND g\.status = 'ACTIVE' AND g\."competitionId" IS NULL/);
+    expect(sql[0]).toMatch(/max\(gu\."createdAt"\)/);
+  });
+
+  it("an unstarted duel or ring is abandoned, never forfeited — nobody has a stake yet", async () => {
+    const { svc, duels, rings } = make({ candidates: [c("d1", "A", "DUEL", "LOBBY"), c("r1", "A", "RING", "SETUP")] });
+    const r = await svc.sweep("SCHEDULED");
+    expect(r).toMatchObject({ lobbiesClosed: 2, duelsForfeited: 0, ringTurnsForfeited: 0 });
+    expect(duels.forfeitStalledDuelInTx).not.toHaveBeenCalled();
+    expect(rings.forfeitStalledTurnInTx).not.toHaveBeenCalled();
   });
 
   it("says it did nothing when the privileged DB is absent, instead of a quiet zero", async () => {

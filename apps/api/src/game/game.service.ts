@@ -331,6 +331,42 @@ export class GameService {
     return view;
   }
 
+  /**
+   * The stale-game sweep's forfeit: a duel nobody has moved in for a day is
+   * forfeited by the player whose TURN it is, and the opponent wins — the
+   * spec's own rule for a player who will not take their turn (§4: three missed
+   * turns forfeit), applied durably because the live turn timers only run while
+   * a socket is open. Through `finish`, so the result rows, the cleared secrets
+   * and the FORFEIT outcome are exactly what a player's own forfeit writes.
+   *
+   * LOCKED and RE-READ: the sweep chose this game from a scan that is already
+   * stale, and a guess may have landed since. A game that moved, finished, or is
+   * a competition match (the league's overdue sweep owns those) is left alone.
+   * "Last move" is the newest guess, or the start if nobody has guessed — a duel
+   * keeps no turn clock of its own.
+   */
+  async forfeitStalledDuelInTx(
+    tx: TenantTx,
+    gameId: string,
+    stalledBefore: Date,
+  ): Promise<{ forfeiterUserId: string; winnerUserId: string } | null> {
+    await tx.$executeRaw`SELECT id FROM game WHERE id = ${gameId}::uuid FOR UPDATE`;
+    const [g] = await tx.$queryRaw<
+      Array<{ status: string; mode: string; competitionId: string | null; currentTurnPlayerId: string | null; lastMove: Date }>
+    >`
+      SELECT g.status::text AS status, g.mode::text AS mode, g."competitionId", g."currentTurnPlayerId",
+             COALESCE((SELECT max(gu."createdAt") FROM guess gu WHERE gu."schoolId" = g."schoolId" AND gu."gameId" = g.id),
+                      g."startedAt", g."createdAt") AS "lastMove"
+        FROM game g WHERE g.id = ${gameId}::uuid`;
+    if (!g || g.status !== "ACTIVE" || g.mode !== "DUEL" || g.competitionId || !g.currentTurnPlayerId) return null;
+    if (g.lastMove.getTime() >= stalledBefore.getTime()) return null;
+    const staller = await tx.gamePlayer.findFirst({ where: { id: g.currentTurnPlayerId, gameId } });
+    if (!staller) return null;
+    const opponent = await this.opponent(tx, gameId, staller.id);
+    await this.finish(tx, gameId, opponent.id, "FORFEIT", staller.id);
+    return { forfeiterUserId: staller.userId, winnerUserId: opponent.userId };
+  }
+
   /** Moderator force-end (mirrors RingService.endRing): a stuck or abusive
    *  duel is closed as ABANDONED — no winner is declared, secrets are cleared
    *  (retention, §10), and competition standings are NOT touched (the overdue

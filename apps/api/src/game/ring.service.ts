@@ -285,6 +285,40 @@ export class RingService {
     });
   }
 
+  /**
+   * The stale-game sweep's forfeit: the player whose turn has stood for a day
+   * forfeits that turn's seat — eliminated, and play passes on, exactly as their
+   * own forfeit would (`eliminate` + `advanceTurn`). The spec's graduated rule
+   * (§4) skips two missed turns and forfeits on the third; `timeoutTurn` applies
+   * it, but only when a PARTICIPANT nudges it, and a ring everyone walked away
+   * from has nobody left to nudge. A day is far past three missed turns.
+   *
+   * One turn per run: the next player's clock starts NOW, and they have not
+   * stalled yet. A ring nobody returns to therefore winds down one turn a day
+   * until a single player is left, who wins.
+   *
+   * LOCKED and RE-READ, like every other turn mutation here.
+   */
+  async forfeitStalledTurnInTx(
+    tx: TenantTx,
+    ringId: string,
+    stalledBefore: Date,
+  ): Promise<{ forfeiterUserId: string; finished: boolean } | null> {
+    await tx.$executeRaw`SELECT id FROM "game" WHERE id = ${ringId}::uuid FOR UPDATE`;
+    const ring = await tx.game.findFirst({
+      where: { id: ringId, mode: "RING" },
+      select: { id: true, schoolId: true, status: true, currentTurnPlayerId: true, turnStartedAt: true, startedAt: true, createdAt: true },
+    });
+    if (!ring || ring.status !== "ACTIVE" || !ring.currentTurnPlayerId) return null;
+    const turnSince = ring.turnStartedAt ?? ring.startedAt ?? ring.createdAt;
+    if (turnSince.getTime() >= stalledBefore.getTime()) return null;
+    const current = await tx.gamePlayer.findFirst({ where: { id: ring.currentTurnPlayerId, gameId: ringId } });
+    if (!current || current.eliminated) return null;
+    const finished = await this.eliminate(tx, ring, current.id, null, "FORFEIT");
+    if (!finished) await this.advanceTurn(tx, ringId, current.id);
+    return { forfeiterUserId: current.userId, finished };
+  }
+
   /** Moderator force-ends a ring (abandoned / stuck). No winner is declared. */
   async endRing(p: Principal, ringId: string): Promise<RingDto> {
     return this.withEmit(p, ringId, async (tx) => {

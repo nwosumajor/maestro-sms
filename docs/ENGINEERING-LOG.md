@@ -23251,3 +23251,41 @@ removal — the re-read stops a second close first; it guards only true overlap.
 // GOTCHA: `tsc --noEmit` on the API now needs ~2.3 GB and dies at Node's default
 // heap on this machine — measured identical with and without this change, so it
 // was already at the edge. Use NODE_OPTIONS=--max-old-space-size=4096.
+
+### Stale games, part 2 — a duel or ring left mid-game is forfeited by the player whose turn it is
+
+The stale-game sweep closed only games nobody had started; a duel or ring
+abandoned part-way stayed live for ever. Decided: a FORFEIT, by the player
+whose TURN it is — the spec's own rule (§4: three missed turns forfeit), which
+the live 60-second timers enforce only while a socket is open. The ring had a
+durable version (`timeoutTurn`, skip twice then forfeit) that only a
+PARTICIPANT could trigger, so a ring everyone walked away from had nobody left
+to nudge it. The sweep is that nudge, at 24 hours — far past three missed turns.
+
+- DUEL (`GameService.forfeitStalledDuelInTx`): stalled = no move for 24 h, where
+  the last move is the newest guess or the start (a duel keeps no turn clock).
+  The player whose turn it is forfeits through `finish` — FORFEIT result for
+  them, WON for the opponent, secrets cleared — what their own forfeit writes.
+- RING (`RingService.forfeitStalledTurnInTx`): `turnStartedAt` 24 h old -> that
+  player is eliminated (`eliminate`, the ring re-closes) and the turn passes
+  (`advanceTurn`, fresh clock). ONE turn per run: the next player has not stalled
+  yet, so a deserted ring winds down a turn a day until one player is left.
+- Both LOCK the row and RE-READ (a guess may have landed since the scan) and use
+  the same cutoff the scan used, so the two cannot disagree. League/knockout
+  matches are excluded; their overdue sweep owns them. An unstarted game is still
+  ABANDONED, never forfeited — nobody has a stake yet.
+- Audited as `game.expire` with `to: FORFEIT` and the forfeiting user, so a
+  family asking why a child "lost" a game they never finished has an answer.
+
+Not Golden Rule #8 territory: that rule is about integrity signals becoming
+verdicts. This is a game's own result rule, applied where the timer could not be.
+
+Real Postgres: the duel's result rows (P2 WON / P1 FORFEIT), the three-player
+ring re-closing with a fresh clock, the two-player ring finishing with a winner,
+and a duel with a move an hour ago left alone. Mutations — the wrong player
+forfeits, the turn not passed, the stall measured from the start ignoring moves
+— each fail. The hourly fleet scan stays 2.5 ms with a million guesses (the
+duel's last move is read per LIVE duel through `(schoolId, gameId)`).
+// GOTCHA: a test reading `turnStartedAt` through `pg` got it an hour out: the
+// column is `timestamp without time zone` holding UTC and the driver parses it in
+// the runner's zone (Lagos). Measure ages in SQL.

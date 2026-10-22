@@ -777,8 +777,13 @@ joined in October 2026 and needs the same privileged URL. It closes a duel or
 ring nobody started after 24 hours, a class race left in its lobby or running 24
 hours after it started, and a tournament race once its tournament's `endAt` has
 passed — each through the game's own end-of-game path, so a running race is
-FINISHED with its results kept, never voided. It never closes a duel or ring
-somebody is mid-way through. Like the rollup, its absence shows up as a slowly
+FINISHED with its results kept, never voided. A duel or ring in play whose
+current turn has stood 24 hours is FORFEITED by the player whose turn it is (the
+spec's own rule for a player who will not move): the duel's opponent wins; in a
+ring that player is eliminated and play passes on with a fresh clock, one
+stalled turn per run. League and knockout matches are left to their own sweep.
+A family asking why a child "lost" a game they never finished: the audit row
+`game.expire` with `to: FORFEIT` names who forfeited and when. Like the rollup, its absence shows up as a slowly
 SLOWER PAGE and a cluttered list rather than a missing action: the games hub
 reads only LIVE games, and without the sweep the live set grows with the
 school's age. If a school reports "open duels from last term" or a race that
