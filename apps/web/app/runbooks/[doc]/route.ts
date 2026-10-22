@@ -54,12 +54,16 @@ export async function GET(req: Request, ctx: { params: Promise<{ doc: string }> 
   // No explicit <head>: the generated HTML opens with <title>/<style> and then
   // <header>, and HTML5 closes the implied head at the first body element. The
   // onboarding manual is served the same way for the same reason.
+  // The middleware's per-request nonce. The page's CSP runs only scripts that
+  // carry it, so the document's own script (Print, ?print=1) is stamped with it
+  // here — these documents are generated from our own files, never user content.
+  const nonce = req.headers.get("x-nonce") ?? "";
   const html = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
-${book.html}
+${book.html.replace(/<script>/g, `<script nonce="${nonce}">`)}
 </html>`;
 
   return new NextResponse(html, {

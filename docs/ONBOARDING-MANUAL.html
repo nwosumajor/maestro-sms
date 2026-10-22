@@ -321,11 +321,17 @@
   }
 </style>
 <div class="printbar">
-  <button type="button" onclick="window.print()">Download PDF / print</button>
-  <span>Choose &ldquo;Save as PDF&rdquo; as the destination.</span>
+  <a href="/manual?format=pdf" download>Download PDF</a>
+  <button type="button" data-print>Print</button>
 </div>
 <script>
-  // Opened from the Runbooks page's download button.
+  // NO INLINE HANDLERS: the app's Content-Security-Policy runs only scripts that
+  // carry the page's nonce (the /manual route stamps it on this tag), so an
+  // onclick attribute here was silently ignored and the old "Download PDF /
+  // print" button did nothing. Download is a plain link to the generated PDF.
+  document.querySelectorAll("[data-print]").forEach(function (b) {
+    b.addEventListener("click", function () { window.print(); });
+  });
   if (new URLSearchParams(location.search).get("print") === "1") {
     window.addEventListener("load", function () { window.print(); });
   }
