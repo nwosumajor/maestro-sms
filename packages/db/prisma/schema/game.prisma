@@ -99,6 +99,9 @@ model Game {
   @@index([schoolId, status])
   @@index([competitionId])
   @@index([schoolId, classId])
+  /// NOTE: also a PARTIAL index game_live_idx — ("schoolId", "createdAt" DESC)
+  /// WHERE status IN ('LOBBY', 'ACTIVE') — in migration 20270627000000: the
+  /// games hub's open duels and races. Read with LITERAL predicates, or unused.
   @@map("game")
 }
 
@@ -216,6 +219,9 @@ model GamePlayer {
   @@unique([gameId, userId])
   @@index([schoolId])
   @@index([schoolId, gameId])
+  // A pupil's OWN seats — "races I have joined" on the games hub (migration
+  // 20270627000000). Without it that question scanned every seat in the school.
+  @@index([schoolId, userId], map: "game_player_school_user_idx")
   @@map("game_player")
 }
 

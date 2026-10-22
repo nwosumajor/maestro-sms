@@ -264,30 +264,43 @@ export class RaceService {
    */
   async listRaces(p: Principal): Promise<RaceSummaryDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      let races;
+      // RAW, with mode and status as LITERALS, for the reason `listOpenGames`
+      // gives: through Prisma these read every game the school had ever played
+      // (167 ms at ten years) to find the few still live. Stated as literals
+      // they walk `game_live_idx` (migration 20270627000000).
+      type LiveRace = {
+        id: string; classId: string | null; difficultyLength: number; status: string;
+        startedAt: Date | null; competitionId: string | null; createdAt: Date;
+      };
+      let races: LiveRace[];
       if (this.isSchoolWide(p)) {
-        races = await tx.game.findMany({
-          where: { mode: "RACE", status: { in: ["LOBBY", "ACTIVE"] } },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        });
+        races = await tx.$queryRaw<LiveRace[]>`
+          SELECT g.id, g."classId", g."difficultyLength", g.status::text AS status, g."startedAt", g."competitionId", g."createdAt"
+            FROM game g
+           WHERE g.mode = 'RACE' AND g.status IN ('LOBBY', 'ACTIVE')
+           ORDER BY g."createdAt" DESC
+           LIMIT 50`;
       } else {
-        const [taught, enrolled, seats] = await Promise.all([
-          classIdsTaughtBy(tx, p.userId).then((ids: string[]) => ids.map((classId) => ({ classId }))),
+        const [taught, enrolled] = await Promise.all([
+          classIdsTaughtBy(tx, p.userId),
           tx.enrollment.findMany({ where: { studentId: p.userId }, select: { classId: true } }),
-          tx.gamePlayer.findMany({ where: { userId: p.userId }, select: { gameId: true } }),
         ]);
-        const classIds = [...new Set([...taught.map((t) => t.classId), ...enrolled.map((e) => e.classId)])];
-        const gameIds = seats.map((s) => s.gameId);
-        races = await tx.game.findMany({
-          where: {
-            mode: "RACE",
-            status: { in: ["LOBBY", "ACTIVE"] },
-            OR: [{ classId: { in: classIds } }, { id: { in: gameIds } }],
-          },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        });
+        const classIds = [...new Set([...taught, ...enrolled.map((e) => e.classId)])];
+        // "Plus any they've joined" is an EXISTS against the caller's own seats,
+        // asked only of the live races. It used to read EVERY seat the caller
+        // had ever held and send them back as an id list — a list that grows
+        // with every game a pupil plays, through a table with no index on the
+        // player, so each read scanned every seat in the school (~1M at ten
+        // years). `game_player_school_user_idx` bounds it to the pupil's own
+        // seats: 1.3 ms for 2,000 of them.
+        races = await tx.$queryRaw<LiveRace[]>`
+          SELECT g.id, g."classId", g."difficultyLength", g.status::text AS status, g."startedAt", g."competitionId", g."createdAt"
+            FROM game g
+           WHERE g.mode = 'RACE' AND g.status IN ('LOBBY', 'ACTIVE')
+             AND (g."classId" = ANY(${classIds}::uuid[])
+                  OR EXISTS (SELECT 1 FROM game_player gp WHERE gp."gameId" = g.id AND gp."userId" = ${p.userId}::uuid))
+           ORDER BY g."createdAt" DESC
+           LIMIT 50`;
       }
       if (races.length === 0) return [];
 

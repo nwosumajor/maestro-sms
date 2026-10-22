@@ -111,11 +111,17 @@ export class GameService {
    */
   async listOpenGames(p: Principal): Promise<OpenGameDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const games = await tx.game.findMany({
-        where: { status: "LOBBY", mode: "DUEL" },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      });
+      // RAW, with status and mode as LITERALS. Under RLS an enum `=` is never an
+      // index condition, and through Prisma it is a parameter that cannot prove
+      // a partial index — so this read every game the school had ever played,
+      // newest first, to find the handful still waiting: 142-164 ms at ten years
+      // (500,000 games) on the games hub, a child's first screen. Stated as
+      // literals it walks `game_live_idx` (migration 20270627000000): 0.1 ms.
+      const games = await tx.$queryRaw<Array<{ id: string; difficultyLength: number; createdAt: Date }>>`
+        SELECT id, "difficultyLength", "createdAt" FROM game
+         WHERE status = 'LOBBY' AND mode = 'DUEL'
+         ORDER BY "createdAt" DESC
+         LIMIT 100`;
       if (games.length === 0) return [];
 
       const seats = (await tx.gamePlayer.findMany({
