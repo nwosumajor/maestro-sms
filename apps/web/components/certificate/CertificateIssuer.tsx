@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
 import { personLabel } from "@/lib/people";
+import { saveBlob } from "@/lib/save-blob";
 
 type Person = { id: string; name: string; roles?: string[] };
 
@@ -46,12 +47,7 @@ export function CertificateIssuer({ staff, students = [] }: { staff: Person[]; s
   const [msg, setMsg] = React.useState<string | null>(null);
 
   const download = (blob: Blob, name: string) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, name);
   };
 
   const issue = async () => {

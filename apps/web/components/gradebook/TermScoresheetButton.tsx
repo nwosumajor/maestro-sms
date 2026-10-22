@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 /** Downloads one term's scoresheet PDF (student / parent / staff — server-scoped). */
 export function TermScoresheetButton({
@@ -28,12 +29,7 @@ export function TermScoresheetButton({
       return;
     }
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `scoresheet-${termName.replace(/\s+/g, "-").toLowerCase()}.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `scoresheet-${termName.replace(/\s+/g, "-").toLowerCase()}.pdf`);
     setBusy(false);
   };
 

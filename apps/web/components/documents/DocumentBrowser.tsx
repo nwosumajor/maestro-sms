@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { titleCase } from "@/lib/format";
 import { DocumentActions } from "@/components/documents/DocumentActions";
 import { StudentPicker } from "@/components/people/StudentPicker";
+import { saveBlob } from "@/lib/save-blob";
 
 type Row = Serialized<DocumentRowDto>;
 
@@ -68,12 +69,7 @@ export function DocumentBrowser({
       try {
         const res = await fetch(`/api/sms/documents/${d.id}/file`);
         if (res.ok) {
-          const url = URL.createObjectURL(await res.blob());
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = (d.title || "document").replace(/[^a-z0-9.\-_ ]/gi, "") || "document";
-          a.click();
-          URL.revokeObjectURL(url);
+          saveBlob(await res.blob(), (d.title || "document").replace(/[^a-z0-9.\-_ ]/gi, "") || "document");
         }
       } catch {
         // One unreadable file must not abandon the rest of the run.

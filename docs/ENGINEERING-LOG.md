@@ -23340,3 +23340,50 @@ quiz. Probe rows removed by id afterwards.
 // GOTCHA: I started a `docker compose up --build` in the same command as a
 // mutation check, and the image captured the MUTATED file: "Cannot find name
 // 'usePolled'" in a build of correct code. Never mutate while an image builds.
+
+### Downloads that did nothing — a button the CSP ignored, files that vanished on rebuild, and thirteen copies of a fragile save
+
+Reported: "the download button is not functioning — the runbook, help, and
+others". Every download was probed over HTTP first (41 of them: 28 links, 13
+fetch-and-save buttons): every PDF and CSV came back 200 with the right type,
+an attachment filename and real bytes. The fault was in the browser, so it was
+then driven in headless Chrome over CDP.
+
+**1. A button the Content-Security-Policy silently ignored.** The manual (Help
+-> "Open the manual") and every runbook carried "Download PDF / print" as
+`onclick="window.print()"`, plus an inline `<script>` for `?print=1`. The app's
+policy is `script-src 'self' 'nonce-…' 'strict-dynamic'` with no
+'unsafe-inline', and an inline handler can never carry a nonce: Chrome dropped
+it ("Executing inline event handler violates the following Content Security
+Policy directive…"), and the button did nothing, with no error a user would
+see. Download is now a plain link to the generated PDF (no script needed);
+Print is a listener in the document's own script, which `/manual` and
+`/runbooks/[doc]` stamp with the request's `x-nonce`. Proven in Chrome: Download
+saves `school-leaders-manual.pdf` (104 KB) and `incident-runbook.pdf`, Print
+fires, and the old inline button re-created on the same page as a CONTROL is
+refused. Gate: `a-button-the-policy-silently-ignores` (no inline handler in any
+served document, a real PDF link, the nonce stamped).
+
+**2. Stored files vanished on every rebuild.** The local storage stub wrote to
+`os.tmpdir()` INSIDE the backend container, with no volume: each `docker compose
+up --build` emptied it, so every report card, upload, logo and material that
+survived in the database 404'd on download ("File not found in storage").
+`LOCAL_STORAGE_DIR` now points it at a named volume (`local_storage`), with the
+directory created `app`-owned in the image so the mount is writable. Proven: a
+report card filed, the container FORCE-RECREATED, the same document downloaded
+again — 3,748 bytes, `%PDF-`. Files lost before this cannot be recovered; their
+rows still 404 until regenerated.
+
+**3. Thirteen copies of a fragile save.** Every fetch-and-save button wrote its
+own `a.click(); URL.revokeObjectURL(url);` on a detached link. Chrome forgives
+it; Firefox and Safari read the blob after the handler returns and can cancel
+or empty the download. One `lib/save-blob.ts` now (attached link, revoked a
+minute later), and gate `a-download-revoked-before-it-began` fails on any other
+`createObjectURL`. Hardening — Firefox is not available here, so the failure is
+the documented engine behaviour, not one reproduced in this session.
+
+**Cleared in Chrome, not changed:** proxied attachments (invoice PDF, receipt,
+journal CSV) download despite the proxy's `CSP: sandbox` — an attachment is not
+a document; the report-card button saves through `saveBlob`; LMS materials open
+inline from `/local-storage/` (nginx -> API, no sandbox). The payroll bank export
+403s for the admin because both the link and the route need `hr.payroll.run`.

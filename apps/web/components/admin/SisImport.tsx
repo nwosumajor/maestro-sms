@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 type Batch = Serialized<StudentImportBatchDto>;
 
@@ -54,10 +55,7 @@ export function SisImport({ batches, currentUserId }: { batches: Batch[]; curren
     const res = await fetch("/api/sms/admin/students/import/template");
     if (!res.ok) { setMsg(`Template download failed (${res.status}).`); return; }
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "sis-import-template.csv"; a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, "sis-import-template.csv");
   };
 
   /** Load the filled-in template FILE straight into the CSV box (client-side
@@ -146,10 +144,7 @@ export function SisImport({ batches, currentUserId }: { batches: Batch[]; curren
     // Header says "signInId", not "email": these identifiers do not receive mail,
     // and a slip labelled "email" is exactly how that gets misunderstood.
     const csvText = ["name,admissionNumber,signInId,temporaryPassword", ...creds.map((c) => [c.name, c.admissionNumber, c.email, c.tempPassword].map(cell).join(","))].join("\n");
-    const url = URL.createObjectURL(new Blob([csvText], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url; a.download = "student-login-slips.csv"; a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(new Blob([csvText], { type: "text/csv" }), "student-login-slips.csv");
   };
 
   return (

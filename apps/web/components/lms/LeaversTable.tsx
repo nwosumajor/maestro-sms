@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { readApiError } from "@/lib/api-error";
 import { sendWithStepUp } from "@/lib/stepup";
 import { useFormat } from "@/components/shell/RegionProvider";
+import { saveBlob } from "@/lib/save-blob";
 
 export type Leaver = {
   id: string;
@@ -312,12 +313,7 @@ function LeaverDocuments({ studentId, name }: { studentId: string; name: string 
   const [msg, setMsg] = React.useState<string | null>(null);
 
   const save = (blob: Blob, filename: string) => {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, filename);
   };
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || studentId;
 
