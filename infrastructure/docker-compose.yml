@@ -66,6 +66,10 @@ services:
       AUTH_SECRET: ${AUTH_SECRET}
       AUTH_SECRET_PREVIOUS: ${AUTH_SECRET_PREVIOUS:-}
       REDIS_HOST: redis
+      # The local storage stub's files live on a VOLUME, not in the container:
+      # in its temp dir they vanished on every rebuild and every stored file
+      # (report cards, uploads, logos) 404'd on download. Ignored with S3/R2.
+      LOCAL_STORAGE_DIR: /var/lib/sms-storage
       TENANT_RATE_LIMIT_PER_MIN: ${TENANT_RATE_LIMIT_PER_MIN:-1200}
       REDIS_PORT: "6379"
       # --- payment rails -------------------------------------------------------
@@ -120,6 +124,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    volumes:
+      - local_storage:/var/lib/sms-storage
     networks: [appnet]
     # No `ports:` — reached only by the frontend/nginx over appnet.
 
@@ -185,6 +191,8 @@ services:
 volumes:
   pg_data:
   redis_data:
+  # The local storage stub (LOCAL_STORAGE_DIR): stored files outlive a rebuild.
+  local_storage:
 
 networks:
   appnet:
