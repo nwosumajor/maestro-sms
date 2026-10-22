@@ -23387,3 +23387,33 @@ journal CSV) download despite the proxy's `CSP: sandbox` — an attachment is no
 a document; the report-card button saves through `saveBlob`; LMS materials open
 inline from `/local-storage/` (nginx -> API, no sandbox). The payroll bank export
 403s for the admin because both the link and the route need `hr.payroll.run`.
+
+### Money that arrived and could not be placed was recorded as a success
+
+Writing the runbook's "unmatched transfers" section meant reading what the code
+does with one, and it did nothing: `VirtualAccountsService.applyDedicatedCredit`
+logged "unknown customer — dropped" and answered `{ ok: true }`. The webhook
+inbox (stage 4) records a delivery FAILED only when its dispatch THROWS, so a
+family's transfer to a dedicated account no pupil held was recorded PROCESSED,
+the provider stopped retrying, and the money had no row anywhere — the exact
+outcome the inbox was built to surface. The same shape, twice more, in
+`DisputesService`: a chargeback on a charge no school could be resolved for
+(Paystack) or with no `schoolId` metadata (Stripe) was dropped as a success —
+money the provider had taken back, recorded nowhere. And a missing privileged
+client turned a configuration fault into the same silent success.
+
+All four now THROW with a reason naming the cause and the way out, so each
+waits FAILED in `/operator/gateway-events`, replayable once fixed, while the
+provider retries (settlement is idempotent on the reference, so a retry never
+double-posts). The F3 property is unchanged: a dispute is still never guessed
+onto a school from payer-written metadata — it is refused, not filed. Tests
+re-expressed from "answers ok" to "refuses, and files nothing"; a new e2e case
+for the unknown customer. Mobile-money callbacks are deliberately left as they
+are: they are unsigned, must always answer 2xx, and our own intents are
+recovered by the hourly sweep.
+// GOTCHA: `{ ok: true }` after a log line is the commonest way a webhook
+// handler lies. The inbox can only see what THROWS.
+
+Runbook §5.6 gained "Money that arrived and could not be placed" and
+"Reconciliation: when the settlements do not agree with the books" (definition
+of done #19), regenerated into the in-app copy.

@@ -716,6 +716,56 @@ billed / not billed / failed, with every pupil not billed named and why.
 - To check from SQL (as the app role, inside the tenant):
   `SELECT status, created, skipped, failed, error FROM fee_generation_run WHERE "scheduleId" = '<id>' ORDER BY "startedAt" DESC;`
 
+#### Money that arrived and could not be placed
+
+**Every delivery that cannot be placed now waits FAILED in the webhook inbox**
+(`/operator/gateway-events`), with the reason — it used to be logged and
+answered as a success, so the inbox said PROCESSED and the money had no row
+anywhere. The provider also keeps retrying a FAILED delivery for a while; that is
+harmless (settlement is idempotent on the reference). Three reasons to know:
+
+| Reason in the inbox | What happened | Action |
+|---|---|---|
+| `customer … is not any pupil's dedicated account` | A transfer to a dedicated (NUBAN) account whose customer code no pupil holds — an account created in another environment, or a customer outside this platform on the same Paystack account | Find the payer on the Paystack dashboard by the customer code. If it IS one of our pupils, the mapping is missing: provision their account (it is idempotent) or correct the row, then **Replay**. If it is not ours, refund it from the dashboard and leave the event FAILED with a note in the incident log |
+| `the privileged database is unavailable` | The webhook could not map the account (no `DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL`) | A configuration fault: fix the URL; the provider's retry, or a Replay, places it |
+| `no school can be resolved for reference …` / `no schoolId metadata on charge …` | A chargeback on a charge no school's ledger holds (possibly payer-written metadata — finding F3) | Never file it against a school by hand on the metadata alone. Look the charge up on the provider; if it is a genuine platform charge (a subscription), handle it as platform revenue; if not, treat it as §5.11 |
+
+A transfer that DOES map to a pupil but finds no open bill is not unplaced: it
+lands on the pupil's **credit** and finance is told (the table above).
+
+#### Reconciliation: when the settlements do not agree with the books
+
+A **settlement** is what the provider actually paid the school's bank, less its
+fees — imported from a file on `/fees/settlements` (the platform's template), or
+pulled from Paystack each morning by `fees.settlementSync` when
+`PAYSTACK_SETTLEMENT_SYNC=on` (it is OFF by default; the sandbox never settles,
+so the first check is read-only against a live account).
+
+- **An import refused** names every bad line and imports nothing; importing the
+  same file again does nothing (SHA-256), and a settlement already held is
+  skipped. Fix the lines and import again.
+- **A pulled settlement HELD** (`/operator/settlement-holds`) contains a charge
+  that is not this school's, an unknown subaccount, or mixed currencies. It is
+  shown to no school until the operator reviews it — never "fix" it by moving
+  lines between schools.
+- **Every exception line opens a numbered case** (`RC-…`) on
+  `/fees/reconciliation`, in the same transaction: an AMOUNT MISMATCH (the gap is
+  shown), NOT POSTED (still awaiting approval, or rejected), CURRENCY MISMATCH,
+  OTHER (a credit purchase or form fee), DUPLICATE (settled twice) or UNMATCHED
+  (not one of ours). When the books catch up — a payment approved, a missing one
+  recovered by reconciliation — **Match again** on the settlement closes what the
+  ledger now explains.
+- A case is owned only by someone still on staff holding `fee.reconcile.manage`,
+  closed by a person saying what it was, and **written off** only by a DIFFERENT
+  fee approver (`RECON_WRITE_OFF`). **A write-off moves no money** — it records
+  the decision; the books are corrected on the payment itself.
+- The dashboard ages open cases per currency, and its figures are never
+  narrowed by the list's filter. "Card payments not yet settled" lists money
+  that should have reached the bank and has not: check the provider's settlement
+  schedule before anything else.
+- The jobs console shows `fees.settlementSync` with `failed`/`backlog` like
+  every sweep; a school that failed is named in the log.
+
 ### 5.7 Nobody can log in
 
 Work outward from the smallest scope:
