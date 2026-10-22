@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { Celebrate, StatusLine, postSms, useCelebratable, usePolled } from "./play-ui";
+import { LiveDot, Celebrate, StatusLine, postSms, useCelebratable, useLiveGame } from "./play-ui";
 import { interpretApiError } from "@/lib/api-error";
 
 type Session = Serialized<LiveQuizSessionDto>;
@@ -80,8 +80,11 @@ function Podium({ rows }: { rows: Session["leaderboard"] }) {
 }
 
 export function QuizPlay({ initial }: { initial: Session }) {
-  const { data: s, refresh, stale } = usePolled<Session>(`quiz-sessions/${initial.id}`, initial, {
-    intervalMs: 1500,
+  // LIVE over /ws/watch (pushed on every committed change, in milliseconds);
+  // it polled every 1.5 s before, and a class of forty went over its request
+  // budget. Polling remains only as the fallback while the socket is down.
+  const { data: s, refresh, stale, live } = useLiveGame<Session>(initial.id, `quiz-sessions/${initial.id}`, initial, {
+    mode: "quiz",
     stop: (d) => d.status === "ENDED",
   });
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -273,7 +276,10 @@ export function QuizPlay({ initial }: { initial: Session }) {
               advanced the question, and a pupil waiting on the second is not
               going to reload. Measured: a class of forty has a fifth of its
               refreshes refused, sixty has two fifths. */}
-          {stale && (
+          <div className="flex justify-end">
+            <LiveDot live={live} stale={stale} />
+          </div>
+          {stale && !live && (
             <p className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               This screen has stopped updating — it is still trying. What you can see may be behind
               the question the class is on.

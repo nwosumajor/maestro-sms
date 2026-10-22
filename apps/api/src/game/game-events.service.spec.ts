@@ -107,3 +107,47 @@ describe("GameEventsService", () => {
     expect(seenA).toEqual(["game-1"]); // once — not twice from its own echo
   });
 });
+
+// Per-game and per-school channels: a move wakes only its own watchers, on this
+// task or another, and the hub's lobby nudge reaches only the school it names.
+describe("GameEventsService — per-game and lobby channels", () => {
+  it("onGame hears its own game only, and stops after unsubscribe", () => {
+    const events = new GameEventsService();
+    let mine = 0;
+    const off = events.onGame("g1", () => mine++);
+    events.emitChanged("g2");
+    events.emitChanged("g1");
+    off();
+    events.emitChanged("g1");
+    expect(mine).toBe(1);
+  });
+
+  it("a move committed on ANOTHER task reaches this task's watchers of that game, exactly once", () => {
+    const bus = makeFakeBus();
+    const producer = new GameEventsService(bus.endpoint());
+    const consumer = new GameEventsService(bus.endpoint());
+    producer.onModuleInit();
+    consumer.onModuleInit();
+    let heard = 0;
+    let other = 0;
+    consumer.onGame("g1", () => heard++);
+    consumer.onGame("g2", () => other++);
+    producer.emitChanged("g1");
+    expect(heard).toBe(1);
+    expect(other).toBe(0);
+  });
+
+  it("a lobby nudge reaches the named school's hub, on every task, and no other school's", () => {
+    const bus = makeFakeBus();
+    const a = new GameEventsService(bus.endpoint());
+    const b = new GameEventsService(bus.endpoint());
+    a.onModuleInit();
+    b.onModuleInit();
+    const seen: string[] = [];
+    a.onLobby("s1", () => seen.push("a:s1"));
+    b.onLobby("s1", () => seen.push("b:s1"));
+    b.onLobby("s2", () => seen.push("b:s2"));
+    a.emitLobbyChanged("s1");
+    expect(seen.sort()).toEqual(["a:s1", "b:s1"]);
+  });
+});

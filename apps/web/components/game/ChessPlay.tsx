@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { BoardClocks, ResultBanner, StatusLine, liveClockMs, postSms, useCelebratable, useNowTick, usePolled } from "./play-ui";
+import { LiveDot, BoardClocks, ResultBanner, StatusLine, liveClockMs, postSms, useCelebratable, useNowTick, useLiveGame } from "./play-ui";
 import { interpretApiError } from "@/lib/api-error";
 
 type Game = Serialized<ChessGameDto>;
@@ -26,8 +26,11 @@ const GLYPH: Record<string, [string, string]> = {
 const PROMO: Array<["q" | "r" | "b" | "n", string]> = [["q", "Queen"], ["r", "Rook"], ["b", "Bishop"], ["n", "Knight"]];
 
 export function ChessPlay({ initial }: { initial: Game }) {
-  const { data: g, refresh, stale } = usePolled<Game>(`chess/${initial.id}`, initial, {
-    intervalMs: 1500,
+  // LIVE over /ws/watch (pushed on every committed change, in milliseconds);
+  // it polled every 1.5 s before, and a class of forty went over its request
+  // budget. Polling remains only as the fallback while the socket is down.
+  const { data: g, refresh, stale, live } = useLiveGame<Game>(initial.id, `chess/${initial.id}`, initial, {
+    mode: "chess",
     stop: (d) => d.status === "FINISHED",
   });
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -235,7 +238,10 @@ export function ChessPlay({ initial }: { initial: Game }) {
             </div>
           )}
 
-          {stale && (
+          <div className="flex justify-end">
+            <LiveDot live={live} stale={stale} />
+          </div>
+          {stale && !live && (
             <p className="text-sm text-destructive">
               This screen has stopped updating — it is still trying. What you can see may be out of
               date.

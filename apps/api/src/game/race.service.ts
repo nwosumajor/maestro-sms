@@ -100,6 +100,9 @@ export class RaceService {
     const out = await this.db.runAsTenant(this.ctx(p), fn);
     const raceId = id ?? (out as { id?: string }).id ?? null;
     if (raceId) this.events.emitChanged(raceId);
+    // Every race mutation can move the hub's race list — opened, joined (the
+    // seat count), started, ended — so the school's lobby is nudged with it.
+    this.events.emitLobbyChanged(p.schoolId);
     return out;
   }
 
@@ -348,7 +351,7 @@ export class RaceService {
     }
     if (endAt <= startAt) throw new BadRequestException("endAt must be after startAt");
 
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const view = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const settings = await this.settings(tx, p.schoolId);
       if (!settings.gamesEnabled) {
         throw new ForbiddenException("Games are disabled for your school");
@@ -393,6 +396,12 @@ export class RaceService {
       await this.log(tx, p, "race.tournament.open", comp.id, { classes: classIds.length });
       return this.buildTournamentView(tx, comp.id);
     });
+    // It opened one race per class and announced none of them: the hub's race
+    // list stayed as it was until somebody reloaded. Nudge the lobby (and the
+    // tournament's own watchers) after the commit, like every other race write.
+    this.events.emitChanged(view.id);
+    this.events.emitLobbyChanged(p.schoolId);
+    return view;
   }
 
   async getTournament(p: Principal, tournamentId: string): Promise<RaceTournamentDto> {

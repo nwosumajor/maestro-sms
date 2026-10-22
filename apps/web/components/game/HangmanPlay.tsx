@@ -11,15 +11,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { Celebrate, StatusLine, postSms, useCelebratable, usePolled } from "./play-ui";
+import { LiveDot, Celebrate, StatusLine, postSms, useCelebratable, useLiveGame } from "./play-ui";
 import { interpretApiError } from "@/lib/api-error";
 
 type Game = Serialized<HangmanGameDto>;
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 
 export function HangmanPlay({ initial }: { initial: Game }) {
-  const { data: g, refresh, stale } = usePolled<Game>(`hangman/${initial.id}`, initial, {
-    intervalMs: 1500,
+  // LIVE over /ws/watch (pushed on every committed change, in milliseconds);
+  // it polled every 1.5 s before, and a class of forty went over its request
+  // budget. Polling remains only as the fallback while the socket is down.
+  const { data: g, refresh, stale, live } = useLiveGame<Game>(initial.id, `hangman/${initial.id}`, initial, {
+    mode: "hangman",
     stop: (d) => d.status === "FINISHED",
   });
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -148,7 +151,10 @@ export function HangmanPlay({ initial }: { initial: Game }) {
             <p className="text-center text-sm text-muted-foreground">This round is underway; joining is closed.</p>
           )}
 
-          {stale && (
+          <div className="flex justify-end">
+            <LiveDot live={live} stale={stale} />
+          </div>
+          {stale && !live && (
             <p className="text-sm text-destructive">
               This screen has stopped updating — it is still trying. What you can see may be out of
               date.

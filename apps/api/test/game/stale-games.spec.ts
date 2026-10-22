@@ -48,6 +48,7 @@ function make(opts: { candidates: Cand[]; total?: number; failSchool?: string; c
   const duels = { forfeitStalledDuelInTx: jest.fn(async (_tx: TenantTx, id: string) => forfeit(id)) };
   const rings = { forfeitStalledTurnInTx: jest.fn(async (_tx: TenantTx, id: string) => forfeit(id)) };
   const nudged: string[] = [];
+  const lobbies: string[] = [];
   const auditMeta: Array<Record<string, unknown>> = [];
   const svc = new StaleGameService(
     { client } as never,
@@ -61,9 +62,9 @@ function make(opts: { candidates: Cand[]; total?: number; failSchool?: string; c
     races as never,
     duels as never,
     rings as never,
-    { emitChanged: (id: string) => nudged.push(id) } as never,
+    { emitChanged: (id: string) => nudged.push(id), emitLobbyChanged: (s: string) => lobbies.push(s) } as never,
   );
-  return { svc, sql, audits, auditMeta, nudged, races, duels, rings, db };
+  return { svc, sql, audits, auditMeta, nudged, lobbies, races, duels, rings, db };
 }
 
 const c = (id: string, schoolId: string, mode: string, status: string): Cand => ({ id, schoolId, mode, status, competitionId: null });
@@ -155,5 +156,16 @@ describe("the stale-game sweep", () => {
   it("says it did nothing when the privileged DB is absent, instead of a quiet zero", async () => {
     const { svc } = make({ candidates: [], noClient: true });
     expect(await svc.sweep("SCHEDULED")).toMatchObject({ skipped: true, lobbiesClosed: 0 });
+  });
+});
+
+describe("the hub hears about it", () => {
+  it("each school whose games were closed gets ONE lobby nudge; a school whose close failed gets none", async () => {
+    const { svc, lobbies } = make({
+      candidates: [c("d1", "A", "DUEL", "LOBBY"), c("d2", "A", "DUEL", "LOBBY"), c("x1", "B", "RACE", "LOBBY"), c("y1", "C", "DUEL", "LOBBY")],
+      failSchool: "C",
+    });
+    await svc.sweep("SCHEDULED");
+    expect(lobbies.sort()).toEqual(["A", "B"]);
   });
 });

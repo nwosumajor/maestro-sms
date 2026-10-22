@@ -87,13 +87,14 @@ function makeService(opts: { status?: string; seats?: string[]; games?: { id: st
     runAsTenant: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
     runAsTenantReadOnly: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
   };
+  const events = { emitChanged: jest.fn(), emitLobbyChanged: jest.fn(), emitGameAndCompetition: jest.fn() };
   const svc = new GameService(
     db as never,
     { record: jest.fn() } as never,
     { afterMatchFinished: jest.fn() } as never,
-    { emitChanged: jest.fn(), emitGameAndCompetition: jest.fn() } as never,
+    events as never,
   );
-  return { svc, tx, updated, sql };
+  return { svc, tx, updated, sql, events };
 }
 
 const p = (userId: string): Principal => ({
@@ -133,9 +134,11 @@ describe("a host can see their own waiting duel", () => {
 
 describe("withdrawing one", () => {
   it("lets the HOST cancel a lobby nobody has joined", async () => {
-    const { svc, updated } = makeService({ status: "LOBBY", seats: [HOST] });
+    const { svc, updated, events } = makeService({ status: "LOBBY", seats: [HOST] });
     await svc.cancelOwnGame(p(HOST), "g1");
     expect(updated[0]).toMatchObject({ status: "ABANDONED", currentTurnPlayerId: null });
+    // Every other pupil's hub drops it live — the school's lobby is nudged.
+    expect(events.emitLobbyChanged).toHaveBeenCalledWith("S");
   });
 
   it("REFUSES once somebody has joined, and says where to go", async () => {

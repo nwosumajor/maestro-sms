@@ -23289,3 +23289,54 @@ duel's last move is read per LIVE duel through `(schoolId, gameId)`).
 // GOTCHA: a test reading `turnStartedAt` through `pg` got it an hour out: the
 // column is `timestamp without time zone` holding UTC and the driver parses it in
 // the runner's zone (Lagos). Measure ages in SQL.
+
+### Every game live in milliseconds — the classroom games, the hub, and two push defects
+
+Asked whether the games update in real time without refreshing, the answer was
+"half of them". Duel, ring, race, league and Ultimate pushed over `/ws/watch`;
+Live Quiz, Hangman, Typing Race, Checkers and Chess POLLED every 1.5 s — and a
+live quiz went over the school's request budget at class size (21% of refreshes
+refused at 40 players, 39% at 60, measured earlier) — while the games hub
+rendered its open duels and races once and never again.
+
+**The classroom games were already announcing every change** (each service's
+`withEmit` called `emitChanged` after commit); nothing could READ them. The
+gateway now serves `quiz`, `hangman`, `typing`, `checkers`, `chess`, each through
+its own `GET …/:id` getter and gated on the same `leaderboard.read`; the five
+screens use `useLiveGame` and poll only while the socket is down.
+
+**The hub is live.** `mode=hub` has no id and follows the school's new LOBBY
+channel (`emitLobbyChanged`), pushed after every commit that opens, fills,
+withdraws, starts or closes a duel or race — including `openTournament`, which
+opened a race per class and announced none, and the stale-game sweep. Each list
+is the caller's own (open duels only with `game.play`, as `GET /games/open`).
+
+**Two defects in the push itself:**
+- **An older read could overwrite a newer state.** Each nudge started its own
+  read, in parallel; two moves milliseconds apart raced, and whichever read
+  finished LAST was pushed last — sometimes the older one. Reads are now
+  serialised per socket and coalesced: a change during a read marks it dirty and
+  exactly one more read follows, so a burst ends on a read that began after its
+  last change, and twenty moves cost two reads. Pinned with a slow-read test
+  whose screen must end on the newest version.
+- **Every move woke every socket on the task.** Each watcher listened to every
+  change and filtered by id — O(sockets) per move. `onGame(id)` listens on that
+  game's own event, so a move wakes only its watchers.
+
+**Hidden tabs no longer poll** (`useLiveGame`'s fallback and `usePolled` alike);
+they catch up on `visibilitychange`. The socket stays open — a push costs
+nothing when nothing changes.
+
+**Measured on the running stack**, two pupils and a host driving every kind:
+25/25 pushes delivered, **median 51 ms, max 142 ms** from the moment the action
+was SENT (so including that request) — hub, hangman, typing, checkers, chess,
+quiz. Probe rows removed by id afterwards.
+
+// GOTCHA: `a-screen-that-says-it-stopped-moving` pinned "these five screens use
+// usePolled" — wiring, not the property. Re-anchored to what it protects: every
+// game screen says when it has stopped updating, only when the socket is down
+// too (a refused BACKUP read must not tell a moving screen it is frozen), every
+// read path catches, no play screen polls, no hidden tab polls.
+// GOTCHA: I started a `docker compose up --build` in the same command as a
+// mutation check, and the image captured the MUTATED file: "Cannot find name
+// 'usePolled'" in a build of correct code. Never mutate while an image builds.

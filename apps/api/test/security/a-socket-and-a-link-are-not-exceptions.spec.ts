@@ -103,7 +103,13 @@ describe("the socket guard is written where the guard cannot reach", () => {
 
   it("re-asks on every push, which is what closes an already-open socket", () => {
     // The handshake check alone leaves a connected client streaming for ever.
-    const push = SRC.slice(SRC.indexOf("const pushView"));
+    // Every push reads through `readOnce` (pushView only schedules: one read at
+    // a time, coalesced), so the checks live there — and pushView must reach the
+    // view through it and nothing else.
+    const pushView = SRC.slice(SRC.indexOf("const pushView"), SRC.indexOf("const unsubscribe"));
+    expect(pushView).toMatch(/await readOnce\(\)/);
+    expect(pushView).not.toMatch(/reader\.read/);
+    const push = SRC.slice(SRC.indexOf("const readOnce"));
     expect(push).toMatch(/schoolStatus\.isActive/);
     // Before the read, not after: a suspended school must not have its state
     // fetched at all.
@@ -120,7 +126,8 @@ describe("the socket guard is written where the guard cannot reach", () => {
 
   it("checks the PLAN at the handshake and on every push, like @RequireModule (F79)", () => {
     expect(SRC.match(/await this\.gamesEnabled\(/g) ?? []).toHaveLength(2);
-    const push = SRC.slice(SRC.indexOf("const pushView = async"));
+    const push = SRC.slice(SRC.indexOf("const readOnce = async"));
+    expect(push.indexOf("this.gamesEnabled(")).toBeGreaterThan(-1);
     expect(push.indexOf("this.gamesEnabled(")).toBeLessThan(push.indexOf("reader.read"));
   });
 

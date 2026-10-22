@@ -57,18 +57,29 @@ export function usePolled<T>(
     // that meets a rate limit and retries immediately is part of the reason it
     // is being limited; the wait doubles to ten seconds and resets on success.
     let wait = intervalMs;
+    // A HIDDEN TAB DOES NOT POLL: nobody can see it, and every request it makes
+    // comes out of the same school budget the visible screens need. It catches
+    // up the moment it is shown again.
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     const tick = async () => {
       if (cancelled) return;
-      if (!(stop && stop(dataRef.current))) {
+      if (!(stop && stop(dataRef.current)) && !hidden()) {
         const ok = await refresh();
         wait = ok ? intervalMs : Math.min(wait * 2, 10_000);
       }
       if (!cancelled) timer = setTimeout(tick, wait);
     };
     timer = setTimeout(tick, intervalMs);
+    const onVisible = () => {
+      if (hidden() || cancelled || (stop && stop(dataRef.current))) return;
+      clearTimeout(timer);
+      void tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh, intervalMs, stop]);
 

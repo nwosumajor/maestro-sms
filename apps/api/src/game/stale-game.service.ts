@@ -182,8 +182,12 @@ export class StaleGameService {
         this.logger.error(`stale-game sweep failed for school ${schoolId} (${games.length} games): ${(e as Error).message}`);
       }
     }
-    // Live screens learn AFTER the commit, as every other close does.
+    // Live screens learn AFTER the commit, as every other close does — and each
+    // affected school's hub, whose open lists just shrank.
     for (const id of closed) this.events.emitChanged(id);
+    for (const schoolId of new Set(rows.filter((r) => closed.includes(r.id)).map((r) => r.schoolId))) {
+      this.events.emitLobbyChanged(schoolId);
+    }
 
     const total = result.lobbiesClosed + result.racesFinished + result.racesAbandoned + result.duelsForfeited + result.ringTurnsForfeited;
     if (total > 0 || result.failed > 0 || trigger === "MANUAL") {

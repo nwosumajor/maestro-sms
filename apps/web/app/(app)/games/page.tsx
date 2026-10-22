@@ -34,7 +34,7 @@ import { OpenRaceForm } from "@/components/game/OpenRaceForm";
 import { OpenTournamentForm } from "@/components/game/OpenTournamentForm";
 import { CreateLeagueForm } from "@/components/game/CreateLeagueForm";
 import { GameSettingsForm } from "@/components/game/GameSettingsForm";
-import { OpenDuels } from "@/components/game/OpenDuels";
+import { LiveHubProvider, LiveOpenDuelsCard, LiveRaceCard } from "@/components/game/LiveHub";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
 import { MODULES } from "@sms/types";
@@ -224,82 +224,63 @@ export default async function GamesPage() {
         </div>
 
         {/* --- live now / competitions --------------------------------------- */}
-        {canPlay && openGames && openGames.length > 0 && (
-          <Card>
-            <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <SectionIcon className="bg-primary/12 text-primary">
-                <Swords className="h-4 w-4" aria-hidden />
-              </SectionIcon>
-              <div>
-                <CardTitle className="text-base">Open duels</CardTitle>
-                <CardDescription>Waiting for an opponent — jump in, or withdraw your own.</CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent className="p-0">
-              <OpenDuels games={openGames} ctaClass={ctaOutline} />
-            </CardContent>
-          </Card>
-        )}
+        {/* LIVE: both lists follow the school's lobby over one socket, so a
+            classmate's duel or the teacher's race appears without a reload. */}
+        <LiveHubProvider initial={{ openDuels: canPlay ? (openGames ?? []) : null, races: races ?? [] }} canPlay={canPlay}>
+          {canPlay && (
+            <LiveOpenDuelsCard
+              ctaClass={ctaOutline}
+              header={
+                <CardHeader className="flex-row items-center gap-3 space-y-0">
+                  <SectionIcon className="bg-primary/12 text-primary">
+                    <Swords className="h-4 w-4" aria-hidden />
+                  </SectionIcon>
+                  <div>
+                    <CardTitle className="text-base">Open duels</CardTitle>
+                    <CardDescription>Waiting for an opponent — jump in, or withdraw your own.</CardDescription>
+                  </div>
+                </CardHeader>
+              }
+            />
+          )}
 
-        {(canRaceOpen || (races && races.length > 0)) && (
-          <Card>
-            <CardHeader className="flex-row items-center gap-3 space-y-0">
-              <SectionIcon className="bg-brand2/12 text-brand2">
-                <Flag className="h-4 w-4" aria-hidden />
-              </SectionIcon>
-              <div>
-                <CardTitle className="text-base">Class races</CardTitle>
-                <CardDescription>
-                  {canRaceOpen
-                    ? "Open a race for one of your classes, or jump into a live one."
-                    : "Races you can join — first three to crack the code win."}
-                </CardDescription>
+          <LiveRaceCard
+            alwaysShow={canRaceOpen}
+            header={
+              <CardHeader className="flex-row items-center gap-3 space-y-0">
+                <SectionIcon className="bg-brand2/12 text-brand2">
+                  <Flag className="h-4 w-4" aria-hidden />
+                </SectionIcon>
+                <div>
+                  <CardTitle className="text-base">Class races</CardTitle>
+                  <CardDescription>
+                    {canRaceOpen
+                      ? "Open a race for one of your classes, or jump into a live one."
+                      : "Races you can join — first three to crack the code win."}
+                  </CardDescription>
+                </div>
+              </CardHeader>
+            }
+          >
+            {canRaceOpen && classes && (
+              <div className="border-t border-border pt-4">
+                <p className="mb-3 text-sm font-medium">Open a race</p>
+                <OpenRaceForm classes={classes} />
               </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {races && races.length > 0 ? (
-                <ul className="space-y-1.5">
-                  {races.map((r) => (
-                    <li key={r.id}>
-                      <Link
-                        href={`/games/race/${r.id}`}
-                        className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-sm transition-colors hover:bg-accent"
-                      >
-                        <span>
-                          <span className="font-medium">{r.className ?? "Race"}</span>{" "}
-                          <span className="text-muted-foreground">
-                            · {r.difficultyLength} digits · {r.participantCount} racing
-                          </span>
-                          {r.joined && <span className="ml-2 text-xs text-primary">joined</span>}
-                        </span>
-                        <Badge variant={r.status === "ACTIVE" ? "default" : "secondary"}>{r.status}</Badge>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">No open races right now.</p>
-              )}
-              {canRaceOpen && classes && (
-                <div className="border-t border-border pt-4">
-                  <p className="mb-3 text-sm font-medium">Open a race</p>
-                  <OpenRaceForm classes={classes} />
-                </div>
-              )}
-              {/* The cross-class tournament: leadership-only, and a separate
-                  permission from opening a single class race. */}
-              {canRaceTournament && classes && (
-                <div className="border-t border-border pt-4">
-                  <p className="mb-1 text-sm font-medium">Open a cross-class tournament</p>
-                  <p className="mb-3 text-xs text-muted-foreground">
-                    One race per class, each with its own secret number, ranked on a combined board.
-                  </p>
-                  <OpenTournamentForm classes={classes} />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
+            )}
+            {/* The cross-class tournament: leadership-only, and a separate
+                permission from opening a single class race. */}
+            {canRaceTournament && classes && (
+              <div className="border-t border-border pt-4">
+                <p className="mb-1 text-sm font-medium">Open a cross-class tournament</p>
+                <p className="mb-3 text-xs text-muted-foreground">
+                  One race per class, each with its own secret number, ranked on a combined board.
+                </p>
+                <OpenTournamentForm classes={classes} />
+              </div>
+            )}
+          </LiveRaceCard>
+        </LiveHubProvider>
 
         <Card>
           <CardHeader className="flex-row items-center gap-3 space-y-0">

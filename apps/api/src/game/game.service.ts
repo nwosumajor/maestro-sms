@@ -93,6 +93,8 @@ export class GameService {
       return this.buildGameView(tx, game.id, p.userId);
     });
     this.events.emitChanged(view.id);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -186,6 +188,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -215,6 +219,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -386,6 +392,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
