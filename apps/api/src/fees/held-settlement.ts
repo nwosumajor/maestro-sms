@@ -37,12 +37,23 @@ function heldWhere(schoolId: string): Prisma.Sql {
       AND p."platformReleaseId" IS NULL`;
 }
 
-/** Every unreleased held payment, with its invoice's currency — for a release. */
-export function heldPaymentsInTx(
+/**
+ * Every unreleased held payment, with its invoice's currency, ROW-LOCKED — for
+ * a release, and only inside the transaction that stamps them.
+ *
+ * `FOR UPDATE OF p`: a release reads these, records their total, then stamps
+ * them, and at READ COMMITTED nothing held them in between — two overlapping
+ * presses each read the same payments and each recorded a release for one
+ * transfer. Locked, the second WAITS; when the first commits, Postgres
+ * re-checks the predicate on the rows it waited for, the stamped ones no longer
+ * match `"platformReleaseId" IS NULL`, and the second finds nothing — the same
+ * answer a later press gets. `OF p`: the invoices are only read.
+ */
+export function heldPaymentsForReleaseInTx(
   tx: TenantTx,
   schoolId: string,
 ): Promise<Array<{ id: string; amountMinor: number; currency: string }>> {
-  return tx.$queryRaw`SELECT p.id, p."amountMinor", i.currency ${heldWhere(schoolId)}`;
+  return tx.$queryRaw`SELECT p.id, p."amountMinor", i.currency ${heldWhere(schoolId)} FOR UPDATE OF p`;
 }
 
 /**

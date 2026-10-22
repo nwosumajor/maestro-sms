@@ -23119,3 +23119,42 @@ predicate (a shared `held-payments-double` returns released rows if
 pattern as a parameter, migration predicate drifted, queue status as a
 parameter, queue order not restored after the by-id hydration, `IS NULL`
 dropped, grouping dropped — each fails the test named for it.
+
+### Stage 8e, part 4 — one bank transfer, one settlement release, even when two people press at once
+
+`SettlementReleaseService.release` read the school's unreleased held payments,
+recorded a release for their total, then stamped them — at READ COMMITTED, with
+nothing holding the rows in between. Its docstring promised "a duplicate press
+cannot create a second record of the same transfer", which was true only of
+presses that did not overlap.
+
+**Reproduced by interleaving on real Postgres** (a second connection locks and
+releases the NGN payments; the service starts while it holds them): the service
+waited on the first press's row UPDATE, then went ahead and **succeeded** —
+two release records for one transfer, the payments re-stamped to the second,
+`releasedTotals` counting the money as paid out twice, and the first record left
+covering payments that no longer pointed at it.
+
+**Two guards, each tested on its own:**
+- The release read is `FOR UPDATE OF p` (`heldPaymentsForReleaseInTx`; `OF p`
+  because the invoices are only read). An overlapping press waits at the READ;
+  when the first commits, Postgres re-checks the predicate on the rows it waited
+  for, the stamped ones no longer match `"platformReleaseId" IS NULL`, and the
+  second finds nothing — refused with "Nothing is held for this school in NGN.",
+  the same words a later press gets.
+- The stamp is a CLAIM: `platformReleaseId: null` in its `where`, and its count
+  must equal what was read, or it throws (rolling the release back) in those
+  same words.
+// GOTCHA: **either guard alone closes THIS interleaving**, so a mutation that
+// removes one passed the race test at first. The e2e now also asserts WHERE
+// the second press waits — on the `FOR UPDATE OF p` read, via
+// `pg_stat_activity`, before it has written anything — and a unit case stamps
+// a row between the read and the stamp. Mutations: no lock (e2e fails), no
+// claim (unit fails), neither (both fail).
+// GOTCHA: an interleaving test that fails before its COMMIT must ROLLBACK the
+// second connection in `finally`; released mid-transaction, it held the
+// payments' locks and the next case sat for 10 s.
+
+Also proven: a press for ANOTHER currency is not refused by the first (it waits,
+then releases its own), and two real service calls fired together leave exactly
+one release.

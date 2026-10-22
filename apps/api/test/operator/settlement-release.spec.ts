@@ -29,7 +29,9 @@ const SCHOOL = "school-a";
 
 type Held = { id: string; amountMinor: number; currency: string };
 
-function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?: boolean; noSchool?: boolean } = {}) {
+function makeService(
+  opts: { held?: Held[]; releases?: unknown[]; noPrivileged?: boolean; noSchool?: boolean; stampedMeanwhile?: string } = {},
+) {
   const held: HeldRow[] = (opts.held ?? []).map((h) => ({ ...h }));
   const raw = heldPaymentsQueryRaw(() => held);
   const created: Array<Record<string, unknown>> = [];
@@ -40,13 +42,25 @@ function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?:
     // The held read is raw SQL; the double honours the predicate it is sent.
     $queryRaw: raw.fn,
     payment: {
-      updateMany: jest.fn(async (a: { where: { id: { in: string[] } }; data: { platformReleaseId: string } }) => {
-        stamped.push({ ids: a.where.id.in, releaseId: a.data.platformReleaseId });
-        // Discharged rows are MARKED released, not removed: they leave the held
-        // set only because the read asks for `"platformReleaseId" IS NULL`.
-        for (const h of held) if (a.where.id.in.includes(h.id)) h.released = true;
-        return { count: a.where.id.in.length };
-      }),
+      updateMany: jest.fn(
+        async (a: { where: { id: { in: string[] }; platformReleaseId?: null }; data: { platformReleaseId: string } }) => {
+          stamped.push({ ids: a.where.id.in, releaseId: a.data.platformReleaseId });
+          // Discharged rows are MARKED released, not removed: they leave the held
+          // set only because the read asks for `"platformReleaseId" IS NULL`. The
+          // stamp honours its own `platformReleaseId: null` the same way, and
+          // COUNTS what it stamped — the service checks that count.
+          // A writer that reached a row between the read and this stamp.
+          for (const h of held) if (h.id === opts.stampedMeanwhile) h.released = true;
+          const claimOnly = "platformReleaseId" in a.where && a.where.platformReleaseId === null;
+          let count = 0;
+          for (const h of held) {
+            if (!a.where.id.in.includes(h.id) || (claimOnly && h.released)) continue;
+            h.released = true;
+            count += 1;
+          }
+          return { count };
+        },
+      ),
     },
     platformSettlementRelease: {
       create: jest.fn(async (a: { data: Record<string, unknown> }) => {
@@ -225,5 +239,18 @@ describe("a school holding more than one currency", () => {
   it("refuses a currency nothing is held in", async () => {
     const { service } = makeService({ held: mixed });
     await expect(service.release(operator, SCHOOL, { reference: "FT-1", currency: "KES" })).rejects.toThrow(/KES/);
+  });
+});
+
+describe("a payment discharged between the read and the stamp", () => {
+  // The read takes the rows' lock, so today nothing can reach them in between.
+  // The stamp is a CLAIM anyway — only still-unreleased rows, and all of them —
+  // so a writer that ever skips the lock cannot make one transfer two records.
+  it("refuses, in the words an overlapping press gets, and records nothing", async () => {
+    const { service, audits } = makeService({ held: [NGN("p1", 30000), NGN("p2", 20000)], stampedMeanwhile: "p2" });
+    await expect(service.release(operator, SCHOOL, { reference: "FT2026081600123" })).rejects.toThrow(
+      "Nothing is held for this school in NGN.",
+    );
+    expect(audits).toEqual([]);
   });
 });
