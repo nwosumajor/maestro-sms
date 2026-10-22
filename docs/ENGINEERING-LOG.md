@@ -23158,3 +23158,55 @@ covering payments that no longer pointed at it.
 Also proven: a press for ANOTHER currency is not refused by the first (it waits,
 then releases its own), and two real service calls fired together leave exactly
 one release.
+
+### The lifetime-read inventory — 3,013 Prisma calls scanned, four reads fixed, five cleared by measurement
+
+Asked "will this lag in many years?", the answer was an inventory rather than a
+reassurance. A TypeScript-AST scanner read every `tx.<model>.<op>(` in the API
+(resolving `where` variables, spreads and `as never` casts), classified each
+filter as natural-key / date-range / enum-or-boolean / unbounded against a
+hand-made list of tables that grow with a school's age, and a raw-SQL pass did
+the same for `$queryRaw`. 104 candidates, read by hand; 10 measured on the
+ten-year fixture with synthetic history inserted in transactions that roll back.
+
+| Read | Before | After | Fix |
+|---|---|---|---|
+| games hub: open duels / races | 142-167 ms each | 0.1 ms | partial `game_live_idx` + literals |
+| a pupil's race list, "joined" | every seat in the school | 1.3 ms worst | EXISTS + `game_player_school_user_idx` |
+| approvals inbox, pending payments | 118-262 ms | 16 ms whole inbox | literal on the 8e/3b partial index |
+| operator credits page | 112-165 ms PER SCHOOL | 0.4 ms balance, 0.15 ms totals | checkpoint rule shared; SENT derived |
+| operator credit comp | 82 ms | checkpoint-bounded | same |
+| library loans (page / counts) | 24-36 ms | 0.17-4.6 ms | two composites (status is TEXT) |
+
+**Cleared by measurement, not changed:** the workflow approver scope (0.5 ms —
+`state` is TEXT, so leakproof); the message-credit balance before each send
+(0.9 ms on the plan Postgres actually keeps); every attendance read (bounded by
+pupil or register); the notification recovery sweep (privileged client, no RLS);
+the group console's invoice-status count (35 ms, rare). The ledger-integrity
+count is a full pass by design.
+
+// GOTCHA: **forcing `plan_cache_mode = force_generic_plan` exaggerates a RANGE
+// predicate.** The credit balance read as 41 ms that way; the default `auto`
+// keeps a custom plan and it is 0.9 ms. Forcing generic is right for the enum /
+// RLS class (it fails on any plan) and wrong for ranking a range read.
+// GOTCHA: **a one-school fixture lies about per-school selectivity.** With every
+// row belonging to one school, "this school's rows after X" is a third of the
+// table to the planner, and it seq-scans; with 100 other schools present the
+// same statement is an index range at 0.4 ms. Add other tenants' rows before
+// believing a plan.
+// GOTCHA: **a status column is not automatically the non-leakproof case** —
+// `workflow_request.state` and `book_loan.status` are TEXT; only the enums
+// (payment, game, admission, grant, erasure) need the literal + partial index.
+// GOTCHA: a correlated EXISTS against a table with no index on its filter column
+// was planned as a hashed SubPlan that seq-scans the whole table (48 ms - 1 s for
+// the race list, CTE and join variants included); an index on the column the
+// EXISTS filters by is what made every shape cheap.
+
+**Sibling asymmetry, twice more.** The inbox's pending payments were the
+sibling of the queue fixed in 8e/3b; the operator's credit reads were the
+sibling of the school-side balance fixed long before. Each now shares the one
+definition (`credit-balance.ts`) or the one index.
+
+**Found, not fixed:** nothing closes a stale lobby or an unended race, so the
+LIVE set of games grows slowly for ever. Both hub lists are newest-first on the
+index and stay fast; the stale rows are a product gap.
