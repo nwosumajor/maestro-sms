@@ -23210,3 +23210,44 @@ definition (`credit-balance.ts`) or the one index.
 **Found, not fixed:** nothing closes a stale lobby or an unended race, so the
 LIVE set of games grows slowly for ever. Both hub lists are newest-first on the
 index and stay fast; the stale rows are a product gap.
+
+### Stale games — closing the duels, rings and races nobody closed
+
+Nothing ever ended a duel nobody joined, a ring whose players never set their
+secrets, or a class race a teacher opened and walked away from. They stayed
+LOBBY / SETUP / ACTIVE for ever: the hub's "open duels" filled with last term's
+lobbies, and the LIVE set the hub reads (`game_live_idx`, the inventory fix)
+grew with the school's age instead of with what is being played.
+
+`StaleGameService` (`game.staleSweep`, hourly at :37, PLATFORM manual trigger
+`POST /operator/games/stale/run`) closes, each through its module's OWN
+end-of-game path:
+- a DUEL or RING never started (LOBBY or SETUP) after 24 h -> ABANDONED, secrets
+  cleared — what the host's withdraw and a moderator's end already write;
+- a class RACE still in its lobby after 24 h -> ABANDONED, target cleared;
+- a class RACE running 24 h after it started -> FINISHED through `finishRace`, so
+  whoever cracked the target KEEPS their place;
+- a TOURNAMENT race once its tournament's `endAt` has passed (the principal's
+  window, not a flat age), and the tournament finishes through the existing hook.
+NOT closed: a duel or ring abandoned mid-game. Somebody may be winning; whether
+that is a forfeit or a void is a rule of the game, left as a decision.
+
+The scan is privileged and cross-tenant but only FINDS — a bitmap-OR of
+`game_live_idx`, the new `game_setup_idx` (migration 20270627000003) and the
+tournament lookup, 0.5 ms over 500,000 games in 50 schools. Every close runs in
+the game's own school as SYSTEM, re-reads state, claims (updates only a game
+still in the state the scan saw), is audited (`game.expire`), and nudges live
+screens after commit. Per school `failed`, a `backlog` on the page's own
+predicate, `changedMeanwhile` for games that moved under it.
+
+`finishRace` became a CLAIM (only an open race is finished; `endRace` answers
+"already over" if it lost), because a race can now be closed by a teacher, its
+third winner, or the sweep. // GOTCHA: no sequential test can catch that claim's
+removal — the re-read stops a second close first; it guards only true overlap.
+
+// GOTCHA: the first draft of the tournament-window mutation DELETED the branch,
+// which left `now` unused and failed to COMPILE — `Tests: 0 total`, proving
+// nothing. Rewritten as `AND false`, it fails three tests.
+// GOTCHA: `tsc --noEmit` on the API now needs ~2.3 GB and dies at Node's default
+// heap on this machine — measured identical with and without this change, so it
+// was already at the edge. Use NODE_OPTIONS=--max-old-space-size=4096.

@@ -102,6 +102,8 @@ model Game {
   /// NOTE: also a PARTIAL index game_live_idx — ("schoolId", "createdAt" DESC)
   /// WHERE status IN ('LOBBY', 'ACTIVE') — in migration 20270627000000: the
   /// games hub's open duels and races. Read with LITERAL predicates, or unused.
+  /// NOTE: also a PARTIAL index game_setup_idx — ("createdAt") WHERE status =
+  /// 'SETUP' — in migration 20270627000003: the stale-game sweep's SETUP branch.
   @@map("game")
 }
 

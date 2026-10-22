@@ -240,7 +240,7 @@ export class RaceService {
       if (race.status === "FINISHED" || race.status === "ABANDONED") {
         throw new ConflictException("Race is already over");
       }
-      await this.finishRace(tx, race);
+      if (!(await this.finishRace(tx, race))) throw new ConflictException("Race is already over");
       await this.log(tx, p, "race.end", raceId);
       return this.buildRaceView(tx, raceId, p.userId);
     });
@@ -434,7 +434,7 @@ export class RaceService {
   private async finishRace(
     tx: TenantTx,
     race: { id: string; competitionId: string | null },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const first = await tx.gameResult.findFirst({ where: { gameId: race.id, rank: 1 } });
     let winnerPlayerId: string | null = null;
     if (first) {
@@ -442,11 +442,49 @@ export class RaceService {
       winnerPlayerId = pl?.id ?? null;
     }
     // Retention: clear the target once the race is over (server-only, §10).
-    await tx.game.update({
-      where: { id: race.id },
+    // A CLAIM, not a blind write: a race can now be closed by a teacher, by its
+    // third winner, or by the stale-game sweep, and two of those can meet. Only
+    // a race still open is finished; whoever arrives second changes nothing and
+    // is told so (false), rather than re-finishing it.
+    const claimed = await tx.game.updateMany({
+      where: { id: race.id, status: { in: ["LOBBY", "ACTIVE"] } },
       data: { status: "FINISHED", finishedAt: new Date(), winnerPlayerId, targetSecret: null },
     });
+    if (claimed.count === 0) return false;
     if (race.competitionId) await this.maybeFinishTournament(tx, race.competitionId);
+    return true;
+  }
+
+  /**
+   * Close a race nobody closed — the stale-game sweep's door into the race
+   * lifecycle, so a race left open ends exactly as a teacher's "end race" would.
+   *
+   * ACTIVE -> FINISHED through `finishRace`: whoever cracked the target keeps
+   * their place, the target is cleared, and a tournament whose last race this
+   * was is finished. LOBBY (never started) -> ABANDONED: nobody played, so there
+   * is no result to keep; the target is cleared all the same.
+   *
+   * The state is RE-READ here, in the closing transaction: the sweep chose this
+   * race from a scan that is already stale, and a teacher may have started or
+   * ended it since. A race that is no longer what the sweep saw is left alone.
+   * Both closes are CLAIMS (`finishRace` and the abandon below update only a
+   * race still open), so a teacher ending it at the same moment and the sweep
+   * cannot both close it: the second changes nothing.
+   */
+  async closeStaleRaceInTx(tx: TenantTx, raceId: string, expected: "LOBBY" | "ACTIVE"): Promise<"FINISHED" | "ABANDONED" | null> {
+    const race = await tx.game.findFirst({
+      where: { id: raceId, mode: "RACE" },
+      select: { id: true, status: true, competitionId: true },
+    });
+    if (!race || race.status !== expected) return null;
+    if (expected === "ACTIVE") return (await this.finishRace(tx, race)) ? "FINISHED" : null;
+    const claimed = await tx.game.updateMany({
+      where: { id: raceId, status: "LOBBY" },
+      data: { status: "ABANDONED", finishedAt: new Date(), targetSecret: null },
+    });
+    if (claimed.count === 0) return null;
+    if (race.competitionId) await this.maybeFinishTournament(tx, race.competitionId);
+    return "ABANDONED";
   }
 
   private async maybeFinishTournament(tx: TenantTx, competitionId: string): Promise<void> {

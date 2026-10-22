@@ -772,6 +772,19 @@ nothing except that the attendance overview takes the live path again (measured
 at 452 ms against 32 ms on one term of 31 classes). If a school reports that
 page getting slower, check this job before looking at the database.
 
+**The stale-game sweep** (`game.staleSweep`, hourly at :37, `STALE_GAME_CRON`)
+joined in October 2026 and needs the same privileged URL. It closes a duel or
+ring nobody started after 24 hours, a class race left in its lobby or running 24
+hours after it started, and a tournament race once its tournament's `endAt` has
+passed — each through the game's own end-of-game path, so a running race is
+FINISHED with its results kept, never voided. It never closes a duel or ring
+somebody is mid-way through. Like the rollup, its absence shows up as a slowly
+SLOWER PAGE and a cluttered list rather than a missing action: the games hub
+reads only LIVE games, and without the sweep the live set grows with the
+school's age. If a school reports "open duels from last term" or a race that
+will not go away, check this job's `failed` and `backlog` on the jobs console.
+Manual run: `POST /operator/games/stale/run` (`platform.operate`); idempotent.
+
 **An overdue boarder with nobody to alert now RETRIES every hour** and logs
 `boarder overdue but nobody to alert` each time. That repetition is deliberate —
 the sweep used to mark such an exeat as handled, so the one child nobody was

@@ -4120,6 +4120,10 @@
     "POST /receipts/:p/void": {
       "kind": "ui",
       "note": "reviewed: components/fees/ReceiptVoidForm.tsx \u2014 Ask for approval (void, with or without a replacement)"
+    },
+    "POST /operator/games/stale/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     }
   }
 }

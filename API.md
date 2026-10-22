@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1030 routes across 104 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1031 routes across 105 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -674,6 +674,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1030 routes across 1
 | POST | `/hangman/:id/guess` | 🔑 `game.play` · 📦 `games` | Guess |
 | POST | `/hangman/:id/join` | 🔑 `game.play` · 📦 `games` | Join |
 | POST | `/hangman/:id/start` | 🔑 `game.hangman.host` · 📦 `games` | Start |
+| POST | `/operator/games/stale/run` | 🔑 `platform.operate` | Run |
 | GET | `/quiz-sessions` | 🔑 `game.leaderboard.read` · 📦 `games` | List Sessions |
 | POST | `/quiz-sessions` | 🔑 `game.quiz.host` · 📦 `games` | Open |
 | GET | `/quiz-sessions/:id` | 🔑 `game.leaderboard.read` · 📦 `games` | Get Session |

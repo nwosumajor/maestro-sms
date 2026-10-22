@@ -4912,6 +4912,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Start"
  },
  {
+  "method": "POST",
+  "path": "/operator/games/stale/run",
+  "dir": "game",
+  "section": "Games & competitions",
+  "permissions": [
+   "platform.operate"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Run"
+ },
+ {
   "method": "GET",
   "path": "/quiz-sessions",
   "dir": "game",

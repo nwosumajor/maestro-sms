@@ -1,4 +1,11 @@
 import { Module } from "@nestjs/common";
+import { BullModule } from "@nestjs/bullmq";
+import { MaintenanceModule } from "../maintenance/maintenance.module";
+import { StaleGameController } from "./stale-game.controller";
+import { StaleGameService } from "./stale-game.service";
+import { StaleGameProcessor } from "./stale-game.processor";
+import { StaleGameScheduler } from "./stale-game.scheduler";
+import { STALE_GAME_QUEUE } from "./stale-game.constants";
 import { GameController } from "./game.controller";
 import { GameService } from "./game.service";
 import { CompetitionController } from "./competition.controller";
@@ -35,7 +42,10 @@ import { GameEventsService } from "./game-events.service";
 // RaceService (Class Race, spec §5) is independent of GameService — a RACE has
 // no turns/opponents and never routes through the duel service.
 @Module({
+  // MaintenanceModule is a leaf (JobRunsService), so this adds no cycle.
+  imports: [MaintenanceModule, BullModule.registerQueue({ name: STALE_GAME_QUEUE })],
   controllers: [
+    StaleGameController,
     GameController,
     CompetitionController,
     RaceController,
@@ -61,6 +71,9 @@ import { GameEventsService } from "./game-events.service";
     CheckersService,
     ChessService,
     GameEventsService,
+    StaleGameService,
+    StaleGameProcessor,
+    StaleGameScheduler,
   ],
   exports: [
     GameService,
