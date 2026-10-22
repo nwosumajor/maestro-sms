@@ -23417,3 +23417,27 @@ recovered by the hourly sweep.
 Runbook §5.6 gained "Money that arrived and could not be placed" and
 "Reconciliation: when the settlements do not agree with the books" (definition
 of done #19), regenerated into the in-app copy.
+
+### Demo finance data, made through the real API (definition of done #2)
+
+The invoice & payment plan requires the demo school to show schedules,
+invoices, payments, allocations, a refund and a reconciliation case. The seed
+wrote none of them — the demo school's finance rows came from other fixture
+scripts. Raw inserts were rejected: these tables carry invariants only the code
+keeps (per-school numbering, the deferred allocation trigger, two-person
+approval through the workflow engine, receipt verification codes).
+
+`apps/web/scripts/seed-demo-finance.mjs` (`pnpm --filter @sms/web
+seed:demo-finance`) drives the HTTP API as the demo staff, through the same BFF
+the browser uses: the accountant writes and submits a schedule, the BURSAR
+approves it (a different person), publishing generates and issues the bills,
+then a full (and, with two pupils, a part) payment, a refund request, and a
+settlement whose line is not ours — which opens an RC- case. Verified in the
+database: schedule PUBLISHED, bill PAID, payment allocated in full, receipt
+RCT-…, refund REQUESTED, one settlement, RC-… OPEN/UNMATCHED.
+// GOTCHA: publishing IS generating (it returns the run, and takes `issue`);
+// `/generate` is the re-run for pupils not yet billed.
+// GOTCHA: made IDEMPOTENT after a half-run left an approved, unpublished
+// schedule: every name derives from the schedule, a paid bill reuses its
+// payment, the refund key is fixed, and the settlement file's content is fixed so
+// its hash is recognised. A second run changes nothing.

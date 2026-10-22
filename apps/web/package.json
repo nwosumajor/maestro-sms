@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "smoke:routes": "node scripts/route-smoke.mjs",
+    "seed:demo-finance": "node scripts/seed-demo-finance.mjs",
     "build:manual": "node scripts/build-manual.mjs",
     "build:runbooks": "node scripts/build-runbooks.mjs",
     "isolation:probe": "node scripts/isolation-probe.mjs",
