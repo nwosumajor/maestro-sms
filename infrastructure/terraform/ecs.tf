@@ -97,6 +97,7 @@ resource "aws_ecs_task_definition" "api" {
       # (apps/api/src/documents/cdn-purge.ts); part of the all-or-none set.
       { name = "CDN_DISTRIBUTION_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].id : "" },
       { name = "LOG_LEVEL", value = var.log_level },
+      { name = "PAYSTACK_SETTLEMENT_SYNC", value = var.paystack_settlement_sync },
       # Empty values are treated as unset by the app (feature disabled) — safe
       # to wire unconditionally.
       { name = "EMAIL_PROVIDER", value = var.email_provider },

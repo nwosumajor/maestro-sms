@@ -85,6 +85,8 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
       PAYSTACK_DEDICATED_BANK: ${PAYSTACK_DEDICATED_BANK:-}
+      # The daily settlement pull: unset (off), "dry-run" (reports, writes nothing) or "on".
+      PAYSTACK_SETTLEMENT_SYNC: ${PAYSTACK_SETTLEMENT_SYNC:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       # App connects as the least-privilege role (RLS enforced). Defaults to a

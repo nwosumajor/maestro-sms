@@ -322,6 +322,19 @@ variable "sentry_dsn" {
   default     = ""
 }
 
+variable "paystack_settlement_sync" {
+  # The daily Paystack settlement pull. "" = off, "dry-run" = read, attribute and
+  # match the live account and REPORT, writing nothing; "on" = record. Rehearse
+  # with dry-run first — the incident runbook, "switching the settlement pull on".
+  description = "Paystack settlement pull mode: \"\" (off), \"dry-run\" or \"on\"."
+  type        = string
+  default     = ""
+  validation {
+    condition     = contains(["", "dry-run", "on"], var.paystack_settlement_sync)
+    error_message = "paystack_settlement_sync must be \"\", \"dry-run\" or \"on\"."
+  }
+}
+
 variable "log_level" {
   description = "API log level (pino)."
   type        = string
