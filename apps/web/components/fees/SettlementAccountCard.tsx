@@ -132,6 +132,10 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
             </p>
           </div>
         )}
+        {/* AN APPROVED CHANGE STILL BEING APPLIED. It is applied to Paystack once
+            the approval commits; until it lands, payments settle as shown above.
+            A refusal is said in full — nothing changed, and it must be asked again. */}
+        {initial.applyingChange && <ApplyingChange change={initial.applyingChange} />}
         {/* WHY THIS CANNOT BE SET UP, when it cannot. Said before the form
             rather than discovered halfway through it: every school used to see
             the same picker of NIGERIAN banks and a box that only took a Nigerian
@@ -294,5 +298,43 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
         )}
       </CardContent>
     </Card>
+  );
+}
+
+function ApplyingChange({ change }: { change: NonNullable<SettlementAccountDto["applyingChange"]> }) {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const retry = async () => {
+    setBusy(true);
+    setMsg(null);
+    const res = await fetch("/api/sms/fees/settlement/retry", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    setBusy(false);
+    if (!res.ok) return setMsg(await readApiError(res));
+    router.refresh();
+  };
+  if (change.status === "REJECTED") {
+    return (
+      <div className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+        <p className="font-medium">The approved account ····{change.accountLast4} was not accepted by the payment provider</p>
+        <p className="mt-1 text-muted-foreground">
+          {change.lastError ?? "It was refused."} Nothing changed — payments settle as shown above. Check the details and ask for the change again.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+      <p className="font-medium">Approved — the new account ····{change.accountLast4} is being applied</p>
+      <p className="mt-1 text-muted-foreground">
+        {change.status === "FAILED"
+          ? `The payment provider has not confirmed it yet${change.lastError ? ` (${change.lastError})` : ""}. It is retried automatically; until it lands, payments settle as shown above.`
+          : "It is being sent to the payment provider now. Until it lands, payments settle as shown above."}
+      </p>
+      <Button size="sm" variant="outline" className="mt-2" disabled={busy} onClick={() => void retry()}>
+        {busy ? "Retrying…" : "Retry now"}
+      </Button>
+      {msg && <p className="mt-1 text-destructive">{msg}</p>}
+    </div>
   );
 }

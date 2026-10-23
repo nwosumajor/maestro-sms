@@ -44,6 +44,8 @@ import { PaystackService } from "../payments/paystack.service";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { decryptField, encryptField, encryptionEnabled } from "../foundation/field-crypto";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
+import { randomUUID } from "node:crypto";
+import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 
 type ThresholdPayload = {
   change: "THRESHOLD";
@@ -90,6 +92,16 @@ export class MoneyControlService {
     hooks.onCommitted(async (req) => {
       if (req.type !== "MONEY_CONTROL_CHANGE") return;
       const pl = req.payload as MoneyControlPayload;
+      // A settlement change is APPLIED here, after the approval has committed —
+      // never inside it (see `recordSettlementChange`). Failures are kept on the
+      // change and retried; they never undo the approval.
+      if (pl.change === "SETTLEMENT" && req.state === "APPROVED") {
+        const row = await this.db.runAsTenant({ schoolId: req.schoolId, userId: SYSTEM_ACTOR_ID }, (tx) =>
+          tx.schoolSettlementAccount.findFirst({ where: { workflowRequestId: req.id }, select: { id: true } }),
+        );
+        if (row) await this.applySettlementChange(req.schoolId, row.id).catch((e) => this.logger.error(`settlement change ${row.id}: ${(e as Error).message}`));
+        return;
+      }
       await this.announce(
         { schoolId: req.schoolId, userId: req.initiatorId },
         req.state === "APPROVED" ? `Approved and applied: ${pl.summary}` : `Rejected: ${pl.summary}`,
@@ -198,6 +210,16 @@ export class MoneyControlService {
   }
 
   private async raise(p: Principal, payload: MoneyControlPayload, title: string): Promise<MoneyControlOutcome> {
+    if (payload.change === "SETTLEMENT") {
+      const applying = await this.db.runAsTenant(this.ctx(p), (tx) =>
+        tx.schoolSettlementAccount.findFirst({ where: { status: { in: ["PENDING", "FAILED"] } }, select: { id: true } }),
+      );
+      if (applying) {
+        throw new BadRequestException(
+          "The last approved settlement account is still being applied to the payment provider. Retry it from this card, or wait for it to finish, before asking for another.",
+        );
+      }
+    }
     // One at a time: a second request beside a pending one would let whichever
     // is approved LAST win, and nobody approving either would know about the other.
     if (await this.pending(p, payload.change)) {
@@ -245,28 +267,30 @@ export class MoneyControlService {
     if (pl.change === "THRESHOLD") {
       await client.school.update({ where: { id: req.schoolId }, data: { paymentApprovalThresholdMinor: pl.toMinor } });
     } else {
-      if (!this.paystack.isConfigured()) throw new ServiceUnavailableException("Online payments are not configured");
-      const school = await client.school.findFirst({ where: { id: req.schoolId }, select: { name: true } });
-      const accountNumber = decryptField(pl.accountNumberEnc, req.schoolId);
-      const { subaccountCode, bankName } = await this.paystack.createSubaccount({
-        businessName: school?.name ?? "School",
-        bankCode: pl.bankCode,
-        accountNumber,
-      });
-      await client.school.update({
-        where: { id: req.schoolId },
+      // RECORDED here, APPLIED after the approval commits. This used to call
+      // Paystack inside the approval's transaction and write the school's new
+      // code through the privileged client, which commits on its own: an
+      // external call cannot be rolled back, so a failure after it left the
+      // school on the new account with the approval "pending" — and approving
+      // again created a second subaccount. Now the approval and this row commit
+      // together, or neither does.
+      await tx.schoolSettlementAccount.create({
         data: {
-          paystackSubaccountCode: subaccountCode,
-          settlementBankCode: pl.bankCode,
-          settlementBankName: bankName,
-          settlementAccountLast4: pl.accountLast4,
+          id: randomUUID(),
+          schoolId: req.schoolId,
+          workflowRequestId: req.id,
+          status: "PENDING",
+          bankCode: pl.bankCode,
+          accountLast4: pl.accountLast4,
+          accountName: pl.accountName,
+          accountNumberEnc: pl.accountNumberEnc,
         },
       });
     }
     await this.audit.record(
       {
         actorId: req.initiatorId,
-        action: pl.change === "THRESHOLD" ? "fee.money_control.threshold.applied" : "fee.settlement.set",
+        action: pl.change === "THRESHOLD" ? "fee.money_control.threshold.applied" : "fee.settlement.approved",
         entity: "school",
         entityId: req.schoolId,
         schoolId: req.schoolId,
@@ -277,6 +301,159 @@ export class MoneyControlService {
       },
       tx,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Applying an approved settlement account to the provider
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Apply ONE approved change to Paystack, idempotently. Called after the
+   * approval commits, by the retry sweep, and by the school's Retry button —
+   * a CLAIM (a two-minute lease) makes sure only one of them calls the provider.
+   *
+   *   - The school already has a subaccount: it is UPDATED in place, so its code
+   *     — and every settlement and checkout that names it — stays the same.
+   *   - It has none: one is CREATED with this change's id in its metadata. After
+   *     an attempt whose answer was lost, the next one LOOKS for it first, so a
+   *     retry never makes a second subaccount.
+   *   - A definite NO is REJECTED (terminal, the school asks again); no answer is
+   *     FAILED and retried. Neither ever undoes the approval.
+   */
+  async applySettlementChange(schoolId: string, changeId: string): Promise<"APPLIED" | "FAILED" | "REJECTED" | "SKIPPED"> {
+    const ctx = { schoolId, userId: SYSTEM_ACTOR_ID };
+    const now = new Date();
+    const claimed = await this.db.runAsTenant(ctx, async (tx) => {
+      const r = await tx.schoolSettlementAccount.updateMany({
+        where: { id: changeId, status: { in: ["PENDING", "FAILED"] }, OR: [{ claimedUntil: null }, { claimedUntil: { lt: now } }] },
+        data: { claimedUntil: new Date(now.getTime() + 2 * 60_000), applyAttempts: { increment: 1 } },
+      });
+      return r.count === 1 ? tx.schoolSettlementAccount.findFirst({ where: { id: changeId } }) : null;
+    });
+    if (!claimed || !claimed.accountNumberEnc) return "SKIPPED";
+    if (!this.paystack.isConfigured()) {
+      await this.releaseChange(ctx, changeId, "FAILED", "Online payments are not configured on this deployment");
+      return "FAILED";
+    }
+    const client = this.client();
+    const school = await client.school.findFirst({ where: { id: schoolId }, select: { name: true, paystackSubaccountCode: true } });
+    const input = {
+      businessName: school?.name ?? "School",
+      bankCode: claimed.bankCode,
+      accountNumber: decryptField(claimed.accountNumberEnc, schoolId),
+      changeId,
+    };
+    let result: Awaited<ReturnType<PaystackService["createSubaccount"]>>;
+    if (school?.paystackSubaccountCode) {
+      result = await this.paystack.updateSubaccount(school.paystackSubaccountCode, input);
+    } else {
+      // An earlier attempt may have created it before its answer was lost.
+      const found = claimed.applyAttempts > 1 ? await this.paystack.findSubaccountByChange(changeId) : "NONE";
+      if (found === null) {
+        await this.releaseChange(ctx, changeId, "FAILED", "Could not check with Paystack whether an earlier attempt already created the account — will try again");
+        return "FAILED";
+      }
+      result = found !== "NONE" ? { outcome: "ACCEPTED", ...found } : await this.paystack.createSubaccount(input);
+    }
+    if (result.outcome !== "ACCEPTED") {
+      const status = result.outcome === "REJECTED" ? "REJECTED" : "FAILED";
+      await this.releaseChange(ctx, changeId, status, result.error);
+      if (status === "REJECTED") {
+        await this.announce(ctx, `Settlement account NOT changed — ${result.error}. Nothing moved; ask for the change again with the right details.`, claimed.workflowRequestId, []);
+      }
+      return status;
+    }
+    const applied = result;
+    // The registry (global, privileged), then the history (the school's own rows).
+    await client.school.update({
+      where: { id: schoolId },
+      data: {
+        paystackSubaccountCode: applied.subaccountCode,
+        settlementBankCode: claimed.bankCode,
+        settlementBankName: applied.bankName || null,
+        settlementAccountLast4: claimed.accountLast4,
+      },
+    });
+    await this.db.runAsTenant(ctx, async (tx) => {
+      await tx.schoolSettlementAccount.updateMany({ where: { status: "APPLIED", id: { not: changeId } }, data: { status: "SUPERSEDED" } });
+      await tx.schoolSettlementAccount.update({
+        where: { id: changeId },
+        data: {
+          status: "APPLIED",
+          subaccountCode: applied.subaccountCode,
+          bankName: applied.bankName || null,
+          appliedAt: new Date(),
+          accountNumberEnc: null,
+          lastError: null,
+          claimedUntil: null,
+        },
+      });
+      await this.audit.record(
+        {
+          actorId: SYSTEM_ACTOR_ID,
+          action: "fee.settlement.set",
+          entity: "school",
+          entityId: schoolId,
+          schoolId,
+          metadata: { changeId, workflowRequestId: claimed.workflowRequestId, bankCode: claimed.bankCode, accountLast4: claimed.accountLast4, subaccountCode: applied.subaccountCode, updatedInPlace: Boolean(school?.paystackSubaccountCode), attempts: claimed.applyAttempts },
+        },
+        tx,
+      );
+    });
+    return "APPLIED";
+  }
+
+  private async releaseChange(ctx: TenantContext, changeId: string, status: "FAILED" | "REJECTED", error: string): Promise<void> {
+    await this.db.runAsTenant(ctx, async (tx) => {
+      await tx.schoolSettlementAccount.update({
+        where: { id: changeId },
+        data: { status, lastError: error.slice(0, 500), claimedUntil: null, ...(status === "REJECTED" ? { accountNumberEnc: null } : {}) },
+      });
+      await this.audit.record(
+        { actorId: SYSTEM_ACTOR_ID, action: `fee.settlement.apply_${status.toLowerCase()}`, entity: "school", entityId: ctx.schoolId, schoolId: ctx.schoolId, metadata: { changeId, error: error.slice(0, 300) } },
+        tx,
+      );
+    });
+  }
+
+  /** The school's own Retry button: its change still being applied, now. */
+  async retrySettlementChange(p: Principal): Promise<{ outcome: string }> {
+    const row = await this.db.runAsTenant(this.ctx(p), (tx) =>
+      tx.schoolSettlementAccount.findFirst({ where: { status: { in: ["PENDING", "FAILED"] } }, select: { id: true } }),
+    );
+    if (!row) throw new BadRequestException("There is no settlement change waiting to be applied.");
+    return { outcome: await this.applySettlementChange(p.schoolId, row.id) };
+  }
+
+  /**
+   * The retry sweep: every change still PENDING or FAILED, oldest first, across
+   * the fleet. A change is applied once its approval commits, so this only finds
+   * the ones whose provider call did not land. One school's failure does not end
+   * the run — it is counted and named.
+   */
+  async recoverSettlementChanges(trigger: "SCHEDULED" | "MANUAL"): Promise<{ scanned: number; applied: number; rejected: number; stillFailing: number; failed: number; backlog?: number }> {
+    const result: { scanned: number; applied: number; rejected: number; stillFailing: number; failed: number; backlog?: number } = { scanned: 0, applied: 0, rejected: 0, stillFailing: 0, failed: 0 };
+    const client = this.privileged.client;
+    if (!client) {
+      if (trigger === "SCHEDULED") this.logger.log("settlement-change recovery skipped (no privileged client)");
+      return result;
+    }
+    const due = { status: { in: ["PENDING", "FAILED"] }, updatedAt: { lt: new Date(Date.now() - 2 * 60_000) } };
+    const rows = await client.schoolSettlementAccount.findMany({ where: due, orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: 200, select: { id: true, schoolId: true } });
+    result.scanned = rows.length;
+    if (rows.length === 200) result.backlog = Math.max(0, (await client.schoolSettlementAccount.count({ where: due })) - rows.length);
+    for (const r of rows) {
+      try {
+        const outcome = await this.applySettlementChange(r.schoolId, r.id);
+        if (outcome === "APPLIED") result.applied++;
+        else if (outcome === "REJECTED") result.rejected++;
+        else if (outcome === "FAILED") result.stillFailing++;
+      } catch (err) {
+        result.failed++;
+        this.logger.error(`settlement-change recovery: ${r.id} (school ${r.schoolId}) — ${(err as Error).message}`);
+      }
+    }
+    return result;
   }
 
   /** Tell every fee approver (and nobody listed in `exclude`). */

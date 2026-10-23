@@ -380,6 +380,13 @@ export interface SettlementAccountDto {
   /** A requested change of account, not yet approved. Null when none. */
   pendingChange?: PendingMoneyControlDto | null;
   /**
+   * An APPROVED change still being applied to the payment provider — it is
+   * applied after the approval commits and retried until it lands. FAILED is
+   * being retried (Retry now applies it at once); REJECTED is the provider's
+   * definite no: nothing changed, and the school asks again. Null when none.
+   */
+  applyingChange?: { status: "PENDING" | "FAILED" | "REJECTED"; accountLast4: string; lastError: string | null; attempts: number; approvedAt: Date } | null;
+  /**
    * Whether this school can be set up at all, and if not, why — in words a
    * school can act on.
    *

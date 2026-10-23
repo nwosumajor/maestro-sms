@@ -74,7 +74,7 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
       hooks,
       notifications as never,
       { client: privileged } as never,
-      { isConfigured: () => true, createSubaccount: async () => ({ subaccountCode: "ACCT_e2e", bankName: "GTBank" }) } as never,
+      { isConfigured: () => true, createSubaccount: async () => ({ outcome: "ACCEPTED", subaccountCode: "ACCT_e2e", bankName: "GTBank" }), findSubaccountByChange: async () => "NONE" } as never,
       { forSchool: async () => ({ currency: "NGN" }) } as never,
     );
   });
@@ -89,6 +89,7 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
     await admin.query(`DELETE FROM role_permission WHERE "roleId" = $1`, [ROLE]);
     await admin.query(`DELETE FROM role WHERE id = $1`, [ROLE]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
+    await admin.query(`DELETE FROM school_settlement_account WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [SA]);
     await privileged.$disconnect();
     await admin.end();

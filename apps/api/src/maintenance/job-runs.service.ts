@@ -105,6 +105,17 @@ export const SCHEDULED_JOBS = [
     manual: { path: "fees/settlements/sync/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
+    key: "fees.settlementAccountApply",
+    label: "Settlement accounts being applied",
+    // HOURLY at :07 (`DEFAULT_SETTLEMENT_APPLY_CRON`). An approved settlement
+    // account is applied to Paystack as soon as the approval commits, and the
+    // school can Retry now; this is the fallback for a provider call that did
+    // not land — never creating a second subaccount (the change id rides in its
+    // metadata).
+    everyMinutes: 60,
+    manual: { path: "fees/settlement/apply/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
     key: "fees.refundRecovery",
     label: "Card refunds in flight",
     // HOURLY at :23 (`DEFAULT_REFUND_RECOVERY_CRON`). A card refund the provider

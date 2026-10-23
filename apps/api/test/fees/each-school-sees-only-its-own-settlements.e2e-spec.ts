@@ -126,7 +126,7 @@ d("each school sees only its own settlements (real Postgres)", () => {
     delete process.env.PAYSTACK_SETTLEMENT_SYNC;
     await admin.query(`DELETE FROM settlement_hold WHERE "providerSettlementId" LIKE $1`, [`%${tag}%`]);
     for (const sch of [A, B]) {
-      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "document_sequence", "user_role"]) {
+      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "document_sequence", "user_role", "school_settlement_account"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sch]);
       }
     }
@@ -246,6 +246,23 @@ d("each school sees only its own settlements (real Postgres)", () => {
     expect(r.failed).toBe(0);
     const big = (await reads.list(finance(A, STAFF_A) as never, {})).items.find((x) => x.providerSettlementId === `S-BIG-${tag}`);
     expect(big).toMatchObject({ grossMinor: 3_000_000_000, reportedTotalMinor: 3_000_000_000, totalsAgree: true });
+  });
+
+  it("a settlement under a school's OLD subaccount code is still that school's — not held as unknown", async () => {
+    // A charge taken before the school changed its account settles under the
+    // code it had then; the history maps it back.
+    const OLD = `ACCT_OLD_${tag}`;
+    await admin.query(
+      `INSERT INTO school_settlement_account (id,"schoolId",status,"bankCode","accountLast4","subaccountCode","appliedAt","updatedAt")
+       VALUES (gen_random_uuid(),$1,'SUPERSEDED','058','1234',$2,now() - interval '30 days',now())`,
+      [A, OLD],
+    );
+    await gatewayPayment(A, PUPIL_A, STAFF_A, `PSK-OLD-${tag}`, 250_000, 10);
+    settle(`S-OLD-${tag}`, OLD, [line(`PSK-OLD-${tag}`, 250_000, { subaccountCode: OLD })], { totalMinor: 250_000 });
+    const r = await sync.sync("MANUAL");
+    expect(r.failed).toBe(0);
+    expect(await holdOf(`S-OLD-${tag}`)).toEqual([]);
+    expect((await reads.list(finance(A, STAFF_A) as never, {})).items.find((x) => x.providerSettlementId === `S-OLD-${tag}`)).toMatchObject({ source: "API", lineCount: 1 });
   });
 
   it("lists card payments not seen in any settlement — only once settlements are pulled, only past the grace days", async () => {

@@ -42,6 +42,12 @@ export interface PaystackSettlementLine {
 const BANK_CACHE_MS = 60 * 60 * 1000;
 
 /** The slice of a Paystack webhook event we consume. */
+/** What a subaccount write came to — see `writeSubaccount`. */
+export type SubaccountWrite =
+  | { outcome: "ACCEPTED"; subaccountCode: string; bankName: string }
+  | { outcome: "REJECTED"; error: string }
+  | { outcome: "UNKNOWN"; error: string };
+
 export interface PaystackEvent {
   event: string;
   data: {
@@ -415,30 +421,104 @@ export class PaystackService {
     businessName: string;
     bankCode: string;
     accountNumber: string;
-  }): Promise<{ subaccountCode: string; bankName: string }> {
+    /** OUR change id, stored on the subaccount, so a retry after a lost answer
+     *  can FIND the one that was made instead of making a second. */
+    changeId: string;
+  }): Promise<SubaccountWrite> {
+    return this.writeSubaccount("POST", `${PAYSTACK}/subaccount`, input);
+  }
+
+  /** Point an EXISTING subaccount at a new bank account — the code, and so every
+   *  mapping to it, stays the same. Idempotent: the same values twice are one change. */
+  async updateSubaccount(code: string, input: { businessName: string; bankCode: string; accountNumber: string; changeId: string }): Promise<SubaccountWrite> {
+    return this.writeSubaccount("PUT", `${PAYSTACK}/subaccount/${encodeURIComponent(code)}`, input);
+  }
+
+  /**
+   * THREE outcomes, as a refund has, because two were one before: a timeout
+   * was "failed", the retry created ANOTHER subaccount, and Paystack held two
+   * for one school. ACCEPTED (a code), REJECTED (a 4xx NO — nothing exists),
+   * UNKNOWN (no answer, a 5xx, an unreadable body — one MAY exist; find it
+   * before creating again).
+   */
+  private async writeSubaccount(
+    method: "POST" | "PUT",
+    url: string,
+    input: { businessName: string; bankCode: string; accountNumber: string; changeId: string },
+  ): Promise<SubaccountWrite> {
     const secret = this.secret();
-    const res = await fetchWithTimeout(`${PAYSTACK}/subaccount`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        business_name: input.businessName,
-        settlement_bank: input.bankCode,
-        account_number: input.accountNumber,
-        // ZERO, always. The platform's cut is ONE number: the per-charge
-        // `transaction_charge` from the operator's take-rate (platform_fee_config).
-        // A subaccount percentage was a SECOND source, read from an env var —
-        // and Paystack applies it exactly when a charge sends no
-        // transaction_charge, i.e. when the operator set the take to zero, so
-        // setting the variable would have charged schools a cut nobody chose.
-        percentage_charge: 0,
-      }),
+    const body = JSON.stringify({
+      business_name: input.businessName,
+      settlement_bank: input.bankCode,
+      account_number: input.accountNumber,
+      // ZERO, always. The platform's cut is ONE number: the per-charge
+      // `transaction_charge` from the operator's take-rate (platform_fee_config).
+      // A subaccount percentage was a SECOND source, read from an env var —
+      // and Paystack applies it exactly when a charge sends no
+      // transaction_charge, i.e. when the operator set the take to zero, so
+      // setting the variable would have charged schools a cut nobody chose.
+      percentage_charge: 0,
+      metadata: JSON.stringify({ changeId: input.changeId }),
     });
-    if (!res.ok) {
-      this.logger.error(`Paystack subaccount create failed: ${res.status}`);
-      throw new ServiceUnavailableException("Could not verify the bank account with the payment provider");
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(url, { method, headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" }, body });
+    } catch (err) {
+      this.logger.warn(`Paystack subaccount ${method}: no answer — ${(err as Error).message}`);
+      return { outcome: "UNKNOWN", error: `no answer from Paystack (${(err as Error).message})` };
     }
-    const json = (await res.json()) as { data: { subaccount_code: string; settlement_bank: string } };
-    return { subaccountCode: json.data.subaccount_code, bankName: json.data.settlement_bank };
+    type Body = { status?: boolean; message?: string; data?: { subaccount_code?: string; settlement_bank?: string } };
+    let json: Body | null;
+    try {
+      json = (await res.json()) as Body;
+    } catch {
+      json = null;
+    }
+    if (res.ok && json?.data?.subaccount_code) {
+      return { outcome: "ACCEPTED", subaccountCode: json.data.subaccount_code, bankName: json.data.settlement_bank ?? "" };
+    }
+    if (res.status >= 400 && res.status < 500) {
+      this.logger.warn(`Paystack refused subaccount ${method}: ${res.status} ${json?.message ?? ""}`);
+      return { outcome: "REJECTED", error: json?.message ? `Paystack refused it: ${json.message}` : `Paystack refused it (${res.status})` };
+    }
+    this.logger.error(`Paystack subaccount ${method}: unreadable answer (${res.status})`);
+    return { outcome: "UNKNOWN", error: `Paystack answered ${res.status}` };
+  }
+
+  /**
+   * The subaccount OUR change made, if one exists — by the change id stored in
+   * its metadata. For a retry after an UNKNOWN create. null when Paystack could
+   * not be asked or not every page read; "NONE" when every page was read.
+   */
+  async findSubaccountByChange(changeId: string): Promise<{ subaccountCode: string; bankName: string } | "NONE" | null> {
+    const secret = this.secret();
+    try {
+      for (let page = 1; page <= 50; page++) {
+        const res = await fetchWithTimeout(`${PAYSTACK}/subaccount?perPage=100&page=${page}`, { headers: { Authorization: `Bearer ${secret}` } });
+        if (!res.ok) return null;
+        const json = (await res.json()) as { data?: Array<{ subaccount_code?: string; settlement_bank?: string; metadata?: unknown }> };
+        const rows = json.data ?? [];
+        for (const r of rows) {
+          // Paystack returns metadata as an object or as the string it was sent as.
+          let md: unknown = r.metadata;
+          if (typeof md === "string") {
+            try {
+              md = JSON.parse(md);
+            } catch {
+              md = null;
+            }
+          }
+          if ((md as { changeId?: string } | null)?.changeId === changeId && r.subaccount_code) {
+            return { subaccountCode: r.subaccount_code, bankName: r.settlement_bank ?? "" };
+          }
+        }
+        if (rows.length < 100) return "NONE";
+      }
+      return null;
+    } catch (err) {
+      this.logger.warn(`Paystack subaccount list: ${(err as Error).message}`);
+      return null;
+    }
   }
 
   /**

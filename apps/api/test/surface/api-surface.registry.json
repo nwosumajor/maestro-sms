@@ -2617,9 +2617,17 @@
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/fees/schedules/:p\")"
     },
+    "POST /fees/settlement/apply/run": {
+      "kind": "ui",
+      "note": "the operator jobs console's Run now for fees.settlementAccountApply (SweepButton)"
+    },
     "POST /fees/settlement/resolve": {
       "kind": "ui",
       "note": "SettlementAccountCard 'Check account name' \u2014 reads back whose account it is before PUT /fees/settlement saves it"
+    },
+    "POST /fees/settlement/retry": {
+      "kind": "ui",
+      "note": "components/fees/SettlementAccountCard.tsx \u2014 Retry now on an approved change still being applied"
     },
     "POST /forms": {
       "kind": "ui",

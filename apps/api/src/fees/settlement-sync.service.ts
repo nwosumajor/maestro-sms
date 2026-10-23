@@ -120,7 +120,16 @@ export class SettlementSyncService {
 
     // Every school with a subaccount, once per run — the fleet is thousands, not millions.
     const schools = await client.school.findMany({ where: { paystackSubaccountCode: { not: null } }, select: { id: true, paystackSubaccountCode: true } });
-    const schoolOf = new Map(schools.map((s) => [s.paystackSubaccountCode as string, s.id]));
+    // EVERY code a school has had, not only today's: a charge taken before a
+    // school changed its account settles under the OLD code, and keyed on the
+    // current one alone it was held as UNKNOWN_SUBACCOUNT — the school's own
+    // money, waiting on an operator. Today's codes win any tie.
+    const history = await client.schoolSettlementAccount.findMany({
+      where: { subaccountCode: { not: null }, status: { in: ["APPLIED", "SUPERSEDED"] } },
+      select: { schoolId: true, subaccountCode: true },
+    });
+    const schoolOf = new Map<string, string>(history.map((h) => [h.subaccountCode as string, h.schoolId]));
+    for (const sc of schools) schoolOf.set(sc.paystackSubaccountCode as string, sc.id);
 
     // What is already recorded or held, read in BATCHES for the whole listing —
     // not two queries per settlement, most of which (the overlap) are no-ops.

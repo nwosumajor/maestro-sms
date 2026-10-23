@@ -76,6 +76,7 @@ d("RLS cross-tenant isolation", () => {
   const reconCaseA = randomUUID();
   const feeQueryA = randomUUID();
   const feeQueryMessageA = randomUUID();
+  const settlementAccountA = randomUUID();
   const nameTokenA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
@@ -431,6 +432,12 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO fee_query_message (id,"schoolId","queryId","authorId","fromFamily",body) VALUES ($1,$2,$3,$4,true,'rls question')`,
       [feeQueryMessageA, A, feeQueryA, userA],
+    );
+    // A settlement account school A has had (the subaccount history).
+    await a.query(
+      `INSERT INTO school_settlement_account (id,"schoolId",status,"bankCode","accountLast4","subaccountCode","appliedAt","updatedAt")
+       VALUES ($1,$2,'APPLIED','058','6789',$3,now(),now())`,
+      [settlementAccountA, A, "ACCT_RLS_" + settlementAccountA.slice(0, 6)],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1533,6 +1540,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
+      "school_settlement_account",
       "fee_query_message", "fee_query", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
       "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
@@ -1623,6 +1631,7 @@ const documentSubmissionA = randomUUID();
     ["reconciliation_case", reconCaseA],
     ["fee_query", feeQueryA],
     ["fee_query_message", feeQueryMessageA],
+    ["school_settlement_account", settlementAccountA],
     ["user_name_token", nameTokenA],
     ["document", documentA],
     ["period", periodA],

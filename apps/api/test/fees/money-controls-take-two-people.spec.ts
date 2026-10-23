@@ -35,15 +35,39 @@ function build(opts: { configured?: number | null; pending?: boolean; holders?: 
   const schoolUpdate = jest.fn();
   const createRequest = jest.fn(async () => ({ id: "req-1" }));
   const submit = jest.fn();
-  const createSubaccount = jest.fn(async () => ({ subaccountCode: "ACCT_new", bankName: "GTBank" }));
+  const createSubaccount = jest.fn(async () => ({ outcome: "ACCEPTED" as const, subaccountCode: "ACCT_new", bankName: "GTBank" }));
+  // The settlement-change history, modelled as a table: what is written is there.
+  const changes: Array<Record<string, unknown>> = [];
+  const pick = (w: Record<string, unknown> = {}) =>
+    changes.filter((c) =>
+      Object.entries(w).every(([k, v]) =>
+        k === "status" && v && typeof v === "object" && "in" in (v as object) ? ((v as { in: unknown[] }).in).includes(c.status)
+          : k === "OR" || (v && typeof v === "object") ? true
+          : c[k] === v,
+      ),
+    );
   const holders = opts.holders ?? ["principal-1", "admin-1"];
   const tx = {
     workflowRequest: { findFirst: jest.fn(async () => (opts.pending ? { id: "req-0", payload: { summary: "old" }, initiatorId: "x", createdAt: new Date() } : null)) },
     user: { findFirst: jest.fn(async () => ({ name: "Someone" })) },
     userRole: { findMany: jest.fn(async () => holders.map((userId) => ({ userId }))) },
+    schoolSettlementAccount: {
+      findFirst: jest.fn(async (a: { where?: Record<string, unknown> }) => pick(a.where)[0] ?? null),
+      create: jest.fn(async (a: { data: Record<string, unknown> }) => void changes.push({ applyAttempts: 0, claimedUntil: null, ...a.data })),
+      updateMany: jest.fn(async (a: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        const rows = pick(a.where);
+        for (const r of rows) for (const [k, v] of Object.entries(a.data)) r[k] = v && typeof v === "object" && "increment" in (v as object) ? Number(r[k] ?? 0) + (v as { increment: number }).increment : v;
+        return { count: rows.length };
+      }),
+      update: jest.fn(async (a: { where: { id: string }; data: Record<string, unknown> }) => {
+        const r = changes.find((c) => c.id === a.where.id)!;
+        Object.assign(r, a.data);
+        return r;
+      }),
+    },
   };
   const svc = new MoneyControlService(
-    { runAsTenant: async (_c: unknown, fn: (t: unknown) => unknown) => fn(tx) } as never,
+    { runAsTenant: async (_c: unknown, fn: (t: unknown) => unknown) => fn(tx), runAsTenantReadOnly: async (_c: unknown, fn: (t: unknown) => unknown) => fn(tx) } as never,
     { record: jest.fn() } as never,
     { createRequest, submit } as never,
     { onFinalized: (h: never) => finalized.push(h), onCommitted: jest.fn() } as never,
@@ -51,7 +75,7 @@ function build(opts: { configured?: number | null; pending?: boolean; holders?: 
     {
       client: {
         school: {
-          findFirst: jest.fn(async () => ({ paymentApprovalThresholdMinor: opts.configured ?? null, name: "St A" })),
+          findFirst: jest.fn(async () => ({ paymentApprovalThresholdMinor: opts.configured ?? null, name: "St A", paystackSubaccountCode: null })),
           update: schoolUpdate,
         },
       },
@@ -59,7 +83,7 @@ function build(opts: { configured?: number | null; pending?: boolean; holders?: 
     { isConfigured: () => true, createSubaccount } as never,
     { forSchool: async () => ({ currency: "NGN" }) } as never,
   );
-  return { svc, finalized, schoolUpdate, createRequest, submit, createSubaccount };
+  return { svc, finalized, schoolUpdate, createRequest, submit, createSubaccount, changes };
 }
 
 describe("F9 — the payment-approval threshold", () => {
@@ -160,15 +184,27 @@ describe("F21 — the settlement bank account", () => {
     }
   });
 
-  it("the approval creates the subaccount and stores only the last four", async () => {
-    const { svc, finalized, createRequest, createSubaccount, schoolUpdate } = build();
+  it("the approval RECORDS the change and calls the provider not at all; applying it afterwards creates the subaccount and stores only the last four", async () => {
+    const { svc, finalized, createRequest, createSubaccount, schoolUpdate, changes } = build();
     await svc.requestSettlement(accountant as never, { bankCode: "058", accountNumber: "0123456789", accountName: "ST ANDREWS", bankLabel: null });
     const payload = (createRequest.mock.calls[0] as unknown as [unknown, { payload: unknown }])[1].payload;
-    await finalized[0]({}, { type: "MONEY_CONTROL_CHANGE", state: "APPROVED", schoolId: SCHOOL, initiatorId: "acct-1", id: "req-1", payload });
-    expect(createSubaccount).toHaveBeenCalledWith(expect.objectContaining({ accountNumber: "0123456789", bankCode: "058" }));
+    // Inside the approval's transaction: a row, and NO external call — a call
+    // that cannot be rolled back has no place in a transaction that can.
+    const tx = { schoolSettlementAccount: { create: jest.fn(async (a: { data: Record<string, unknown> }) => void changes.push({ applyAttempts: 0, claimedUntil: null, ...a.data })) } };
+    await finalized[0](tx, { type: "MONEY_CONTROL_CHANGE", state: "APPROVED", schoolId: SCHOOL, initiatorId: "acct-1", id: "req-1", payload });
+    expect(createSubaccount).not.toHaveBeenCalled();
+    expect(schoolUpdate).not.toHaveBeenCalled();
+    expect(changes).toEqual([expect.objectContaining({ status: "PENDING", workflowRequestId: "req-1", accountLast4: "6789" })]);
+    // After the commit: applied, once.
+    await expect(svc.applySettlementChange(SCHOOL, changes[0].id as string)).resolves.toBe("APPLIED");
+    expect(createSubaccount).toHaveBeenCalledWith(expect.objectContaining({ accountNumber: "0123456789", bankCode: "058", changeId: changes[0].id }));
     const data = schoolUpdate.mock.calls[0][0].data as Record<string, unknown>;
     expect(data).toMatchObject({ paystackSubaccountCode: "ACCT_new", settlementAccountLast4: "6789" });
     expect(JSON.stringify(data)).not.toContain("0123456789");
+    expect(changes[0]).toMatchObject({ status: "APPLIED", subaccountCode: "ACCT_new", accountNumberEnc: null });
+    // Applied twice is applied once.
+    await expect(svc.applySettlementChange(SCHOOL, changes[0].id as string)).resolves.toBe("SKIPPED");
+    expect(createSubaccount).toHaveBeenCalledTimes(1);
   });
 
   it("a REJECTION applies nothing", async () => {

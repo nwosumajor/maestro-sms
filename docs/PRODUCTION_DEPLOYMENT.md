@@ -97,8 +97,8 @@ Each `*.scheduler.ts` reads `process.env.<NAME>_CRON` and falls back to a
 apps/api/src` lists them all with their defaults, which is the list (a list
 typed here named four of thirty). The finance ones: `FEE_RECONCILE_CRON`,
 `FEE_LATE_FEE_CRON`, `FEE_REMINDER_SWEEP_CRON`, `FEE_DUE_SOON_CRON`,
-`REFUND_RECOVERY_CRON`, `SETTLEMENT_SYNC_CRON` (the last does nothing while
-`PAYSTACK_SETTLEMENT_SYNC` is unset).
+`REFUND_RECOVERY_CRON`, `SETTLEMENT_APPLY_CRON`, `SETTLEMENT_SYNC_CRON` (the last
+does nothing while `PAYSTACK_SETTLEMENT_SYNC` is unset).
 
 Note the two-step Stripe dance: the webhook signing secret only exists after
 you register the endpoint in the Stripe dashboard (Step 7) — first apply with

@@ -22,7 +22,7 @@ describe("one source of the platform's fee", () => {
       sent = JSON.parse(String(init.body));
       return { ok: true, status: 201, json: async () => ({ data: { subaccount_code: "ACCT_x", settlement_bank: "Test Bank" } }) } as unknown as Response;
     }) as unknown as typeof fetch;
-    await new PaystackService().createSubaccount({ businessName: "S", bankCode: "058", accountNumber: "0123456789" });
+    await new PaystackService().createSubaccount({ businessName: "S", bankCode: "058", accountNumber: "0123456789", changeId: "c1" });
     expect(sent.percentage_charge).toBe(0);
   });
 });

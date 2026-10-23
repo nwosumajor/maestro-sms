@@ -592,9 +592,22 @@ export class PaymentGatewayService {
       // counted discharged payments would tell a school it was owed money it
       // had already received.
       const held = await heldByCurrencyInTx(tx, p.schoolId);
+      // The latest approved change still in flight — or the latest refusal, so a
+      // school is told its approved account did NOT go through (until a newer
+      // change replaces it).
+      const latest = await tx.schoolSettlementAccount.findFirst({
+        where: { workflowRequestId: { not: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true, accountLast4: true, lastError: true, applyAttempts: true, createdAt: true },
+      });
+      const applyingChange =
+        latest && (latest.status === "PENDING" || latest.status === "FAILED" || latest.status === "REJECTED")
+          ? { status: latest.status as "PENDING" | "FAILED" | "REJECTED", accountLast4: latest.accountLast4, lastError: latest.lastError, attempts: latest.applyAttempts, approvedAt: latest.createdAt }
+          : null;
       return {
         held,
         pendingChange,
+        applyingChange,
         configured: !!school?.paystackSubaccountCode,
         countryName: country ? region.country : null,
         accountLabel: country?.accountLabel ?? null,
@@ -774,6 +787,19 @@ export class PaymentGatewayService {
       bankLabel: null,
     });
     return this.getSettlement(p);
+  }
+
+  /** The school's Retry now: its approved settlement change, applied at once. */
+  async retrySettlementChange(p: Principal): Promise<SettlementAccountDto> {
+    if (!this.moneyControl) throw new ServiceUnavailableException("Settlement changes are not available");
+    await this.moneyControl.retrySettlementChange(p);
+    return this.getSettlement(p);
+  }
+
+  /** The fleet retry sweep (operator, and the scheduled job). */
+  recoverSettlementChanges(trigger: "SCHEDULED" | "MANUAL") {
+    if (!this.moneyControl) throw new ServiceUnavailableException("Settlement changes are not available");
+    return this.moneyControl.recoverSettlementChanges(trigger);
   }
 
   /**

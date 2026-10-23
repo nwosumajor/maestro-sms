@@ -740,6 +740,27 @@ harmless (settlement is idempotent on the reference). Three reasons to know:
 A transfer that DOES map to a pupil but finds no open bill is not unplaced: it
 lands on the pupil's **credit** and finance is told (the table above).
 
+#### A school's settlement account: approved, but not applied
+
+A change of settlement bank is two-person (`MONEY_CONTROL_CHANGE`). The
+approval only RECORDS it (`school_settlement_account`, status PENDING); it is
+applied to Paystack after the approval commits — the school's existing
+subaccount is UPDATED in place (same code), or a first one is CREATED carrying
+the change id in its metadata. Until it lands, payments keep settling to the
+previous account, and the school's settlement card says so.
+- **FAILED** = the provider did not answer (or the earlier attempt's answer was
+  lost). Retried hourly by `fees.settlementAccountApply`; the school's card has
+  **Retry now**; the operator jobs console has Run now. A retry after a lost
+  answer LOOKS for the subaccount by change id first, so it never makes a second.
+- **REJECTED** = Paystack's definite no (`lastError` says why). Terminal, the
+  number is cleared, nothing changed: the school asks again with the right details.
+- Every code a school has had stays in the table, so the settlement pull maps a
+  late settlement under an OLD code back to the school instead of holding it.
+```sql
+SELECT status, "accountLast4", "subaccountCode", "applyAttempts", "lastError", "createdAt"
+  FROM school_settlement_account WHERE "schoolId" = '<school>' ORDER BY "createdAt" DESC;
+```
+
 #### Reconciliation: when the settlements do not agree with the books
 
 A **settlement** is what the provider actually paid the school's bank, less its

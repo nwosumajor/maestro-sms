@@ -1162,3 +1162,35 @@ model SettlementHold {
   /// 20270619000000) page the operator's two lists in the order they are read.
   @@map("settlement_hold")
 }
+
+/// Every settlement account a school has had, and the state of the one being
+/// applied (migration 20270701000000, rls/130). An approval records a row; the
+/// change is applied to the provider AFTER it commits, retried until it lands.
+/// Old subaccount codes stay here so a late settlement still maps to the school.
+/// NOTE: partial indexes (one pending per school, the due rows, the code map)
+/// are in the migration.
+model SchoolSettlementAccount {
+  id                String    @id @default(uuid()) @db.Uuid
+  schoolId          String    @db.Uuid
+  provider          String    @default("PAYSTACK")
+  workflowRequestId String?   @unique @db.Uuid
+  status            String
+  bankCode          String
+  bankName          String?
+  accountLast4      String
+  accountName       String?
+  accountNumberEnc  String?
+  subaccountCode    String?
+  applyAttempts     Int       @default(0)
+  /// Who is applying it right now, until when (see migration 20270701000001).
+  claimedUntil      DateTime?
+  lastError         String?
+  appliedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@map("school_settlement_account")
+}

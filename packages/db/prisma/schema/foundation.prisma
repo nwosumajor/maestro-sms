@@ -252,6 +252,7 @@ model School {
   settlementLines      SettlementTransaction[]
   studentDiscounts     StudentDiscount[]
   paymentAttempts      PaymentAttempt[]
+  settlementAccounts   SchoolSettlementAccount[]
   paymentAllocations   PaymentAllocation[]
 
   // Document Vault relations
