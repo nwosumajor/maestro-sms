@@ -653,9 +653,16 @@ model PaymentAttempt {
   /// The client's Idempotency-Key, when it sent one: the same key returns the
   /// same attempt instead of opening a second checkout.
   idempotencyKey String?
-  invoiceId      String  @db.Uuid
-  /// Who started it (DB FK to user).
-  payerId        String  @db.Uuid
+  /// What the checkout pays for (migration 20270630000000): INVOICE, or a
+  /// SUBSCRIPTION / PREPAY / MESSAGE_CREDITS / ADMISSION_FORM checkout, which
+  /// names its subject in `subjectKey` and has no bill. A CHECK keeps an
+  /// INVOICE row exactly as strict as it was.
+  purpose        String  @default("INVOICE")
+  subjectKey     String?
+  invoiceId      String? @db.Uuid
+  /// Who started it (DB FK to user). Null only for a payer with no account
+  /// (an admission applicant).
+  payerId        String? @db.Uuid
   /// PAYSTACK | STRIPE
   provider       String
   currency       String
@@ -692,6 +699,8 @@ model PaymentAttempt {
   @@index([invoiceId])
   @@index([payerId])
   @@index([paymentId])
+  /// NOTE: partial indexes payment_attempt_one_opening_other_key and
+  /// payment_attempt_subject_idx in migration 20270630000000.
   @@map("payment_attempt")
 }
 

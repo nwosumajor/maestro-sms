@@ -1,4 +1,5 @@
 import { PAYMENT_CHANNELS, formatMoney } from "@sms/types";
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import { FINANCE_READ_ROLES } from "@sms/types";
 // =============================================================================
 // PaymentPlansService — installment schedules + the student credit ledger
@@ -313,20 +314,43 @@ export class PaymentPlansService {
       const u = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
       return u?.email ?? "payer@school";
     });
-    const reference = `PRE-${studentId.slice(0, 8)}-${Date.now()}`;
     // Prepayment becomes a student CREDIT in the school's own currency, so the
     // charge must be raised in it — crediting a ledger in one currency from a
     // charge in another is a balance that silently drifts.
     const { currency } = await this.region.forSchool(p.schoolId);
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
-    const { authorizationUrl } = await this.paystack.initialize({
-      email,
-      amountMinor,
-      currency,
-      reference,
-      metadata: { kind: "prepay", schoolId: p.schoolId, studentId, payerId: p.userId },
-      callbackUrl: `${publicWebUrl()}/fees?prepaid=1`,
-    });
+    // Recorded BEFORE the provider is asked; a live checkout for the same pupil,
+    // payer and amount is handed back rather than a second, payable one opened.
+    const begun = await this.db.runAsTenant(this.ctx(p), (tx) =>
+      beginCheckoutInTx(tx, this.audit, {
+        purpose: "PREPAY",
+        subjectKey: studentId,
+        schoolId: p.schoolId,
+        payerId: p.userId,
+        actorId: p.userId,
+        provider: "PAYSTACK",
+        currency,
+        amountMinor,
+        reference: `PRE-${studentId.slice(0, 8)}-${Date.now()}`,
+      }),
+    );
+    if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference };
+    const reference = begun.reference;
+    let authorizationUrl: string;
+    try {
+      ({ authorizationUrl } = await this.paystack.initialize({
+        email,
+        amountMinor,
+        currency,
+        reference,
+        metadata: { kind: "prepay", schoolId: p.schoolId, studentId, payerId: p.userId },
+        callbackUrl: `${publicWebUrl()}/fees?prepaid=1`,
+      }));
+    } catch (err) {
+      await failCheckout(this.db, this.ctx(p), begun.attemptId, err);
+      throw err;
+    }
+    await completeCheckout(this.db, this.ctx(p), begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -346,6 +370,8 @@ export class PaymentPlansService {
         select: { id: true },
       });
       if (already) return false;
+      // The checkout this money came through, in the same transaction.
+      await markCheckoutSucceeded(tx, event.data.reference);
       await tx.studentCreditEntry.create({
         data: {
           schoolId,

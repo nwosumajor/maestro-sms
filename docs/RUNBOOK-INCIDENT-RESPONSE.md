@@ -501,6 +501,13 @@ No attempt at all means the payer never got a checkout from us.
 #    payment and the receipt (one id end to end).
 #    SELECT reference, status, "failureReason", "createdAt" FROM payment_attempt
 #     WHERE "invoiceId" = '<invoice-id>' ORDER BY "createdAt" DESC;
+#    Not a bill? A subscription, prepayment, credit bundle or admission-form
+#    fee has its checkout here too, by what it paid for (`purpose`,
+#    `subjectKey`: "ADDON:<module>", a pupil id, a bundle id, an application id):
+#    SELECT reference, purpose, "subjectKey", status, "failureReason", "createdAt"
+#      FROM payment_attempt WHERE reference = '<gateway-ref>';
+#    SUCCEEDED means the money arrived and was applied; PENDING past its
+#    expiresAt was abandoned; FAILED says what the provider answered.
 
 # 0b. Where the money WENT. An invoice's "paid" is the sum of its allocations
 #     (stage 5), not of the payments that name it — one payment can be spread

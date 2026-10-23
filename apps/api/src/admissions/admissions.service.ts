@@ -14,6 +14,7 @@
 // to the applicant by email (best-effort, via the pluggable channel provider).
 // =============================================================================
 
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import {
   ConflictException,
   ForbiddenException,
@@ -229,7 +230,6 @@ export class AdmissionsService {
     feeMinor: number,
     subaccount: string | null,
   ): Promise<{ authorizationUrl: string; reference: string; amountMinor: number }> {
-    const reference = `ADM-${applicationId.slice(0, 8)}-${Date.now()}`;
     // The SCHOOL's currency — the admission fee is the school's money, and
     // `school.admissionFormFeeMinor` is denominated in it.
     const { currency } = await this.region.forSchool(schoolId);
@@ -239,7 +239,28 @@ export class AdmissionsService {
     const cfg = await this.platformFees.effective(currency);
     const platformTake = subaccount ? computePlatformFeeMinor(feeMinor, cfg) : 0;
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
-    const { authorizationUrl } = await this.paystack.initialize({
+    // Recorded BEFORE the provider is asked. The applicant has no account, so
+    // the payer is unknown (never invented) and the audit names the SYSTEM actor;
+    // a live checkout for this application is handed back, not doubled.
+    const ctx = { schoolId, userId: ZERO };
+    const begun = await this.db.runAsTenant(ctx, (tx) =>
+      beginCheckoutInTx(tx, this.audit, {
+        purpose: "ADMISSION_FORM",
+        subjectKey: applicationId,
+        schoolId,
+        payerId: null,
+        actorId: ZERO,
+        provider: "PAYSTACK",
+        currency,
+        amountMinor: feeMinor,
+        reference: `ADM-${applicationId.slice(0, 8)}-${Date.now()}`,
+      }),
+    );
+    if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference, amountMinor: feeMinor };
+    const reference = begun.reference;
+    let authorizationUrl: string;
+    try {
+    ({ authorizationUrl } = await this.paystack.initialize({
       email,
       amountMinor: feeMinor,
       currency,
@@ -255,7 +276,12 @@ export class AdmissionsService {
       subaccount: subaccount ?? undefined,
       bearer: "subaccount",
       transactionChargeMinor: platformTake,
-    });
+    }));
+    } catch (err) {
+      await failCheckout(this.db, ctx, begun.attemptId, err);
+      throw err;
+    }
+    await completeCheckout(this.db, ctx, begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference, amountMinor: feeMinor };
   }
 
@@ -294,6 +320,7 @@ export class AdmissionsService {
         where: { id: applicationId, formFeePaidAt: null },
         data: { formFeePaidAt: new Date(), formFeeRef: event.data.reference },
       });
+      if (event.data.reference) await markCheckoutSucceeded(tx, event.data.reference);
     });
     return { ok: true };
   }

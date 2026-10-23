@@ -8,6 +8,7 @@
 // with no credits fails those deliveries soft ("no message credits") — email +
 // in-app are never affected.
 
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import { BadRequestException, forwardRef, Inject, Injectable, Logger, ServiceUnavailableException, Optional} from "@nestjs/common";
 import { MESSAGE_CREDIT_BUNDLES, CURRENCIES,
   PAYMENT_CHANNELS, MESSAGE_CREDIT_LOW_THRESHOLD, PLATFORM_HOME_CURRENCY, type MessageCreditLedgerPageDto } from "@sms/types";
@@ -100,9 +101,28 @@ export class MessageCreditsService {
       );
       return user?.email ?? "billing@school";
     });
-    const reference = `CRD-${p.schoolId.slice(0, 8)}-${Date.now()}`;
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
-    const { authorizationUrl } = await this.paystack.initialize({
+    // Recorded BEFORE the provider is asked; a live checkout for the same bundle
+    // is handed back rather than a second, payable one opened.
+    const ctx = { schoolId: p.schoolId, userId: p.userId };
+    const begun = await this.db.runAsTenant(ctx, (tx) =>
+      beginCheckoutInTx(tx, this.audit, {
+        purpose: "MESSAGE_CREDITS",
+        subjectKey: bundle.id,
+        schoolId: p.schoolId,
+        payerId: p.userId,
+        actorId: p.userId,
+        provider: "PAYSTACK",
+        currency: CURRENCIES.NGN,
+        amountMinor: bundle.priceMinor,
+        reference: `CRD-${p.schoolId.slice(0, 8)}-${Date.now()}`,
+      }),
+    );
+    if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference };
+    const reference = begun.reference;
+    let authorizationUrl: string;
+    try {
+    ({ authorizationUrl } = await this.paystack.initialize({
       email,
       amountMinor: bundle.priceMinor,
       // MESSAGE_CREDIT_BUNDLES are priced in NGN, so the charge is too.
@@ -115,7 +135,12 @@ export class MessageCreditsService {
       // never became credits: no balance, no ledger row, nothing to explain
       // where the money went. Fees and subscriptions both learned this already.
       callbackUrl: `${publicWebUrl()}/billing?verifyCredits=${encodeURIComponent(reference)}`,
-    });
+    }));
+    } catch (err) {
+      await failCheckout(this.db, ctx, begun.attemptId, err);
+      throw err;
+    }
+    await completeCheckout(this.db, ctx, begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -188,6 +213,8 @@ export class MessageCreditsService {
           select: { id: true },
         });
         if (already) return; // gateway retry — idempotent
+        // The checkout this money came through, in the same transaction.
+        await markCheckoutSucceeded(tx, event.data.reference);
         await tx.messageCreditEntry.create({
           data: {
             schoolId,

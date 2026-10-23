@@ -25,10 +25,6 @@ function sameBills(stored: string[], asked: string[] | null): boolean {
   const a = asked ?? [];
   return stored.length === a.length && stored.every((id, i) => id === a[i]);
 }
-/** How long an opened checkout is handed back instead of opening another. */
-const ATTEMPT_REUSE_MS = 30 * 60_000;
-/** A CREATED attempt older than this belongs to a process that died. */
-const STALE_OPENING_MS = 2 * 60_000;
 const OPENING_NOW = "A payment for this invoice is already being started — wait a moment, then try again";
 import { PLATFORM_FEE_BEARERS, computePlatformFeeMinor, isPlatformFeeBearer,
   PAYMENT_CHANNELS,
@@ -64,6 +60,9 @@ import { PaymentChannelService } from "../payments/payment-channel.service";
 import { publicWebUrl } from "../common/public-url";
 import { invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { heldByCurrencyInTx } from "./held-settlement";
+import { CHECKOUT_REUSE_MS as ATTEMPT_REUSE_MS, CHECKOUT_STALE_OPENING_MS as STALE_OPENING_MS } from "../payments/checkout-attempt";
+// ^ One definition of how long a checkout is handed back, and when a CREATED one
+//   is stale — shared with every other checkout (payments/checkout-attempt).
 
 /** Compare account names forgivingly: banks return them upper-cased with
  *  inconsistent spacing and punctuation, and the school is confirming that they
@@ -974,7 +973,7 @@ export class PaymentGatewayService {
         tx.paymentAttempt.count({ where: { invoiceId } }),
       ]);
       const payers = rows.length
-        ? await tx.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.payerId))] } }, select: { id: true, name: true } })
+        ? await tx.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.payerId).filter((x): x is string => x !== null))] } }, select: { id: true, name: true } })
         : [];
       const name = new Map(payers.map((u) => [u.id, u.name]));
       const now = Date.now();
@@ -990,7 +989,7 @@ export class PaymentGatewayService {
           status: r.status as PaymentAttemptDto["status"],
           abandoned: r.status === "PENDING" && !!r.expiresAt && r.expiresAt.getTime() < now,
           failureReason: r.failureReason,
-          payerName: name.get(r.payerId) ?? null,
+          payerName: r.payerId ? (name.get(r.payerId) ?? null) : null,
           paymentId: r.paymentId,
           createdAt: r.createdAt,
           settledAt: r.settledAt,
