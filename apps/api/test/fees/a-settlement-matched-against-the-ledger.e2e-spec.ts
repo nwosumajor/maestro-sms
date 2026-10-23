@@ -147,7 +147,7 @@ d("a settlement, matched against the ledger (real Postgres)", () => {
     expect((await statusOf(ref("HELD")))[0].matchStatus).toBe("NOT_POSTED");
     expect((await statusOf(ref("CREDIT")))[0].matchStatus).toBe("OTHER");
     expect((await statusOf(ref("ELSEWHERE")))[0]).toMatchObject({ matchStatus: "UNMATCHED", matchedPaymentId: null });
-    const s = (await admin.query(`SELECT "grossMinor","feeMinor","netMinor","settledOn"::text FROM settlement WHERE "schoolId" = $1`, [S])).rows[0];
+    const s = (await admin.query(`SELECT "grossMinor"::float8 AS "grossMinor","feeMinor"::float8 AS "feeMinor","netMinor"::float8 AS "netMinor","settledOn"::text FROM settlement WHERE "schoolId" = $1`, [S])).rows[0];
     expect(s).toEqual({ grossMinor: 4_615_000, feeMinor: 63_975, netMinor: 4_551_025, settledOn: "2026-10-15" });
   });
 

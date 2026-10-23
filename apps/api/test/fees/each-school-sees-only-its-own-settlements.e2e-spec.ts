@@ -238,6 +238,15 @@ d("each school sees only its own settlements (real Postgres)", () => {
     expect(a.items.find((x) => x.providerSettlementId === `S-PRE-${tag}`)).toMatchObject({ source: "API", lineCount: 1 });
   });
 
+  it("records a day whose total passes what an int4 holds — NGN 30m across two charges", async () => {
+    // Each charge fits a line; their SUM (3,000,000,000 kobo) does not fit int4.
+    settle(`S-BIG-${tag}`, SUB_A, [line(`PSK-BIG1-${tag}`, 1_500_000_000), line(`PSK-BIG2-${tag}`, 1_500_000_000)], { totalMinor: 3_000_000_000 });
+    const r = await sync.sync("MANUAL");
+    expect(r.failed).toBe(0);
+    const big = (await reads.list(finance(A, STAFF_A) as never, {})).items.find((x) => x.providerSettlementId === `S-BIG-${tag}`);
+    expect(big).toMatchObject({ grossMinor: 3_000_000_000, reportedTotalMinor: 3_000_000_000, totalsAgree: true });
+  });
+
   it("lists card payments not seen in any settlement — only once settlements are pulled, only past the grace days", async () => {
     // B has had no settlement pulled: nothing is claimed about B's payments.
     await gatewayPayment(B, PUPIL_B, STAFF_B, `PSK-B-OLD-${tag}`, 70_000, 9);

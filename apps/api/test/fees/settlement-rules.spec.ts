@@ -48,6 +48,12 @@ describe("majorCellToMinor — money read exactly, by the currency", () => {
 });
 
 describe("parseSettlementCsv — the template, read whole or not at all", () => {
+  it("refuses a line larger than one charge can be — a day's TOTAL typed as a charge — naming the line", () => {
+    const r = parseSettlementCsv(["settlement_id,settled_on,currency,reference,amount,fee", "S1,2026-10-01,NGN,R1,30000000.00,0"].join("\n"));
+    expect(r.settlements).toEqual([]);
+    expect(r.errors).toEqual([{ line: 2, message: expect.stringMatching(/larger than one charge can be/) }]);
+  });
+
   it("reads its own worked example into one settlement of two lines", () => {
     const r = parseSettlementCsv(SETTLEMENT_CSV_TEMPLATE);
     expect(r.errors).toEqual([]);
