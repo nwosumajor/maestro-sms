@@ -2992,6 +2992,97 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Find a pupil to take a payment for — searched, capped, with a total."
  },
  {
+  "method": "GET",
+  "path": "/fees/reconciliation/assignees",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Who a case can be given to."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/cases",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — cases"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open a case for a card payment no settlement has covered."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/cases/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/assign",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Assign"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/resolve",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Resolve"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/reconciliation/cases/:id/write-off",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask a DIFFERENT fee approver to write the case off (decided under Approvals)."
+ },
+ {
   "method": "POST",
   "path": "/fees/reconciliation/run",
   "dir": "fees",
@@ -3003,6 +3094,98 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ)"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/reconciliation/summary",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The dashboard: every open case by age, owner and money."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The refunds queue, one status at a time, oldest first; counted."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/cancel",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.request",
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Cancel"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/check",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask the provider what became of a card refund that is in flight."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/payout",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The school has paid it out by hand: how, and the reference that proves it."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/:id/send",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.process"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Send an approved card refund back through the provider that took it."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/refunds/recovery/run",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The hourly fleet sweep, on demand — a PLATFORM act (it reads every school's refunds in flight), gated like reconciliation and mobile-money recovery."
  },
  {
   "method": "POST",
@@ -3331,6 +3514,84 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/settlements",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — settlements"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/settlements/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlements/:id/rematch",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Match a settlement's unexplained lines again, after the ledger moved."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlements/import",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A settlement file in the platform's template, as the body."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlements/sync/run",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The daily pull, on demand — a PLATFORM act (it reads every school's settlements), gated like reconciliation. `days` reaches back up to 90."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/settlements/unsettled",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Card payments the provider has not yet been seen to settle (stage 7c)."
+ },
+ {
+  "method": "GET",
   "path": "/invoices",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -3618,6 +3879,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/operator/settlement-holds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open holds, oldest first; or resolved ones, newest first (`?resolved=1`)."
+ },
+ {
+  "method": "POST",
+  "path": "/operator/settlement-holds/:id/resolve",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "The cause is fixed: the next pull tries the settlement again."
+ },
+ {
+  "method": "GET",
   "path": "/payments/:id",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -3708,6 +3995,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Numbered receipt PDF for a POSTED payment (family/staff scoped, audited)"
+ },
+ {
+  "method": "GET",
+  "path": "/payments/:id/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "What may still be refunded of a payment, per invoice, and every refund of it."
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/refunds",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.refund.request"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Request"
  },
  {
   "method": "POST",

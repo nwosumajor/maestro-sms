@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 101 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -516,7 +516,21 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
+| GET | `/fees/reconciliation/assignees` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Who a case can be given to. |
+| GET | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — cases |
+| POST | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Open a case for a card payment no settlement has covered. |
+| GET | `/fees/reconciliation/cases/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
+| POST | `/fees/reconciliation/cases/:id/assign` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Assign |
+| POST | `/fees/reconciliation/cases/:id/resolve` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Resolve |
+| POST | `/fees/reconciliation/cases/:id/write-off` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Ask a DIFFERENT fee approver to write the case off (decided under Approvals). |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
+| GET | `/fees/reconciliation/summary` | 🔑 `fee.reconcile.read` · 📦 `fees` | The dashboard: every open case by age, owner and money. |
+| GET | `/fees/refunds` | 🔑 `fee.read` · 📦 `fees` | The refunds queue, one status at a time, oldest first; counted. |
+| POST | `/fees/refunds/:id/cancel` | 🔑 `fee.refund.request` · 🔑 `fee.refund.process` · 📦 `fees` | Cancel |
+| POST | `/fees/refunds/:id/check` | 🔑 `fee.refund.process` · 📦 `fees` | Ask the provider what became of a card refund that is in flight. |
+| POST | `/fees/refunds/:id/payout` | 🔑 `fee.refund.process` · 📦 `fees` | The school has paid it out by hand: how, and the reference that proves it. |
+| POST | `/fees/refunds/:id/send` | 🔑 `fee.refund.process` · 📦 `fees` | Send an approved card refund back through the provider that took it. |
+| POST | `/fees/refunds/recovery/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | The hourly fleet sweep, on demand — a PLATFORM act (it reads every school's refunds in flight), gated like reconciliation and mobile-money recovery. |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |
 | GET | `/fees/revenue-by-source` | 🔑 `fee.manage` · 📦 `fees` | What each part of the school brought in — hostel, transport, library and academic fees, separated, per currency. `fee.manage`, like the finance report it sits beside: this is revenue by department, not a family's own… |
@@ -542,6 +556,12 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97
 | GET | `/fees/settlement/banks` | 🔑 `fee.manage` · 📦 `fees` | Banks the gateway can settle to, for the settlement picker. |
 | PUT | `/fees/settlement/fee-bearer` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Choose who bears the platform's online-payment convenience fee for this school: PARENT (payer pays invoice + fee) or SCHOOL (fee comes out of settlement). |
 | POST | `/fees/settlement/resolve` | 🔑 `fee.manage` · 📦 `fees` | Read back whose account a bank + NUBAN actually is, BEFORE saving it. |
+| GET | `/fees/settlements` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — settlements |
+| GET | `/fees/settlements/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
+| POST | `/fees/settlements/:id/rematch` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Match a settlement's unexplained lines again, after the ledger moved. |
+| POST | `/fees/settlements/import` | 🔑 `fee.reconcile.manage` · 📦 `fees` | A settlement file in the platform's template, as the body. |
+| POST | `/fees/settlements/sync/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | The daily pull, on demand — a PLATFORM act (it reads every school's settlements), gated like reconciliation. `days` reaches back up to 90. |
+| GET | `/fees/settlements/unsettled` | 🔑 `fee.reconcile.read` · 📦 `fees` | Card payments the provider has not yet been seen to settle (stage 7c). |
 | GET | `/invoices` | 🔑 `fee.read` · 📦 `fees` | Invoices, filtered and paged. `q` matches the reference — how staff actually look one up when a parent quotes it off their copy. |
 | POST | `/invoices` | 🔑 `fee.manage` · 📦 `fees` | Create an invoice |
 | GET | `/invoices/:id` | 🔑 `fee.read` · 📦 `fees` | Get Invoice |
@@ -563,6 +583,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97
 | GET | `/invoices/summary` | 🔑 `fee.read` · 📦 `fees` | Outstanding / collected / overdue over the caller's VISIBLE set — one SQL aggregate, never a sum of the page currently on screen. |
 | GET | `/operator/gateway-events` | 🔑 `fee.reconcile.run` | Deliveries needing attention (FAILED or stuck) by default, oldest first. |
 | POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
+| GET | `/operator/settlement-holds` | 🔑 `fee.reconcile.run` | Open holds, oldest first; or resolved ones, newest first (`?resolved=1`). |
+| POST | `/operator/settlement-holds/:id/resolve` | 🔑 `fee.reconcile.run` · ⬆️ step-up | The cause is fixed: the next pull tries the settlement again. |
 | GET | `/payments/:id` | 🔑 `fee.read` · 📦 `fees` | Payment |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |
 | GET | `/payments/:id/evidence/:evidenceId` | 🔑 `fee.read` · 📦 `fees` | Open one piece — the finance read scope; audited. |
@@ -570,6 +592,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97
 | POST | `/payments/:id/evidence/presign` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on confirm. |
 | POST | `/payments/:id/reallocate` | 🔑 `fee.manage` · 📦 `fees` | Reallocate |
 | GET | `/payments/:id/receipt.pdf` | 🔑 `fee.read` · 📦 `fees` | Numbered receipt PDF for a POSTED payment (family/staff scoped, audited) |
+| GET | `/payments/:id/refunds` | 🔑 `fee.read` · 📦 `fees` | What may still be refunded of a payment, per invoice, and every refund of it. |
+| POST | `/payments/:id/refunds` | 🔑 `fee.refund.request` · 📦 `fees` | Request |
 | POST | `/payments/:id/reject` | 🔑 `fee.approve` · 📦 `fees` | Reject Payment |
 | POST | `/payments/webhook` | 🌐 public · 📦 `fees` | Paystack webhook (HMAC-SHA512 verified; logs to `gateway_event`, dispatches disputes / subscription / admission / credits / prepay / dedicated-NUBAN / invoice) |
 | GET | `/public/receipt/verify/:slug/:code` | 🌐 public | Verify |

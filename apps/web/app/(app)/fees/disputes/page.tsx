@@ -210,6 +210,18 @@ export default async function DisputesPage({
                         Resolution: {d.resolution} ({shortDate(d.resolvedAt, region)})
                       </p>
                     )}
+                    {/* A lost fee dispute is taken off the bills automatically
+                        (stage 7b) — say what the ledger did, and where. */}
+                    {d.status === "LOST" && d.paymentId && (
+                      <p className={d.reversalPaymentId ? "text-muted-foreground" : "text-destructive"}>
+                        {d.reversalPaymentId
+                          ? <>Taken off the bills: {money(d.reversedMinor ?? 0, d.currency)}
+                              {(d.reversedMinor ?? 0) < d.amountMinor && ` — ${money(d.amountMinor - (d.reversedMinor ?? 0), d.currency)} could not be (already refunded or in credit); review it`}.{" "}
+                            </>
+                          : "Nothing could be taken off a bill — the payment's money had already been refunded or moved to credit. Review it. "}
+                        <Link href={`/fees/payments/${d.paymentId}`} className="underline">Open the payment</Link>
+                      </p>
+                    )}
                     {d.status === "OPEN" && <DisputeRespondForm disputeId={d.id} />}
                   </CardContent>
                 </Card>

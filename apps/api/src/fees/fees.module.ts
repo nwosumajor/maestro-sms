@@ -7,12 +7,25 @@ import { CashierController } from "./cashier.controller";
 import { CashierService } from "./cashier.service";
 import { PaymentEvidenceService } from "./payment-evidence.service";
 import { StatementService } from "./statement.service";
+import { REFUND_RECOVERY_QUEUE, RefundService } from "./refund.service";
+import { RefundRecoveryProcessor } from "./refund-recovery.processor";
+import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
+import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
+import { SettlementController } from "./settlement.controller";
+import { SettlementHoldController } from "./settlement-hold.controller";
+import { ReconciliationCaseController } from "./reconciliation-case.controller";
+import { ReconciliationCaseService } from "./reconciliation-case.service";
+import { SETTLEMENT_SYNC_QUEUE, SettlementSyncService } from "./settlement-sync.service";
+import { SettlementSyncProcessor } from "./settlement-sync.processor";
+import { SettlementSyncScheduler } from "./settlement-sync.scheduler";
+import { textBodyMiddleware } from "../common/text-body.middleware";
+import { RefundController } from "./refund.controller";
 import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
 import { S3StorageProvider } from "../documents/s3-storage.provider";
 import { usingS3 } from "../documents/storage-provider.config";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
-import { Module } from "@nestjs/common";
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { FeesController } from "./fees.controller";
 import { FeeScheduleController } from "./fee-schedule.controller";
@@ -64,8 +77,10 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     WorkflowModule,
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
+    BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
+    BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -92,6 +107,19 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     PaymentEvidenceService,
     // A pupil's account statement (stage 6d).
     StatementService,
+    // Refund requests (stage 7a): REFUND_REQUEST requests finalised by its hook,
+    // and the hourly sweep that asks the card provider about refunds in flight.
+    RefundService,
+    RefundRecoveryProcessor,
+    RefundRecoveryScheduler,
+    // Settlements: import and matching (stage 7c).
+    SettlementImportService,
+    // The daily Paystack settlement pull (stage 7c part 2) — off unless switched on.
+    SettlementSyncService,
+    SettlementSyncProcessor,
+    SettlementSyncScheduler,
+    // Reconciliation cases (stage 7d): RECON_WRITE_OFF requests finalised by its hook.
+    ReconciliationCaseService,
     // Its presigned upload/download — bound HERE, as every module that stores
     // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
     // binds the real presigner, else the local stub. Importing a module to get
@@ -105,4 +133,13 @@ import { AdmissionsModule } from "../admissions/admissions.module";
   ],
   exports: [FeesService],
 })
-export class FeesModule {}
+export class FeesModule implements NestModule {
+  // A settlement file is the request body (stage 7c) and can be over a megabyte.
+  // A text parser on THAT route alone, with its own ceiling: the JSON limit every
+  // other route has is left exactly as it was.
+  configure(consumer: MiddlewareConsumer): void {
+    consumer
+      .apply(textBodyMiddleware(SETTLEMENT_FILE_MAX_BYTES))
+      .forRoutes({ path: "fees/settlements/import", method: RequestMethod.POST });
+  }
+}

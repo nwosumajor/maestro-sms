@@ -88,6 +88,15 @@ export function makeClient() {
      * password → short-lived token → `x-stepup` retry the web's `sendWithStepUp`
      * performs. Returns `{ status, body }` with the body parsed when it is JSON.
      */
+    /** A write through the BFF with a NON-JSON body (a settlement CSV), as the
+     *  browser sends it. Returns `{ status, body }`, the body parsed when JSON. */
+    async sendRaw(method, path, body, contentType) {
+      const r = await fetch(`${WEB}/api/sms${path}`, { method, headers: { cookie: header(), "content-type": contentType }, body, redirect: "manual" });
+      const t = await r.text();
+      let parsed = t;
+      try { parsed = t ? JSON.parse(t) : null; } catch { /* not JSON */ }
+      return { status: r.status, body: parsed };
+    },
     async send(method, path, body) {
       const go = (extra = {}) =>
         fetch(`${WEB}/api/sms${path}`, {

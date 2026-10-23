@@ -8,23 +8,28 @@
 // gateway's own verify must now confirm the charge was for this invoice at
 // this school and covers the amount. Plus F29: one paid credit bundle credited
 // once, however many verify calls race.
+//
+// Since stage 7a the check lives on RefundService and is asked of the PAYMENT a
+// refund request names (its own reference and invoice), before the request is
+// accepted and again before it is sent — no longer of whichever card charge on
+// the invoice looked big enough. The property is the same.
 // =============================================================================
 
 process.env.AUTH_SECRET = process.env.AUTH_SECRET || "refund-anchor-spec-secret-0123456789abcdef";
 
-import { FeesService } from "../../src/fees/fees.service";
+import { RefundService } from "../../src/fees/refund.service";
 import { MessageCreditsService } from "../../src/notifications/message-credits.service";
 import { invoiceSealFields, sealCheckout } from "../../src/payments/checkout-seal";
 
 const SCHOOL = "11111111-1111-1111-1111-111111111111";
 
-describe("F22 — refundAnchorIsOurs", () => {
+describe("F22 — a card refund's charge is confirmed as ours by the provider", () => {
   const anchor = (verified: unknown) => {
-    const svc = Object.assign(Object.create(FeesService.prototype), {
+    const svc = Object.assign(Object.create(RefundService.prototype), {
       paystack: { verifyTransaction: jest.fn(async () => verified) },
-    }) as FeesService;
+    }) as RefundService;
     return (ref: string, amount = 10_000) =>
-      (svc as unknown as { refundAnchorIsOurs(r: string, i: string, s: string, a: number): Promise<boolean> }).refundAnchorIsOurs(ref, "inv-1", SCHOOL, amount);
+      (svc as unknown as { anchorIsOurs(r: string, i: string, s: string, a: number): Promise<boolean> }).anchorIsOurs(ref, "inv-1", SCHOOL, amount);
   };
   const sealed = (over: Partial<{ invoiceId: string; schoolId: string }> = {}) => ({
     kind: "invoice",

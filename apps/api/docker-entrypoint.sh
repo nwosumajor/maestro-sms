@@ -197,6 +197,10 @@ apply_rls packages/db/prisma/rls/119_payment_allocation_rls.sql payment_allocati
 apply_rls packages/db/prisma/rls/120_receipt_rls.sql receipt_insert
 apply_rls packages/db/prisma/rls/121_receipt_void_rls.sql receipt_update
 apply_rls packages/db/prisma/rls/122_payment_evidence_rls.sql payment_evidence_insert
+apply_rls packages/db/prisma/rls/123_refund_request_rls.sql refund_request_update
+apply_rls packages/db/prisma/rls/124_settlement_rls.sql settlement_transaction_update
+apply_rls packages/db/prisma/rls/125_settlement_hold_rls.sql settlement_hold_deny
+apply_rls packages/db/prisma/rls/126_reconciliation_case_rls.sql reconciliation_case_update
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then

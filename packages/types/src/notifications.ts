@@ -14,6 +14,9 @@ export type NotificationPrefChannel = (typeof PREFERENCE_CHANNELS)[number];
  *  has it. */
 export const ESSENTIAL_NOTIFICATION_TYPES: readonly NotificationTypeValue[] = [
   "PAYMENT_RECEIVED",
+  // A refund being sent, or sent (stage 7a): money moving to the family. As
+  // essential as the receipt for money they paid.
+  "REFUND_UPDATE",
   "INVOICE_ISSUED",
   "BILLING",
   "OPERATOR_ALERT",

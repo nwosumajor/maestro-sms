@@ -1425,6 +1425,102 @@
       "kind": "ui",
       "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
     },
+    "GET /fees/settlements/unsettled": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
+    },
+    "GET /fees/reconciliation/summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"
+    },
+    "GET /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the case queue, oldest first (7d)"
+    },
+    "GET /fees/reconciliation/assignees": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx \u2014 who a case can be given to (7d)"
+    },
+    "GET /fees/reconciliation/cases/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "components/fees/OpenUnsettledCaseButton.tsx \u2014 a card payment no settlement covers (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/assign": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/resolve": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/write-off": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx \u2014 decided by a different fee approver under Approvals (7d)"
+    },
+    "POST /fees/settlements/sync/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.settlementSync, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
+    },
+    "GET /operator/settlement-holds": {
+      "kind": "ui",
+      "note": "app/(app)/operator/settlement-holds/page.tsx \u2014 settlements the pull refused (7c)"
+    },
+    "POST /operator/settlement-holds/:p/resolve": {
+      "kind": "ui",
+      "note": "components/operator/ResolveHoldForm.tsx \u2014 release a hold after its cause is fixed (7c)"
+    },
+    "GET /fees/settlements": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 settlements and the school's match counts (7c)"
+    },
+    "GET /fees/settlements/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/[id]/page.tsx \u2014 one settlement's charges by match status (7c)"
+    },
+    "POST /fees/settlements/import": {
+      "kind": "ui",
+      "note": "components/fees/SettlementImportForm.tsx \u2014 a settlement file in the template (7c)"
+    },
+    "POST /fees/settlements/:p/rematch": {
+      "kind": "ui",
+      "note": "components/fees/SettlementRematchButton.tsx \u2014 match again after the ledger moved (7c)"
+    },
+    "GET /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/payments/[id]/page.tsx \u2014 the payment's Refunds card (7a)"
+    },
+    "POST /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "components/fees/RefundRequestForm.tsx \u2014 ask to refund part of a payment (7a)"
+    },
+    "GET /fees/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/refunds/page.tsx \u2014 the refunds queue (7a)"
+    },
+    "POST /fees/refunds/:p/payout": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 record a payout made by the school (7a)"
+    },
+    "POST /fees/refunds/:p/send": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 send an approved refund to the card (7a)"
+    },
+    "POST /fees/refunds/:p/check": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 ask the card provider about a refund in flight (7a)"
+    },
+    "POST /fees/refunds/:p/cancel": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 cancel an approved or failed refund (7a)"
+    },
+    "POST /fees/refunds/recovery/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.refundRecovery, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
+    },
     "GET /students/:p/statement": {
       "kind": "ui",
       "note": "app/(app)/fees/students/[studentId]/statement/page.tsx \u2014 a pupil's account statement (6d)"

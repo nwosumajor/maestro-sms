@@ -130,13 +130,9 @@ d("a slip recorded twice (real Postgres)", () => {
     ).rejects.toMatchObject({ status: 409, response: expect.objectContaining({ code: "DUPLICATE_REFERENCE" }) });
   });
 
-  it("does not refuse a REFUND that cites a reference already used — it is not money received", async () => {
-    // (On the SAME bill the stage-4 key, one charge one payment, still applies
-    // to any two standing payments; this is the duplicate WARNING, school-wide.)
-    await fees.recordPayment(bursar as never, INV_A2, { amountMinor: 30_000, method: "BANK_TRANSFER", reference: "RET-1" });
-    const refund = (await fees.recordPayment(bursar as never, INV_A, { amountMinor: 10_000, method: "BANK_TRANSFER", kind: "REFUND", reference: "RET-1" })) as { status: string };
-    expect(refund.status).toBe("PENDING_APPROVAL"); // refunds always wait — but it was not refused
-  });
+  // A refund's payout reference is not money received, so the duplicate check
+  // does not apply to it — proven where refunds are recorded now, on the
+  // refund request's payout (refund-requests.e2e).
 
   it("shows the approver, beside each of two queued payments with one slip, the OTHER one — never itself", async () => {
     const p1 = (await fees.recordPayment(cashier as never, INV_A2, { amountMinor: 20_000, method: "CASH", reference: "SLIP-42" })) as { id: string };

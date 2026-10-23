@@ -125,6 +125,7 @@ model Invoice {
   installments InvoiceInstallment[]
   adjustments  InvoiceAdjustment[]
   allocations  PaymentAllocation[]
+  refundRequests RefundRequest[]
 
   @@unique([schoolId, reference])
   @@index([schoolId])
@@ -257,6 +258,7 @@ model Payment {
   allocations PaymentAllocation[]
   receipts    Receipt[]
   evidence    PaymentEvidence[]
+  refundRequests RefundRequest[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -303,6 +305,14 @@ model Payment {
   /// Prisma cannot express partial or INCLUDE indexes, so it lives in SQL only;
   /// it serves every "net paid per invoice" aggregate (finance report, group
   /// console, ledger integrity). Declared here so it is not read as missing.
+  /// NOTE: also a PARTIAL index payment_card_settlement_idx — ("schoolId",
+  /// "paidAt") WHERE method = 'CARD' AND NOT manual AND kind = 'PAYMENT' AND
+  /// status = 'POSTED' — in migration 20270618000001: the "not yet settled"
+  /// view reads a school's card payments in a bounded window.
+  /// NOTE: also a PARTIAL index payment_reference_idx — ("reference") WHERE
+  /// reference IS NOT NULL — in migration 20270616000000: the dispute webhook,
+  /// the reconciliation sweep and the dispute's in-school lookup find a payment
+  /// by its gateway reference alone.
   @@map("payment")
 }
 
@@ -354,6 +364,15 @@ model PaymentDispute {
   resolution String?
   resolvedAt DateTime?
 
+  /// A LOST dispute's money taken back off the bills (finance stage 7b): the
+  /// POSTED REFUND that reverses it (DB FK to payment, unique — one reversal per
+  /// dispute), how much the bills could take, and when. Set once: a trigger
+  /// (migration 20270615000000) refuses clearing it or moving the status off
+  /// LOST afterwards, because the ledger already says the money went.
+  reversalPaymentId String?   @unique @db.Uuid
+  reversedMinor     Int?
+  reversedAt        DateTime?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -362,6 +381,7 @@ model PaymentDispute {
   @@index([schoolId])
   @@index([schoolId, status])
   @@index([schoolId, createdAt])
+  @@index([paymentId])
   @@map("payment_dispute")
 }
 
@@ -776,4 +796,280 @@ model PaymentEvidence {
   @@index([schoolId])
   @@index([paymentId])
   @@map("payment_evidence")
+}
+
+/// A REFUND REQUEST (finance stage 7a): money going BACK to a family, named
+/// against the PAYMENT it returns and the invoice it comes off. Before this a
+/// refund was a REFUND payment typed against an invoice, approved, and pushed
+/// to whichever card charge looked right, so nothing could say which payment
+/// was being returned and nothing held the amount while it waited.
+///
+/// The OPEN requests (REQUESTED, APPROVED, PROCESSING, FAILED) are the
+/// RESERVATION: what may still be refunded is the payment's money on the
+/// invoice, less what is non-refundable, less every open request (§7.4), read
+/// under the invoice and payment row locks. The ledger fact is a POSTED REFUND
+/// payment written only when the money has actually gone (PROCESSED), linked by
+/// `refundPaymentId`.
+///
+/// REQUESTED -> APPROVED (a different fee approver) -> PROCESSING -> PROCESSED
+/// | FAILED; REJECTED and CANCELLED from the open states. The money facts never
+/// change after creation: the app role may UPDATE only the progress columns
+/// (rls/123), and a trigger refuses any other transition (migration
+/// 20270613000000). No DELETE.
+model RefundRequest {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// `RFD-2026-000001` from the school's own REFUND sequence (D5).
+  number            String
+  paymentId         String  @db.Uuid
+  invoiceId         String  @db.Uuid
+  /// Scalar + DB FK to user (no Prisma relation): whose family is being paid.
+  studentId         String  @db.Uuid
+  amountMinor       Int
+  /// The invoice's currency, copied so the row says what money it is.
+  currency          String
+  reason            String
+  /// MANUAL (the school pays it out and records how) | ORIGINAL_METHOD (back
+  /// through the provider that took it — stage 7a part 2).
+  destinationType   String
+  /// Where it goes, as typed, with any long digit run masked to its last four.
+  maskedDestination String?
+  /// Sent by the client once per form, so a double-click is one request.
+  idempotencyKey    String
+  /// Scalar + DB FK to user.
+  requestedById     String  @db.Uuid
+
+  /// REQUESTED | APPROVED | PROCESSING | PROCESSED | FAILED | REJECTED | CANCELLED.
+  status            String    @default("REQUESTED")
+  approvalRequestId String?   @db.Uuid
+  /// Scalar + DB FK to user. Who decided (approved or rejected).
+  decidedById       String?   @db.Uuid
+  decidedAt         DateTime?
+  /// Scalar + DB FK to user. Who sent the money.
+  processedById     String?   @db.Uuid
+  processingStartedAt DateTime?
+  processedAt       DateTime?
+  /// For a MANUAL payout: CASH | BANK_TRANSFER | OTHER, and the transfer or
+  /// voucher reference that proves it.
+  payoutMethod      String?
+  payoutReference   String?
+  providerRefundId  String?
+  providerStatus    String?
+  attempts          Int       @default(0)
+  failedAt          DateTime?
+  failureReason     String?
+  /// Scalar + DB FK to payment: the POSTED REFUND row, once processed.
+  refundPaymentId   String?   @db.Uuid
+  /// Scalar + DB FK to user.
+  cancelledById     String?   @db.Uuid
+  cancelledAt       DateTime?
+  cancelReason      String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@unique([schoolId, number])
+  @@unique([schoolId, idempotencyKey])
+  @@index([schoolId, status, createdAt])
+  @@index([paymentId])
+  @@index([invoiceId])
+  /// NOTE: also a PARTIAL index refund_request_in_flight_idx —
+  /// ("processingStartedAt", "id") WHERE status = 'PROCESSING' AND
+  /// "destinationType" = 'ORIGINAL_METHOD' — in migration 20270614000000: the
+  /// hourly fleet sweep reads only what is in flight, not every refund ever.
+  @@map("refund_request")
+}
+
+/// A RECONCILIATION CASE (finance stage 7d): a settled line the ledger does not
+/// explain, or a card payment no settlement has covered — numbered, owned, aged,
+/// and closed by a person saying what it was, by the ledger catching up, or by a
+/// two-person write-off. The DISCREPANCY columns (type, figures, reason, what it
+/// is about) are fixed by a column-level grant; only ownership and the outcome
+/// change, and the transition trigger refuses anything after a terminal state.
+model ReconciliationCase {
+  id                      String    @id @default(uuid()) @db.Uuid
+  schoolId                String    @db.Uuid
+  /// `RC-2026-000001` from the school's own RECON_CASE sequence (D5).
+  number                  String
+  /// A RECON_CASE_TYPES value.
+  type                    String
+  /// Scalar + DB FK to settlement_transaction: the line, when it is about one.
+  settlementTransactionId String?   @db.Uuid
+  /// Scalar + DB FK to payment: the payment, when one is known.
+  paymentId               String?   @db.Uuid
+  reference               String?
+  currency                String
+  expectedMinor           Int?
+  actualMinor             Int
+  /// The money needing explanation, never negative (reconCaseFigures).
+  differenceMinor         Int
+  reason                  String
+  /// Scalar + DB FK to user: who opened it by hand (null when a settlement did).
+  openedById              String?   @db.Uuid
+
+  /// OPEN | ASSIGNED | RESOLVED | WRITTEN_OFF.
+  status                  String    @default("OPEN")
+  /// Scalar + DB FK to user.
+  assignedToId            String?   @db.Uuid
+  assignedAt              DateTime?
+  /// RECON_RESOLUTIONS (a person) or RECON_SYSTEM_RESOLUTIONS (the ledger).
+  resolution              String?
+  resolutionNote          String?
+  /// Scalar + DB FK to user.
+  resolvedById            String?   @db.Uuid
+  resolvedAt              DateTime?
+  /// The pending (or decided) write-off approval.
+  writeOffRequestId       String?   @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, number])
+  @@index([settlementTransactionId])
+  @@index([paymentId])
+  /// NOTE: partial indexes in migration 20270620000000 — the open queue
+  /// (oldest first), the closed record (newest first), one OPEN case per line
+  /// and per unsettled payment (UNIQUE), and each person column.
+  @@map("reconciliation_case")
+}
+
+/// ONE uploaded settlement file (finance stage 7c). Idempotent on the SHA-256 of
+/// its content: the same file twice is the first import, handed back. APPEND-ONLY.
+model SettlementImport {
+  id                 String   @id @default(uuid()) @db.Uuid
+  schoolId           String   @db.Uuid
+  provider           String
+  source             String
+  /// SHA-256 of the file as received.
+  importHash         String
+  fileName           String?
+  rowCount           Int
+  settlementsCreated Int
+  /// Scalar + DB FK to user.
+  importedById       String   @db.Uuid
+  createdAt          DateTime @default(now())
+
+  school      School       @relation(fields: [schoolId], references: [id])
+  settlements Settlement[]
+
+  @@unique([schoolId, importHash])
+  @@index([schoolId, createdAt])
+  @@map("settlement_import")
+}
+
+/// What a PROVIDER paid into the school's bank on one day, in one currency
+/// (finance stage 7c): its id, and the totals of its lines. One per (school,
+/// provider, provider's settlement id) — a re-import of the same settlement is
+/// skipped and named, never doubled. APPEND-ONLY.
+model Settlement {
+  id                   String   @id @default(uuid()) @db.Uuid
+  schoolId             String   @db.Uuid
+  importId             String?  @db.Uuid
+  provider             String
+  providerSettlementId String
+  /// The day the provider paid — a calendar day.
+  settledOn            DateTime @db.Date
+  currency             String
+  grossMinor           Int
+  feeMinor             Int
+  netMinor             Int
+  /// API | CSV.
+  source               String
+  /// What the provider called it when pulled (API only) — only FINISHED
+  /// settlements are recorded, so this is the provider's word for that.
+  providerStatus       String?
+  /// The total the PROVIDER reported (API only), kept beside the totals of the
+  /// lines: when it agrees with neither the gross nor the net, the screen says
+  /// so rather than choosing.
+  reportedTotalMinor   Int?
+  /// How many lines it was written with — they are written once, with it, and
+  /// never added to. Summed for the school-wide total rather than counting every
+  /// line the school ever settled.
+  lineCount            Int      @default(0)
+  createdAt            DateTime @default(now())
+
+  school  School                  @relation(fields: [schoolId], references: [id])
+  import  SettlementImport?       @relation(fields: [importId], references: [id])
+  lines   SettlementTransaction[]
+
+  @@unique([schoolId, provider, providerSettlementId])
+  @@index([schoolId, settledOn])
+  /// The daily pull asks "do we hold this settlement ANYWHERE" before reading it.
+  @@index([provider, providerSettlementId])
+  @@map("settlement")
+}
+
+/// One CHARGE a settlement covers, and what it turned out to be against the
+/// ledger (finance stage 7c). The provider's figures never change; the MATCH
+/// may (a payment the reconciliation sweep posts later), through a column-level
+/// grant on the match columns only (rls/124). `matchStatus` is the ONE rule
+/// `matchSettlementLine` in @sms/types.
+model SettlementTransaction {
+  id                String    @id @default(uuid()) @db.Uuid
+  schoolId          String    @db.Uuid
+  settlementId      String    @db.Uuid
+  providerReference String
+  currency          String
+  amountMinor       Int
+  feeMinor          Int
+  netMinor          Int
+  /// MATCHED | AMOUNT_MISMATCH | NOT_POSTED | CURRENCY_MISMATCH | OTHER | DUPLICATE | UNMATCHED.
+  matchStatus       String
+  /// Scalar + DB FK to payment.
+  matchedPaymentId  String?   @db.Uuid
+  expectedMinor     Int?
+  matchedAt         DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+
+  school     School     @relation(fields: [schoolId], references: [id])
+  settlement Settlement @relation(fields: [settlementId], references: [id])
+
+  @@unique([settlementId, providerReference])
+  @@index([schoolId, providerReference])
+  @@index([schoolId, matchStatus])
+  @@index([matchedPaymentId])
+  /// NOTE: also a PARTIAL index settlement_transaction_exception_idx —
+  /// ("schoolId", "matchStatus") WHERE "matchStatus" <> 'MATCHED' — in migration
+  /// 20270619000000: the page counts only the exceptions. Query it with the
+  /// LITERAL 'MATCHED' — a bound parameter cannot prove the partial predicate.
+  @@map("settlement_transaction")
+}
+
+/// A provider settlement the daily pull REFUSED to record (finance stage 7c):
+/// a charge in it belonged to a DIFFERENT school than the one it was paid to,
+/// the subaccount it was paid to is no school's, or its currencies were
+/// mixed. PLATFORM-level: no school can read it
+/// (RLS on, no policy for the app role — the privileged client writes and
+/// reads it), because it may name other schools' charges. While unresolved,
+/// the pull leaves the settlement alone; resolving it lets the next pull try
+/// again.
+model SettlementHold {
+  id                   String    @id @default(uuid()) @db.Uuid
+  provider             String
+  providerSettlementId String
+  /// The school the settlement was PAID TO, when that resolved to one — a
+  /// reference, not a tenant key (this is a platform table).
+  paidToSchoolId       String?   @db.Uuid
+  /// FOREIGN_LINES | UNKNOWN_SUBACCOUNT | MIXED_CURRENCY. (A settlement whose
+  /// charges could not all be READ is not held — it is retried next run.)
+  reason               String
+  /// Counts and references — what the operator needs to fix it.
+  detail               Json
+  createdAt            DateTime  @default(now())
+  resolvedAt           DateTime?
+  /// Scalar + DB FK to user: the operator who resolved it.
+  resolvedById         String?   @db.Uuid
+
+  @@index([provider, providerSettlementId])
+  @@index([createdAt])
+  /// NOTE: partial indexes settlement_hold_open_idx / _resolved_idx (migration
+  /// 20270619000000) page the operator's two lists in the order they are read.
+  @@map("settlement_hold")
 }

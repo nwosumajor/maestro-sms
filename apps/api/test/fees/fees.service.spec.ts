@@ -34,6 +34,8 @@ function makeService(f: Fakes) {
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
     get receipt() { return receiptsFor(this); },
+    // No refund is in flight on these invoices (stage 7a reads them on the bill).
+    refundRequest: { findMany: jest.fn().mockResolvedValue([]) },
     feeItem: { create: jest.fn().mockResolvedValue({ id: "fi-1" }), findMany: jest.fn().mockResolvedValue([]) },
     // The approval threshold is per-school now: 5,000,000 minor units is
     // ₦50,000 in a Nigerian school and £50,000 in a British one, so a single
@@ -167,13 +169,15 @@ describe("FeesService", () => {
   });
 
   // --- maker-checker ---
-  it("a refund posts as PENDING_APPROVAL and does NOT change the invoice yet", async () => {
+  it("a refund is not recorded against an invoice any more — it is requested on the payment (stage 7a); nothing is written", async () => {
     const { service, tx } = makeService({
       invoiceRow: { id: "inv-1", status: "PAID", studentId: "stu-1", totalMinor: 10000, currency: "NGN" },
       posted: [{ amountMinor: 10000, kind: "PAYMENT" }],
     });
-    const pay = await service.recordPayment(principal(["accountant"]), "inv-1", { amountMinor: 3000, method: "CASH", kind: "REFUND" });
-    expect(pay.status).toBe("PENDING_APPROVAL");
+    await expect(service.recordPayment(principal(["accountant"]), "inv-1", { amountMinor: 3000, method: "CASH", kind: "REFUND" })).rejects.toThrow(
+      /requested on the payment it returns/,
+    );
+    expect(tx.payment.create as jest.Mock).not.toHaveBeenCalled();
     expect(tx.invoice.update as jest.Mock).not.toHaveBeenCalled();
   });
 

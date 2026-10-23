@@ -342,6 +342,10 @@ describe("every Node-side sum over per-row money", () => {
    * payslip — so there is no second currency for them to be in.
    */
   const ALLOWED_REDUCE: Record<string, { count: number; reason: string }> = {
+    "fees/chargeback.ts": {
+      count: 1,
+      reason: "the lines of ONE payment's chargeback reversal: a payment's allocations are in one currency (the deferred trigger refuses an allocation across currencies), and the dispute's currency is checked equal to the payment's before any line is built",
+    },
     "fees/fee-schedule.service.ts": {
       count: 2,
       reason: "the bills ONE fee schedule would raise — net and gross; a schedule has one currency, every bill it generates is in it, and a standing discount in any other currency is filtered out before pricing",

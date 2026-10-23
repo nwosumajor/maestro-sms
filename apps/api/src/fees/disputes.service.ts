@@ -49,6 +49,7 @@ import type { PaystackEvent } from "../payments/paystack.service";
 import { StripeService, type StripeEvent } from "../payments/stripe.service";
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { SchoolRegionService } from "../foundation/school-region.service";
+import { reverseChargebackInTx, type ChargebackReversal } from "./chargeback";
 
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
 // The finance office — the ONE shared definition (@sms/types).
@@ -88,6 +89,9 @@ type DisputeRow = {
   respondedAt: Date | null;
   resolution: string | null;
   resolvedAt: Date | null;
+  reversalPaymentId: string | null;
+  reversedMinor: number | null;
+  reversedAt: Date | null;
   createdAt: Date;
 };
 
@@ -135,6 +139,9 @@ export class DisputesService {
       respondedAt: d.respondedAt,
       resolution: d.resolution,
       resolvedAt: d.resolvedAt,
+      reversalPaymentId: d.reversalPaymentId,
+      reversedMinor: d.reversedMinor,
+      reversedAt: d.reversedAt,
       createdAt: d.createdAt,
     };
   }
@@ -396,20 +403,30 @@ export class DisputesService {
             },
           })
         : null;
+      // ALREADY TAKEN OFF THE BILLS: the outcome stands. A retried "lost"
+      // changes nothing; a later "won" cannot be applied by flipping the row —
+      // the ledger already says the money went — so finance is told instead.
+      if (existing?.reversalPaymentId) {
+        if (won) this.logger.error(`dispute ${n.disputeId} resolved WON after it was reversed on the ledger — finance must record the money returned`);
+        return { invoiceRef: payment?.invoice?.reference ?? null, recipients: await this.financeRecipients(tx), reversal: null, contradicted: won };
+      }
+      let row: { id: string; gatewayDisputeId: string; amountMinor: number; currency: string };
       if (existing) {
-        await tx.paymentDispute.update({
+        row = await tx.paymentDispute.update({
           where: { id: existing.id },
           data: {
             status: won ? "WON" : "LOST",
             gatewayStatus: n.gatewayStatus ?? existing.gatewayStatus,
             resolution,
             resolvedAt: new Date(),
+            // A dispute opened before its payment could be matched learns it now.
+            ...(existing.paymentId ? {} : { paymentId: payment?.id ?? null, invoiceId: payment?.invoiceId ?? null }),
           },
         });
       } else {
         // Resolve arriving without a create ever landing (e.g. webhook added
         // mid-dispute): record the terminal row anyway — history over silence.
-        await tx.paymentDispute.create({
+        row = await tx.paymentDispute.create({
           data: {
             schoolId: n.schoolId,
             gatewayDisputeId: n.disputeId,
@@ -427,6 +444,9 @@ export class DisputesService {
         });
       }
       const actorId = payment?.recordedById ?? payment?.invoice?.createdById;
+      // LOST on a fee payment: the money has gone back to the payer, so the
+      // ledger says so now, in this transaction (finance stage 7b).
+      const reversal = !won && payment && actorId ? await reverseChargebackInTx(tx, { dispute: row, paymentId: payment.id, actorId }) : null;
       if (actorId) {
         await this.audit.record(
           {
@@ -439,9 +459,47 @@ export class DisputesService {
           },
           tx,
         );
+        if (reversal) {
+          await this.audit.record(
+            {
+              actorId,
+              action: "fee.dispute.reversed",
+              entity: "payment",
+              entityId: payment!.id,
+              schoolId: n.schoolId,
+              metadata: {
+                disputeId: n.disputeId,
+                reversalPaymentId: reversal.reversalPaymentId,
+                reversedMinor: reversal.reversedMinor,
+                unplacedMinor: reversal.unplacedMinor,
+                lines: reversal.lines,
+                receiptVoided: reversal.receiptVoided,
+                refundsCancelled: reversal.refundsCancelled,
+              },
+            },
+            tx,
+          );
+        }
       }
-      return { invoiceRef: payment?.invoice?.reference ?? null, recipients: await this.financeRecipients(tx) };
+      return {
+        invoiceRef: payment?.invoice?.reference ?? null,
+        recipients: await this.financeRecipients(tx),
+        reversal,
+        contradicted: false,
+        studentId: payment ? (await tx.invoice.findFirst({ where: { id: payment.invoiceId }, select: { studentId: true } }))?.studentId ?? null : null,
+      };
     });
+
+    if (outcome.contradicted) {
+      await this.notifyRecipients(
+        n.schoolId,
+        outcome.recipients,
+        "Chargeback dispute WON after the money was taken off the bills",
+        `The dispute on ref ${n.reference} was reported WON, after it had been reported lost and the money taken off the bills. The ledger is unchanged — confirm with the gateway whether the money came back, and if so record it as a payment.`,
+        { disputeId: n.disputeId, reference: n.reference },
+      );
+      return { ok: true };
+    }
 
     const amount = this.formatAmount(n.amountMinor, n.currency);
     const what = n.platformCharge
@@ -452,12 +510,17 @@ export class DisputesService {
       ? `The dispute on ${what} (ref ${n.reference}) was rejected by the bank. The payment stands — no action needed.`
       : n.platformCharge
         ? `The dispute on ${what} (ref ${n.reference}) was resolved against the merchant; the gateway will deduct the amount. The school's subscription standing may need operator review.`
-        : `The dispute on ${what} (ref ${n.reference}) was resolved against the school; the gateway will deduct the amount from settlement. Record a refund against the invoice so the ledger matches the money (Fees → invoice → record refund).`;
+        : this.lostBody(what, n, outcome.reversal);
     await this.notifyRecipients(n.schoolId, outcome.recipients, title, body, {
       disputeId: n.disputeId,
       reference: n.reference,
       won,
     });
+    // The family: their bank returned the money, so the bill is owed again —
+    // said plainly, before a reminder arrives that would otherwise make no sense.
+    if (!won && outcome.reversal && outcome.reversal.reversedMinor > 0 && outcome.studentId) {
+      await this.tellFamilyReversed(n.schoolId, outcome.studentId, outcome.reversal, n.currency);
+    }
     if (n.platformCharge) {
       await this.notifyOwners(`Subscription dispute ${won ? "WON" : "LOST"} (${amount})`, body, {
         schoolId: n.schoolId,
@@ -466,6 +529,40 @@ export class DisputesService {
       });
     }
     return { ok: true };
+  }
+
+  /** What finance is told about a lost fee dispute: what the ledger now says. */
+  private lostBody(what: string, n: NormalizedDispute, reversal: ChargebackReversal | null): string {
+    const head = `The dispute on ${what} (ref ${n.reference}) was resolved against the school; the gateway takes the amount from settlement.`;
+    if (!reversal || reversal.reversedMinor === 0) {
+      return `${head} It could NOT be taken off any bill (the payment was not matched, or its money had already been refunded or moved to credit) — review it under Fees → Disputes; nothing was changed on the ledger.`;
+    }
+    const where = reversal.lines.map((l) => `${this.formatAmount(l.amountMinor, n.currency)} off ${l.reference}`).join(", ");
+    return (
+      `${head} The ledger now says so: ${where}, and those bills are owed again.` +
+      (reversal.receiptVoided ? ` Receipt ${reversal.receiptVoided} is voided.` : "") +
+      (reversal.refundsCancelled.length ? ` Refund ${reversal.refundsCancelled.join(", ")} of this payment was cancelled — the bank has already returned the money.` : "") +
+      (reversal.unplacedMinor > 0 ? ` ${this.formatAmount(reversal.unplacedMinor, n.currency)} could not be taken off a bill (already refunded or in credit) — review it.` : "")
+    );
+  }
+
+  private async tellFamilyReversed(schoolId: string, studentId: string, reversal: ChargebackReversal, currency: string): Promise<void> {
+    try {
+      const recipients = await this.db.runAsTenantReadOnly({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
+        const g = await tx.parentChild.findMany({ where: { studentId }, select: { parentId: true } });
+        return [...new Set([...g.map((x) => x.parentId), studentId])];
+      });
+      const where = reversal.lines.map((l) => l.reference).join(", ");
+      await this.notifications.enqueueMany({ schoolId, userId: SYSTEM_ACTOR_ID }, recipients, {
+        type: "BILLING",
+        title: "A card payment was reversed by your bank",
+        body: `After a chargeback, your bank returned ${this.formatAmount(reversal.reversedMinor, currency)} to your card, so ${where} ${reversal.lines.length > 1 ? "are" : "is"} owed again. Contact the school's finance office if you did not expect this.`,
+        data: { reversalPaymentId: reversal.reversalPaymentId },
+        channels: ["EMAIL"],
+      });
+    } catch (err) {
+      this.logger.error(`chargeback notice to family failed: ${(err as Error).message}`);
+    }
   }
 
   private async financeRecipients(tx: TenantTx): Promise<string[]> {

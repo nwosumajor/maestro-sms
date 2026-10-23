@@ -1,4 +1,4 @@
-import type { PaymentDetailDto, Serialized } from "@sms/types";
+import type { PaymentDetailDto, PaymentRefundsDto, Serialized } from "@sms/types";
 import { MODULES, inFinanceReadScope } from "@sms/types";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -15,6 +15,8 @@ import { dateTime, money, regionOf, shortDate, titleCase } from "@/lib/format";
 import { ReallocateForm } from "@/components/fees/ReallocateForm";
 import { ReceiptVoidForm } from "@/components/fees/ReceiptVoidForm";
 import { PaymentEvidencePanel } from "@/components/fees/PaymentEvidencePanel";
+import { RefundActions } from "@/components/fees/RefundActions";
+import { RefundRequestForm } from "@/components/fees/RefundRequestForm";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,11 @@ export default async function PaymentPage({ params }: { params: { id: string } }
   // The API answers 404 outside the finance read scope — so the page does not ask.
   if (!hasPermission(user.permissions, "fee.read") || !inFinanceReadScope(user.roles)) redirect("/fees");
   const region = regionOf(user);
-  const pay = await apiGet<Serialized<PaymentDetailDto>>(`/payments/${params.id}`);
+  const [pay, refunds] = await Promise.all([
+    apiGet<Serialized<PaymentDetailDto>>(`/payments/${params.id}`),
+    // What may still be refunded and every refund of it (stage 7a).
+    apiGet<Serialized<PaymentRefundsDto>>(`/payments/${params.id}/refunds`),
+  ]);
   if (!pay) notFound();
   const m = (n: number) => money(n, pay.currency);
   const reversed = new Set(pay.allocations.map((a) => a.reversesId).filter(Boolean));
@@ -220,6 +226,68 @@ export default async function PaymentPage({ params }: { params: { id: string } }
                   ))}
                 </tbody>
               </table>
+            </CardContent>
+          </Card>
+        )}
+
+        {refunds && (refunds.requests.length > 0 || refunds.canRequest) && (
+          <Card id="refunds">
+            <CardHeader>
+              <CardTitle className="text-base">Refunds</CardTitle>
+              <CardDescription>
+                {refunds.refundable
+                  ? <>
+                      {m(refunds.totalRefundableMinor)} can still be refunded.
+                      {refunds.inCreditMinor > 0 && ` ${m(refunds.inCreditMinor)} of it is in the pupil's credit and is not refunded from here.`}{" "}
+                      An open request holds its amount until it is sent, rejected or cancelled.
+                    </>
+                  : refunds.notRefundableReason}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {refunds.requests.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[40rem] text-sm">
+                    <thead className="border-b text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="py-2 pr-3 font-medium">Refund</th>
+                        <th className="py-2 pr-3 font-medium">Amount</th>
+                        <th className="py-2 pr-3 font-medium">Status</th>
+                        <th className="py-2 pr-3 font-medium">How</th>
+                        <th className="py-2 font-medium" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {refunds.requests.map((r) => (
+                        <tr key={r.id} className="border-b border-border align-top last:border-0">
+                          <td className="py-2 pr-3">
+                            <span className="font-mono">{r.number}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {r.invoiceReference} · asked by {r.requestedByName ?? "—"} {shortDate(r.requestedAt, region)}
+                            </span>
+                            <span className="block text-xs text-muted-foreground">{r.reason}</span>
+                          </td>
+                          <td className="whitespace-nowrap py-2 pr-3">{money(r.amountMinor, r.currency)}</td>
+                          <td className="py-2 pr-3">
+                            <Badge variant={r.status === "FAILED" ? "destructive" : r.status === "PROCESSED" ? "default" : "secondary"}>{titleCase(r.status)}</Badge>
+                            {r.failureReason && <span className="block text-xs text-destructive">{r.failureReason}</span>}
+                          </td>
+                          <td className="py-2 pr-3 text-xs text-muted-foreground">
+                            {r.destinationType === "ORIGINAL_METHOD" ? "To the card" : r.maskedDestination ?? "Paid out by the school"}
+                            {r.payoutReference && <span className="block">ref {r.payoutReference}</span>}
+                          </td>
+                          <td className="py-2">
+                            <RefundActions refund={r} canProcess={refunds.canProcess} canCancel={refunds.canRequest || refunds.canProcess} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {refunds.canRequest && refunds.totalRefundableMinor > 0 && (
+                <RefundRequestForm paymentId={pay.id} currency={refunds.currency} parts={refunds.parts} cardPossible={pay.method === "CARD"} />
+              )}
             </CardContent>
           </Card>
         )}

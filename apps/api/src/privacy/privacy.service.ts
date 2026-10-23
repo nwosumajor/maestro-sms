@@ -116,6 +116,7 @@ export class PrivacyService {
       guardians,
       credits,
       discounts,
+      refunds,
       virtualAccounts,
       consents,
       exemptions,
@@ -179,6 +180,18 @@ export class PrivacyService {
       // held about them, which they are entitled to see in full even though
       // the bill line names only the type.
       tx.studentDiscount.findMany({ where: { studentId }, orderBy: { createdAt: "desc" } }),
+      // Money given back to the family (finance stage 7a), decided or not, with
+      // the reason and how it went — the masked destination, never an account
+      // number. Held about this pupil's family as much as the payments were.
+      tx.refundRequest.findMany({
+        where: { studentId },
+        orderBy: { createdAt: "desc" },
+        select: {
+          number: true, status: true, invoiceId: true, paymentId: true, amountMinor: true, currency: true, reason: true,
+          destinationType: true, maskedDestination: true, createdAt: true, decidedAt: true, processedAt: true,
+          payoutMethod: true, failureReason: true, cancelReason: true, cancelledAt: true,
+        },
+      }),
       tx.studentVirtualAccount.findMany({
         where: { studentId },
         select: { id: true, bankName: true, accountNumber: true, createdAt: true },
@@ -268,6 +281,7 @@ export class PrivacyService {
       guardians,
       credits,
       discounts,
+      refunds,
       virtualAccounts,
       consents,
       exemptions,
@@ -305,6 +319,7 @@ export class PrivacyService {
           "guardians",
           "credits",
           "discounts",
+          "refunds",
           "virtualAccounts",
           "consents",
           "exemptions",

@@ -53,7 +53,13 @@ export interface Principal extends TenantContext {
  * MUST still set tenant context. // SECURITY: never expose a non-tenant client.
  */
 export interface TenantDatabase {
-  runAsTenant<T>(ctx: TenantContext, fn: (tx: TenantTx) => Promise<T>): Promise<T>;
+  runAsTenant<T>(
+    ctx: TenantContext,
+    fn: (tx: TenantTx) => Promise<T>,
+    /** Raise the interactive-transaction timeout for ONE bulk write that must
+     *  land whole or not at all (a settlement file). Default 5s. */
+    opts?: { timeoutMs?: number },
+  ): Promise<T>;
   /**
    * Like `runAsTenant`, but routed to the READ REPLICA (when `DATABASE_REPLICA_URL`
    * is configured) and marked READ ONLY. For aggregate/list/report endpoints that

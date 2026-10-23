@@ -91,6 +91,10 @@ const ALLOWED: Record<string, string> = {
     "Runs the nightly reconciliation now; it posts only charges a gateway already settled, idempotent on the gateway reference.",
   "POST /payments/mobile-money/recovery/run":
     "Runs the hourly mobile-money recovery now; it settles only from OUR intent amounts, as the timer does.",
+  "POST /fees/settlements/sync/run":
+    "Runs the daily settlement pull now; it records only settlements whose every charge is the paid school's by our own records, and holds the rest for the operator, as the timer does.",
+  "POST /fees/refunds/recovery/run":
+    "Runs the hourly card-refund check now; it posts a refund only when the provider confirms the money went, once per request, as the timer does.",
   "POST /notifications/credits/reconcile/run": "Runs the message-credit reconciliation the timer runs; it moves no money.",
   "POST /operator/payment-channels/:channel/test": "Sends a test call to a gateway; moves no money.",
   "POST /billing/addons/:module/cancel":

@@ -9,12 +9,32 @@
 // initialize and `verify` returns null (disabled), never a crash.
 // =============================================================================
 
-import { PAYSTACK_CURRENCIES, paystackCanSettle } from "@sms/types";
+import { PAYSTACK_CURRENCIES, isIsoDay, paystackCanSettle } from "@sms/types";
 import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import crypto from "node:crypto";
 import { fetchWithTimeout } from "../common/http";
 
 const PAYSTACK = "https://api.paystack.co";
+
+/** One settlement as Paystack reports it — see `listSettlements`. */
+export interface PaystackSettlement {
+  id: string;
+  status: string;
+  currency: string;
+  settledOn: string | null;
+  totalMinor: number | null;
+  /** The subaccount it was paid to; null = the platform's own account. */
+  subaccountCode: string | null;
+}
+
+/** One charge a settlement covered — see `listSettlementTransactions`. */
+export interface PaystackSettlementLine {
+  reference: string;
+  amountMinor: number;
+  feeMinor: number;
+  currency: string;
+  subaccountCode: string | null;
+}
 
 /** Bank lists change a few times a year; a settlement form does not warrant a
  *  gateway round trip per render. */
@@ -526,30 +546,207 @@ export class PaystackService {
   }
 
   /**
-   * Refund (part of) a settled transaction BACK TO THE ORIGINAL CARD. Keyed on
-   * the original transaction reference, so money can only ever return to the
-   * instrument that paid — never be redirected. Paystack tracks the refundable
-   * remainder per transaction, so an accidental double call is rejected there
-   * too. Best-effort contract: returns {ok:false} rather than throwing, so the
-   * caller can fall back to the manual-return path with an explicit notice.
+   * SETTLEMENTS paid out in a window (finance stage 7c): Paystack's own record of
+   * what it paid, to whom. Read as documented — `id`, `status`, `currency`,
+   * `total_amount`, `settlement_date` and the `subaccount` it was paid to (null
+   * for the platform's own account).
+   *
+   * NOT YET EXERCISED AGAINST A SANDBOX, so it is read defensively: a field that
+   * is absent is null, never guessed. Nothing here decides which school a
+   * settlement belongs to — the caller proves that from OUR records.
+   *
+   * `complete` is false when a page could not be read or the page cap was
+   * reached: what was returned is then a FLOOR, and the caller must say so.
    */
-  async refund(input: { transactionReference: string; amountMinor: number }): Promise<{ ok: boolean; error?: string }> {
+  async listSettlements(input: { from: Date; to: Date; maxPages?: number }): Promise<{ settlements: PaystackSettlement[]; complete: boolean }> {
     const secret = process.env.PAYSTACK_SECRET_KEY;
-    if (!secret) return { ok: false, error: "gateway not configured" };
+    if (!secret) return { settlements: [], complete: false };
+    const out: PaystackSettlement[] = [];
+    const maxPages = input.maxPages ?? 50;
     try {
-      const res = await fetchWithTimeout(`${PAYSTACK}/refund`, {
+      for (let page = 1; page <= maxPages; page++) {
+        const url = `${PAYSTACK}/settlement?perPage=100&page=${page}&from=${encodeURIComponent(input.from.toISOString())}&to=${encodeURIComponent(input.to.toISOString())}`;
+        const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${secret}` } });
+        if (!res.ok) return { settlements: out, complete: false };
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        const rows = json.data ?? [];
+        for (const r of rows) {
+          const id = r.id;
+          if (id === undefined || id === null) continue;
+          const sub = r.subaccount as { subaccount_code?: unknown } | string | null | undefined;
+          const day = typeof r.settlement_date === "string" ? r.settlement_date.slice(0, 10) : null;
+          out.push({
+            id: String(id),
+            status: String(r.status ?? ""),
+            currency: String(r.currency ?? "").toUpperCase(),
+            settledOn: day && isIsoDay(day) ? day : null,
+            totalMinor: typeof r.total_amount === "number" ? r.total_amount : null,
+            subaccountCode: typeof sub === "string" ? sub : typeof sub?.subaccount_code === "string" ? sub.subaccount_code : null,
+          });
+        }
+        if (rows.length < 100) return { settlements: out, complete: true };
+      }
+      return { settlements: out, complete: false };
+    } catch (err) {
+      this.logger.warn(`Paystack settlement list: ${(err as Error).message}`);
+      return { settlements: out, complete: false };
+    }
+  }
+
+  /**
+   * The CHARGES one settlement covered — `reference`, `amount`, `fees`,
+   * `currency`, and the `subaccount` each was split to, when Paystack says.
+   * `complete` false: some lines could not be read, and the settlement must
+   * not be recorded as if it were whole.
+   */
+  async listSettlementTransactions(settlementId: string, maxPages = 200): Promise<{ lines: PaystackSettlementLine[]; complete: boolean }> {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return { lines: [], complete: false };
+    const out: PaystackSettlementLine[] = [];
+    try {
+      for (let page = 1; page <= maxPages; page++) {
+        const res = await fetchWithTimeout(`${PAYSTACK}/settlement/${encodeURIComponent(settlementId)}/transactions?perPage=100&page=${page}`, {
+          headers: { Authorization: `Bearer ${secret}` },
+        });
+        if (!res.ok) return { lines: out, complete: false };
+        const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+        const rows = json.data ?? [];
+        for (const r of rows) {
+          if (typeof r.reference !== "string" || typeof r.amount !== "number") return { lines: out, complete: false };
+          const sub = r.subaccount as { subaccount_code?: unknown } | string | null | undefined;
+          out.push({
+            reference: r.reference,
+            amountMinor: r.amount,
+            feeMinor: typeof r.fees === "number" ? r.fees : 0,
+            currency: String(r.currency ?? "").toUpperCase(),
+            subaccountCode: typeof sub === "string" ? sub : typeof sub?.subaccount_code === "string" ? sub.subaccount_code : null,
+          });
+        }
+        if (rows.length < 100) return { lines: out, complete: true };
+      }
+      return { lines: out, complete: false };
+    } catch (err) {
+      this.logger.warn(`Paystack settlement transactions (${settlementId}): ${(err as Error).message}`);
+      return { lines: out, complete: false };
+    }
+  }
+
+  /**
+   * Refund (part of) a settled transaction BACK TO THE INSTRUMENT THAT PAID —
+   * keyed on the original transaction reference, so it can never be redirected.
+   * `merchantNote` carries OUR refund number: Paystack has no idempotency key, so
+   * the note is how an attempt whose answer never arrived is found again.
+   *
+   * THREE outcomes, because two were one before and that cost money. A timeout
+   * was reported as a failure, the approver was told to "return the funds
+   * manually", and Paystack — which had received the request — refunded the
+   * card as well: the family paid back twice. Now:
+   *   ACCEPTED  Paystack took it (`data.id`, `data.status`).
+   *   REJECTED  Paystack answered NO (a 4xx with `status: false`): nothing was
+   *             created, it is safe to say it failed.
+   *   UNKNOWN   no answer, a 5xx, or a body we cannot read: it MAY exist. The
+   *             caller keeps it PROCESSING and asks again — never assumes.
+   */
+  async createRefund(input: {
+    transactionReference: string;
+    amountMinor: number;
+    currency: string;
+    merchantNote: string;
+  }): Promise<
+    | { outcome: "ACCEPTED"; refundId: string; status: string }
+    | { outcome: "REJECTED"; error: string }
+    | { outcome: "UNKNOWN"; error: string }
+  > {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return { outcome: "REJECTED", error: "the card provider is not configured" };
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(`${PAYSTACK}/refund`, {
         method: "POST",
         headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ transaction: input.transactionReference, amount: input.amountMinor }),
+        body: JSON.stringify({
+          transaction: input.transactionReference,
+          amount: input.amountMinor,
+          // Told the currency, always — the rule for every call to a gateway.
+          currency: input.currency,
+          merchant_note: input.merchantNote,
+        }),
       });
-      if (!res.ok) {
-        this.logger.error(`Paystack refund failed: ${res.status} (ref ${input.transactionReference})`);
-        return { ok: false, error: `provider ${res.status}` };
-      }
-      return { ok: true };
     } catch (err) {
-      this.logger.error(`Paystack refund error: ${(err as Error).message}`);
-      return { ok: false, error: (err as Error).message };
+      this.logger.warn(`Paystack refund: no answer for ${input.merchantNote} — ${(err as Error).message}`);
+      return { outcome: "UNKNOWN", error: (err as Error).message };
+    }
+    type RefundBody = { status?: boolean; message?: string; data?: { id?: number | string; status?: string } };
+    let body: RefundBody | null;
+    try {
+      body = (await res.json()) as RefundBody;
+    } catch {
+      body = null;
+    }
+    if (res.ok && body?.status === true && body.data?.id !== undefined && body.data?.id !== null) {
+      return { outcome: "ACCEPTED", refundId: String(body.data.id), status: String(body.data.status ?? "pending") };
+    }
+    if (res.status >= 400 && res.status < 500 && body?.status === false) {
+      this.logger.warn(`Paystack refused refund ${input.merchantNote}: ${res.status} ${body.message ?? ""}`);
+      return { outcome: "REJECTED", error: body.message ?? `provider ${res.status}` };
+    }
+    this.logger.error(`Paystack refund ${input.merchantNote}: unreadable answer (${res.status})`);
+    return { outcome: "UNKNOWN", error: `provider ${res.status}` };
+  }
+
+  /** One refund's state by its id: `pending`, `processing`, `processed`,
+   *  `failed` — or null when Paystack could not be asked (ask again later). */
+  async fetchRefund(refundId: string): Promise<{ status: string; amountMinor: number } | null> {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return null;
+    try {
+      const res = await fetchWithTimeout(`${PAYSTACK}/refund/${encodeURIComponent(refundId)}`, {
+        headers: { Authorization: `Bearer ${secret}` },
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { data?: { status?: string; amount?: number } };
+      if (!json.data?.status) return null;
+      return { status: String(json.data.status), amountMinor: Number(json.data.amount ?? 0) };
+    } catch (err) {
+      this.logger.warn(`Paystack refund lookup ${refundId}: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
+   * Find OUR refund among the account's refunds since `since`, by the note we
+   * sent (our refund number). For an attempt whose answer never arrived:
+   *   a match  -> it exists; adopt its id and state;
+   *   "NONE"   -> every page was read and it is not there;
+   *   null     -> Paystack could not be asked, or not every page could be read
+   *               — which says nothing either way.
+   */
+  async findRefundByNote(input: { merchantNote: string; since: Date }): Promise<
+    { refundId: string; status: string; amountMinor: number } | "NONE" | null
+  > {
+    const secret = process.env.PAYSTACK_SECRET_KEY;
+    if (!secret) return null;
+    const from = input.since.toISOString();
+    try {
+      for (let page = 1; page <= 20; page++) {
+        const res = await fetchWithTimeout(
+          `${PAYSTACK}/refund?from=${encodeURIComponent(from)}&perPage=100&page=${page}`,
+          { headers: { Authorization: `Bearer ${secret}` } },
+        );
+        if (!res.ok) return null;
+        const json = (await res.json()) as { data?: Array<{ id?: number | string; status?: string; amount?: number; merchant_note?: string | null }> };
+        const rows = json.data ?? [];
+        const hit = rows.find((r) => (r.merchant_note ?? "") === input.merchantNote);
+        if (hit && hit.id !== undefined && hit.id !== null) {
+          return { refundId: String(hit.id), status: String(hit.status ?? "pending"), amountMinor: Number(hit.amount ?? 0) };
+        }
+        if (rows.length < 100) return "NONE";
+      }
+      // Twenty full pages and still more: do not claim it is absent.
+      return null;
+    } catch (err) {
+      this.logger.warn(`Paystack refund list: ${(err as Error).message}`);
+      return null;
     }
   }
 

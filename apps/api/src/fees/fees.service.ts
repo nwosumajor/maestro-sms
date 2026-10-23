@@ -9,7 +9,6 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
-import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
 import type { NotificationTypeValue, PendingPaymentPageDto } from "@sms/types";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
@@ -1110,10 +1109,25 @@ export class FeesService {
       // only the finance read scope sees it; a family sees the bill as it is.
       const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
       const withBalance = this.withBalance(inv);
+      // Decided refunds not yet sent (stage 7a) — by the invoice index, a few rows.
+      const refundsInProgress = await tx.refundRequest.findMany({
+        where: { invoiceId: id, status: { in: ["APPROVED", "PROCESSING", "FAILED"] } },
+        orderBy: { createdAt: "asc" },
+        select: { number: true, amountMinor: true, status: true },
+      });
+      // Which REFUND rows reverse a lost chargeback (stage 7b) — by the unique
+      // reversal index, only for this bill's refunds.
+      const refundIds = withBalance.payments.filter((x) => x.kind === "REFUND").map((x) => x.id);
+      const chargebacks = refundIds.length
+        ? new Set(
+            (await tx.paymentDispute.findMany({ where: { reversalPaymentId: { in: refundIds } }, select: { reversalPaymentId: true } })).map((d) => d.reversalPaymentId),
+          )
+        : new Set<string | null>();
       return {
         ...withBalance,
-        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null })),
+        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null, chargeback: chargebacks.has(pay.id) })),
         pendingCancellation,
+        refundsInProgress,
       };
     });
   }
@@ -1134,6 +1148,17 @@ export class FeesService {
       !p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE);
     if (recordOnly && kind === "REFUND") {
       throw new ForbiddenException("A cashier records payments received. Refunds are recorded by the finance office.");
+    }
+    // ONE DOOR FOR MONEY GOING BACK (stage 7a). A refund typed against an
+    // INVOICE named no payment, held nothing while it waited, and was pushed to
+    // whichever card charge looked big enough. It is now a refund REQUEST on
+    // the payment it returns (RefundService) — reserved, decided by a second
+    // fee approver, and written to the ledger only when the money has gone.
+    if (kind === "REFUND") {
+      throw new BadRequestException(
+        "A refund is now requested on the payment it returns: open the invoice, choose the payment, and use Request a refund. " +
+          "A second fee approver decides it, and it is recorded here when the money is sent.",
+      );
     }
 
     const result = await this.db.runAsTenant(this.ctx(p), async (tx) => {
@@ -1206,7 +1231,7 @@ export class FeesService {
       const paid = await this.paidMinor(tx, invoiceId); // net of POSTED only
       const pending = await this.pendingMinor(tx, invoiceId);
       const committed = paid + pending;
-      if (kind === "PAYMENT" && input.amountMinor > inv.totalMinor - committed) {
+      if (input.amountMinor > inv.totalMinor - committed) {
         const free = inv.totalMinor - committed;
         throw new BadRequestException(
           pending > 0
@@ -1214,16 +1239,9 @@ export class FeesService {
             : `Payment exceeds the outstanding balance ${free}`,
         );
       }
-      // A refund is bounded by what has actually been RECEIVED — pending
-      // refunds reduce that, pending payments do not add to it.
-      const refundable = paid + Math.min(0, pending);
-      if (kind === "REFUND" && input.amountMinor > refundable) {
-        throw new BadRequestException(`Refund exceeds the amount paid ${refundable}`);
-      }
       // The same bank / teller reference already on another payment is, almost
-      // always, the same money recorded twice (stage 6c). A refund may cite
-      // the payment it returns, so only money received is checked.
-      const duplicateOf = kind === "PAYMENT" ? await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference) : null;
+      // always, the same money recorded twice (stage 6c).
+      const duplicateOf = await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference);
 
       const payment = await tx.payment.create({
         data: {
@@ -1247,7 +1265,7 @@ export class FeesService {
       if (!needsApproval) await allocatePayment(tx, payment, p.userId);
 
       let invoice = inv;
-      const netAfter = kind === "REFUND" ? paid - input.amountMinor : paid + input.amountMinor;
+      const netAfter = paid + input.amountMinor;
       if (!needsApproval) {
         invoice = await this.applyToInvoiceStatus(tx, inv, netAfter);
       }
@@ -1578,6 +1596,15 @@ export class FeesService {
       if (pay.recordedById === p.userId) {
         throw new ForbiddenException("You cannot approve a payment you recorded");
       }
+      // A refund recorded against an invoice before stage 7a. Approving it would
+      // send money back with no payment named and nothing reserved — the door
+      // RefundService replaced. Reject it, and request the refund on the payment.
+      if (pay.kind === "REFUND") {
+        throw new BadRequestException(
+          "This refund was recorded the old way, against an invoice rather than the payment it returns. " +
+            "Reject it, then request the refund on the payment (the invoice → the payment → Request a refund).",
+        );
+      }
       // A payment recorded ACROSS a pupil's invoices (stage 5b) is decided
       // against all of them: every open bill of the pupil in its currency is
       // locked, in the id order every multi-invoice writer uses.
@@ -1669,30 +1696,10 @@ export class FeesService {
         kind: pay.kind,
         amountMinor: pay.amountMinor,
       });
-      // For an approved CARD refund, locate the ORIGINAL card charge so the
-      // money can be pushed back to the same card via the gateway. The most
-      // recent POSTED card payment with enough value is the anchor.
-      let gatewayRef: string | null = null;
-      if (pay.kind === "REFUND") {
-        const original = await tx.payment.findFirst({
-          where: {
-            invoiceId: pay.invoiceId,
-            kind: "PAYMENT",
-            method: "CARD",
-            status: "POSTED",
-            reference: { not: null },
-            amountMinor: { gte: pay.amountMinor },
-          },
-          orderBy: { createdAt: "desc" },
-          select: { reference: true },
-        });
-        gatewayRef = original?.reference ?? null;
-      }
       return {
         invoice,
         payment: { amountMinor: pay.amountMinor, method: pay.method, reference: pay.reference, kind: pay.kind },
         balanceAfter: inv.totalMinor - net,
-        gatewayRef,
       };
     });
 
@@ -1701,89 +1708,8 @@ export class FeesService {
       await this.sendAcrossReceipt(p, a.studentId, a.currency, a.payment, a.lines, a.excessMinor, a.outstandingAfter);
       return { id: paymentId, status: "POSTED", lines: a.lines, excessMinor: a.excessMinor };
     }
-    // Gateway-executed refund: push the money back to the ORIGINAL card. The
-    // ledger decision above is committed either way (a business decision); if
-    // the gateway push fails or isn't possible (cash payment / gateway unset),
-    // the approver is told explicitly to return the funds manually — never
-    // silent, never redirectable to a different account.
-    let refundNote = "";
-    if (result.payment.kind === "REFUND") {
-      // SECURITY (finding F22): the anchor is the newest POSTED CARD payment
-      // with a reference — and a MANUAL payment can be recorded as CARD with
-      // any reference staff type. So the refund could be pushed against any
-      // transaction on the platform's shared Paystack account: another
-      // invoice's, another school's, or one the recorder made themselves. The
-      // gateway itself must confirm the charge was for THIS invoice at THIS
-      // school and covers the amount; anything else is refunded by hand.
-      const anchored =
-        result.gatewayRef && this.paystack.isConfigured()
-          ? await this.refundAnchorIsOurs(result.gatewayRef, result.invoice.id, p.schoolId, result.payment.amountMinor)
-          : false;
-      if (result.gatewayRef && this.paystack.isConfigured() && !anchored) {
-        await this.db.runAsTenant(this.ctx(p), (tx) =>
-          this.log(tx, p, "fee.refund.gateway.refused", "invoice", result.invoice.id, {
-            paymentId,
-            transactionReference: result.gatewayRef,
-            reason: "the gateway does not confirm that charge belongs to this invoice and school",
-          }),
-        );
-      }
-      if (anchored && result.gatewayRef) {
-        const pushed = await this.paystack.refund({
-          transactionReference: result.gatewayRef,
-          amountMinor: result.payment.amountMinor,
-        });
-        await this.db.runAsTenant(this.ctx(p), (tx) =>
-          this.log(tx, p, pushed.ok ? "fee.refund.gateway" : "fee.refund.gateway.failed", "invoice", result.invoice.id, {
-            paymentId,
-            transactionReference: result.gatewayRef,
-            amountMinor: result.payment.amountMinor,
-            ...(pushed.error ? { error: pushed.error } : {}),
-          }),
-        );
-        refundNote = pushed.ok
-          ? " The money is being returned to the original card by the payment provider."
-          : " Automatic card refund FAILED — the school will return the funds manually.";
-        if (!pushed.ok) {
-          // Tell the approver immediately; the audit entry has the details.
-          try {
-            await this.notifications.enqueue(this.ctx(p), {
-              recipientId: p.userId,
-              type: "BILLING",
-              title: "Card refund needs manual action",
-              body: `The gateway refund for invoice ${result.invoice.reference} (${this.money(result.payment.amountMinor, result.invoice.currency)}) failed — return the funds manually and keep the transfer evidence.`,
-              channels: ["EMAIL"],
-            });
-          } catch {
-            // best-effort
-          }
-        }
-      } else {
-        refundNote = " The school will return the funds to you directly.";
-      }
-    }
-    // Approved payments AND refunds both notify — partial or full.
-    await this.sendPaymentReceipt(p, result.invoice, result.payment, result.balanceAfter, refundNote);
+    await this.sendPaymentReceipt(p, result.invoice, result.payment, result.balanceAfter);
     return { id: paymentId, status: "POSTED" };
-  }
-
-  /**
-   * Did the GATEWAY take this charge for THIS invoice at THIS school, for at
-   * least `amountMinor`? Read from Paystack's own verify — never from our row,
-   * whose reference is whatever was typed. A sealed charge must verify its
-   * seal (payments/checkout-seal.ts); one from before sealing must at least
-   * carry this invoice and school in its metadata, which a stranger's charge
-   * cannot without the payer having paid it themselves.
-   */
-  private async refundAnchorIsOurs(reference: string, invoiceId: string, schoolId: string, amountMinor: number): Promise<boolean> {
-    const v = await this.paystack.verifyTransaction(reference);
-    if (!v || v.status !== "success" || v.amountMinor < amountMinor) return false;
-    const meta = (v.metadata ?? {}) as Record<string, unknown>;
-    if (meta.seal !== undefined) {
-      const charge = verifiedInvoiceCharge(meta, { reference, amountMinor: v.amountMinor, currency: v.currency });
-      return Boolean(charge && charge.invoiceId === invoiceId && charge.schoolId === schoolId);
-    }
-    return meta.kind === "invoice" && meta.invoiceId === invoiceId && meta.schoolId === schoolId;
   }
 
   async rejectPayment(p: Principal, paymentId: string) {

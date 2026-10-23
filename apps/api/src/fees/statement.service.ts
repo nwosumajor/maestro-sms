@@ -140,6 +140,7 @@ export class StatementService {
                  WHEN g.reason IN ('moved to credit', 'invoice cancelled into credit') THEN 'MOVED'
                  WHEN g.at <> f.first_at THEN 'MOVED'
                  WHEN p.kind = 'PAYMENT' THEN 'PAYMENT'
+                 WHEN cb.id IS NOT NULL THEN 'CHARGEBACK'
                  WHEN p.kind = 'REFUND' THEN 'REFUND'
                  WHEN p.kind = 'CREDIT' THEN 'CREDIT_APPLIED'
                  ELSE 'SCHOLARSHIP'
@@ -149,7 +150,13 @@ export class StatementService {
                  WHEN g.at <> f.first_at THEN 'Payment moved — ' || g.refs
                  WHEN p.kind = 'PAYMENT' THEN 'Payment received — ' || initcap(replace(p.method::text, '_', ' '))
                       || COALESCE(' · ref ' || p.reference, '')
+                 -- A refund's reference is its OWN number (RFD-…, stage 7a): the one a
+                 -- family quotes back to the office.
+                 -- A lost chargeback's reversal (stage 7b): the bank took it back;
+                 -- nobody at the school sent it, and the family should read that.
+                 WHEN cb.id IS NOT NULL THEN 'Chargeback — your bank returned this card payment'
                  WHEN p.kind = 'REFUND' THEN 'Refund — ' || initcap(replace(p.method::text, '_', ' '))
+                      || COALESCE(' · ' || p.reference, '')
                  WHEN p.kind = 'CREDIT' THEN 'Credit applied'
                  ELSE 'Scholarship award'
                END,
@@ -157,6 +164,7 @@ export class StatementService {
           FROM alloc g
           JOIN firsts f ON f."paymentId" = g."paymentId"
           JOIN payment p ON p.id = g."paymentId"
+          LEFT JOIN payment_dispute cb ON cb."reversalPaymentId" = p.id
           LEFT JOIN LATERAL (SELECT number FROM receipt WHERE "paymentId" = p.id AND status = 'ISSUED' LIMIT 1) r
             ON g.at = f.first_at
          ORDER BY 1, 2`;

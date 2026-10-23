@@ -53,6 +53,10 @@ export interface InvoicePaymentDto {
   reference: string | null;
   /** The ISSUED receipt's stored number (stage 6a) — money received only. */
   receiptNumber: string | null;
+  /** This row reverses a LOST chargeback (stage 7b): the payer's bank took the
+   *  money back. A REFUND by kind, but nobody at the school sent it — so it is
+   *  labelled for what it is, and has no refund document. */
+  chargeback: boolean;
 }
 
 export interface InvoiceDetailDto {
@@ -75,6 +79,14 @@ export interface InvoiceDetailDto {
    * the page.
    */
   pendingApprovalMinor: number;
+  /**
+   * Refunds of this bill that are DECIDED and not yet in the ledger (stage 7a):
+   * approved, with the card provider, or failed and to be sent again. Shown to
+   * whoever can see the invoice — a family told "approved" by notification
+   * otherwise saw nothing on the bill until the money had gone. A request still
+   * awaiting a decision is not shown: nothing has been promised yet.
+   */
+  refundsInProgress: Array<{ number: string; amountMinor: number; status: string }>;
   overdue: boolean;
   dueDate: Date;
   notes: string | null;
@@ -473,6 +485,11 @@ export interface PaymentDisputeDto {
   respondedAt: Date | null;
   resolution: string | null;
   resolvedAt: Date | null;
+  /** A LOST fee dispute taken off the bills (stage 7b): the reversing payment,
+   *  how much the bills took, and when — null while nothing was reversed. */
+  reversalPaymentId: string | null;
+  reversedMinor: number | null;
+  reversedAt: Date | null;
   createdAt: Date;
 }
 
@@ -973,4 +990,313 @@ export interface StatementDto {
   to: string;
   timezone: string;
   currencies: StatementCurrencyDto[];
+}
+
+// --- Refund requests (finance stage 7a) --------------------------------------
+
+/** One refund request, as the payment page and the refunds queue show it. */
+export interface RefundRequestDto {
+  id: string;
+  number: string;
+  status: string;
+  paymentId: string;
+  invoiceId: string;
+  invoiceReference: string;
+  studentId: string;
+  studentName: string;
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  destinationType: string;
+  maskedDestination: string | null;
+  requestedByName: string | null;
+  requestedAt: Date;
+  decidedByName: string | null;
+  decidedAt: Date | null;
+  processedByName: string | null;
+  processedAt: Date | null;
+  payoutMethod: string | null;
+  payoutReference: string | null;
+  failureReason: string | null;
+  cancelReason: string | null;
+}
+
+/** What may still be refunded of a payment, per invoice it sits on. */
+export interface RefundablePartDto {
+  invoiceId: string;
+  invoiceReference: string;
+  refundableMinor: number;
+  /** PAYMENT | INVOICE | NON_REFUNDABLE — which bound decided it. */
+  limitedBy: string;
+  reason: string;
+}
+
+/** The refund section of the payment page. */
+export interface PaymentRefundsDto {
+  currency: string;
+  /** The payment is a POSTED payment received — the only kind refunded here. */
+  refundable: boolean;
+  /** Why not, when it is not (a refund itself, not posted, applied credit...). */
+  notRefundableReason: string | null;
+  parts: RefundablePartDto[];
+  totalRefundableMinor: number;
+  /** Of the payment, how much now sits in the pupil's credit — not refunded here. */
+  inCreditMinor: number;
+  requests: RefundRequestDto[];
+  canRequest: boolean;
+  canProcess: boolean;
+}
+
+/** The refunds queue: one status at a time, OLDEST FIRST, counted. */
+export interface RefundQueuePageDto {
+  status: string;
+  items: RefundRequestDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Per status, over the whole school — a summary the page filter cannot narrow. */
+  counts: Record<string, number>;
+}
+
+// --- Settlements (finance stage 7c) ------------------------------------------
+
+/** One settlement, as the list shows it. Totals are of ITS lines, in ITS currency. */
+export interface SettlementDto {
+  id: string;
+  provider: string;
+  providerSettlementId: string;
+  /** The day the provider says it paid — a calendar day. */
+  settledOn: Date;
+  currency: string;
+  grossMinor: number;
+  feeMinor: number;
+  netMinor: number;
+  source: string;
+  lineCount: number;
+  /** Lines in each match status (only statuses present). */
+  matchCounts: Record<string, number>;
+  /** The total the PROVIDER reported (pulled settlements only). */
+  reportedTotalMinor: number | null;
+  /** Does it equal the lines' gross or their net? null when there is none to
+   *  compare. false is shown, never resolved by choosing one. */
+  totalsAgree: boolean | null;
+  importedByName: string | null;
+  createdAt: Date;
+}
+
+export interface SettlementPageDto {
+  items: SettlementDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Across EVERY settlement of the school, per match status — the figure the
+   *  page's filter cannot narrow. */
+  lineCounts: Record<string, number>;
+}
+
+/** One settled charge, and what it turned out to be. */
+export interface SettlementLineDto {
+  id: string;
+  providerReference: string;
+  amountMinor: number;
+  feeMinor: number;
+  netMinor: number;
+  matchStatus: string;
+  expectedMinor: number | null;
+  /** expected − settled, when both are known and differ. */
+  differenceMinor: number | null;
+  paymentId: string | null;
+  invoiceReference: string | null;
+  studentName: string | null;
+  /** The line's reconciliation case (stage 7d): the live one, else the latest. */
+  caseId: string | null;
+  caseNumber: string | null;
+  caseStatus: string | null;
+}
+
+export interface SettlementDetailDto {
+  settlement: SettlementDto;
+  lines: SettlementLineDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** The outcome of a CSV import — said in full, including what was not done. */
+export interface SettlementImportResultDto {
+  importId: string;
+  /** The same file was imported before: nothing was done again. */
+  alreadyImported: boolean;
+  settlementsCreated: number;
+  /** Settlements in the file the school already holds (by provider id) — skipped, named. */
+  settlementsSkipped: string[];
+  linesImported: number;
+  matchCounts: Record<string, number>;
+  /** Reconciliation cases opened for this file's exception lines (stage 7d). */
+  casesOpened: number;
+  /** A file with any error is imported not at all. */
+  errors: Array<{ line: number; message: string }>;
+}
+
+/** A provider settlement the daily pull refused to record (stage 7c) —
+ *  platform operator only; it may name other schools' charges. */
+export interface SettlementHoldDto {
+  id: string;
+  provider: string;
+  providerSettlementId: string;
+  schoolId: string | null;
+  schoolName: string | null;
+  /** FOREIGN_LINES | UNKNOWN_SUBACCOUNT | MIXED_CURRENCY */
+  reason: string;
+  detail: Record<string, unknown>;
+  createdAt: Date;
+  resolvedAt: Date | null;
+}
+
+/** One page of held settlements, with how many there are — a list that only
+ *  grows (resolved holds are kept for the record) is paged, never capped. */
+export interface SettlementHoldPageDto {
+  items: SettlementHoldDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+/** A card payment the provider has not yet been seen to settle (stage 7c). */
+export interface UnsettledPaymentDto {
+  paymentId: string;
+  reference: string | null;
+  amountMinor: number;
+  currency: string;
+  paidAt: Date;
+  invoiceReference: string;
+  studentName: string;
+  /** Its live "not yet settled" case, once somebody has opened one (stage 7d). */
+  caseId: string | null;
+  caseNumber: string | null;
+}
+
+export interface UnsettledPaymentPageDto {
+  /** False until the school's first settlement has been PULLED: before that,
+   *  every card payment would look unsettled, which says nothing. */
+  active: boolean;
+  /** Payments from this day are checked (the first pulled settlement's day). */
+  since: Date | null;
+  /** A payment counts once it is older than this — the provider pays in days. */
+  graceDays: number;
+  /** Only the last this-many days are checked: the live view is about money
+   *  that should have arrived recently; an older gap is a reconciliation case. */
+  windowDays: number;
+  items: UnsettledPaymentDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+// --- Reconciliation cases (finance stage 7d) -----------------------------------
+
+/** One reconciliation case. The figures are what was found when it opened and
+ *  never change; ownership and the outcome do. */
+export interface ReconCaseDto {
+  id: string;
+  /** RC-<year>-<n>, from the school's own sequence. */
+  number: string;
+  /** A RECON_CASE_TYPES value. */
+  type: string;
+  /** A RECON_CASE_STATUSES value. */
+  status: string;
+  currency: string;
+  expectedMinor: number | null;
+  actualMinor: number;
+  /** The money needing explanation — never negative (see reconCaseFigures). */
+  differenceMinor: number;
+  reason: string;
+  /** The provider's reference for the charge (or our payment's, if unsettled). */
+  reference: string | null;
+  settlementId: string | null;
+  /** The day the provider paid — a calendar day. */
+  settledOn: Date | null;
+  paymentId: string | null;
+  invoiceReference: string | null;
+  studentName: string | null;
+  assignedToId: string | null;
+  assignedToName: string | null;
+  assignedAt: Date | null;
+  /** A RECON_RESOLUTIONS or RECON_SYSTEM_RESOLUTIONS value, once closed. */
+  resolution: string | null;
+  resolutionNote: string | null;
+  resolvedByName: string | null;
+  resolvedAt: Date | null;
+  /** A write-off is awaiting a second fee approver. */
+  writeOffPending: boolean;
+  writeOffRequestId: string | null;
+  /** Whole days since it was opened (or until it was closed). */
+  ageDays: number;
+  createdAt: Date;
+}
+
+export interface ReconCasePageDto {
+  /** "open" (OPEN + ASSIGNED, oldest first — a queue) or "closed" (newest
+   *  closed first — a record). */
+  view: "open" | "closed";
+  items: ReconCaseDto[];
+  /** Matching cases — for the closed view, those closed in `year`. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** CLOSED view only: the closed record is read a year at a time (the school's
+   *  calendar year), so neither the page nor its count grows with the school's
+   *  age. Defaults to the year of the most recent close; null when none. */
+  year: number | null;
+  /** The years any case was closed in, oldest and newest — for the year picker. */
+  firstYear: number | null;
+  lastYear: number | null;
+}
+
+/** The money in one ageing bucket, per currency — never summed across them. */
+export interface ReconAgeingDto {
+  /** A RECON_AGEING_BUCKETS key. */
+  bucket: string;
+  label: string;
+  count: number;
+  amounts: Array<{ currency: string; minor: number }>;
+}
+
+/** The reconciliation dashboard's figures — over EVERY open case of the school,
+ *  never narrowed by the list's filter below them. */
+export interface ReconSummaryDto {
+  open: number;
+  assigned: number;
+  unassigned: number;
+  /** Assigned to the reader. */
+  mine: number;
+  writeOffsPending: number;
+  /** Open cases per type (only types present). */
+  byType: Record<string, number>;
+  ageing: ReconAgeingDto[];
+  oldestOpenAt: Date | null;
+  /** Closed in the last 30 days, resolved and written off. */
+  closedLast30: number;
+  writtenOffLast30: number;
+}
+
+export interface ReconCaseDetailDto {
+  case: ReconCaseDto;
+  /** The settled line, when the case is about one. */
+  line: {
+    providerReference: string;
+    amountMinor: number;
+    feeMinor: number;
+    matchStatus: string;
+    provider: string;
+    providerSettlementId: string;
+  } | null;
+  /** The reader may assign, resolve and ask for a write-off. */
+  canManage: boolean;
+}
+
+/** Somebody a case can be given to: still here, and able to work it. */
+export interface ReconAssigneeDto {
+  id: string;
+  name: string;
 }

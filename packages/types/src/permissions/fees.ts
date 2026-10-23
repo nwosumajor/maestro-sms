@@ -58,6 +58,33 @@ export const FEES_PERMISSIONS = {
    * published, so the control is the approval, not a third key.
    */
   FEE_SCHEDULE_WRITE: "fee.schedule.write",
+  /**
+   * REQUEST a refund of a payment (stage 7a). The finance office's act —
+   * accountant, bursar, principal, school_admin; not the cashier, who takes
+   * money and never gives it back, and not junior_admin. A request is only a
+   * request: a DIFFERENT `fee.approve` holder decides it (engine-enforced), and
+   * nothing moves until it is processed.
+   */
+  FEE_REFUND_REQUEST: "fee.refund.request",
+  /**
+   * SEND an approved refund and record how it went (stage 7a): the payout
+   * method and the transfer reference that proves it. Not an approval — the
+   * decision is already made — but the act that moves the money, so it is its
+   * own permission rather than everyone's who can read a refund.
+   */
+  FEE_REFUND_PROCESS: "fee.refund.process",
+  /**
+   * READ settlements — what the providers actually paid into the school's
+   * bank, and how each settled charge matched the ledger (stage 7c). The
+   * finance read tier, the auditor included: reconciliation is evidence.
+   */
+  FEE_RECONCILE_READ: "fee.reconcile.read",
+  /**
+   * IMPORT a settlement file and re-run matching (stage 7c). Changes no money:
+   * it records what a provider reports and compares it with the ledger. Not the
+   * platform-wide `fee.reconcile.run`, which sweeps every school.
+   */
+  FEE_RECONCILE_MANAGE: "fee.reconcile.manage",
 } as const;
 
 /**

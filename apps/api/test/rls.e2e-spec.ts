@@ -69,6 +69,11 @@ d("RLS cross-tenant isolation", () => {
   const receiptA = randomUUID();
   // Proof of payment (rls/122, finance stage 6c).
   const paymentEvidenceA = randomUUID();
+  const refundRequestA = randomUUID();
+  const settlementImportA = randomUUID();
+  const settlementA = randomUUID();
+  const settlementLineA = randomUUID();
+  const reconCaseA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
   const roomA = randomUUID();
@@ -383,6 +388,33 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
       [paymentEvidenceA, A, paymentA, `payments/${A}/${paymentA}/rls_slip.png`, userA],
+    );
+    // A refund request against that payment (stage 7a).
+    await a.query(
+      `INSERT INTO refund_request (id,"schoolId",number,"paymentId","invoiceId","studentId","amountMinor",currency,reason,"destinationType","idempotencyKey","requestedById","updatedAt")
+       VALUES ($1,$2,$3,$4,$5,$6,1000,'NGN','rls','MANUAL',$7,$6,now())`,
+      [refundRequestA, A, `RFD-RLS-${refundRequestA.slice(0, 6)}`, paymentA, invoiceA, userA, "rls-" + refundRequestA],
+    );
+    // A settlement the provider reported, and the charge it covered (stage 7c).
+    await a.query(
+      `INSERT INTO settlement_import (id,"schoolId",provider,source,"importHash","rowCount","settlementsCreated","importedById") VALUES ($1,$2,'PAYSTACK','CSV',$3,1,1,$4)`,
+      [settlementImportA, A, "rls-" + settlementImportA, userA],
+    );
+    await a.query(
+      `INSERT INTO settlement (id,"schoolId","importId",provider,"providerSettlementId","settledOn",currency,"grossMinor","feeMinor","netMinor",source)
+       VALUES ($1,$2,$3,'PAYSTACK',$4,'2026-10-15','NGN',50000,750,49250,'CSV')`,
+      [settlementA, A, settlementImportA, "rls-" + settlementA],
+    );
+    await a.query(
+      `INSERT INTO settlement_transaction (id,"schoolId","settlementId","providerReference",currency,"amountMinor","feeMinor","netMinor","matchStatus","matchedPaymentId")
+       VALUES ($1,$2,$3,'PAY-ref-rls','NGN',50000,750,49250,'MATCHED',$4)`,
+      [settlementLineA, A, settlementA, paymentA],
+    );
+    // A reconciliation case about that line (stage 7d).
+    await a.query(
+      `INSERT INTO reconciliation_case (id,"schoolId",number,type,"settlementTransactionId",currency,"actualMinor","differenceMinor",reason,"updatedAt")
+       VALUES ($1,$2,$3,'AMOUNT_MISMATCH',$4,'NGN',50000,750,'rls case',now())`,
+      [reconCaseA, A, `RC-RLS-${reconCaseA.slice(0, 6)}`, settlementLineA],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -1485,7 +1517,8 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
-      "payment_evidence", "receipt", "payment_allocation", "payment",
+      "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
+      "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1567,6 +1600,11 @@ const documentSubmissionA = randomUUID();
     ["payment_allocation", allocationA],
     ["receipt", receiptA],
     ["payment_evidence", paymentEvidenceA],
+    ["refund_request", refundRequestA],
+    ["settlement_import", settlementImportA],
+    ["settlement", settlementA],
+    ["settlement_transaction", settlementLineA],
+    ["reconciliation_case", reconCaseA],
     ["document", documentA],
     ["period", periodA],
     ["room", roomA],
@@ -2034,6 +2072,19 @@ const documentSubmissionA = randomUUID();
       "receipt",
       // Proof of payment (6c): a wrong file is answered by a right one beside it.
       "payment_evidence",
+      // A refund request (7a): no table-wide UPDATE and no DELETE. Its PROGRESS
+      // is a column-level grant pinned below — the amount, payment, invoice and
+      // reason are never among them — and a trigger refuses illegal transitions.
+      "refund_request",
+      // Settlements (7c): what a provider reported is a record. A line's MATCH
+      // is a column-level grant pinned below; its figures are never updated.
+      "settlement_import",
+      "settlement",
+      "settlement_transaction",
+      // A reconciliation case (7d): its DISCREPANCY is never updated; ownership
+      // and outcome are a column-level grant pinned below, and a trigger refuses
+      // any change after it closes.
+      "reconciliation_case",
       "audit_log", // an audit trail that can be edited is not one
       "workflow_audit_log",
       "integrity_signal", // minors' telemetry — deletion belongs to the retention role
@@ -2054,7 +2105,7 @@ const documentSubmissionA = randomUUID();
     // READ_ONLY: operator-owned; writes go through the privileged client.
     const READ_ONLY = ["plan_price"];
     // DENY_ALL: the app role holds nothing at all.
-    const DENY_ALL = ["agent_commission"];
+    const DENY_ALL = ["agent_commission", "settlement_hold"];
 
     const { rows } = await adminPool.query<{ table_name: string; privs: string }>(`
       SELECT table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) AS privs
@@ -2294,6 +2345,17 @@ const documentSubmissionA = randomUUID();
       columnUpdate.set(r.table_name, s2);
     }
     expect(columnUpdate.get("receipt")).toEqual(new Set(["status", "voidedAt", "voidReason", "voidedById"]));
+    expect(columnUpdate.get("refund_request")).toEqual(
+      new Set([
+        "status", "approvalRequestId", "decidedById", "decidedAt", "processedById", "processingStartedAt", "processedAt",
+        "payoutMethod", "payoutReference", "providerRefundId", "providerStatus", "attempts", "failedAt", "failureReason",
+        "refundPaymentId", "cancelledById", "cancelledAt", "cancelReason", "updatedAt",
+      ]),
+    );
+    expect(columnUpdate.get("settlement_transaction")).toEqual(new Set(["matchStatus", "matchedPaymentId", "expectedMinor", "matchedAt"]));
+    expect(columnUpdate.get("reconciliation_case")).toEqual(
+      new Set(["status", "assignedToId", "assignedAt", "resolution", "resolutionNote", "resolvedById", "resolvedAt", "writeOffRequestId", "updatedAt"]),
+    );
 
     // Files that legitimately hold a PRIVILEGED, RLS-bypassing client and name
     // its transaction `tx` — the retention sweep deletes telemetry the app role

@@ -581,6 +581,70 @@ may still have moved and only the rail can say. Expiry runs before the rail chec
 so intents on a decommissioned rail still close. One rail being down does not
 stall the others.
 
+#### A card refund "stuck" With the card provider (finance stage 7a)
+
+A card refund is PROCESSING from the moment it is sent until Paystack says
+`processed` or `failed`, and Paystack can take days. An answer that never
+arrived (a timeout) is deliberately **not** a failure: the request may have
+been taken. The hourly `fees.refundRecovery` sweep asks Paystack about each one:
+by its refund id, or, when the answer to the send was lost, by finding our
+refund number in the `merchant_note`. After 30 minutes with no record anywhere,
+it is marked FAILED and can be sent again.
+
+**Never let anyone pay a PROCESSING card refund by hand** — that is how a family
+is refunded twice. Ask the provider instead:
+
+```bash
+curl -X POST "$APP_URL/api/fees/refunds/recovery/run" \
+  -H "Authorization: Bearer <fee.reconcile.run holder>"
+```
+
+```sql
+SELECT "schoolId", number, "amountMinor", currency, "providerRefundId", "providerStatus", "processingStartedAt", attempts
+FROM refund_request WHERE status = 'PROCESSING' ORDER BY "processingStartedAt";
+```
+
+A refund the sweep cannot settle shows in the jobs console as `errors` or
+`backlog`, never as a clean run.
+
+#### Held settlements, and switching the settlement pull on (finance stage 7c)
+
+The daily `fees.settlementSync` pull is OFF until `PAYSTACK_SETTLEMENT_SYNC=on`.
+Paystack's settlement API has never been exercised here, so before switching it
+on, run ONE pull against the sandbox (`POST /api/fees/settlements/sync/run` as a
+`fee.reconcile.run` holder) and check the result against the Paystack
+dashboard:
+- which settlements were recorded, held or counted as the platform's own;
+- whether `reportedTotalMinor` equals the lines' gross or their net;
+- whether each charge carries the subaccount it was split to.
+
+A settlement is HELD — recorded for no school — when a charge in it belongs to a
+different school than the one it was paid to (`FOREIGN_LINES`), when it was paid
+to a subaccount that is no school's (`UNKNOWN_SUBACCOUNT`), or when its currencies
+are mixed (`MIXED_CURRENCY`). The owners are alerted. Review it under Operator →
+Held settlements; once the cause is fixed (a subaccount re-mapped, a mis-filed
+charge explained), resolve it with a note and the next pull tries again.
+
+```sql
+SELECT reason, "providerSettlementId", "schoolId", detail, "createdAt"
+FROM settlement_hold WHERE "resolvedAt" IS NULL ORDER BY "createdAt";
+```
+
+A settlement whose charges could not all be read is NOT held: it counts in the
+run's `failed` and is retried next run.
+
+A settlement that IS recorded opens a reconciliation case (`reconciliation_case`,
+finance 7d) for every charge the books do not explain. Those are the SCHOOL's to
+work, under Fees → Reconciliation — not the operator's. A school asking why a
+case will not close: a closed case never changes (a trigger refuses it); one
+whose write-off is awaiting approval cannot be closed round the approver; and a
+case the books now explain closes when its settlement is matched again.
+
+```sql
+SELECT status, type, count(*), min("createdAt") AS oldest
+FROM reconciliation_case WHERE "schoolId" = '<school>' GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
 **Before suspecting the code, check the rail was ever switched on properly.** No
 provider sandbox has been exercised end to end — the adapters are pinned against
 each provider's published contract, which is necessary but not sufficient. A

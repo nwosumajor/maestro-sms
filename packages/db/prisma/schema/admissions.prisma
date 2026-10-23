@@ -40,6 +40,8 @@ model AdmissionApplication {
   /// Set by the payment webhook when the form fee settles; null = unpaid.
   formFeePaidAt DateTime?
   /// Gateway reference of the successful form-fee charge (idempotency key).
+  /// Indexed (partial, WHERE NOT NULL — migration 20270616000000): a disputed
+  /// form fee is found by it.
   formFeeRef    String?
 
   /// Maker-checker chain (ordered [{key,label,permission}], ADMISSION_REVIEW_CHAIN).

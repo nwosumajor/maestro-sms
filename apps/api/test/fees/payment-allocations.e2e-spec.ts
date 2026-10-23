@@ -25,6 +25,9 @@ import { PrismaTenantService } from "../../src/foundation/prisma-tenant.service"
 import { AuditLogService } from "../../src/foundation/audit-log.service";
 import { NotificationService } from "../../src/notifications/notification.service";
 import { FeesService } from "../../src/fees/fees.service";
+import { RefundService } from "../../src/fees/refund.service";
+import { WorkflowService } from "../../src/workflow/workflow.service";
+import { WorkflowHooksService } from "../../src/workflow/workflow-hooks.service";
 
 jest.setTimeout(120_000);
 
@@ -36,6 +39,8 @@ d("payment allocations: the invariant (real Postgres)", () => {
   let admin: Pool;
   let app: Pool;
   let fees: FeesService;
+  let workflow: WorkflowService;
+  let refunds: RefundService;
   const S = randomUUID();
   const OTHER = randomUUID();
   const MAKER = randomUUID();
@@ -76,11 +81,14 @@ d("payment allocations: the invariant (real Postgres)", () => {
     const audit = new AuditLogService();
     const notifications = new NotificationService(tenant, audit, { add: jest.fn() } as never);
     fees = new FeesService(tenant, audit, notifications, { isConfigured: () => false } as never, { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos" }) } as never);
+    const hooks = new WorkflowHooksService();
+    workflow = new WorkflowService(tenant, hooks, notifications, {} as never, audit);
+    refunds = new RefundService(tenant, audit, workflow, hooks, notifications, { isConfigured: () => false } as never, { client: null } as never);
   });
 
   afterAll(async () => {
     for (const sid of [S, OTHER]) {
-      for (const t of ["notification_delivery", "notification", "audit_log", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "user_role"]) {
+      for (const t of ["notification_delivery", "notification", "audit_log", "workflow_audit_log", "workflow_request", "refund_request", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "user_role"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sid]);
       }
     }
@@ -177,10 +185,12 @@ d("payment allocations: the invariant (real Postgres)", () => {
     const big = (await fees.recordPayment(maker as never, FLOW, { amountMinor: 6_000_000, method: "BANK_TRANSFER" } as never)) as { id: string; status: string };
     expect(big.status).toBe("PENDING_APPROVAL");
     await fees.approvePayment(checker as never, big.id);
-    // Every refund waits for a second person.
-    const refund = (await fees.recordPayment(maker as never, FLOW, { amountMinor: 500_000, method: "CASH", kind: "REFUND" } as never)) as { id: string; status: string };
-    expect(refund.status).toBe("PENDING_APPROVAL");
-    await fees.approvePayment(checker as never, refund.id);
+    // Every refund waits for a second person — a refund REQUEST on the payment
+    // it returns (stage 7a), approved through the workflow, then paid out.
+    const processor = { ...maker, permissions: [...maker.permissions, "fee.refund.request", "fee.refund.process"] };
+    const asked = await refunds.request(processor as never, big.id, { amountMinor: 500_000, reason: "overcharged", idempotencyKey: "pa5-refund-flow" });
+    await workflow.review({ ...checker, permissions: [...checker.permissions, "workflow.review"] } as never, asked.requestId!, "APPROVE");
+    await refunds.recordPayout(processor as never, asked.id, { method: "CASH", reference: "VOUCHER-1" });
     const [both] = (
       await admin.query(
         `SELECT (SELECT COALESCE(SUM(CASE WHEN kind = 'REFUND' THEN -"amountMinor" ELSE "amountMinor" END), 0)

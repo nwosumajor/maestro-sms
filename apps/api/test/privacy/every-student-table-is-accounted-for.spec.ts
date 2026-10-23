@@ -68,6 +68,7 @@ const ACCOUNTED: Record<string, string> = {
   ParentChild: "guardians",
   StudentCreditEntry: "credits",
   StudentDiscount: "discounts",
+  RefundRequest: "refunds",
   StudentVirtualAccount: "virtualAccounts",
   IntegrityConsent: "consents",
   StudentIntegrityExemption: "exemptions",

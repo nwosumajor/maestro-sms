@@ -94,6 +94,24 @@ export const SCHEDULED_JOBS = [
     manual: { path: "operator/ledger-integrity/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
+    key: "fees.settlementSync",
+    label: "Paystack settlements pulled",
+    // DAILY at 05:40 (`DEFAULT_SETTLEMENT_SYNC_CRON`). Does nothing unless
+    // PAYSTACK_SETTLEMENT_SYNC=on; a settlement with another school's charge in
+    // it is HELD for the operator, never shown to a school.
+    everyMinutes: 1440,
+    manual: { path: "fees/settlements/sync/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
+    key: "fees.refundRecovery",
+    label: "Card refunds in flight",
+    // HOURLY at :23 (`DEFAULT_REFUND_RECOVERY_CRON`). A card refund the provider
+    // took but has not settled — or whose answer never arrived — is asked about
+    // until it is processed or failed; never assumed either way.
+    everyMinutes: 60,
+    manual: { path: "fees/refunds/recovery/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
     key: "payments.mobileMoneyRecovery",
     label: "Mobile-money recovery",
     everyMinutes: 60,

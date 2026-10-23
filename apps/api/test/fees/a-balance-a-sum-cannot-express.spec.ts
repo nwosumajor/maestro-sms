@@ -41,6 +41,11 @@ const NOT_A_BALANCE: Record<string, string> = {
     "money AWAITING APPROVAL per invoice — not what it has been paid. Grouped BY " +
     "kind, so a pending refund carries its minus sign; paid is read from " +
     "allocations by netPaidByInvoice in the same function.",
+  "src/fees/refund.service.ts":
+    "REFUNDS of an invoice recorded before stage 7a and still AWAITING approval — " +
+    "money already promised back, so it is held against the invoice beside the " +
+    "open refund requests. Restricted to kind REFUND; paid is read from " +
+    "allocations by netPaidByInvoice in the same function.",
 };
 
 // NOTE the scope: only aggregates over `payment` itself. The operator revenue

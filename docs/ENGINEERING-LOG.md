@@ -22166,3 +22166,425 @@ the API's own `isIsoDay`, moved into `@sms/types` and re-exported by
 // Families now reach it without opening a bill: a Statement link per child on
 // /family, "Your statement" for a pupil on /fees, and a pointer from /fees to
 // /family for a parent.
+
+### A refund is a request on the payment it returns, held while it waits, and never assumed to have failed (finance 7a)
+
+**What was wrong.** A refund was a REFUND payment typed against an INVOICE.
+- **It named no payment.** On approval, the money was pushed back to "the newest
+  POSTED CARD payment on the invoice with enough value" — a guess (F22 had
+  already made the gateway confirm that guess was this invoice's and school's).
+- **Nothing held the amount while it waited.** The bound read POSTED money plus
+  pending refunds, but a refund belonged to no payment, so one payment could be
+  "refunded" with another payment's money, and nothing covered charges the school
+  keeps (`invoice_line_item.refundable`, there since stage 2 and read by nothing).
+- **A lost answer was called a failure — a money-losing defect.**
+  `PaystackService.refund` returned `{ok:false}` for a timeout, a network error
+  and a 5xx alike, and the approver was told "Automatic card refund FAILED — the
+  school will return the funds manually". Paystack may well have accepted that
+  request, so the family was refunded twice: once by the card and once by hand.
+  The unit test pinned the defect (`ECONNREFUSED -> ok:false`).
+
+**What it is now** (`refund_request`, migration `20270613000000`, rls/123,
+`RefundService`, `/fees/refunds`, the payment page's Refunds card).
+- **Request.** It names the payment and the invoice it comes off. What can be
+  refunded is ONE pure rule, `refundableAmount` in `@sms/types`: the payment's
+  money on the bill (never more than the bill holds), less non-refundable charges
+  (counted as paid FIRST — allocations are per invoice, not per line, so this is
+  the reading that can never refund a charge the school keeps), less every OPEN
+  request. The open requests ARE the reservation, read under the invoice-then-
+  payment locks. The client's idempotency key is unique per school, so one form
+  sent twice is one request (a P2002 race returns the first, not a 409).
+- **Approve.** A different fee approver decides it (`REFUND_REQUEST`, engine-
+  enforced); the hook re-checks the amount in the approval's transaction. A board
+  veto of an approved, unsent refund cancels it.
+- **Process.** Only now is the ledger written, by ONE writer, `postRefundInTx`:
+  a POSTED REFUND, allocated, with the invoice status following. A payment
+  refunded in FULL has its receipt voided there. It is reached through two doors:
+  - **Paid out by the school.** The method and the transfer reference are
+    recorded on the request. The REFUND row's reference is the refund NUMBER: the
+    stage-4 unique key (one reference per standing payment per invoice) collided
+    in the e2e when a payout reused a payment's reference.
+  - **Back to the card.** PROCESSING is COMMITTED before Paystack is called, so a
+    crash or timeout leaves a record that says "we may have asked". Paystack has
+    no idempotency key, so the refund NUMBER goes in `merchant_note`.
+    `createRefund` has three outcomes: ACCEPTED, REJECTED (a 4xx with
+    `status:false`, meaning nothing was created) and UNKNOWN (stays PROCESSING).
+    An hourly fleet sweep (`fees.refundRecovery`) and a Check button ask by
+    refund id, or by finding our number in the listing. "No record" becomes
+    FAILED only after 30 minutes, and can then be sent again.
+- **The money facts are fixed at the database.** A column-level UPDATE grant
+  covers only the progress columns, and a trigger enforces the state machine
+  (no PROCESSED -> anything, ever).
+
+**The old door is closed.** `recordPayment(kind: REFUND)` refuses and names the
+way in. Approving a pre-7a pending refund refuses and says to reject it, and the
+guess-the-card code is gone. Five suites drove refunds through that door; each
+property moved to where it now lives — none was deleted. F22 now guards
+`RefundService.anchorIsOurs`, asked of the NAMED payment at request AND at send.
+
+**Measured, and the gates.** Real-Postgres `refund-requests.e2e` (16 cases)
+caught nine mutations: no reservation, no approval re-check, no receipt void,
+non-refundable not consumed, old door open, UNKNOWN read as failed, `pending`
+read as processed, the school dropped from the F22 anchor, and no wait before
+calling a lost attempt failed. Payment-allocation spec: request -> approve ->
+payout leaves old and new "paid" agreeing. NDPR bundle gains a `refunds` section
+(masked destination only).
+// GOTCHA: an across-payment's EXCESS is allocated to its first bill and then
+// moved off it by a separate system REFUND row (credit-move.ts), so a payment's
+// own allocations overstate what it has on that bill. The invoice bound is what
+// keeps a refund correct; "in credit" is computed from what is really on the
+// bills.
+// GOTCHA: two gates read source text and matched inside a STRING — `fetch (`
+// in a log line, and `refused it:` in a message read as a column named `it`.
+// Reworded rather than exempted.
+// GOTCHA: two mutations first failed to COMPILE (`if (false)` left variables
+// unused) and reported `Tests: 0 total` — proving nothing until rewritten.
+// KNOWN, deliberate: Stripe (USD) card refunds are MANUAL only for now, and
+// Paystack refund WEBHOOKS are not consumed — the sweep asks instead. Neither
+// provider's refund contract has been exercised against a sandbox.
+
+### The refund sweep read every refund ever made to find the few in flight; a family could not see an approved refund on the bill (finance 7a, at ten years)
+
+Measured on a ten-year fixture as the app role, with generic plans: one school
+with 391,500 payments and 7,830 refunds in every state, plus 300,000 historical
+refunds across 2,000 other schools, 50 in flight.
+- **School-scoped reads.** Every one is an index scan bounded by the payment, the
+  invoice or the pupil: the payment page's refund reads are 0.06-0.15 ms each, a
+  queue page 0.2 ms, and the per-status counts 2.2 ms.
+- **The hourly fleet sweep was O(platform lifetime).** It filters
+  `status = 'PROCESSING'` and orders by `processingStartedAt`, and the only
+  index starts with `schoolId`. So it walked that index for every refund the
+  platform had EVER made — 1,810 buffers, 10.7 ms, and a sort — growing every
+  year whatever is actually in flight. The partial index
+  `refund_request_in_flight_idx` (`processingStartedAt`, `id`) WHERE PROCESSING
+  AND ORIGINAL_METHOD (migration `20270614000000`) makes it 7 buffers, 0.06 ms,
+  no sort; the backlog count uses it too.
+- **A gap on screen.** A family was told "Refund approved" by notification, while
+  the invoice page showed nothing until the money had gone. `InvoiceDetailDto`
+  now carries `refundsInProgress` (approved, with the card provider, or failed
+  and to be resent — never a request still awaiting a decision), and the bill
+  says "on its way back". Verified live: shown once approved, gone once
+  cancelled.
+
+### A lost chargeback is taken off the bills when it is recorded, and a charged-back payment is never refunded again (finance 7b)
+
+**What was wrong.** A LOST dispute told finance to "record a refund against the
+invoice (Fees → invoice → record refund)" — the door stage 7a closed. So a
+chargeback the bank had won left the ledger saying the school held the money,
+with no working route to correct it. A refund REQUEST would have been wrong in
+any case: nobody sends a chargeback, the bank has already taken it. And since 7a
+nothing stopped a refund of a payment whose money the bank had already returned
+— the family paid back twice, by the bank and by the school.
+
+**What it is now** (`chargeback.ts`, migrations `20270615000000`/`…01`).
+- **The reversal is posted in the transaction that records the outcome.** A
+  POSTED REFUND referenced `CB-<dispute id>`, allocated negatively off the bills
+  the disputed payment paid. Each line is bounded by what that payment really has
+  on the bill — its allocations there, never more than the bill holds. The bill
+  it named comes first, then the rest by reference.
+- **What the bills cannot take is reported, never invented.** That is money
+  already refunded, or in credit: `unplacedMinor` is audited, put in finance's
+  message, and shown on the dispute.
+- **Everything else follows the money.** The bills' statuses follow (a reversed
+  PAID bill is owed again). The receipt is voided on a full reversal. APPROVED
+  and FAILED refunds of the payment are cancelled.
+- **Who is told what.** The family is told their bank returned the payment and
+  the bill is owed. Finance is told what the ledger now says.
+- **Once per dispute.** `payment_dispute.reversalPaymentId` is unique; a retried
+  webhook reverses nothing. A trigger refuses moving a reversed dispute's status
+  or reversal afterwards, and a later "won" is reported to finance rather than
+  flipping the row.
+- **No FX.** A dispute in another currency reverses nothing.
+- **Refunds refuse a charged-back payment at every door:** request, approval
+  (a request already waiting is refused with "reject it"), payout and send. The
+  payment page says why.
+- **The statement labels it** "Chargeback — your bank returned this card
+  payment", from the dispute that made it, not from a guess at the reference.
+
+**Tests and measurement.** Real-Postgres `a-chargeback-taken-off-the-bills`
+(8 cases) caught four mutations: no reversal, not bounded by what the bill holds,
+approval not asking, and the named bill not first. `wasChargedBack`, asked on
+every refund screen, read every dispute the school ever had (5,054 in the
+fixture: 136 buffers, 1.23 ms, growing); the `paymentId` index makes it 3
+buffers and 0.17 ms.
+// GOTCHA: measured first against a fixture where no dispute had been reversed,
+// the planner walked the (empty) reversal index and looked free. Realistic data
+// — most LOST disputes reversed — is what showed the scan.
+// GOTCHA: the existing disputes e2e already resolved a dispute as LOST against
+// an allocated payment, so it now exercises the reversal — and passed, because
+// it never asserted the ledger. The new suite does.
+
+### Three readers found a payment by its gateway reference with no index on it; a chargeback was shown to the family as a school refund (finance 7b, at ten years)
+
+**Measured** on a ten-year fixture of 2,391,900 payments across 2,001 schools,
+each read as it runs in production. `payment.reference` had no index of its
+own — only `(invoiceId, reference)`, which a reference alone cannot use. Each
+read below grew with the platform's or the school's age:
+- **The dispute webhook's school lookup** (privileged, fleet-wide) scanned every
+  payment on the platform for a reference it did not hold: 284 ms. EVERY
+  subscription dispute misses this table before reaching its own.
+- **The daily reconciliation sweep** ("which of these 300 settled charges do we
+  already have") scanned all of them: 740 ms.
+- **The dispute's in-school lookup** (app role, under RLS) read the school's
+  391,500 payments to find one: 68 ms.
+
+The partial index `payment_reference_idx` (WHERE reference IS NOT NULL;
+migration `20270616000000`) makes them 0.07, 0.08 and 0.08 ms. The lookup's last
+fallback, `admission_application.formFeeRef`, gets a partial index for the same
+reason. The statement's new chargeback join uses the unique reversal index:
+4.6 ms for a pupil, no scan.
+// NOTE for a live database: a plain CREATE INDEX in a Prisma migration locks
+// the table against writes while it builds. Nothing is live yet, but the
+// statements are `IF NOT EXISTS`: on a large live `payment` table, build the
+// same-named index by hand with CREATE INDEX CONCURRENTLY first, and the
+// migration is then a no-op.
+
+**On screen.** The family's invoice listed the reversal as "Refund" and offered
+its "receipt" PDF — a document headed Refund, saying the school had sent money
+it never sent. `InvoicePaymentDto.chargeback` (read from the dispute that made
+the row, by the unique reversal index) labels it "Chargeback — returned by the
+payer's bank" with no document. The PDF route REFUSES a chargeback too: a hidden
+link is not a gate. Both were mutation-checked.
+
+### What the providers actually paid, recorded and matched against the ledger (finance 7c, part 1: settlements from a file)
+
+**What was missing.** The reconciliation sweep asks a gateway which charges it
+SETTLED and posts any the ledger lacks. Nothing recorded what a provider actually
+PAID into the school's bank, its fees, or whether each charge matched what we
+charged. A short settlement, a charge settled twice, or a settled charge the
+ledger had never heard of was invisible.
+
+**What it is now** (`settlement_import` / `settlement` / `settlement_transaction`,
+migration `20270617000000`, rls/124, `SettlementImportService`, `/fees/settlements`).
+- **The file.** A settlement file in the PLATFORM's template — not a provider's
+  export, whose headers nobody here has seen. It is read by ONE pure parser,
+  `parseSettlementCsv`, which the browser also runs to name bad lines before
+  upload.
+  - Money is read EXACTLY by the currency: `15.005` NGN and `1500.5` XOF are
+    refused, never rounded.
+  - A file with ANY bad line imports nothing — a settlement half-read is a total
+    that is wrong in a way nobody can see.
+  - The same file twice is the first import (SHA-256). A settlement already held
+    is skipped and NAMED.
+  - It is written in ONE transaction, so a failure leaves nothing half-trusted.
+- **Matching.** Every line is matched by ONE rule, `matchSettlementLine`, from
+  facts read in batches: MATCHED, AMOUNT_MISMATCH (the gap shown), NOT_POSTED,
+  CURRENCY_MISMATCH (never compared as numbers), OTHER (a credit purchase or form
+  fee), DUPLICATE, UNMATCHED.
+  - "What we charged" is `payment_attempt.chargedMinor` — the bill plus any fee
+    the payer bore — falling back to the payment's amount for a rail with no
+    attempt.
+  - A reference held by ANOTHER school is not ours: RLS confines every read.
+  - A re-match updates only the four match columns (a column-level grant). The
+    provider's figures and the totals are fixed by CHECK constraints
+    (net = gross − fee).
+- **Perms.** `fee.reconcile.read` (the finance read tier, auditor included) and
+  `fee.reconcile.manage` (import and re-match). Neither moves money.
+- **A 20,000-line file is over a megabyte.** The JSON body limit stays at its
+  default for every route; ONLY the import route gets a text parser with a 3 MB
+  ceiling (`FeesModule.configure`). `runAsTenant` gained the per-call timeout
+  `runAsTenantReadOnly` already had, because one file must land whole: 20,000
+  lines import in ~4 s, under a 60 s ceiling.
+
+**Tests.** Real-Postgres `a-settlement-matched-against-the-ledger` (7 cases)
+plus pure `settlement-rules` (7). Four mutations caught: good lines of a bad file
+imported, no duplicate detection, what the gateway charged ignored, and a
+re-match that changes nothing.
+// GOTCHA: two mutations first failed to COMPILE and reported `Tests: 0 total`
+// — again. A mutation is evidence only once it compiles.
+// GOTCHA: the test fixture's attempt was refused by
+// `payment_attempt_settled_has_payment` — a SUCCEEDED attempt must name its
+// payment. The database caught a fixture that would have modelled an
+// impossible row.
+
+### An import that resolved everywhere but the image — and every route answered 500
+
+The settlement import's route-scoped text parser was first written as
+`import { text } from "express"`. Express is not a DECLARED dependency of
+`@sms/api`; it arrives through `@nestjs/platform-express`. In the workspace it
+resolved, so everything passed: typecheck, 7,269 tests, `the-api-boots` (which
+compiles the whole module graph — in the workspace), lint and the web build. The
+production image installs only declared dependencies, so the API died at boot
+with `Cannot find module 'express'`, and the stack answered **500 on every
+route**. Only rebuilding and probing the image showed it.
+- The parser is now `textBodyMiddleware`, about forty lines with no dependency:
+  it reads a `text/csv`/`text/plain` body up to the ceiling, refuses past it
+  (413), and is applied to the import route alone.
+- Gate `an-import-the-image-cannot-resolve`: every RUNTIME import in
+  `apps/api/src` must be a Node built-in, a workspace package or a DECLARED
+  production dependency (type-only imports are erased and exempt).
+  Mutation-validated with the exact import that killed the image; it names the
+  file and the package.
+// GOTCHA: "the module graph compiles" is a statement about the WORKSPACE.
+// `the-api-boots` and this gate answer different questions, and both are
+// needed.
+
+### Each school sees only its own settlements — pulled once for the platform, attributed from our own records (finance 7c, part 2)
+
+**The risk this was built around.** Paystack's settlement listing is filtered by
+a `subaccount` parameter whose exact semantics could not be verified. Read as
+account-wide, a school would import OTHER schools' charges: a cross-tenant leak
+built from a provider's filter.
+
+**The design** (`SettlementSyncService`, migration `20270618000000`/`…01`,
+rls/125, `/operator/settlement-holds`).
+- **One read, then attribution.** The pull reads Paystack ONCE for the platform
+  (not 5,000 per-school calls), keeps only FINISHED settlements, and finds the
+  school by the subaccount each was PAID to. It then attributes every charge
+  from OUR records — the attempt, payment, credit purchase or form fee its
+  reference names — cross-checked against the subaccount Paystack says the
+  charge was split to.
+- **Holds.** ONE charge that is another school's, or split elsewhere, HOLDS THE
+  WHOLE SETTLEMENT: no row for any school, and the owners are alerted. So does a
+  subaccount that is no school's, and mixed currencies.
+  - Holds live in a PLATFORM table (`settlement_hold`, RLS on, deny-all to the
+    app role — it may name other schools' charges), read and resolved by the
+    operator. A resolved hold is tried again on the next pull.
+  - Its school column is `paidToSchoolId`, not `schoolId`. It is a reference
+    on a platform table, and Golden Rule #1 allows exactly one nullable
+    `schoolId`.
+- **What is kept, retried or excluded.** A charge nobody owns is kept, as
+  UNMATCHED: Paystack paid it to this school's bank. A settlement whose charges
+  could not all be read is retried (`failed`), not held — `complete: false` on
+  every adapter read, so a floor is never taken for the whole. Settlements paid
+  to the platform's own account are nobody's here.
+- **Writing.** Rows are written inside the SCHOOL's tenant transaction by the
+  ONE writer the CSV import uses (`recordSettlementInTx`, moved to
+  `settlement-record.ts`), so RLS's WITH CHECK refuses any other school's row.
+- **The provider's total** is compared with the lines and shown when it agrees
+  with neither the gross nor the net — never resolved by choosing.
+- **The other direction.** Card payments not seen in any settlement, 5 days
+  after they were taken. It is checked only once a school's settlements are
+  being pulled — before that, everything would look unsettled — and only over
+  the last 90 days.
+- **Switched off** unless `PAYSTACK_SETTLEMENT_SYNC=on`.
+
+**Measured** at ten years (196,220 Paystack card payments, 194,256 lines).
+Read over the school's whole history, the not-yet-settled check was a
+sequential scan: 1.48 s for the page, 1.36 s for the count, growing with age.
+Bounded to 90 days on a new partial index, the WORST window (a whole term's
+6,874 card payments) is 43 ms and 36 ms. A large settlement's page is 6 ms;
+the school-wide line counts are 28.6 ms (index-only, and they grow slowly with
+history — noted, not changed).
+
+**Tests.** Real-Postgres `each-school-sees-only-its-own-settlements` (9 cases,
+a Paystack double modelling the contract) caught seven mutations: another
+school's charge unnoticed, the provider's split ignored, a pending settlement
+recorded, a partly read settlement recorded, the platform's own account given to
+a school, the not-yet-settled view claiming results before any pull, and no
+grace. The adapter's contract specs pin the documented shapes, and that a failed
+page or a charge without a reference is an INCOMPLETE read.
+// GOTCHA, the sandbox: Paystack's settlement endpoint answered in test mode
+// (`status`, `data`, `meta.total`/`pageCount`) with ZERO settlements — test
+// mode does not settle. The fields, gross-vs-net and per-charge subaccounts are
+// therefore STILL unconfirmed. The pull stays OFF; the check moves to the first
+// live account, read-only, before `PAYSTACK_SETTLEMENT_SYNC=on`.
+// GOTCHA: a probe whose window landed between this fixture's termly payment
+// dates measured 112 rows and looked fast; the edit meant to move it had
+// silently not applied. Measure the WORST window, and check that the probe ran
+// what you think it ran.
+// FOLLOW-UP, recorded not done: "alert every super_admin" exists in EIGHT
+// services. New code uses the one `alertPlatformOwners`; converging the eight
+// is its own change.
+
+### Settlements at ten years and at fleet scale — counts that do not grow with history, a pull that reaches the whole fleet (finance 7c, follow-up)
+
+Measured on a realistic cadence — a settlement a DAY for ten years: 2,987
+settlements, 195,469 lines, as the app role with generic plans.
+- **The page's school-wide line counts** grouped every line the school had ever
+  settled: 28.5 ms at ten years, growing with every charge, on every view.
+  - The fix: a settlement's lines are written once, with it, so each now
+    carries `lineCount`. The total is a sum over settlements (3.3 ms). The
+    EXCEPTIONS are counted on a partial index holding only them (0.28 ms), and
+    "matched" is the rest. Migration `20270619000000`.
+  - Mutation: the writer recording no count turned two tests red.
+  - The settlement list (0.2 ms page 1, 1.2 ms last page, 2 ms count) and its
+    per-settlement counts (0.7 ms) needed nothing.
+- **Re-match wrote one UPDATE per changed line inside one transaction.** It is
+  now set-based, `UPDATE … FROM (VALUES …)`, a thousand lines a statement. A
+  20,000-line settlement with 5,000 lines changed re-matches in 5.7 s, and the
+  school-wide counts still add up to the real line count.
+- **The daily pull could not reach the fleet.**
+  - Seven days, with the listing capped at 50 pages (5,000 settlements). At
+    5,000 schools settling daily that is ~35,000 a week, so every run read the
+    same first pages and never the rest — a cap that cannot advance, counted
+    only as one `failed`.
+  - Now: three overlapping days (a missed run loses nothing; a longer outage is
+    the manual run's `days`) and up to 1,000 pages.
+  - What is already recorded or held is read in BATCHES of a thousand ids, not
+    two queries per settlement — most of a daily listing is the overlap, all
+    no-ops.
+  - Settlements are processed four at a time. Each is written in its own
+    school's transaction, so one slow school does not hold up the rest.
+- **The operator's resolved holds** were the 200 most recent, with no count:
+  that list only grows. Both lists are paged and counted, on partial indexes in
+  the order each is read.
+
+### A mismatch becomes a case — numbered, owned, aged, and closed only by saying what it was (finance 7d)
+
+Stage 7c could say a settled charge disagreed with the ledger. It could not say
+whose problem that was, how long it had waited, or how it ended. Every settled
+charge the books do not explain is now a `reconciliation_case` (migration
+`20270620000000`, rls/126, `/fees/reconciliation`), and so is a card payment no
+settlement has covered, opened by hand.
+
+**How cases open and close.**
+- **One writer.** Cases are opened in the same transaction as the settlement,
+  by the writer the import and the daily pull share. "Match again" closes the
+  case of a line the ledger now explains (MATCHED) and SUPERSEDES the case of a
+  line whose problem changed, opening a new one. A case's figures never move,
+  so a different problem is a different case. A settlement covering a card
+  payment closes its "not yet settled" case.
+- **Fixed figures.** The figures, type and reason are fixed by a column-level
+  grant; only ownership and outcome are granted. A trigger refuses any change
+  once a case is closed. At most one live case per line, and per unsettled
+  payment, is a partial UNIQUE index.
+- **Owners.** A case goes only to somebody STILL HERE who holds
+  `fee.reconcile.manage`, and they are told (`FINANCE_EXCEPTION`). The daily
+  pull tells the school's reconcile staff once per settlement, never once per
+  case. An import tells nobody, because the importer is looking at the result.
+- **Closing.** A person closes a case by saying what it was, in a note.
+- **Write-off.** A write-off is maker-checker (`RECON_WRITE_OFF`, a different
+  fee approver):
+  - while it waits, the case cannot be resolved round the approver;
+  - a rejection returns the case to work;
+  - an approval of a case the ledger closed meanwhile is refused, and the
+    approver is told to reject it.
+- **No money moves.** The books are corrected through their own doors, and the
+  case then closes.
+- **The difference is never negative**, so the dashboard can add it up per
+  currency. The direction is in the reason.
+
+**Measured.** I measured a pessimistic ten-year fixture as the app role: one
+school with 200,000 cases, 20,000 still open.
+- **Bounded by the backlog, not by age:** the dashboard's five aggregates total
+  about 60 ms at 20,000 open, and the open queue's last page is 9.9 ms.
+- **The closed record** was the one read that grew with the school's age: its
+  lifetime count took 135 ms (a sequential scan), and 30 ms even forced onto the
+  index. It is now read one SCHOOL calendar year at a time
+  (`schoolMidnight`). The default is the year of the most recent close, not
+  today, so a school that closed nothing this year still lands on a page with
+  rows. A busy year's count is 3.9 ms, its last page 8.7 ms.
+
+// GOTCHA, and the reason no opener reads the case table: straight after a large
+// import the table's statistics are stale. The planner then took "lines with no
+// case" as a scan of every case per line: 48.5 s inside a re-match of 15,000
+// lines. Chunked lookups still cost 4.9 s (a scan per thousand ids).
+// Neither caller can hand over a line that already has a live case — import
+// lines were created a moment ago, and a re-match opens only where it has just
+// closed one — so nothing is looked up, and the unique index is the backstop.
+// The lines recorded before cases existed (stage 7c, never released) are
+// backfilled by the migration, not searched for on every re-match.
+// Re-match is back to 5.3 s for 20,000 lines. The 20,000-line all-unmatched
+// import is 7.6 s, because it writes 20,000 cases in the same transaction.
+// GOTCHA: the re-match lock is an ADVISORY lock. A settlement is append-only,
+// the app role holds no UPDATE on it, and `FOR UPDATE` is refused (42501).
+// GOTCHA: a case's `createdAt` is stamped by the writer, not the column
+// DEFAULT. Ageing compares it with a bound UTC instant, and a DEFAULT is the
+// database session's wall clock.
+
+Real-Postgres `a-mismatch-becomes-a-case` (8 cases) caught five mutations: no
+case opened, a matched line's case left open, a non-holder made owner, a
+resolve round a pending write-off, and a settlement leaving "not yet settled"
+open. The first version of the last mutation did not compile and was
+rewritten until it did.
