@@ -48,6 +48,15 @@ function build(opts: { configured?: number | null; pending?: boolean; holders?: 
     );
   const holders = opts.holders ?? ["principal-1", "admin-1"];
   const tx = {
+    // The registry as the app role sees it (SELECT), and its ONE write: the
+    // scoped setter, a TAGGED template whose values are (school, minor).
+    school: { findFirst: jest.fn(async () => ({ paymentApprovalThresholdMinor: opts.configured ?? null, name: "St A", paystackSubaccountCode: null })) },
+    $executeRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      if (/set_school_payment_approval_threshold/.test(strings.join("?"))) {
+        schoolUpdate({ where: { id: values[0] }, data: { paymentApprovalThresholdMinor: values[1] } });
+      }
+      return 1;
+    }),
     workflowRequest: { findFirst: jest.fn(async () => (opts.pending ? { id: "req-0", payload: { summary: "old" }, initiatorId: "x", createdAt: new Date() } : null)) },
     user: { findFirst: jest.fn(async () => ({ name: "Someone" })) },
     userRole: { findMany: jest.fn(async () => holders.map((userId) => ({ userId }))) },
@@ -83,7 +92,7 @@ function build(opts: { configured?: number | null; pending?: boolean; holders?: 
     { isConfigured: () => true, createSubaccount } as never,
     { forSchool: async () => ({ currency: "NGN" }) } as never,
   );
-  return { svc, finalized, schoolUpdate, createRequest, submit, createSubaccount, changes };
+  return { svc, finalized, schoolUpdate, createRequest, submit, createSubaccount, changes, tx };
 }
 
 describe("F9 — the payment-approval threshold", () => {
@@ -135,8 +144,9 @@ describe("F9 — the payment-approval threshold", () => {
   });
 
   it("the approval applies it", async () => {
-    const { finalized, schoolUpdate } = build();
-    await finalized[0]({}, { type: "MONEY_CONTROL_CHANGE", state: "APPROVED", schoolId: SCHOOL, initiatorId: "principal-1", id: "req-1", payload: { change: "THRESHOLD", fromMinor: 5_000_000, toMinor: 900_000_000, currency: "NGN", summary: "s" } });
+    // IN the approval's own transaction — the figure commits with the approval.
+    const { finalized, schoolUpdate, tx } = build();
+    await finalized[0](tx, { type: "MONEY_CONTROL_CHANGE", state: "APPROVED", schoolId: SCHOOL, initiatorId: "principal-1", id: "req-1", payload: { change: "THRESHOLD", fromMinor: 5_000_000, toMinor: 900_000_000, currency: "NGN", summary: "s" } });
     expect(schoolUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: { paymentApprovalThresholdMinor: 900_000_000 } }));
   });
 

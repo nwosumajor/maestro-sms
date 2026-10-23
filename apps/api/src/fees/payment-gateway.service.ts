@@ -61,6 +61,7 @@ import { publicWebUrl } from "../common/public-url";
 import { invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { heldByCurrencyInTx } from "./held-settlement";
 import { CHECKOUT_REUSE_MS as ATTEMPT_REUSE_MS, CHECKOUT_STALE_OPENING_MS as STALE_OPENING_MS } from "../payments/checkout-attempt";
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 // ^ One definition of how long a checkout is handed back, and when a CREATED one
 //   is stale — shared with every other checkout (payments/checkout-attempt).
 
@@ -714,6 +715,7 @@ export class PaymentGatewayService {
    * settlement). The school registry is global (app role SELECT-only), so the
    * write uses the PRIVILEGED client — same posture as setSettlement. Audited.
    */
+  @RunsPrivileged()
   async setFeeBearer(p: Principal, bearer: string): Promise<SettlementAccountDto> {
     if (!isPlatformFeeBearer(bearer)) throw new BadRequestException("bearer must be PARENT or SCHOOL");
     const client = this.privileged.client;
@@ -745,6 +747,7 @@ export class PaymentGatewayService {
    * registry is global (app role SELECT-only), so the write uses the PRIVILEGED
    * client. Full account numbers are NEVER stored — only the last 4 digits.
    */
+  @RunsPrivileged()
   async setSettlement(
     p: Principal,
     input: { bankCode: string; accountNumber: string; confirmedAccountName: string },

@@ -28,6 +28,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { publicWebUrl } from "../common/public-url";
 import { creditBalanceInTx } from "./credit-balance";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 @Injectable()
 export class MessageCreditsService {
   private readonly logger = new Logger("MessageCredits");
@@ -156,6 +157,7 @@ export class MessageCreditsService {
    * through the SAME idempotent applyPurchase the webhook uses, so a late
    * webhook cannot credit the bundle twice.
    */
+  @RunsPrivileged()
   async verifyPurchase(p: Principal, reference: string): Promise<{ credited: boolean; balance: number }> {
     if (!(await this.hasEntryForReference(reference))) {
       const verified = await this.paystack.verifyTransaction(reference);
@@ -189,6 +191,7 @@ export class MessageCreditsService {
    * reads as "not credited yet" — the exact false negative that would credit a
    * bundle twice.
    */
+  @RunsPrivileged()
   async hasEntryForReference(reference: string): Promise<boolean> {
     const client = this.privileged?.client;
     if (!client) return false;
@@ -311,6 +314,7 @@ export class MessageCreditsService {
    * callback more than once, and a second refund would hand back a credit that
    * was never spent.
    */
+  @RunsPrivileged()
   async refundFailedSend(providerRef: string, status: string): Promise<{ refunded: boolean }> {
     // PRIVILEGED: a delivery-status callback carries only the provider's id —
     // no session and no tenant — so the school has to be found across tenants.

@@ -23,6 +23,7 @@ import {
   expiryStage,
 } from "./document-expiry";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface ReminderResult {
   reminded: number;
   scanned: number;
@@ -49,6 +50,7 @@ export class StaffReminderService {
     private readonly region: SchoolRegionService,
   ) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(): Promise<ReminderResult> {
     const client = this.db.client;
     if (!client) return { reminded: 0, scanned: 0, failed: 0, skipped: "NO_DB" };

@@ -37,6 +37,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { RedisPubSubService } from "../common/redis-pubsub.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const CACHE_TTL_MS = 60_000;
 /** Same ceiling as a tier price: nothing sane exceeds it, and a fat-fingered
  *  extra zero on a per-seat figure is a bill nobody can pay. */
@@ -118,6 +119,7 @@ export class AddonPricingService implements OnModuleInit {
    * real module key, a module that is actually sold alone, a non-negative
    * integer, and under the ceiling.
    */
+  @RunsPrivileged()
   async update(p: Principal, rows: Array<{ module: string; currency: string; perSeatSessionMinor: number }>): Promise<ModuleAddonPriceDto[]> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Add-on pricing requires the privileged database configuration");

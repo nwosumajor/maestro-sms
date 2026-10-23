@@ -31,6 +31,7 @@ import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } 
 import { lockInvoices } from "./open-invoices";
 import { routedToPlatform } from "./held-settlement";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
 // The finance office — the ONE shared definition (@sms/types).
@@ -148,7 +149,10 @@ export class InvoiceSettlementService {
    * because nothing else revisits this. It names the reference, so whoever
    * picks it up can find the charge on the gateway without guessing.
    */
-  private async alertOwnersOfMoneyForADisabledSchool(input: OnlinePaymentInput): Promise<void> {
+  /** Privileged (it finds the platform's owners across tenants) — the ONLY
+   *  privileged step of posting, so posting itself never waits on the worker. */
+  @RunsPrivileged()
+  async alertOwnersOfMoneyForADisabledSchool(input: OnlinePaymentInput): Promise<void> {
     try {
       const client = this.privileged?.client;
       if (!client) return;

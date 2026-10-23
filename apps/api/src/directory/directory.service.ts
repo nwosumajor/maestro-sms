@@ -25,6 +25,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface SearchFilters {
   q?: string;
   school?: string;
@@ -50,6 +51,7 @@ export class DirectorySearchService {
     return p.permissions.includes("platform.operate");
   }
 
+  @RunsPrivileged()
   async search(p: Principal, filters: SearchFilters): Promise<PersonSearchResultDto[]> {
     const results = this.isSuperAdmin(p)
       ? await this.searchAllSchools(filters)

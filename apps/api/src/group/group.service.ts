@@ -57,6 +57,7 @@ import {
 } from "./campus-metrics";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** How many director candidates one search returns; the total says if there are more. */
 const DIRECTOR_CANDIDATE_PAGE = 20;
 
@@ -137,6 +138,7 @@ export class GroupService {
    * campuses at once, never a query per school, and the SAME definition the
    * campus page and the CSV use.
    */
+  @RunsPrivileged()
   async overview(p: Principal, opts: { groupId?: string; period?: string } = {}): Promise<GroupOverviewDto> {
     const client = this.client();
     const directorships = await this.directedGroups(p.userId);
@@ -264,6 +266,7 @@ export class GroupService {
    * campus — so a flag cannot appear on the list and vanish here, and the money
    * here is the money on the row that was clicked.
    */
+  @RunsPrivileged()
   async schoolDetail(
     p: Principal,
     schoolId: string,
@@ -394,6 +397,7 @@ export class GroupService {
    * campus per currency: a single "collected" column would have to add naira to
    * dollars, which is the bug this whole change exists to remove.
    */
+  @RunsPrivileged({ timeoutMs: 120_000 })
   async overviewCsv(p: Principal, opts: { groupId?: string; period?: string } = {}): Promise<string> {
     const data = await this.overview(p, opts);
     // MAJOR units, written with the currency's own decimals: a board pack is read
@@ -481,6 +485,7 @@ export class GroupService {
     };
   }
 
+  @RunsPrivileged()
   async listGroups(): Promise<GroupAdminDto[]> {
     const client = this.client();
     const groups = await client.schoolGroup.findMany({
@@ -524,6 +529,7 @@ export class GroupService {
     }));
   }
 
+  @RunsPrivileged()
   async createGroup(p: Principal, name: string) {
     const group = await this.client().schoolGroup.create({ data: { name: name.trim() } });
     await this.opAudit(p, "operator.group.create", group.id, { name: group.name });
@@ -531,6 +537,7 @@ export class GroupService {
   }
 
   /** A group could be created and never renamed — a typo was permanent. */
+  @RunsPrivileged()
   async renameGroup(p: Principal, groupId: string, name: string) {
     const client = this.client();
     const group = await client.schoolGroup.findFirst({ where: { id: groupId } });
@@ -544,6 +551,7 @@ export class GroupService {
    * Remove a group — and with it every director's cross-campus read. Members
    * and directors cascade; no school's own data is touched.
    */
+  @RunsPrivileged()
   async deleteGroup(p: Principal, groupId: string) {
     const client = this.client();
     const group = await client.schoolGroup.findFirst({
@@ -568,6 +576,7 @@ export class GroupService {
    * the school's membership — a proprietor who sold a campus kept reading the
    * rest of the chain.
    */
+  @RunsPrivileged()
   async setMembers(p: Principal, groupId: string, schoolIds: string[]): Promise<GroupWriteResultDto> {
     const client = this.client();
     const group = await client.schoolGroup.findFirst({ where: { id: groupId }, include: { directors: true } });
@@ -612,6 +621,7 @@ export class GroupService {
    * with the reason, because "Directors saved" over a mistyped address left a
    * proprietor without access and nobody the wiser.
    */
+  @RunsPrivileged()
   async setDirectors(p: Principal, groupId: string, emails: string[]): Promise<GroupWriteResultDto> {
     const client = this.client();
     const group = await client.schoolGroup.findFirst({ where: { id: groupId }, include: { members: true } });
@@ -663,6 +673,7 @@ export class GroupService {
    * email — the picker an operator chooses from instead of typing an address
    * from memory. Capped, with the TOTAL, so a short list never reads as all.
    */
+  @RunsPrivileged()
   async directorCandidates(groupId: string, q: string | undefined): Promise<GroupDirectorCandidatePageDto> {
     const client = this.client();
     const group = await client.schoolGroup.findFirst({ where: { id: groupId }, include: { members: true } });

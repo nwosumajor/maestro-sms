@@ -28,6 +28,7 @@ import {
 import { SuppliedDocumentsService } from "../documents/supplied-documents.service";
 import { StaffLifecycleService } from "./staff-lifecycle.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const STAGES = ["APPLIED", "SCREENING", "INTERVIEW", "OFFER", "HIRED", "REJECTED"];
 const ZERO = "00000000-0000-0000-0000-000000000000"; // system actor for public intake
 
@@ -280,6 +281,7 @@ export class RecruitmentService {
    * and every school is returned with `openings: null` so the page can say it
    * does not know rather than claim a school is not hiring.
    */
+  @RunsPrivileged()
   async publicCareersIndex(): Promise<
     { id: string; name: string; slug: string; openings: number | null }[]
   > {

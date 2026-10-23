@@ -49,6 +49,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { RedisPubSubService } from "../common/redis-pubsub.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const CACHE_TTL_MS = 60_000;
 /** The platform's home currency — what the historical singleton was authored in. */
 const DEFAULT_FEE_CURRENCY = "NGN";
@@ -103,6 +104,7 @@ export class PlatformFeeService implements OnModuleInit {
   }
 
   /** super_admin: set the platform fee. Privileged write; audited; cache dropped. */
+  @RunsPrivileged()
   async update(
     p: Principal,
     input: PlatformFeeConfig,

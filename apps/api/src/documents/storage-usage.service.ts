@@ -44,6 +44,7 @@ import { ALL_CUSTOMER_SCHOOLS } from "../operator/operator-fleet";
 import { studentsOnRollBySchool } from "../operator/operator-people";
 import { TENANT_DATABASE, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const STORAGE_CATEGORY_LABELS: Record<StorageCategoryKey, string> = {
   vault: "Document vault (report cards, receipts, sick notes)",
   admissions: "Admission documents",
@@ -254,6 +255,7 @@ export class StorageUsageService {
   }
 
   /** Every school, largest first (or heaviest per pupil) — the operator's view. */
+  @RunsPrivileged()
   async forPlatform(page = 1, sort: StorageSort = "size"): Promise<StorageUsagePageDto> {
     const client = this.privileged.client;
     if (!client) throw new Error("No privileged database: the platform storage report needs DATABASE_MIGRATE_URL.");
@@ -290,6 +292,7 @@ export class StorageUsageService {
    * ranking, and says when it was computed. 404 for a school that is not a
    * customer school, the same as every other operator school read.
    */
+  @RunsPrivileged()
   async forSchoolAsOperator(schoolId: string): Promise<OperatorSchoolStoragePageDto> {
     const client = this.privileged.client;
     if (!client) throw new Error("No privileged database: the platform storage report needs DATABASE_MIGRATE_URL.");

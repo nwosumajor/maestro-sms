@@ -26,6 +26,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { NotificationService } from "../notifications/notification.service";
 import { SIS_NUDGE_BATCH_MAX, SIS_NUDGE_DATABASE, SIS_NUDGE_INTERVAL_DAYS } from "./sis.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Statuses where the pupil still owes us something. */
 const PUPIL_OWES = ["INCOMPLETE", "CHANGES_REQUESTED"] as const;
 
@@ -64,6 +65,7 @@ export class SisNudgeService {
    * the same clean line whether nothing is waiting or thousands are — see
    * `JobStatus.lastBacklog`.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(
     onlySchoolId?: string,
   ): Promise<{ nudged: number; scanned: number; failed: number; backlog: number; skipped?: string }> {

@@ -78,15 +78,22 @@ export class ReceiptVerifyService {
     // design, and inventing an identity would make the trail say something
     // untrue. What an investigation into a leaked code needs is that this code
     // was resolved, and when.
-    await this.audit
-      .record({
-        actorId: SYSTEM_ACTOR_ID,
-        action: "fee.receipt.verify",
-        entity: "payment",
-        entityId: found.r.payment.id,
-        schoolId: school.id,
-        metadata: { receipt: found.r.number },
-      })
+    // IN a transaction: `record` without one logs and DROPS the row — which is
+    // what this did, under a comment saying it was audited.
+    await this.db
+      .runAsTenant({ schoolId: school.id, userId: SYSTEM_ACTOR_ID }, (tx) =>
+        this.audit.record(
+          {
+            actorId: SYSTEM_ACTOR_ID,
+            action: "fee.receipt.verify",
+            entity: "payment",
+            entityId: found.r.payment.id,
+            schoolId: school.id,
+            metadata: { receipt: found.r.number },
+          },
+          tx,
+        ),
+      )
       .catch((e: unknown) => this.logger.warn(`receipt verify not audited: ${String(e)}`));
 
     const region = await this.region.forSchool(school.id);

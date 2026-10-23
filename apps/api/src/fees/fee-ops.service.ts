@@ -68,6 +68,7 @@ import { publicWebUrl } from "../common/public-url";
 import { drawQrCode } from "../certificate/qr";
 import { Prisma } from "@sms/db";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const FEE_OPS_QUEUE = "fee-ops";
 export const LATE_FEE_JOB = "fee-late-fee-sweep";
 export const REMINDER_JOB = "fee-reminder-sweep";
@@ -438,6 +439,7 @@ export class FeeOpsService {
     });
   }
 
+  @RunsPrivileged()
   async setLateFeeConfig(p: Principal, input: LateFeeConfigInput): Promise<LateFeeConfigDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Late-fee configuration requires the privileged database configuration");
@@ -486,6 +488,7 @@ export class FeeOpsService {
 
   /** Add the configured flat late fee ONCE to each invoice overdue past grace.
    *  Idempotent: the marker line item is the "already applied" flag. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async lateFeeSweep(): Promise<{ schools: number; feesApplied: number; failed: number; backlog: number; skipped?: boolean }> {
     const client = this.privileged.client;
     // SAY SO. This returned zeros in silence, and the processor then logged
@@ -717,6 +720,7 @@ export class FeeOpsService {
 
   /** Weekly overdue-reminder sweep: the staff-triggered reminder, run for every
    *  school under a SYSTEM principal (overdue-only — never nags early). */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async reminderSweep(): Promise<{
     schools: number;
     reminded: number;
@@ -774,6 +778,7 @@ export class FeeOpsService {
   /** Daily "due soon" sweep (stage 8e): every ACTIVE school under a SYSTEM
    *  principal, once per bill. Counted like the overdue reminder beside it —
    *  a school this run could not do is `failed`, never a quiet line. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async dueSoonSweep(): Promise<{ schools: number; reminded: number; unreachable: number; failed: number; backlog: number; skipped?: boolean }> {
     const client = this.privileged.client;
     if (!client) {

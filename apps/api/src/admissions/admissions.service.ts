@@ -66,6 +66,7 @@ import { SuppliedDocumentsService } from "../documents/supplied-documents.servic
 import { mintDocumentUploadToken } from "../documents/document-upload-token";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
 export interface AdmissionInput {
@@ -356,6 +357,7 @@ export class AdmissionsService {
 
   /** Finance staff set the school's admission-form fee (kobo; 0 = free).
    *  Global-registry write → PRIVILEGED client (same posture as settlement). */
+  @RunsPrivileged()
   async setFormFee(p: Principal, feeMinor: number): Promise<{ formFeeMinor: number }> {
     if (!Number.isInteger(feeMinor) || feeMinor < 0 || feeMinor > 100_000_000) {
       throw new BadRequestException("feeMinor must be an integer 0–100,000,000 (kobo)");

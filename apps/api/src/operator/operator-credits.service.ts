@@ -30,6 +30,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { likeLiteral } from "../common/like-literal";
 import { creditBalanceInTx, creditTotalsFor } from "../notifications/credit-balance";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Most-recent ledger rows shown on a school's drill-down — an oversight view,
  *  not a full statement; matches the notifications-inbox-style cap elsewhere. */
 const LEDGER_CAP = 100;
@@ -57,6 +58,7 @@ export class OperatorCreditsService {
   }
 
   /** Cross-tenant balance list — school-name search, paginated. */
+  @RunsPrivileged()
   async listBalances(
     p: Principal,
     f: { q?: string; page?: number; pageSize?: number } = {},
@@ -111,6 +113,7 @@ export class OperatorCreditsService {
    * thing you can miss. This makes the same state visible where the credits are
    * actually managed.
    */
+  @RunsPrivileged()
   async reconciliationPosture(p: Principal): Promise<{
     lastCheckpointAt: Date | null;
     schoolsCheckpointed: number;
@@ -158,6 +161,7 @@ export class OperatorCreditsService {
     };
   }
 
+  @RunsPrivileged()
   async listLedger(p: Principal, schoolId: string): Promise<MessageCreditLedgerEntryDto[]> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Requires the privileged database configuration");

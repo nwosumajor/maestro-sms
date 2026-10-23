@@ -43,6 +43,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { Prisma } from "@sms/db";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Days after a term ends before it is archived, so late marks and corrections
  *  entered in the final week are inside the snapshot rather than outside it. */
 const TERM_ARCHIVE_GRACE_DAYS = Number(process.env.TERM_ARCHIVE_GRACE_DAYS ?? 7);
@@ -726,6 +727,7 @@ export class SchoolArchiveService {
    * Runs as SYSTEM, per school, through the ordinary tenant path so RLS still
    * bounds every read.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async archiveEndedTerms(
     trigger: "SCHEDULED" | "MANUAL",
     onlySchoolId?: string,

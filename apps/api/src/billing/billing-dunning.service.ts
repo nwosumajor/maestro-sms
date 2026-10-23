@@ -43,6 +43,7 @@ import { PlanPricingService } from "./plan-pricing.service";
 import { decryptField } from "../foundation/field-crypto";
 import { toMinor } from "../common/money";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type DunningTrigger = "SCHEDULED" | "MANUAL";
 
 /** How close to the period end the saved-card renewal charge is attempted. */
@@ -112,6 +113,7 @@ export class BillingDunningService {
   ) {}
 
   /** Sweep every tenant's subscription. Cross-tenant + privileged by design. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: DunningTrigger = "SCHEDULED"): Promise<DunningResult> {
     const client = this.db.client;
     if (!client) {

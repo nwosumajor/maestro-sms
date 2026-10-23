@@ -41,6 +41,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 
 /** One page of the release history. The COUNT and the per-currency totals are
  *  read separately, so the card never describes the money from the page. */
@@ -144,6 +145,7 @@ export class SettlementReleaseService {
    * That held only for presses that did NOT overlap until the read took the
    * rows' lock; `one-transfer-one-release.e2e-spec` interleaves two.
    */
+  @RunsPrivileged()
   async release(
     p: Principal,
     schoolId: string,
@@ -248,6 +250,7 @@ export class CurrencyCoverageService {
     private readonly paystack: PaystackService,
   ) {}
 
+  @RunsPrivileged()
   async coverage(): Promise<CurrencyCoverageDto> {
     const merchant = await this.paystack.merchantCurrencies();
     const client = this.privileged.client;
