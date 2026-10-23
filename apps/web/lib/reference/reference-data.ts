@@ -12345,12 +12345,26 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "What the pupil still has to fill in (drives the first-sign-in prompt)."
  },
  {
+  "method": "PUT",
+  "path": "/students/:studentId/profile/self",
+  "dir": "sis",
+  "section": "Student information (profile, contacts, medical)",
+  "permissions": [
+   "student.profile.self"
+  ],
+  "module": "sis",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The pupil, or their parent, saves the FAMILY's half of the profile."
+ },
+ {
   "method": "POST",
   "path": "/students/:studentId/profile/submit",
   "dir": "sis",
   "section": "Student information (profile, contacts, medical)",
   "permissions": [
-   "student.profile.write"
+   "student.profile.write",
+   "student.profile.self"
   ],
   "module": "sis",
   "stepUp": false,
@@ -12372,6 +12386,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/students/my-profiles",
+  "dir": "sis",
+  "section": "Student information (profile, contacts, medical)",
+  "permissions": [
+   "student.profile.self"
+  ],
+  "module": "sis",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The pupils whose profile the caller fills in as their family: themself, or their children."
+ },
+ {
+  "method": "GET",
   "path": "/students/profile-reviews",
   "dir": "sis",
   "section": "Student information (profile, contacts, medical)",
@@ -12381,7 +12408,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "sis",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Profiles waiting on THIS reviewer, with the stage decided server-side."
+  "purpose": "Profile Reviews"
  },
  {
   "method": "GET",

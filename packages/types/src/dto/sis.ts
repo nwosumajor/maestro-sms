@@ -89,6 +89,32 @@ export const SIS_REQUIRED_PROFILE_FIELDS = [
 ] as const;
 export type SisRequiredField = (typeof SIS_REQUIRED_PROFILE_FIELDS)[number];
 
+/**
+ * The half of a profile the FAMILY is the authority on — and so the only half a
+ * pupil or parent may write (`student.profile.self`). The admission number and
+ * the office's notes are the SCHOOL's; a family save never touches them. Every
+ * field `SIS_REQUIRED_PROFILE_FIELDS` demands is here, so a family can finish
+ * the profile it is reminded about (the type below fails to compile if not).
+ */
+export const SIS_FAMILY_PROFILE_FIELDS = [
+  "dateOfBirth",
+  "gender",
+  "phone",
+  "email",
+  "addressLine1",
+  "addressLine2",
+  "city",
+  "state",
+  "country",
+  "postalCode",
+] as const;
+export type SisFamilyField = (typeof SIS_FAMILY_PROFILE_FIELDS)[number];
+/** Compile-time: a required field the family cannot fill in is an error here. */
+export const FAMILY_CAN_FINISH_A_PROFILE: Exclude<SisRequiredField, SisFamilyField> extends never ? true : never = true;
+
+/** The family's save: absent = keep, null or "" = clear. */
+export type SisFamilyProfileInput = Partial<Record<SisFamilyField, string | null>>;
+
 /** Pure: which required fields are still blank. Empty array = complete. */
 export function missingProfileFields(
   profile: Partial<Record<SisRequiredField, unknown>> | null | undefined,
@@ -108,7 +134,22 @@ export interface SisCompletionDto {
   /** Set when a reviewer sent it back, so the pupil knows what to change. */
   reviewNote: string | null;
   submittedAt: Date | null;
+  /** Set once the class supervisor passed it: SUBMITTED then means "with the
+   *  school office" rather than "with the class supervisor". */
+  supervisorReviewedAt: Date | null;
   approvedAt: Date | null;
+}
+
+/** One pupil whose profile the caller may fill in — themself, or one of their
+ *  children — with what is on it now and where it stands. */
+export interface MyProfileDto {
+  studentId: string;
+  studentName: string;
+  admissionNumber: string | null;
+  className: string | null;
+  /** The family's fields as stored (dateOfBirth as YYYY-MM-DD). */
+  fields: Record<SisFamilyField, string | null>;
+  completion: SisCompletionDto;
 }
 
 // -----------------------------------------------------------------------------

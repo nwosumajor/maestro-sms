@@ -182,12 +182,22 @@ export default async function StudentProfilePage({ params }: { params: { id: str
             on the permission its own endpoint requires; the server stays the
             authority (the supervisor stage is relationship-scoped and 404s a
             non-supervisor, and approval is refused until the check is done). */}
-        <ProfileReviewChain
-          studentId={params.id}
-          canSubmit={hasPermission(user.permissions, "student.profile.write")}
-          canReview={hasPermission(user.permissions, "student.profile.read")}
-          canApprove={hasPermission(user.permissions, "rbac.manage")}
-        />
+        {/* A FAMILY (student.profile.self) fills in and submits on their own
+            page; here they are pointed at it, and are not shown the supervisor's
+            buttons — read access made a pupil look like a reviewer of their own
+            record, a control that could only be refused. */}
+        {hasPermission(user.permissions, "student.profile.self") && !hasPermission(user.permissions, "student.profile.write") ? (
+          <p className="text-sm">
+            <Link href="/profile" className="font-medium text-primary hover:underline">Fill in or update this school profile →</Link>
+          </p>
+        ) : (
+          <ProfileReviewChain
+            studentId={params.id}
+            canSubmit={hasPermission(user.permissions, "student.profile.write")}
+            canReview={hasPermission(user.permissions, "student.profile.read")}
+            canApprove={hasPermission(user.permissions, "rbac.manage")}
+          />
+        )}
 
         <StudentAdmin
           studentId={params.id}

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1031 routes across 105 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1033 routes across 105 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -1284,9 +1284,11 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1031 routes across 1
 | PUT | `/students/:studentId/profile` | 🔑 `student.profile.write` · 📦 `sis` | Student profile (name, DOB, gender, state…) |
 | POST | `/students/:studentId/profile/approve` | 🔑 `rbac.manage` · 📦 `sis` | STAGE 2 — the SCHOOL ADMIN approves (rbac.manage: principal / school_admin). |
 | GET | `/students/:studentId/profile/completion` | 🔑 `student.profile.read` · 📦 `sis` | What the pupil still has to fill in (drives the first-sign-in prompt). |
-| POST | `/students/:studentId/profile/submit` | 🔑 `student.profile.write` · 📦 `sis` | The pupil (or their parent) submits the finished profile for review. |
+| PUT | `/students/:studentId/profile/self` | 🔑 `student.profile.self` · 📦 `sis` | The pupil, or their parent, saves the FAMILY's half of the profile. |
+| POST | `/students/:studentId/profile/submit` | 🔑 `student.profile.write` · 🔑 `student.profile.self` · 📦 `sis` | The pupil (or their parent) submits the finished profile for review. |
 | POST | `/students/:studentId/profile/supervisor-review` | 🔑 `student.profile.read` · 📦 `sis` | STAGE 1 — the CLASS SUPERVISOR checks it. |
-| GET | `/students/profile-reviews` | 🔑 `student.profile.read` · 📦 `sis` | Profiles waiting on THIS reviewer, with the stage decided server-side. |
+| GET | `/students/my-profiles` | 🔑 `student.profile.self` · 📦 `sis` | The pupils whose profile the caller fills in as their family: themself, or their children. |
+| GET | `/students/profile-reviews` | 🔑 `student.profile.read` · 📦 `sis` | Profile Reviews |
 
 ---
 

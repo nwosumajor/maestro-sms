@@ -57,6 +57,10 @@ function makeService(over: { profile?: Record<string, unknown> | null; superviso
       findFirst: jest.fn().mockResolvedValue({ id: "stu1", name: "Ada" }),
       findMany: jest.fn().mockResolvedValue([{ id: "adm1", name: "Admin" }]),
     },
+    // Who holds the approval stage and is still here (common/approvers.ts).
+    userRole: { findMany: jest.fn().mockResolvedValue([{ userId: "adm1" }]) },
+    // The row lock a submit takes, as every real client answers it.
+    $executeRaw: jest.fn().mockResolvedValue(1),
   } as unknown as TenantTx;
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const db = {
@@ -68,8 +72,10 @@ function makeService(over: { profile?: Record<string, unknown> | null; superviso
   return { service, tx, audit, update, notifications };
 }
 
-// A pupil acting on their OWN record.
-const pupil = (): Principal => ({ schoolId: "A", userId: "stu1", roles: ["student"], permissions: ["student.profile.write"] });
+// A pupil acting on their OWN record — with what a pupil really holds. This
+// gave the pupil `student.profile.write`, which no pupil has, so the test passed
+// on a flow whose first step no pupil could take.
+const pupil = (): Principal => ({ schoolId: "A", userId: "stu1", roles: ["student"], permissions: ["student.profile.read", "student.profile.self"] });
 const supervisor = (): Principal => ({ schoolId: "A", userId: "sup1", roles: ["teacher"], permissions: ["student.profile.read"] });
 const admin = (): Principal => ({ schoolId: "A", userId: "adm1", roles: ["school_admin"], permissions: ["rbac.manage"] });
 

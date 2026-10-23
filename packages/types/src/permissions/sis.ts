@@ -16,6 +16,12 @@ export const SIS_PERMISSIONS = {
   STUDENT_PROFILE_READ: "student.profile.read",
   /** Create/edit a student's profile. principal, school_admin. */
   STUDENT_PROFILE_WRITE: "student.profile.write",
+  /** The pupil, or their parent, fills in the FAMILY's half of the profile
+   *  (`SIS_FAMILY_PROFILE_FIELDS`) and submits it for review — their OWN
+   *  record or their OWN children's, never anyone else's (404). Not
+   *  `student.profile.write`, which also reaches what the SCHOOL is the
+   *  authority on (the admission number, the office's notes). student, parent. */
+  STUDENT_PROFILE_SELF: "student.profile.self",
 
   /** Read a student's emergency contacts (rows scoped by relationship). */
   STUDENT_CONTACT_READ: "student.contact.read",
@@ -81,8 +87,9 @@ export const SIS_ROLE_PERMISSIONS = {
   ],
   parent: [
     SIS_PERMISSIONS.STUDENT_PROFILE_READ,
+    SIS_PERMISSIONS.STUDENT_PROFILE_SELF,
     SIS_PERMISSIONS.STUDENT_CONTACT_READ,
     SIS_PERMISSIONS.STUDENT_MEDICAL_READ,
   ],
-  student: [SIS_PERMISSIONS.STUDENT_PROFILE_READ],
+  student: [SIS_PERMISSIONS.STUDENT_PROFILE_READ, SIS_PERMISSIONS.STUDENT_PROFILE_SELF],
 } as const;

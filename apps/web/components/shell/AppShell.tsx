@@ -86,6 +86,7 @@ type NavKey =
   | "notifications"
   | "students"
   | "family"
+  | "profile"
   | "classes"
   | "live-classes"
   | "learning"
@@ -197,6 +198,9 @@ const NAV: {
   // reachable here (it is their only route to it).
   { key: "students", label: "Students", icon: IdCardIcon, href: "/students", perm: "student.profile.read", hideIf: { perm: "family.read", unless: "enrollment.read" }, module: MODULES.SIS },
   { key: "family", label: "My children", icon: UsersIcon, href: "/family", perm: "family.read", module: MODULES.SIS },
+  // The family's own profile — fill it in, submit it to the class supervisor.
+  // Pupils and parents only (student.profile.self); staff edit on the record.
+  { key: "profile", label: "School profile", icon: IdCardIcon, href: "/profile", perm: "student.profile.self", module: MODULES.SIS },
   { key: "classes", label: "Classes", icon: UsersIcon, href: "/classes", perm: "class.read", module: MODULES.LMS },
   // Live classes across every course the reader can see — the diary of what is
   // on, and the library of what can be played back. Gated on the same
@@ -341,7 +345,7 @@ const NAV_GROUP: Record<NavKey, string> = {
   classes: "teaching", "live-classes": "teaching", learning: "teaching", timetable: "teaching", assessments: "teaching", gradebook: "teaching",
   reportcards: "teaching",
   certificates: "teaching", documents: "teaching", library: "teaching",
-  students: "people", family: "people", attendance: "people", hr: "people", leave: "people", alumni: "people",
+  students: "people", family: "people", profile: "people", attendance: "people", hr: "people", leave: "people", alumni: "people",
   fees: "operations", billing: "operations", group: "operations", cbt: "teaching", hostel: "operations", transport: "operations",
   workflows: "operations", tasks: "operations", scholarships: "operations",
   discussion: "community", polls: "community", forms: "community", discipline: "community",

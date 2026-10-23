@@ -22,7 +22,9 @@ import { allocateAdmissionNumber, loadUsedAdmissionNumbers, schoolAdmissionYear 
 import { teachesStudent } from "../common/teaches";
 import { Prisma } from "@sms/db";
 import type { MedicalRecordDto, StudentGuardianDto, StudentProfileDto } from "@sms/types";
-import { missingProfileFields, deliverableEmail } from "@sms/types";
+import { missingProfileFields, deliverableEmail, SIS_FAMILY_PROFILE_FIELDS, SIS_PERMISSIONS, ADMIN_PERMISSIONS } from "@sms/types";
+import type { MyProfileDto, SisFamilyField, SisFamilyProfileInput } from "@sms/types";
+import { holdersOf } from "../common/approvers";
 import { PROFILE_REVIEW_PAGE_SIZE, type ProfileReviewPageDto, type SisCompletionDto } from "@sms/types";
 import { decryptField, encryptField } from "../foundation/field-crypto";
 import {
@@ -217,9 +219,146 @@ export class SisService {
         complete: missing.length === 0,
         reviewNote: profile?.reviewNote ?? null,
         submittedAt: profile?.submittedAt ?? null,
+        supervisorReviewedAt: profile?.supervisorReviewedAt ?? null,
         approvedAt: profile?.approvedAt ?? null,
       };
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // The FAMILY's half (student.profile.self)
+  // ---------------------------------------------------------------------------
+  // The review chain was built — submit, the class supervisor's check, the
+  // office's approval — and its first door was shut: submitting and editing both
+  // asked for `student.profile.write`, which only staff hold, while the nightly
+  // reminder told every pupil and guardian to "open it and press Submit". So a
+  // family could neither fill in nor send the record it was chased for.
+  //
+  // `student.profile.self` opens that door and no other: the caller's OWN record
+  // (a pupil) or their OWN children's (a parent), the family's fields only, and
+  // never a leaver's. Everyone else gets the same 404 as a pupil that does not
+  // exist.
+
+  /** May this caller fill in this pupil's profile as their family? 404 if not. */
+  private async assertSelfOrGuardian(tx: TenantTx, p: Principal, studentId: string): Promise<void> {
+    const self = p.userId === studentId && p.roles.includes("student");
+    const guardian = !self && (await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));
+    // A leaver's record is the school's to keep, not the family's to rewrite.
+    const pupil = self || guardian ? await tx.user.findFirst({ where: { id: studentId, status: "ACTIVE" }, select: { id: true } }) : null;
+    if (!pupil) throw new NotFoundException("Student not found");
+  }
+
+  /** The pupils whose profile this caller may fill in: themself, or their
+   *  children — bounded by the size of a family, read in four queries. */
+  async myProfiles(p: Principal): Promise<MyProfileDto[]> {
+    // Read-WRITE: a read of minors' records is audited (Golden Rule #5).
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const children = await tx.parentChild.findMany({ where: { parentId: p.userId }, select: { studentId: true } });
+      const ids = [...new Set([...(p.roles.includes("student") ? [p.userId] : []), ...children.map((c) => c.studentId)])];
+      if (ids.length === 0) return [];
+      const [users, profiles, classes] = await Promise.all([
+        tx.user.findMany({ where: { id: { in: ids }, status: "ACTIVE" }, select: { id: true, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }] }),
+        tx.studentProfile.findMany({ where: { studentId: { in: ids } } }),
+        // The current class — ACTIVE enrolment, first by name, as every other screen reads it.
+        tx.$queryRaw<Array<{ studentId: string; name: string }>>`
+          SELECT DISTINCT ON (e."studentId") e."studentId", c.name FROM enrollment e JOIN class c ON c.id = e."classId"
+           WHERE e."studentId" = ANY(${ids}::uuid[]) AND e.status = 'ACTIVE' ORDER BY e."studentId", c.name, c.id`,
+      ]);
+      const profileOf = new Map(profiles.map((x) => [x.studentId, x]));
+      const classOf = new Map(classes.map((x) => [x.studentId, x.name]));
+      await this.log(tx, p, "sis.profile.self.read", "student_profile", p.userId, { studentIds: users.map((u) => u.id) });
+      return users.map((u) => {
+        const pr = profileOf.get(u.id) ?? null;
+        const missing = missingProfileFields(pr as never);
+        return {
+          studentId: u.id,
+          studentName: u.name,
+          admissionNumber: pr?.admissionNumber ?? null,
+          className: classOf.get(u.id) ?? null,
+          fields: familyFieldsOf(pr),
+          completion: {
+            status: pr?.profileStatus ?? "INCOMPLETE",
+            missing,
+            complete: missing.length === 0,
+            reviewNote: pr?.reviewNote ?? null,
+            submittedAt: pr?.submittedAt ?? null,
+            supervisorReviewedAt: pr?.supervisorReviewedAt ?? null,
+            approvedAt: pr?.approvedAt ?? null,
+          },
+        };
+      });
+    });
+  }
+
+  /**
+   * The family saves their half. Absent = keep, null or blank = clear; the
+   * admission number and the office's notes are never touched.
+   *
+   * While the profile is WITH a reviewer (SUBMITTED) it is refused — the
+   * supervisor would otherwise pass a record that changed under them. An
+   * APPROVED profile can be corrected, and a real change sends it back to the
+   * start: what was approved is no longer what is on file. A save that changes
+   * nothing changes nothing, so pressing Save twice never reopens anything.
+   */
+  async updateOwnProfile(p: Principal, studentId: string, input: SisFamilyProfileInput): Promise<MyProfileDto> {
+    await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      await this.assertSelfOrGuardian(tx, p, studentId);
+      // Locked: a submit or a review racing this save must see one or the other.
+      await tx.$executeRaw`SELECT id FROM student_profile WHERE "studentId" = ${studentId}::uuid FOR UPDATE`;
+      const existing = await tx.studentProfile.findFirst({ where: { studentId } });
+      if (existing?.profileStatus === "SUBMITTED") {
+        throw new ConflictException(
+          existing.supervisorReviewedAt
+            ? "This profile is with the school office for approval, so it cannot change now. If something is wrong, ask the office to send it back."
+            : "This profile is with the class supervisor, so it cannot change now. If something is wrong, ask them to send it back.",
+        );
+      }
+      const before = familyFieldsOf(existing);
+      const after = { ...before };
+      for (const f of SIS_FAMILY_PROFILE_FIELDS) {
+        if (!(f in input)) continue;
+        const v = input[f];
+        after[f] = v === null || v === undefined || v.trim() === "" ? null : v.trim();
+      }
+      const changed = SIS_FAMILY_PROFILE_FIELDS.filter((f) => before[f] !== after[f]);
+      if (existing && changed.length === 0) return;
+      const data = {
+        dateOfBirth: after.dateOfBirth ? new Date(`${after.dateOfBirth}T00:00:00.000Z`) : null,
+        gender: after.gender,
+        phone: after.phone,
+        email: after.email,
+        addressLine1: after.addressLine1,
+        addressLine2: after.addressLine2,
+        city: after.city,
+        state: after.state,
+        country: after.country,
+        postalCode: after.postalCode,
+      };
+      const reopened = existing?.profileStatus === "APPROVED";
+      if (existing) {
+        await tx.studentProfile.update({
+          where: { id: existing.id },
+          data: {
+            ...data,
+            ...(reopened
+              ? { profileStatus: "INCOMPLETE", supervisorReviewedById: null, supervisorReviewedAt: null, approvedById: null, approvedAt: null }
+              : {}),
+          },
+        });
+      } else {
+        // Every profile has a key: a family's first save gets the school's next
+        // admission number, exactly as an office-created one does.
+        const year = await schoolAdmissionYear(tx, p.schoolId);
+        const admissionNumber = allocateAdmissionNumber(await loadUsedAdmissionNumbers(tx, year), year);
+        await tx.studentProfile.create({ data: { schoolId: p.schoolId, studentId, admissionNumber, ...data } });
+      }
+      // Which fields changed — never their values: the trail of a minor's
+      // record must not become a second copy of it.
+      await this.log(tx, p, "sis.profile.self.update", "student_profile", studentId, { fields: changed, created: !existing, reopened });
+    });
+    const mine = (await this.myProfiles(p)).find((x) => x.studentId === studentId);
+    if (!mine) throw new NotFoundException("Student not found");
+    return mine;
   }
 
   /**
@@ -232,10 +371,15 @@ export class SisService {
    */
   async submitProfile(p: Principal, studentId: string): Promise<SisCompletionDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      await this.assertCanAccessStudent(tx, p, studentId);
+      // Staff with the write permission submit for any pupil they can reach; a
+      // family (student.profile.self alone) only for themself or their child.
+      if (p.permissions.includes(SIS_PERMISSIONS.STUDENT_PROFILE_WRITE)) await this.assertCanAccessStudent(tx, p, studentId);
+      else await this.assertSelfOrGuardian(tx, p, studentId);
+      await tx.$executeRaw`SELECT id FROM student_profile WHERE "studentId" = ${studentId}::uuid FOR UPDATE`;
       const profile = await tx.studentProfile.findFirst({ where: { studentId } });
       if (!profile) throw new NotFoundException("Student profile not found");
       if (profile.profileStatus === "APPROVED") throw new ConflictException("This profile is already approved");
+      if (profile.profileStatus === "SUBMITTED") throw new ConflictException("This profile has already been submitted and is with its reviewer");
       const missing = missingProfileFields(profile as never);
       if (missing.length > 0) {
         throw new BadRequestException(`Still to fill in: ${missing.join(", ")}`);
@@ -253,6 +397,7 @@ export class SisService {
         complete: true,
         reviewNote: null,
         submittedAt: updated.submittedAt,
+        supervisorReviewedAt: updated.supervisorReviewedAt,
         approvedAt: updated.approvedAt,
       };
     });
@@ -286,7 +431,7 @@ export class SisService {
           data: { profileStatus: "CHANGES_REQUESTED", reviewNote: note?.trim() || "Please review and resubmit." },
         });
         await this.log(tx, p, "sis.profile.supervisor_changes", "student_profile", studentId);
-        await this.notifyStudent(tx, p, studentId, "Changes requested on your profile", updated.reviewNote ?? "").catch(
+        await this.notifyStudent(tx, p, studentId, "Changes requested on your profile", `${updated.reviewNote ?? ""} Open School profile in the menu to change it and submit again.`.trim()).catch(
           () => undefined,
         );
         return { status: updated.profileStatus };
@@ -351,6 +496,8 @@ export class SisService {
     });
     const supervisorId = e?.class?.supervisorId;
     if (!supervisorId) return; // no supervisor set — the admin queue still shows it
+    // A supervisor who has left is told nothing; the office's queue still shows it.
+    if (!(await tx.user.findFirst({ where: { id: supervisorId, status: "ACTIVE" }, select: { id: true } }))) return;
     const student = await tx.user.findFirst({ where: { id: studentId }, select: { name: true } });
     await this.notifications
       .enqueue(
@@ -368,10 +515,10 @@ export class SisService {
 
   /** Stage 2 waiting: tell the school admins it has passed the supervisor. */
   private async notifyAdmins(tx: TenantTx, p: Principal, studentId: string): Promise<void> {
-    const admins = await tx.user.findMany({
-      where: { roles: { some: { role: { name: { in: ["school_admin", "principal"] } } } } },
-      select: { id: true },
-    });
+    // Whoever holds the approval stage's permission AND is still here — by
+    // role name this reached leavers, and an approval addressed to somebody who
+    // has gone is addressed to nobody.
+    const admins = (await holdersOf(tx, ADMIN_PERMISSIONS.RBAC_MANAGE)).map((id) => ({ id }));
     const student = await tx.user.findFirst({ where: { id: studentId }, select: { name: true } });
     for (const a of admins) {
       await this.notifications
@@ -810,4 +957,14 @@ export class SisService {
       tx,
     );
   }
+}
+
+/** The family's fields off a stored profile, as the family's form holds them. */
+function familyFieldsOf(pr: Partial<Record<SisFamilyField, unknown>> | null | undefined): Record<SisFamilyField, string | null> {
+  const out = {} as Record<SisFamilyField, string | null>;
+  for (const f of SIS_FAMILY_PROFILE_FIELDS) {
+    const v = pr?.[f];
+    out[f] = v === null || v === undefined ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+  }
+  return out;
 }
