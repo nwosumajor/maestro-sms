@@ -29,46 +29,13 @@ import { SchoolStatusService } from "../foundation/school-status.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
 import { lockInvoices } from "./open-invoices";
+import { routedToPlatform } from "./held-settlement";
 
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
 // The finance office — the ONE shared definition (@sms/types).
 const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
 
-
-/**
- * Did this charge land in the PLATFORM's gateway account rather than the
- * school's own bank?
- *
- * True exactly when the school has no settlement subaccount: with nothing to
- * split to, Paystack keeps the whole charge in the main account. The invoice is
- * still correctly PAID — the parent did pay — but the cash is the platform's to
- * release, and until this column existed nothing anywhere recorded that.
- *
- * Read inside the settlement transaction. There is a small window in which a
- * school registers its bank between a charge being initiated and its webhook
- * arriving, and such a payment is recorded as NOT held when it actually was.
- * That is minutes wide, self-correcting (the next charge splits properly), and
- * the alternative — trusting gateway metadata a rail may not echo — fails on
- * the rails that carry no metadata at all, which are the ones most likely to
- * land unsplit.
- */
-async function settledToPlatform(tx: TenantTx, schoolId: string, reference: string, declared: string | null | undefined): Promise<boolean> {
-  // WHERE THIS CHARGE'S MONEY WENT is a fact about the charge — recorded when
-  // it was opened (its checkout), or by the rail it came through (a dedicated
-  // account). Decided from the school's CURRENT subaccount, a transfer into an
-  // account made with no split read "not held" once the school had registered
-  // a bank: the platform kept the cash and nothing said it was owed.
-  const attempt = await tx.paymentAttempt.findFirst({ where: { reference }, select: { splitTo: true } });
-  const route = attempt?.splitTo ?? declared ?? null;
-  if (route) return route === "PLATFORM";
-  // Not recorded (a charge from before routes were): as it always was decided.
-  const school = await tx.school.findFirst({
-    where: { id: schoolId },
-    select: { paystackSubaccountCode: true },
-  });
-  return !school?.paystackSubaccountCode;
-}
 
 export interface OnlinePaymentInput {
   schoolId: string;
@@ -378,7 +345,7 @@ export class InvoiceSettlementService {
           // nothing recorded before this column existed. Read here rather than
           // derived later, because derived from current state it would silently
           // stop being owed the day the school registers a bank.
-          settledToPlatform: await settledToPlatform(tx, schoolId, input.reference, input.splitTo),
+          settledToPlatform: await routedToPlatform(tx, schoolId, input.reference, input.splitTo),
             note: input.note,
             recordedById: inv.createdById,
           },
@@ -576,7 +543,7 @@ export class InvoiceSettlementService {
           status: "POSTED",
           reference: input.reference,
           platformFeeMinor: input.platformFeeMinor ?? 0,
-          settledToPlatform: await settledToPlatform(tx, schoolId, input.reference, input.splitTo),
+          settledToPlatform: await routedToPlatform(tx, schoolId, input.reference, input.splitTo),
           note: input.note,
           recordedById: named.createdById,
         },

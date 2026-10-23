@@ -213,6 +213,7 @@ const meetingCohostA = randomUUID();
   const reportCardAttestationA = randomUUID();
 const studentTraitRatingA = randomUUID();
 const settlementReleaseA = randomUUID();
+const heldReceiptA = randomUUID();
 const documentRequirementA = randomUUID();
 const documentSubmissionA = randomUUID();
   const subjectSelectionA = randomUUID();
@@ -956,6 +957,12 @@ const documentSubmissionA = randomUUID();
        VALUES ($1,$2,50000,'NGN',2,'BANK-REF-1',$3,now())`,
       [settlementReleaseA, A, userA],
     );
+    // School money the platform holds that is not a bill payment — rls/131.
+    await a.query(
+      `INSERT INTO platform_held_receipt (id,"schoolId",source,reference,currency,"amountMinor","studentId")
+       VALUES ($1,$2,'PREPAYMENT',$3,'NGN',25000,$4)`,
+      [heldReceiptA, A, "PRE-RLS-" + heldReceiptA.slice(0, 8), userA],
+    );
     // What school A asks an applicant's family for, and one birth certificate
     // that arrived against it — rls/109, rls/110. The submission's subject is an
     // ADMISSION_APPLICATION, i.e. somebody who is not yet a pupil: the whole
@@ -1403,6 +1410,8 @@ const documentSubmissionA = randomUUID();
       "document_requirement",
       // FKs to term -> purge before term.
       "student_trait_rating",
+      // A held receipt FKs to the release that paid it -> child first.
+      "platform_held_receipt",
       "platform_settlement_release",
       // Syllabus before term: subject_syllabus FKs to term, so deleting term
       // first leaves the plan behind and the next run collides on it.
@@ -1790,6 +1799,7 @@ const documentSubmissionA = randomUUID();
     ["report_card_attestation", reportCardAttestationA],
     ["student_trait_rating", studentTraitRatingA],
     ["platform_settlement_release", settlementReleaseA],
+    ["platform_held_receipt", heldReceiptA],
     ["document_requirement", documentRequirementA],
     ["document_submission", documentSubmissionA],
     ["announcement", announcementA],

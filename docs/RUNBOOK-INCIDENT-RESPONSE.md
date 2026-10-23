@@ -625,9 +625,14 @@ attributes and matches everything, and writes nothing and tells nobody.
 1. **Before anything:** every live school's settlement account is applied, not
    waiting — `SELECT "schoolId", status FROM school_settlement_account WHERE
    status IN ('PENDING','FAILED');` returns nothing (or each row is explained);
-   the API runs the LIVE key; `DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL` is
-   set (the pull reads across schools).
-2. **Dry run:** set `PAYSTACK_SETTLEMENT_SYNC=dry-run` and roll the API tasks.
+   the API runs the LIVE key; the API has a privileged URL
+   (`DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL`) — the pull reads across
+   schools. **In the cloud Terraform today the API task carries NO privileged
+   URL** (by design: those credentials live only on the isolated retention
+   task), so the pull answers "No privileged database client" there until that
+   decision is revisited. Check the run's `disabled` reason before anything else.
+2. **Dry run:** set `PAYSTACK_SETTLEMENT_SYNC=dry-run` (cloud: the Terraform
+   variable `paystack_settlement_sync`; local: `infrastructure/.env`) and roll the API tasks.
    On /operator/jobs press **Run now** on "Paystack settlements pulled" (3 days),
    or `POST /api/fees/settlements/sync/run?days=14` for a longer look. The result
    reads `DRY RUN — nothing written, nobody told. Would have: …` and lists each
@@ -640,7 +645,7 @@ attributes and matches everything, and writes nothing and tells nobody.
    you cannot account for, is a stop — report it to engineering, do not switch on.
 4. **Leave it in dry-run for two or three days.** The scheduled 05:40 run
    rehearses too, and its line on /operator/jobs says DRY RUN.
-5. **Switch on:** `PAYSTACK_SETTLEMENT_SYNC=on`, roll the tasks, press Run now
+5. **Switch on:** `PAYSTACK_SETTLEMENT_SYNC=on` (`paystack_settlement_sync = "on"`), roll the tasks, press Run now
    once (the default 3-day window). Backfill further with `?days=` (up to 90) —
    idempotent, so an overlap records nothing twice. Watch /fees/reconciliation
    for the cases it opens, and Operator → Held settlements.
@@ -782,6 +787,44 @@ previous account, and the school's settlement card says so.
 SELECT status, "accountLast4", "subaccountCode", "applyAttempts", "lastError", "createdAt"
   FROM school_settlement_account WHERE "schoolId" = '<school>' ORDER BY "createdAt" DESC;
 ```
+
+#### Money the platform is holding for a school, and paying it over
+
+A school's money lands in the PLATFORM's account whenever it could not be split
+to the school's own: a bill paid before the school registered a bank, any USD
+card payment (Stripe never splits), a transfer into a pupil's dedicated account
+made with no split, an old prepayment (opened with no split before the routing
+rule), or an admission form fee taken while the school had no bank. Every one
+is owed to the school, per currency, and shows:
+- to the school, as an amber notice on its settlement card (/fees/reports),
+  broken down by kind ("2 bill payments and 1 admission form fee");
+- to the operator, on /operator/tenants in the school's row, with
+  **Record a payout** per currency.
+
+**To pay it over:** make the bank transfer FIRST, then Record a payout with the
+bank's reference. It moves no money — it records that you did, discharges every
+held bill payment AND receipt in that currency in one transaction, and the
+school's balance falls to zero. A second press finds nothing. A debt already
+settled by hand before this existed is discharged the same way: record a payout
+naming the transfer that settled it.
+
+```sql
+-- What is owed, by kind (bill payments are `payment`, everything else a receipt).
+SELECT i.currency, 'INVOICE_PAYMENT' AS kind, count(*), sum(p."amountMinor")
+  FROM payment p JOIN invoice i ON i.id = p."invoiceId"
+ WHERE p."schoolId" = '<school>' AND p."settledToPlatform" AND p.status = 'POSTED' AND p.kind = 'PAYMENT' AND p."platformReleaseId" IS NULL
+ GROUP BY 1
+UNION ALL
+SELECT currency, source, count(*), sum("amountMinor")
+  FROM platform_held_receipt WHERE "schoolId" = '<school>' AND "platformReleaseId" IS NULL
+ GROUP BY 1, 2;
+```
+
+The receipts were BACKFILLED only where the code makes them certain (every old
+prepayment and dedicated-account transfer had no split; a form fee where the
+checkout says so, or the school has never had a bank). A form fee paid at a
+school that HAS a bank, with no checkout record, was not guessed at — check it
+against the Paystack dashboard if a school asks.
 
 #### Reconciliation: when the settlements do not agree with the books
 

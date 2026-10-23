@@ -631,6 +631,41 @@ model PlatformSettlementRelease {
   @@map("platform_settlement_release")
 }
 
+/// School money the platform holds that is NOT a bill payment — an online
+/// prepayment, a dedicated-account transfer that became credit, an admission
+/// form fee — taken while it could not be split to the school's own account.
+/// One row per charge, written with the money; discharged by the SAME release
+/// that discharges held payments. Inserted once; only `platformReleaseId` ever
+/// changes, once (a trigger and a column grant). Migration 20270703000000,
+/// rls/131.
+model PlatformHeldReceipt {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// PREPAYMENT | TRANSFER_TO_CREDIT | ADMISSION_FORM_FEE
+  source      String
+  /// The gateway reference — unique per school, so a retried webhook is one row.
+  reference   String
+  currency    String
+  amountMinor Int
+
+  /// Scalar refs (DB FKs in the migration): the pupil, or the application.
+  studentId     String?  @db.Uuid
+  applicationId String?  @db.Uuid
+  receivedAt    DateTime @default(now())
+
+  /// The release that paid it over (DB FK). NULL: still owed.
+  platformReleaseId String?  @db.Uuid
+  createdAt         DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  // NOTE: partial indexes on (schoolId) WHERE platformReleaseId IS NULL, and
+  // on platformReleaseId / studentId / applicationId, live in the migration.
+  @@unique([schoolId, reference])
+  @@map("platform_held_receipt")
+}
+
 // =============================================================================
 // PaymentAttempt — what WE asked a card gateway for, BEFORE asking (stage 4)
 // =============================================================================

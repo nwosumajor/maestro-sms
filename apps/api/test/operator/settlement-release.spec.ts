@@ -117,7 +117,7 @@ describe("what the platform still owes", () => {
   it("is a SUM over undischarged payments, not a stored total", async () => {
     const { service } = makeService({ held: [NGN("p1", 30000), NGN("p2", 20000)] });
     const out = await service.holding(operator, SCHOOL);
-    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 50000, paymentCount: 2 }]);
+    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 50000, paymentCount: 2, sources: [{ source: "INVOICE_PAYMENT", count: 2, amountMinor: 50000 }] }]);
   });
 
   it("is zero when nothing is held", async () => {
@@ -134,7 +134,7 @@ describe("what the platform still owes", () => {
     const out = await service.holding(operator, SCHOOL);
     expect(sql[0]).toMatch(/JOIN invoice i ON i\.id = p\."invoiceId"/);
     expect(sql[0]).toMatch(/SELECT i\.currency/);
-    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 100, paymentCount: 1 }]);
+    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 100, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 100 }] }]);
   });
 });
 
@@ -215,8 +215,8 @@ describe("a school holding more than one currency", () => {
     const { service } = makeService({ held: mixed });
     const out = await service.holding(operator, SCHOOL);
     expect(out.held).toEqual([
-      { currency: "GHS", amountMinor: 20000, paymentCount: 1 },
-      { currency: "NGN", amountMinor: 30000, paymentCount: 1 },
+      { currency: "GHS", amountMinor: 20000, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 20000 }] },
+      { currency: "NGN", amountMinor: 30000, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 30000 }] },
     ]);
     // The sum that used to be reported is not reported by anything.
     expect(out.held.some((h) => h.amountMinor === 50000)).toBe(false);
@@ -233,7 +233,7 @@ describe("a school holding more than one currency", () => {
     const out = await service.release(operator, SCHOOL, { reference: "FT-1", currency: "ngn" });
     expect(created[0]).toMatchObject({ amountMinor: 30000, currency: "NGN", paymentCount: 1 });
     expect(stamped[0].ids).toEqual(["p1"]);
-    expect(out.held).toEqual([{ currency: "GHS", amountMinor: 20000, paymentCount: 1 }]); // still owed
+    expect(out.held).toEqual([{ currency: "GHS", amountMinor: 20000, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 20000 }] }]); // still owed
   });
 
   it("refuses a currency nothing is held in", async () => {

@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
+import { heldBreakdown } from "@/lib/held-money";
 
 type Bank = { code: string; name: string };
 
@@ -169,13 +170,13 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
             {/* In the INVOICES' currency, one notice per currency: a single
                 figure across currencies added kobo to cents. */}
             <p className="text-sm font-medium">
-              {fmtMoney(h.amountMinor, h.currency)} of parents&apos; payments is held by the platform
+              {fmtMoney(h.amountMinor, h.currency)} of your school&apos;s money is held by the platform
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
-              {h.paymentCount} payment{h.paymentCount === 1 ? "" : "s"} settled into the
-              platform&apos;s account because no settlement bank was registered at the time. Those invoices are
-              correctly marked paid — this is money owed to you. Register your bank below so future payments
-              come straight to you, then contact support to have this released.
+              {heldBreakdown(h)} settled into the platform&apos;s account because it could not be sent to a
+              settlement bank at the time. Bills are correctly marked paid and credit correctly shows on each
+              pupil — this is money owed to you. Register your bank below so future payments come straight to
+              you, then contact support to have this released.
             </p>
           </div>
         ))}

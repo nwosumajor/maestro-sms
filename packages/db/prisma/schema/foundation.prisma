@@ -190,6 +190,7 @@ model School {
   reportCardAttestations  ReportCardAttestation[]
   studentTraitRatings     StudentTraitRating[]
   platformSettlementReleases PlatformSettlementRelease[]
+  platformHeldReceipts       PlatformHeldReceipt[]
   subjectResults          SubjectResult[]
   subjectSelections       SubjectSelection[]
   scholarshipApplications ScholarshipApplication[]

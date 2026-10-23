@@ -116,6 +116,7 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
 
   afterAll(async () => {
     for (const t of [
+      "platform_held_receipt",
       "student_credit_entry",
       "student_virtual_account",
       "receipt", "document_sequence", "payment_allocation", "payment",
@@ -222,5 +223,9 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
     // And no payment row was invented.
     const pays = await admin.query(`SELECT id FROM payment WHERE reference = 'VA-TRF-2'`);
     expect(pays.rowCount).toBe(0);
+    // The account was made with no split, so the platform holds this money —
+    // and owes it to the school, once however often the webhook came.
+    const owed = await admin.query(`SELECT source, "amountMinor" FROM platform_held_receipt WHERE "schoolId" = $1 AND reference = 'VA-TRF-2'`, [SA]);
+    expect(owed.rows).toEqual([{ source: "TRANSFER_TO_CREDIT", amountMinor: 10_000 }]);
   });
 });

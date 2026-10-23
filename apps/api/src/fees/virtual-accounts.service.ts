@@ -233,6 +233,9 @@ export class VirtualAccountsService {
       // A dedicated NUBAN settles in naira whatever the school's own currency
       // is, so inheriting the school's would have mislabelled every one.
       (event.data.currency ?? "").toUpperCase(),
+      // Where it landed: an account made with no split puts it in the
+      // platform's account, and the school is owed it.
+      va.splitTo,
     );
     if (!credited) return { ok: true }; // gateway retry
     // The EVENT's currency, not a hard-coded NGN: a bank transfer in another

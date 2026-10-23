@@ -55,6 +55,7 @@ import { PaystackService, type PaystackEvent } from "../payments/paystack.servic
 import { PaymentChannelService } from "../payments/payment-channel.service";
 import { publicWebUrl } from "../common/public-url";
 import { invoiceStatusForNet } from "./net-paid";
+import { recordHeldReceiptInTx, routedToPlatform } from "./held-settlement";
 
 // SECURITY: no super_admin. A platform user has NO standing role scope over a
 // tenant's data — the supported route to it is impersonation, which is step-up
@@ -386,12 +387,14 @@ export class PaymentPlansService {
       payerId?: string;
     };
     if (!schoolId || !studentId) return { ok: true };
+    const { currency: schoolCurrency } = await this.region.forSchool(schoolId);
     const credited = await this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
       const already = await tx.studentCreditEntry.findFirst({
         where: { reference: event.data.reference },
         select: { id: true },
       });
       if (already) return false;
+      const currency = (event.data.currency ?? "").toUpperCase() || schoolCurrency;
       // The checkout this money came through, in the same transaction.
       await markCheckoutSucceeded(tx, event.data.reference);
       await tx.studentCreditEntry.create({
@@ -409,6 +412,12 @@ export class PaymentPlansService {
           note: "Online prepayment",
         },
       });
+      // A prepayment is opened split to the school; one that was not (opened
+      // before that rule) sits in the platform's account and is OWED to the
+      // school — recorded with the credit, in the same transaction.
+      if (await routedToPlatform(tx, schoolId, event.data.reference, null)) {
+        await recordHeldReceiptInTx(tx, { schoolId, source: "PREPAYMENT", reference: event.data.reference, currency, amountMinor: event.data.amount, studentId });
+      }
       return true;
     });
     if (credited) {
@@ -447,6 +456,8 @@ export class PaymentPlansService {
     amountMinor: number,
     reference: string,
     currency: string,
+    /** Where the transfer landed, as the dedicated account was made to split it. */
+    splitTo: string | null,
   ): Promise<boolean> {
     return this.db.runAsTenant({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
       const already = await tx.studentCreditEntry.findFirst({ where: { reference }, select: { id: true } });
@@ -454,6 +465,11 @@ export class PaymentPlansService {
       await tx.studentCreditEntry.create({
         data: { schoolId, studentId, deltaMinor: amountMinor, currency, reason: "PREPAYMENT", reference, note: "Bank transfer (dedicated account) — no open invoice" },
       });
+      // The same transfer paying a bill is a held PAYMENT; landing on credit it
+      // is a held RECEIPT — owed to the school either way, by the same rule.
+      if (await routedToPlatform(tx, schoolId, reference, splitTo)) {
+        await recordHeldReceiptInTx(tx, { schoolId, source: "TRANSFER_TO_CREDIT", reference, currency, amountMinor, studentId });
+      }
       return true;
     });
   }

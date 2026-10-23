@@ -46,8 +46,8 @@ describe("the school's settlement card", () => {
     ]);
     const out = await svc.getSettlement(bursar);
     expect(out.held).toEqual([
-      { currency: "NGN", amountMinor: 5_000_000, paymentCount: 2 },
-      { currency: "USD", amountMinor: 20_000, paymentCount: 1 },
+      { currency: "NGN", amountMinor: 5_000_000, paymentCount: 2, sources: [{ source: "INVOICE_PAYMENT", count: 2, amountMinor: 5_000_000 }] },
+      { currency: "USD", amountMinor: 20_000, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 20_000 }] },
     ]);
     // The scalar is gone from the wire, not merely unused.
     expect(out).not.toHaveProperty("heldByPlatformMinor");
@@ -59,7 +59,7 @@ describe("the school's settlement card", () => {
       { id: "p2", amountMinor: 2_000_000, currency: "NGN" },
     ]);
     const out = await svc.getSettlement(bursar);
-    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 2_000_000, paymentCount: 1 }]);
+    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 2_000_000, paymentCount: 1, sources: [{ source: "INVOICE_PAYMENT", count: 1, amountMinor: 2_000_000 }] }]);
   });
 
   it("is empty — no notice drawn — when nothing is held", async () => {

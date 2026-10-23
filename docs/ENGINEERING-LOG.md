@@ -23492,7 +23492,48 @@ found four defects before any of it had been used for real.
 // GOTCHA: `school` is a GLOBAL table — no RLS — so `tx.school.findFirst()`
 // without `where: { id }` returns SOME school, not this one. Written that way
 // once in this change and caught before commit.
-// KNOWN, not fixed: an admission-form fee taken while the school had no
-// subaccount settles to the platform and is not tracked as held; and
-// prepayments taken before this change sit in the platform's account as an
-// untracked debt to their schools — worth one operator query before go-live.
+// Both gaps this left — form fees and old prepayments held untracked — are
+// closed in the next entry.
+
+### Held money was only ever bill payments — a prepayment, a transfer to credit and a form fee were owed to nobody
+
+What the platform owes a school was "unreleased platform-settled PAYMENTS". Three
+other kinds of the school's money land in the platform's account the same way
+— an online prepayment opened with no split (every one, before the routing
+rule), a dedicated-account transfer that became credit, an admission form fee
+taken while the school had no bank — and none is a `payment` row. So the
+school's settlement card, the operator's holding view and the release all
+missed them: the pupil's credit read right, the applicant's fee read paid, and
+the cash sat in the platform's account owed to nobody on any screen.
+
+`platform_held_receipt` (migration `20270703000000`, rls/131): one row per such
+charge, written in the SAME transaction that records the money, by the rule the
+bill payments already use (`routedToPlatform`, moved into
+`fees/held-settlement.ts` beside the readers — one rule, four writers). The
+held figure is a UNION of both halves, per currency and now BY KIND, and a
+release discharges payments and receipts together. Rows are inserted once; the
+only change ever allowed is a release stamping one, once — a column grant plus
+a trigger, because the credit ledger it sits beside is append-only and a flag on
+it would have needed an UPDATE grant there.
+
+The BACKFILL takes only what the code makes certain: every old PRE- prepayment
+and every dedicated-account transfer (neither rail ever split), unless its own
+record says it was split; a form fee where its checkout says PLATFORM or the
+school has never had a bank. Two payment corrections ride along, for the same
+reason: a dedicated-account transfer that paid a bill, and a Stripe charge, were
+marked held only if the school had no subaccount — but neither rail splits.
+Verified on seeded rows inside a rolled-back transaction: the certain rows in,
+a Ghanaian school with no currency set NOT guessed, a banked school's form fee
+with no checkout NOT guessed, a newly split prepayment excluded, a second pass
+adding nothing.
+// GOTCHA: the prior decision (20261206000000) refused to backfill
+// `settledToPlatform` by guess, and the reason holds — inventing a debt and
+// re-asserting one settled by hand are both worse than a gap. The answer was to
+// narrow to the certain, not to reopen the guess; a debt settled outside the
+// system is discharged by recording a payout naming that transfer.
+// GOTCHA: `paymentCount` on the held DTO now counts every kind; a screen that
+// said "3 payments" for an applicant's form fee described a bill the school
+// never raised. One shared `heldBreakdown` names the kinds on both screens.
+// Measured: the held read over 200,000 released receipts, as the app role on a
+// generic plan — 0.23 ms, Index Scan on the partial index; it tracks what is
+// owed now, not how long the school has been here.

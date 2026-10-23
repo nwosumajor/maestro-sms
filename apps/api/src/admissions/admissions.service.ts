@@ -50,6 +50,7 @@ import {
 } from "../notifications/notification.constants";
 import { BadRequestException, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { computePlatformFeeMinor, UPLOAD_TOKEN_TTL_DAYS } from "@sms/types";
+import { recordHeldReceiptInTx, routedToPlatform } from "../fees/held-settlement";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
 import { PlatformFeeService } from "../billing/platform-fee.service";
 import { assertClassCapacity } from "../common/class-capacity";
@@ -316,13 +317,31 @@ export class AdmissionsService {
       this.logger.error(`admission form-fee charge ${event.data.reference ?? "?"} has NO VALID SEAL — fee NOT marked paid`);
       return { ok: true };
     }
+    const { currency: schoolCurrency } = await this.region.forSchool(schoolId);
     await this.db.runAsTenant({ schoolId, userId: ZERO }, async (tx) => {
       // Idempotent: only the FIRST successful charge stamps the fee.
       await tx.admissionApplication.updateMany({
         where: { id: applicationId, formFeePaidAt: null },
         data: { formFeePaidAt: new Date(), formFeeRef: event.data.reference },
       });
-      if (event.data.reference) await markCheckoutSucceeded(tx, event.data.reference);
+      if (event.data.reference) {
+        await markCheckoutSucceeded(tx, event.data.reference);
+        // A form fee is the SCHOOL's money. Taken while the school had no
+        // subaccount it sits in the platform's account — owed to the school,
+        // recorded here with the payment and paid over by a release. Every
+        // charge that landed, not only the first: a second payment is money
+        // the platform holds too (idempotent on the reference).
+        if (await routedToPlatform(tx, schoolId, event.data.reference, null)) {
+          await recordHeldReceiptInTx(tx, {
+            schoolId,
+            source: "ADMISSION_FORM_FEE",
+            reference: event.data.reference,
+            currency: (event.data.currency ?? "").toUpperCase() || schoolCurrency,
+            amountMinor: event.data.amount,
+            applicationId,
+          });
+        }
+      }
     });
     return { ok: true };
   }
