@@ -99,8 +99,9 @@ export const SCHEDULED_JOBS = [
     key: "fees.settlementSync",
     label: "Paystack settlements pulled",
     // DAILY at 05:40 (`DEFAULT_SETTLEMENT_SYNC_CRON`). Does nothing unless
-    // PAYSTACK_SETTLEMENT_SYNC=on; a settlement with another school's charge in
-    // it is HELD for the operator, never shown to a school.
+    // PAYSTACK_SETTLEMENT_SYNC=on (=dry-run reports and writes nothing); a
+    // settlement with another school's charge in it is HELD for the operator,
+    // never shown to a school.
     everyMinutes: 1440,
     manual: { path: "fees/settlements/sync/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },

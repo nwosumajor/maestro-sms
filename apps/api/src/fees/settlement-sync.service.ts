@@ -27,7 +27,12 @@
 // SWITCHED OFF unless PAYSTACK_SETTLEMENT_SYNC=on. Paystack's settlement API
 // has never been exercised against a sandbox here; switch it on after one
 // sandbox pull has confirmed the fields, whether amounts are gross or net, and
-// what a subaccount settlement contains. Holds are read and resolved at
+// what a subaccount settlement contains. PAYSTACK_SETTLEMENT_SYNC=dry-run is
+// that rehearsal against the LIVE account: every read, attribution and match
+// runs, and the run reports what it WOULD record or hold — settlement by
+// settlement, with whether the reported total is gross or net of fees — while
+// writing nothing and telling nobody. Run it for a few days and compare it with
+// the Paystack dashboard before turning it on. Holds are read and resolved at
 // /operator/settlement-holds (platform permission), never by a school.
 // =============================================================================
 
@@ -41,7 +46,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { NotificationService } from "../notifications/notification.service";
 import { PaystackService, type PaystackSettlement } from "../payments/paystack.service";
 import { alertPlatformOwners } from "../common/operator-alert";
-import { recordSettlementInTx, settlementFacts } from "./settlement-record";
+import { matchLine, recordSettlementInTx, settlementFacts } from "./settlement-record";
 
 export const SETTLEMENT_SYNC_QUEUE = "settlement-sync";
 export const SETTLEMENT_SYNC_JOB = "settlement-sync";
@@ -82,7 +87,35 @@ export interface SettlementSyncResult {
   /** Work this run could not do: a listing or a settlement it could not read
    *  whole, or an error writing one. Retried next run. */
   failed: number;
+  /** A DRY RUN: nothing was written and nobody was told. `recorded` and `held`
+   *  then count what WOULD have been, and `preview` names them. */
+  dryRun?: true;
+  preview?: SettlementPreview[];
+  /** Settlements past the preview's cap — counted above, not listed. */
+  previewOmitted?: number;
 }
+
+/** One settlement as a dry run would have treated it. */
+export interface SettlementPreview {
+  providerSettlementId: string;
+  outcome: "RECORD" | "HOLD";
+  holdReason?: HoldReason;
+  /** The school it would be recorded for (null: paid to no school's account). */
+  schoolId: string | null;
+  currency: string;
+  settledOn: string | null;
+  /** Null when the provider reported no total. */
+  reportedTotalMinor: number | null;
+  lines?: number;
+  /** How each line would match the ledger (MATCHED, MISMATCH, OTHER, …). */
+  matchCounts?: Record<string, number>;
+  /** The question a first pull must answer: is the reported total the sum of
+   *  the charges (GROSS), the sum net of fees (NET), or neither? */
+  totalIs?: "GROSS" | "NET" | "NEITHER";
+}
+
+/** Enough to compare against the dashboard; the counters carry the rest. */
+const PREVIEW_CAP = 50;
 
 type HoldReason = "FOREIGN_LINES" | "UNKNOWN_SUBACCOUNT" | "MIXED_CURRENCY";
 
@@ -102,7 +135,16 @@ export class SettlementSyncService {
 
   async sync(trigger: "SCHEDULED" | "MANUAL", opts: { fromDays?: number } = {}): Promise<SettlementSyncResult> {
     const result: SettlementSyncResult = { scanned: 0, recorded: 0, alreadyRecorded: 0, notFinal: 0, platformAccount: 0, held: 0, stillHeld: 0, failed: 0 };
-    if (process.env.PAYSTACK_SETTLEMENT_SYNC !== "on") return { ...result, disabled: "PAYSTACK_SETTLEMENT_SYNC is not 'on' — switch it on after a sandbox pull has confirmed Paystack's settlement fields." };
+    const mode = process.env.PAYSTACK_SETTLEMENT_SYNC;
+    if (mode !== "on" && mode !== "dry-run") {
+      return { ...result, disabled: "PAYSTACK_SETTLEMENT_SYNC is not 'on' — run it as 'dry-run' first, and switch it on once its reports agree with the Paystack dashboard." };
+    }
+    const dry = mode === "dry-run";
+    if (dry) {
+      result.dryRun = true;
+      result.preview = [];
+      result.previewOmitted = 0;
+    }
     if (!this.paystack.isConfigured()) return { ...result, disabled: "Paystack is not configured." };
     const client = this.privileged.client;
     if (!client) return { ...result, disabled: "No privileged database client — the pull reads across schools to attribute charges." };
@@ -156,7 +198,7 @@ export class SettlementSyncService {
     const worker = async () => {
       for (let st = queue.shift(); st; st = queue.shift()) {
         try {
-          await this.one(client, st, schoolOf, recorded, held, result);
+          await this.one(client, st, schoolOf, recorded, held, result, dry);
         } catch (err) {
           // One settlement's failure does not end the run — counted and named.
           result.failed++;
@@ -165,7 +207,7 @@ export class SettlementSyncService {
       }
     };
     await Promise.all(Array.from({ length: CONCURRENCY }, worker));
-    if (trigger === "SCHEDULED" || result.held || result.failed) {
+    if (trigger === "SCHEDULED" || dry || result.held || result.failed) {
       this.logger.log(`settlement pull: ${JSON.stringify(result)}`);
     }
     return result;
@@ -178,6 +220,7 @@ export class SettlementSyncService {
     recorded: Set<string>,
     held: Set<string>,
     result: SettlementSyncResult,
+    dry = false,
   ): Promise<void> {
     if (st.status.toLowerCase() !== "success") {
       result.notFinal++;
@@ -193,7 +236,7 @@ export class SettlementSyncService {
     }
     const schoolId = schoolOf.get(st.subaccountCode) ?? null;
     if (!schoolId) {
-      await this.hold(client, st, null, "UNKNOWN_SUBACCOUNT", { subaccountCode: st.subaccountCode }, result);
+      await this.hold(client, st, null, "UNKNOWN_SUBACCOUNT", { subaccountCode: st.subaccountCode }, result, dry);
       return;
     }
     // Recorded for the school it was PAID TO — never "by somebody".
@@ -216,7 +259,7 @@ export class SettlementSyncService {
     const currency = st.currency || lines[0]?.currency || "";
     const otherCurrency = lines.filter((l) => l.currency && l.currency !== currency);
     if (!currency || otherCurrency.length) {
-      await this.hold(client, st, schoolId, "MIXED_CURRENCY", { currency, otherCurrencies: [...new Set(otherCurrency.map((l) => l.currency))], lines: lines.length }, result);
+      await this.hold(client, st, schoolId, "MIXED_CURRENCY", { currency, otherCurrencies: [...new Set(otherCurrency.map((l) => l.currency))], lines: lines.length }, result, dry);
       return;
     }
 
@@ -243,7 +286,42 @@ export class SettlementSyncService {
           examples: foreign.slice(0, 20).map((l) => ({ reference: l.reference, splitTo: l.subaccountCode, ownedBy: [...(owners.get(l.reference) ?? [])] })),
         },
         result,
+        dry,
       );
+      return;
+    }
+
+    if (dry) {
+      // The same facts and the same per-line rule the write uses, read-only in
+      // the school's own tenant — so the preview is what the record WOULD say.
+      const matchCounts = await this.db.runAsTenantReadOnly({ schoolId, userId: SYSTEM_ACTOR_ID }, async (tx) => {
+        const facts = await settlementFacts(tx, lines.map((l) => l.reference));
+        const seen = new Set<string>();
+        const counts: Record<string, number> = {};
+        for (const l of lines) {
+          const m = matchLine(facts, { reference: l.reference, currency, amountMinor: l.amountMinor }, facts.settled.has(l.reference) || seen.has(l.reference));
+          seen.add(l.reference);
+          counts[m.status] = (counts[m.status] ?? 0) + 1;
+        }
+        return counts;
+      });
+      // One currency by now (a mixed settlement was held above); said here
+      // rather than assumed, because these are sums of money.
+      const same = lines.filter((l) => !l.currency || l.currency === currency);
+      const gross = same.reduce((a, l) => a + l.amountMinor, 0);
+      const net = same.reduce((a, l) => a + l.amountMinor - l.feeMinor, 0);
+      result.recorded++;
+      this.preview(result, {
+        providerSettlementId: st.id,
+        outcome: "RECORD",
+        schoolId,
+        currency,
+        settledOn: st.settledOn,
+        reportedTotalMinor: st.totalMinor,
+        lines: lines.length,
+        matchCounts,
+        totalIs: st.totalMinor === null ? undefined : st.totalMinor === gross ? "GROSS" : st.totalMinor === net ? "NET" : "NEITHER",
+      });
       return;
     }
 
@@ -343,7 +421,24 @@ export class SettlementSyncService {
     reason: HoldReason,
     detail: Record<string, unknown>,
     result: SettlementSyncResult,
+    dry = false,
   ): Promise<void> {
+    if (dry) {
+      // Counted and named, never written: a held row is what the operator
+      // console and the owners' alert act on, and a rehearsal must move neither.
+      result.held++;
+      this.preview(result, {
+        providerSettlementId: st.id,
+        outcome: "HOLD",
+        holdReason: reason,
+        schoolId,
+        currency: st.currency,
+        settledOn: st.settledOn,
+        reportedTotalMinor: st.totalMinor,
+        lines: typeof detail.lines === "number" ? detail.lines : undefined,
+      });
+      return;
+    }
     try {
       await client.settlementHold.create({
         data: { provider: "PAYSTACK", providerSettlementId: st.id, paidToSchoolId: schoolId, reason, detail: { ...detail, currency: st.currency, settledOn: st.settledOn, reportedTotalMinor: st.totalMinor } as Prisma.InputJsonValue },
@@ -369,6 +464,11 @@ export class SettlementSyncService {
         data: { providerSettlementId: st.id, reason },
       },
     );
+  }
+
+  private preview(result: SettlementSyncResult, p: SettlementPreview): void {
+    if ((result.preview?.length ?? 0) < PREVIEW_CAP) result.preview?.push(p);
+    else result.previewOmitted = (result.previewOmitted ?? 0) + 1;
   }
 
   // ---------------------------------------------------------------------------

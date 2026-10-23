@@ -617,13 +617,35 @@ A refund the sweep cannot settle shows in the jobs console as `errors` or
 #### Held settlements, and switching the settlement pull on (finance stage 7c)
 
 The daily `fees.settlementSync` pull is OFF until `PAYSTACK_SETTLEMENT_SYNC=on`.
-Paystack's settlement API has never been exercised here, so before switching it
-on, run ONE pull against the sandbox (`POST /api/fees/settlements/sync/run` as a
-`fee.reconcile.run` holder) and check the result against the Paystack
-dashboard:
-- which settlements were recorded, held or counted as the platform's own;
-- whether `reportedTotalMinor` equals the lines' gross or their net;
-- whether each charge carries the subaccount it was split to.
+Paystack's settlement API has never been exercised here, and a sandbox never
+settles, so the rehearsal runs against the LIVE account in **dry-run**: it reads,
+attributes and matches everything, and writes nothing and tells nobody.
+
+**Switching it on — the procedure:**
+1. **Before anything:** every live school's settlement account is applied, not
+   waiting — `SELECT "schoolId", status FROM school_settlement_account WHERE
+   status IN ('PENDING','FAILED');` returns nothing (or each row is explained);
+   the API runs the LIVE key; `DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL` is
+   set (the pull reads across schools).
+2. **Dry run:** set `PAYSTACK_SETTLEMENT_SYNC=dry-run` and roll the API tasks.
+   On /operator/jobs press **Run now** on "Paystack settlements pulled" (3 days),
+   or `POST /api/fees/settlements/sync/run?days=14` for a longer look. The result
+   reads `DRY RUN — nothing written, nobody told. Would have: …` and lists each
+   settlement as RECORD or HOLD, with the school, its charges, how they would
+   match, and whether the reported total is GROSS or NET of fees.
+3. **Compare with the Paystack dashboard → Settlements**, settlement by
+   settlement: the same ids; each recorded for the school whose subaccount it
+   was paid to; `total is` the SAME answer every time (write down which); nearly
+   every charge MATCHED; every HOLD explained. A `total is NEITHER`, or a school
+   you cannot account for, is a stop — report it to engineering, do not switch on.
+4. **Leave it in dry-run for two or three days.** The scheduled 05:40 run
+   rehearses too, and its line on /operator/jobs says DRY RUN.
+5. **Switch on:** `PAYSTACK_SETTLEMENT_SYNC=on`, roll the tasks, press Run now
+   once (the default 3-day window). Backfill further with `?days=` (up to 90) —
+   idempotent, so an overlap records nothing twice. Watch /fees/reconciliation
+   for the cases it opens, and Operator → Held settlements.
+6. **Switching off** (unset it) stops the pull and undoes nothing: what was
+   recorded is the record, and its cases stay the schools' to work.
 
 A settlement is HELD — recorded for no school — when a charge in it belongs to a
 different school than the one it was paid to (`FOREIGN_LINES`), when it was paid
@@ -767,7 +789,8 @@ A **settlement** is what the provider actually paid the school's bank, less its
 fees — imported from a file on `/fees/settlements` (the platform's template), or
 pulled from Paystack each morning by `fees.settlementSync` when
 `PAYSTACK_SETTLEMENT_SYNC=on` (it is OFF by default; the sandbox never settles,
-so the first check is read-only against a live account).
+so the first check is `=dry-run` against the live account — see "switching the
+settlement pull on" above).
 
 - **An import refused** names every bad line and imports nothing; importing the
   same file again does nothing (SHA-256), and a settlement already held is

@@ -23441,3 +23441,58 @@ RCT-…, refund REQUESTED, one settlement, RC-… OPEN/UNMATCHED.
 // schedule: every name derives from the schedule, a paid bill reuses its
 // payment, the refund key is fixed, and the settlement file's content is fixed so
 // its hash is recognised. A second run changes nothing.
+
+### A school's money, routed: the subaccount applied once, the platform's cut from one source, every charge's destination recorded, and a pull that rehearses before it writes
+
+Asked how a school requests a Paystack subaccount, gets linked and is paid — and
+what switching the settlement pull on involves — I traced the whole path and
+found four defects before any of it had been used for real.
+
+1. **Two sources for the platform's cut.** A subaccount was created with
+   `percentage_charge` from `PLATFORM_FEES_COMMISSION_PERCENT`, AND every charge
+   carried a `transaction_charge` from `platform_fee_config`. Paystack applies
+   the transaction charge when one is given, so the env var was inert on charges
+   and live on anything that split without one — two figures, neither the
+   whole story. A subaccount is now always created at 0%, and the env var is gone.
+2. **The approved account was applied INSIDE the approval's transaction**, with
+   the school's code written through a connection that commits on its own. A
+   failure after the provider call left the school switched to the new bank and
+   the approval "pending"; approving again made a SECOND subaccount. And every
+   change made a NEW subaccount and forgot the old code, so a settlement paid
+   under it was held as UNKNOWN_SUBACCOUNT. Now `school_settlement_account`
+   (rls/130) holds each approved change: written PENDING in the approval's
+   transaction, applied in `onCommitted`, retried by an hourly sweep under a
+   claim lease. A school that has a code is UPDATED in place (the code, and
+   everything keyed on it, stays); a retry after a lost answer FINDS the
+   subaccount by the change id in its metadata before creating. Tri-state
+   provider outcome: a definite NO is terminal and announced; no answer is
+   FAILED and retried. The settlement pull maps every code a school has had.
+3. **Where a charge's money went was re-derived from the school's CURRENT
+   account.** A dedicated account made before the school registered a bank has
+   no split, so its transfers land in the platform's account — and once a bank
+   was registered they read "not held". `payment_attempt.splitTo` and
+   `student_virtual_account.splitTo` record the destination when it is decided;
+   settlement reads that. A checkout is handed back only to the same
+   destination. A PREPAYMENT, which had no split at all (every prepayment landed
+   in the platform's account and read only as the pupil's credit), is now split
+   to the school and refused until it has one; the credit panel offers it only
+   where the server allows it.
+4. **The pull could only be off or on.** `PAYSTACK_SETTLEMENT_SYNC=dry-run` runs
+   every read, attribution and match against the live account and reports each
+   settlement as RECORD or HOLD — with the school, how its charges would match,
+   and whether the reported total is GROSS or NET of fees — writing nothing and
+   telling nobody. The jobs console prefixes such a run "DRY RUN", because its
+   counters read bare ("recorded 1, held 2") say the opposite of what happened.
+   The switch-on procedure is in the incident runbook.
+
+// GOTCHA: the overlap guard on invoice checkouts already refuses a second
+// checkout while one is live, so "not handed back after an account change" is
+// a 409 until the old one expires — and the old one, if paid, settles as HELD
+// because its own route says PLATFORM. Both are right; the test says so.
+// GOTCHA: `school` is a GLOBAL table — no RLS — so `tx.school.findFirst()`
+// without `where: { id }` returns SOME school, not this one. Written that way
+// once in this change and caught before commit.
+// KNOWN, not fixed: an admission-form fee taken while the school had no
+// subaccount settles to the platform and is not tracked as held; and
+// prepayments taken before this change sit in the platform's account as an
+// untracked debt to their schools — worth one operator query before go-live.
