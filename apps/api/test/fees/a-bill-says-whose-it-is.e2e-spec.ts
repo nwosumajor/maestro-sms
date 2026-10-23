@@ -61,7 +61,15 @@ d("a bill says whose it is (real Postgres)", () => {
         `INSERT INTO invoice (id,"schoolId","studentId",reference,status,currency,"totalMinor","dueDate","createdById","scheduleId","updatedAt") VALUES ($1,$2,$3,$4,'ISSUED','NGN',$5,'2026-10-01',$6,$7,now())`,
         [id, S, student, ref, total, BURSAR, scheduleId],
       );
-      for (const l of lines) await admin.query(`INSERT INTO invoice_line_item (id,"schoolId","invoiceId",description,"amountMinor") VALUES ($1,$2,$3,$4,1000)`, [randomUUID(), S, id, l]);
+      // Each line a second apart, in the order given. Inserted back to back they
+      // could share a millisecond, and the tie then fell to the random id — so
+      // "the first line" was October in one run and November in the next.
+      for (const [i, l] of lines.entries()) {
+        await admin.query(
+          `INSERT INTO invoice_line_item (id,"schoolId","invoiceId",description,"amountMinor","createdAt") VALUES ($1,$2,$3,$4,1000, now() + ($5 || ' seconds')::interval)`,
+          [randomUUID(), S, id, l, String(i)],
+        );
+      }
     };
     await bill("BI-TERM", ADA, 50_000, ["Tuition", "Lab"], SCHEDULE);
     await bill("BI-BUS", ADA, 8_000, ["School bus — October", "School bus — November", "Bus pass card"]);
