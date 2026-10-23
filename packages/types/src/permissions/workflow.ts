@@ -474,7 +474,7 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   INVOICE_CANCEL_TO_CREDIT: { label: "Cancel invoice into credit", selfService: false, systemOnly: true },
   RECEIPT_VOID: { label: "Void a receipt", selfService: false, systemOnly: true },
   REFUND_REQUEST: { label: "Refund a payment", selfService: false, systemOnly: true },
-  RECON_WRITE_OFF: { label: "Write off a reconciliation case", selfService: false, systemOnly: true },
+  RECON_WRITE_OFF: { label: "Close or write off a reconciliation case", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
