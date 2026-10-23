@@ -111,7 +111,7 @@ d("FeesService.financeReport aging + totals (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
+    for (const t of ["receipt", "document_sequence", "payment_allocation", "payment", "invoice", "audit_log"]) await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [SA]);
     await admin.end();

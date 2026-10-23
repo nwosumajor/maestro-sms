@@ -57,10 +57,24 @@ export default async function FeesPage({
           <PageHeader title={<>Fees &amp; Billing</>} subtitle={<>{inFinanceReadScope(user.roles)
                 ? "All invoices in your school. Open one to see or record a payment."
                 : "Invoices for your family. Open one to see the balance and payment history."}</>} />
+          {/* A pupil's own account statement; a parent's are per child on /family. */}
+          {!inFinanceReadScope(user.roles) && user.roles.includes("student") && (
+            <Link href={`/fees/students/${user.id}/statement`} className="text-sm text-primary hover:underline">
+              Your statement →
+            </Link>
+          )}
+          {!inFinanceReadScope(user.roles) && user.roles.includes("parent") && (
+            <Link href="/family" className="text-sm text-primary hover:underline">
+              Statements, by child →
+            </Link>
+          )}
           {/* Every role that sees the whole school's billing sees its reports —
               the board and the auditor had the scope and no route to them. */}
           {inFinanceReadScope(user.roles) && (
             <div className="flex flex-wrap gap-4">
+              <Link href="/fees/cashier" className="text-sm text-muted-foreground hover:underline">
+                Cash desk →
+              </Link>
               <Link href="/fees/schedules" className="text-sm text-muted-foreground hover:underline">
                 Fee schedules →
               </Link>

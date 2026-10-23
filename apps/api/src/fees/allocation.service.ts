@@ -55,6 +55,9 @@ import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers"
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { OPEN_INVOICE_STATUSES, lockInvoices, openInvoicesOf, pendingByInvoice } from "./open-invoices";
+import { formatVerificationCode } from "../common/verification-code";
+import { pendingReceiptVoidOf } from "./receipt.service";
+import { evidenceOf, mayAddEvidence } from "./payment-evidence.service";
 
 type ReallocationPayload = {
   paymentId: string;
@@ -141,9 +144,17 @@ export class AllocationService {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const pay = await tx.payment.findFirst({
         where: { id: paymentId },
-        include: { invoice: { select: { reference: true, currency: true, studentId: true } } },
+        include: {
+          invoice: { select: { reference: true, currency: true, studentId: true } },
+          receipts: { orderBy: { issuedAt: "asc" }, select: { id: true, number: true, status: true, issuedAt: true, verificationCode: true, voidedAt: true, voidReason: true } },
+        },
       });
       if (!pay) throw new NotFoundException("Payment not found");
+      const pendingReceiptVoid = pay.receipts.length ? await pendingReceiptVoidOf(tx, pay.id) : null;
+      const evidence = await evidenceOf(tx, pay.id);
+      const slug = pay.receipts.length
+        ? (await tx.school.findFirst({ where: { id: p.schoolId }, select: { slug: true } }))?.slug ?? ""
+        : "";
       const rows = await tx.paymentAllocation.findMany({
         where: { paymentId },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -191,6 +202,24 @@ export class AllocationService {
         studentName: names.get(pay.invoice.studentId) ?? null,
         invoiceId: pay.invoiceId,
         invoiceReference: pay.invoice.reference,
+        // Every receipt for this payment, oldest first — one ISSUED, and any
+        // VOID ones kept beside it (6b) so the number a family holds is never
+        // silently replaced.
+        receipts: pay.receipts.map((r) => ({
+          id: r.id,
+          number: r.number,
+          status: r.status === "VOID" ? ("VOID" as const) : ("ISSUED" as const),
+          issuedAt: r.issuedAt,
+          verificationCode: formatVerificationCode(r.verificationCode),
+          verifyPath: `/verify/receipt/${slug}/${r.verificationCode}`,
+          voidedAt: r.voidedAt,
+          voidReason: r.voidReason,
+        })),
+        evidence,
+        canAddEvidence: mayAddEvidence(p, pay),
+        pendingReceiptVoid,
+        canRequestReceiptVoid:
+          pay.receipts.some((r) => r.status === "ISSUED") && !pendingReceiptVoid && p.permissions.includes(FEES_PERMISSIONS.FEE_MANAGE),
         allocationRequest: pay.status === "PENDING_APPROVAL" && req ? { invoiceIds: req.invoiceIds ?? null, excessToCredit: Boolean(req.excessToCredit) } : null,
         allocations: rows.map((r) => ({
           id: r.id,

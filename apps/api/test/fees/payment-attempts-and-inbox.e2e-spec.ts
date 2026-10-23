@@ -122,7 +122,7 @@ d("payment attempts + webhook inbox (real Postgres)", () => {
   afterAll(async () => {
     const q = (sql: string) => admin.query(sql, [S]);
     await admin.query(`DELETE FROM gateway_event WHERE "schoolId" = $1 OR reference LIKE 'PAY-%' AND payload::text LIKE $2`, [S, `%${S}%`]);
-    for (const t of ["notification_delivery", "notification", "audit_log", "payment_attempt", "payment_allocation", "payment", "invoice", "parent_child"]) await q(`DELETE FROM ${t} WHERE "schoolId" = $1`);
+    for (const t of ["notification_delivery", "notification", "audit_log", "payment_attempt", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "parent_child"]) await q(`DELETE FROM ${t} WHERE "schoolId" = $1`);
     await q(`DELETE FROM "user" WHERE "schoolId" = $1`);
     await q(`DELETE FROM school WHERE id = $1`);
     await privileged.$disconnect();

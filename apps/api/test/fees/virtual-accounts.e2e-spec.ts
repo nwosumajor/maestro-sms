@@ -118,7 +118,7 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
     for (const t of [
       "student_credit_entry",
       "student_virtual_account",
-      "payment_allocation", "payment",
+      "receipt", "document_sequence", "payment_allocation", "payment",
       "invoice",
       "notification_delivery",
       "notification",

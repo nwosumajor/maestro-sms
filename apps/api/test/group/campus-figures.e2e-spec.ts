@@ -305,6 +305,10 @@ d("group console figures (real Postgres)", () => {
     await admin.query(`DELETE FROM attendance_session WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM payment_allocation WHERE "paymentId" IN (SELECT id FROM payment WHERE "schoolId" = ANY($1))`, ids);
 
+    await admin.query(`DELETE FROM receipt WHERE "schoolId" = ANY($1)`, ids);
+
+    await admin.query(`DELETE FROM document_sequence WHERE "schoolId" = ANY($1)`, ids);
+
     await admin.query(`DELETE FROM payment WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM invoice WHERE "schoolId" = ANY($1)`, ids);
     await admin.query(`DELETE FROM enrollment WHERE "schoolId" = ANY($1)`, ids);

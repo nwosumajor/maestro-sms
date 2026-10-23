@@ -125,7 +125,7 @@ d("allocation: across invoices, moves, cancel into credit (real Postgres)", () =
 
   afterAll(async () => {
     const q = (sql: string) => admin.query(sql, [S]);
-    for (const t of ["notification", "audit_log", "workflow_audit_log", "workflow_request", "student_credit_entry", "payment_allocation", "payment", "invoice", "parent_child", "user_role"]) {
+    for (const t of ["notification", "audit_log", "workflow_audit_log", "workflow_request", "student_credit_entry", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "parent_child", "user_role"]) {
       await q(`DELETE FROM ${t} WHERE "schoolId" = $1`);
     }
     await admin.query(`DELETE FROM role_permission WHERE "roleId" = $1`, [APPROVER_ROLE]);

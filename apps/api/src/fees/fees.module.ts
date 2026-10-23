@@ -1,5 +1,15 @@
 import { AllocationController } from "./allocation.controller";
 import { AllocationService } from "./allocation.service";
+import { PublicReceiptController } from "./public-receipt.controller";
+import { ReceiptVerifyService } from "./receipt-verify.service";
+import { ReceiptService } from "./receipt.service";
+import { CashierController } from "./cashier.controller";
+import { CashierService } from "./cashier.service";
+import { PaymentEvidenceService } from "./payment-evidence.service";
+import { StatementService } from "./statement.service";
+import { STORAGE_PROVIDER, StubStorageProvider } from "../documents/storage.provider";
+import { S3StorageProvider } from "../documents/s3-storage.provider";
+import { usingS3 } from "../documents/storage-provider.config";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
@@ -55,7 +65,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -72,6 +82,21 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     // Moving applied money + cancel-into-credit (stage 5b): PAYMENT_REALLOCATION
     // and INVOICE_CANCEL_TO_CREDIT requests finalised by its hooks.
     AllocationService,
+    // The public receipt check (stage 6a) — slug first, then the school's GUC.
+    ReceiptVerifyService,
+    // Voiding a receipt (stage 6b): RECEIPT_VOID requests finalised by its hook.
+    ReceiptService,
+    // The cash desk's end of day and pupil finder (stage 6c).
+    CashierService,
+    // Proof of payment on a payment keyed at the desk (stage 6c).
+    PaymentEvidenceService,
+    // A pupil's account statement (stage 6d).
+    StatementService,
+    // Its presigned upload/download — bound HERE, as every module that stores
+    // files does (documents, workflow, discipline, hr): STORAGE_PROVIDER=s3
+    // binds the real presigner, else the local stub. Importing a module to get
+    // it would risk the cycle module-graph.spec exists to prevent.
+    { provide: STORAGE_PROVIDER, useClass: usingS3() ? S3StorageProvider : StubStorageProvider },
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

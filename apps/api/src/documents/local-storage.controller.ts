@@ -82,6 +82,8 @@ export const STORAGE_KEY_PREFIXES = [
   "tasks",
   // Files attached to an approval request (`WorkflowService`).
   "workflow",
+  // Proof of payment on a payment keyed at the desk (`PaymentEvidenceService`, 6c).
+  "payments",
 ] as const;
 
 const KEY_SHAPE = new RegExp(

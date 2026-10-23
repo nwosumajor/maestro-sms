@@ -154,7 +154,7 @@ d("AnalyticsService.overview grade-band aggregate (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["attendance_record", "attendance_session", "term", "academic_session", "class", "payment_allocation", "payment", "invoice", "grade", "submission", "assessment", "parent_child", "student_profile"]) {
+    for (const t of ["attendance_record", "attendance_session", "term", "academic_session", "class", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "grade", "submission", "assessment", "parent_child", "student_profile"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

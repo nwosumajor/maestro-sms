@@ -241,6 +241,8 @@ model School {
   feeEligibilityRules  FeeEligibilityRule[]
   feeGenerationRuns    FeeGenerationRun[]
   documentSequences    DocumentSequence[]
+  receipts             Receipt[]
+  paymentEvidence      PaymentEvidence[]
   studentDiscounts     StudentDiscount[]
   paymentAttempts      PaymentAttempt[]
   paymentAllocations   PaymentAllocation[]

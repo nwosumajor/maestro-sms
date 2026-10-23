@@ -21823,3 +21823,346 @@ and failed at 1,022 ms without it, which proves the configuration loads.
 // GOTCHA: **a flaky test whose log you did not keep cannot be named after the
 // fact.** Run a suspected-flaky suite with `--json --outputFile` from the start,
 // so a rare failure names itself, and so the timings exist to rank afterwards.
+
+### A receipt becomes a record: issued once by the one writer, numbered, and checkable by a stranger (finance 6a)
+
+A receipt was a number DERIVED at render time (`RCP-<date>-<id8>`): nothing to
+void, reissue or verify. Two renderings also disagreed. The PDF took the date
+from `createdAt` and the journal CSV took it from `paidAt`, so a backdated
+manual payment carried one number in the accountant's ledger and another on
+the family's receipt. Latent on the demo data (0 of 21 payments backdated);
+live for any school that records a payment after the day it was made.
+
+- **`receipt`** (migration `20270607000000`, rls/120, APPEND-ONLY for the app
+  role): number from the school's own `RECEIPT` sequence (`RCT-2026-000001`, D5),
+  a 12-character verification code, ISSUED|VOID with a check that a void says
+  when, why and by whom, and a partial unique index allowing ONE issued receipt
+  per payment. **Backfilled**: every posted payment keeps the number its PDF
+  always printed, because that is what a family holds (21/21 on the dev DB,
+  verified against the old PDF filename).
+- **Issued by `allocatePayment`**, the one writer every posting goes through
+  (gate `every-posted-payment-is-allocated`), so every rail has a receipt with
+  no new call site to forget. Kind PAYMENT only. A refund, applied credit or
+  scholarship award is not money received. Re-entering the writer for the same
+  payment (a reallocation does) issues nothing.
+- The PDF, the journal and the payment page read the STORED number. The PDF
+  prints the code and a QR to `/verify/receipt/<slug>/<code>`, a public page
+  built exactly like the report-card verifier: slug first, then the school's
+  GUC, one 404 for every miss, rate-limited, audited to the system actor, and
+  NOT module-gated. It shows only what the receipt carries.
+- The code helpers moved to `common/verification-code.ts`. The report card had
+  the only copy, and the receipt would have been the second.
+
+Real-Postgres e2e `receipts.e2e-spec` (9 cases), mutation-validated five ways:
+the writer issuing nothing, a refund issued a receipt, the journal re-deriving
+its number, an un-normalised code, and an app-role UPDATE grant. Each turns the
+matching case red. RLS cross-tenant case added, and checked by weakening the
+policy to `true`.
+// GOTCHA: **a new write in the one shared writer reaches every double that
+// called it.** 36 unit failures (`tx.receipt` undefined), 6 for `$queryRaw`
+// (the number reservation) and 14 e2e cleanups refused by the new foreign key.
+// The doubles now model the contract through `test/support/receipts.ts`
+// (issued once per payment, recorded for assertion), not a stub answering
+// null. Every cleanup that deletes `payment` deletes `receipt` and
+// `document_sequence` first. Twenty files, swept together, rather than the
+// fourteen that happened to fail.
+// GOTCHA: **a cleanup that fails PART-WAY poisons the shared test DB for the
+// next run.** The first subset run, before the cleanup fix, left 36 schools and
+// 54 payments behind. The reconciliation e2e then "missed" nothing, because the
+// payment it deletes to simulate a lost webhook was already there from the
+// previous run: `missing: 0` with no error logged. Rebuilt from scratch (`migrate
+// deploy` + `rls`, CI's path) before trusting a result. Do not run a targeted
+// suite against the test DB while the full one is running on it.
+
+### Voiding a receipt: two people, once, and the old number keeps answering (finance 6b)
+
+A receipt is a family's proof of payment, so it stops standing only by a
+decision two people took. `POST /receipts/:id/void` raises a `RECEIPT_VOID`
+request (`fee.manage`). A DIFFERENT `fee.approve` holder decides it, and the
+hook applies it in the approval's own transaction with the receipt row locked
+and re-checked. An approval whose receipt changed since the request was raised
+is refused and changes nothing.
+- **Void AND reissue** (a lost or misprinted copy, or a code passed too far):
+  the old receipt becomes VOID and the payment gets a NEW receipt with the next
+  number and a new code.
+- **Void ONLY** (the money was handed back): the payment is left with no
+  receipt.
+Either way the payment itself is untouched. The old receipt is never deleted or
+renumbered; its code still answers at the public check, as VOID. The family
+is told which receipt to keep.
+
+**Enforced at the database, not only in the service.** The app role gets
+UPDATE on the four void columns ONLY (a column-level grant, rls/121), so an
+UPDATE naming the number, the payment or the code is a 42501. A trigger
+refuses anything but ISSUED → VOID, for every role including the owner (no
+un-voiding, no second void). The write-grant gate in `rls.e2e-spec` learned
+column grants: an `update` on such a table passes only if every key of its
+`data` is a granted column, and it names the column when one is not.
+
+// GOTCHA: **"issue once" had to become "issue once EVER".** 6a's rule ("no
+// new receipt while one is ISSUED") would have let a void-only receipt quietly
+// come back the next time the money moved: a reallocation re-enters the writer,
+// sees nothing ISSUED, and issues one. Issuance now refuses any payment that
+// has ever had a receipt; a replacement is only ever `reissueReceiptInTx`,
+// from an approved void. The mutation that restores the old rule fails the
+// void-only case.
+// GOTCHA: `pdf.toString().includes("VOID")` cannot pass even when the word is
+// on the page: pdfkit writes text as hex runs inside TJ arrays. The receipt
+// text reader moved from fee-ops.e2e-spec to `test/support/pdf-text.ts`
+// rather than becoming a fifth copy. Report cards, letters and certificates
+// keep their own, which use a different technique.
+Mutation-validated four ways: re-issue whenever none is ISSUED, no re-check at
+approval, a table-wide UPDATE grant, and no trigger. Each fails the matching
+case. Driven live: bursar asked, own approval 403, principal approved, old code
+"VOIDED", new code genuine, parent and student told. The probe was reverted as
+superuser.
+
+### Two clicks on Pay, and a checkout that moved between two reads (stage 4 race)
+
+`withAttempt` serialises two clicks on Pay with an advisory lock. The second
+click then asked two questions, in two STATEMENTS: is there a live checkout to
+hand back (PENDING with a URL), and is one still being opened (CREATED)? Under
+READ COMMITTED each statement has its own snapshot. The first click, already
+committed as CREATED, finishes asking the provider and moves to PENDING in its
+own transaction. If that lands BETWEEN the two reads, the second click sees it
+in neither, opens a SECOND attempt, and asks the provider again. That is two
+live checkouts for one bill, the double payment stage 4 exists to stop.
+
+Found as one `toHaveBeenCalledTimes(1)` failure in a full `test:db` run (the
+6b run), never in 8 isolated runs. The window is milliseconds and needs load.
+Fix: ask about the EARLIER state first. An attempt only moves forward (CREATED
+→ PENDING), so a CREATED row is refused (409) and one that has just become
+PENDING is found by the next read and handed back. Spec
+`a-checkout-that-moved-between-two-reads` makes the interleaving deterministic
+with a double that moves the attempt forward after a chosen read: on the old
+order exactly the between-reads case fails, and with the fix all three pass.
+// GOTCHA: **a lock that serialises the WRITERS does not make a reader's two
+// statements one snapshot.** The advisory lock was right; the reads after it
+// still saw two different moments. Where state only moves forward, read the
+// earlier state first, or read every state in ONE statement.
+// GOTCHA: running four copies of this suite at once to "add load" produced
+// different failures that meant nothing: the suite's provider event ids
+// (`charge.success:900001`) are fixed, so concurrent copies collide on the
+// global unique key. A concurrency harness must give each copy its own keys,
+// or it tests the harness.
+
+### The same bank slip on two payments, a form that never sent the reference, and a rejected slip that held its key for ever (finance 6c, part 1)
+
+A transfer reference or teller-slip number identifies ONE movement of money.
+Keyed against two payments, it is almost always the same money recorded twice:
+two cashiers, a slip handed in twice, the bursar and the cashier both entering
+one transfer. The second record makes the school think it was paid twice.
+Nothing compared references across invoices.
+
+- `assertReferenceNotUsed` (`fees/duplicate-reference.ts`), at BOTH doors that
+  take a typed reference (one invoice; across invoices, 5b). A reference
+  already on a standing payment received (POSTED or awaiting approval) is
+  refused with 409 `DUPLICATE_REFERENCE`, naming the earlier payment (amount,
+  pupil, invoice, recorder). The comparison is trimmed and case-insensitive,
+  backed by an expression index (migration `20270609000000`). The recorder can
+  confirm it is a different payment; that is audited
+  (`duplicateReferenceConfirmed`), and the APPROVER sees the other payment
+  beside it in the queue. It is a warning, not a rule: banks reuse short codes
+  and parents write "fees" on every slip.
+- **The queue excludes only ITSELF.** Two queued payments carrying one slip
+  (two cashiers) each show the OTHER, which is the likeliest duplicate of all.
+  A first draft excluded the whole page and would have shown neither.
+- **The invoice page's payment form never sent a reference** (amount, method,
+  kind only). The API had always accepted one, so every payment recorded there
+  was unmatchable to a bank statement line, and the new check would have been
+  inert on that door: the field-no-screen-can-fill-in class. The field is there
+  now. The approver queue's DTO likewise never declared `reference`, although
+  it was on the wire.
+- **A REJECTED payment held `(invoiceId, reference)` for ever.** The stage-4
+  "one charge, one payment" key covered every row, so a cashier whose slip was
+  rejected for a mistyped amount could never record the corrected payment
+  against the same slip on the same bill. The key is now a partial unique index
+  (`WHERE status <> 'REJECTED'`, migration `20270609000001`). Gateway payments
+  are never REJECTED, so webhook idempotency is unchanged (one-charge suites
+  green). The schema gate that required `@@unique` now reads the property from
+  the last migration that defines the index; checked by widening the exclusion.
+Real-Postgres `a-slip-recorded-twice` (6 cases), mutation-validated four ways:
+the across door unchecked, case-sensitive matching, a row matching itself, and
+the full key restored.
+// GOTCHA: appending the index change to the migration the test DB had already
+// applied would have broken its recorded checksum. A migration that has run
+// anywhere is append-only: the change went into its own folder.
+
+### A till counted against its own day, and the bursar's till that would have held every parent's card payment (finance 6c, part 2)
+
+The cash desk (`/fees/cashier`, `GET /fees/cashier/day`) counts what one
+person KEYED at the desk on one SCHOOL day: totals per currency, method, kind
+and status computed in SQL, refunds kept apart from takings, never one total
+across currencies, plus the day's payments with a count. A cashier sees their
+own till (another's is 404); the office sees any, with everyone who keyed that
+day. The day is the school's (`schoolMidnight` both ends), by when a payment
+was entered: the till's clock, not the slip's date.
+- **`recordedById` could not say who took the money.** Settlement stores a
+  rail payment with `recordedById` = whoever RAISED the invoice, so a till
+  filtered by recorder would have counted a parent's online card payment in
+  the bursar's cash. Nothing distinguished a payment keyed at the desk from one
+  a rail settled. CARD and BANK_TRANSFER are both a desk method (POS, teller)
+  and a rail method, so no heuristic would do. `payment.manual` records it, set
+  only by the two desk doors (migration `20270610000000`, partial index on
+  `(schoolId, recordedById, createdAt) WHERE manual`). History is false and is
+  NOT guessed at, because which door a payment came through was never
+  recorded. The screen says the desk counts from its introduction.
+- **A cashier could not find a pupil.** `GET /fees/pupils` was `fee.manage`
+  only, and it returns the whole roll unsearched. `GET /fees/pupils/search?q=`
+  (manage or record) searches in SQL, caps at 20 and returns the total, so the
+  finder can say "showing 20 of 140" instead of looking like the whole roll.
+Real-Postgres `a-till-counted-against-its-own-day` (6 cases) in a Lagos school
+on a fixed day, so 23:30 UTC on the 9th is tested as the 10th's. Mutation-
+validated four ways: a UTC day, no `manual` filter, no own-till rule, and no
+currency grouping.
+// GOTCHA: the wire-shape gate stopped comparing the page's call (its ratchet
+// went 60 → 61) because the path was a NESTED template literal,
+// `` `/fees/cashier/day${qs.size ? `?${qs}` : ""}` ``, and its capture ends at
+// the inner backtick. `` `/fees/cashier/day?${qs}` `` is the same request in a
+// shape the gate can read. A ratchet that counts what it could not check is
+// what noticed.
+
+### Proof of payment: the slip behind a desk payment, read before it is recorded (finance 6c, part 3)
+
+The approver of a cashier's payment had nothing to look at but the number. A
+teller slip or transfer screenshot now attaches to the payment
+(`payment_evidence`, migration `20270611000000`, rls/122, APPEND-ONLY), through
+the ONE upload path every other feature uses: presign → PUT → confirm, with the
+claim refused before the upload (`assertClaimedUpload`) and, on confirm, the
+bytes READ (`verifyUploadedFile`: arrived, within size, a PDF / JPEG / PNG by
+content). Only then is a row written, with the sha256 of what was read in the
+audit. Abandoned uploads are crossed off by the existing pending-upload sweep
+(`PAYMENT_EVIDENCE`, a new purpose), and the key prefix `payments/` joined
+`STORAGE_KEY_PREFIXES`.
+- **Who adds it** is the finance office (`fee.manage`) or the cashier who
+  KEYED that payment. Not every record-only holder on every payment: a
+  cashier's evidence on a colleague's payment is not evidence of anything.
+- **Who opens it** is the finance read scope, through a short-lived link,
+  audited (`fee.payment.evidence.read`). A bank slip can carry account details,
+  so families do not see it.
+- **The approver sees whether there is any.** The queue says "no proof
+  attached" or how many, from one grouped count for the page.
+- **Nothing is removed.** A wrong file is answered by the right one beside it.
+Real-Postgres `proof-of-payment` (6 cases) with a storage double holding the
+PUT bytes, so the server's own read is what is tested. HTML claimed as a PNG is
+refused and nothing is recorded. Mutation-validated three ways: trusting the
+claim, any cashier on any payment, and opening without the scope check. RLS
+cross-tenant case added (218).
+// GOTCHA: **7,200 green tests and an API that would not start.** The rebuilt
+// container answered 500 to everything: `PaymentEvidenceService` injects
+// STORAGE_PROVIDER, and FeesModule did not bind it. Every spec in the repo
+// builds its services BY HAND, so none had ever asked Nest to resolve an
+// injection. The mobile-money cycle CLAUDE.md records was the same class, and
+// it was answered with a SOURCE check of one module's imports. Now
+// `test/foundation/the-api-boots.spec.ts` compiles the REAL AppModule, which
+// constructs every provider and resolves every token without running a
+// lifecycle hook, so it needs no database, no Redis and no network. It failed on
+// the reintroduced defect with Nest's exact message, and passes in ~130 ms. The
+// fix binds the provider locally, as documents, workflow, discipline and hr
+// already do.
+
+### An index the tenant could not use: 197 ms per payment recorded at ten years, and two full-text indexes nothing ever used
+
+Stage 6's queries were timed at ten years (one school, 391,900 payments,
+117,711 keyed at a desk, 391,500 receipts, 43,500 users of whom 30,000 alumni)
+AS THE APP ROLE with generic plans. Most were index scans bounded by a day, a
+code or a payment. One was not, and it was mine:
+- The duplicate-reference check compared `lower(btrim(reference))` against an
+  index on exactly that, and ran a SEQ SCAN of every payment and invoice the
+  school ever had: 197 ms on every payment recorded, 548 ms per approver-queue
+  page. As the superuser the same query was a 0.11 ms index scan. **Under
+  row-level security Postgres will not evaluate a non-leakproof function ahead
+  of the policy**, and `lower`/`btrim` are not leakproof, so an index on the
+  expression is invisible to the role every request runs as. The normalised key
+  is now a COLUMN, `payment.referenceKey`, kept by a trigger. `texteq` is
+  leakproof, so the lookup is an index scan: 0.3 ms and 3.4 ms. It is a plain
+  nullable column, not a GENERATED one, because adding a stored generated
+  column rewrites the whole payment table under an exclusive lock. Disabling the
+  trigger fails four duplicate cases.
+- The office's "who keyed today" walked every desk payment ever, because the
+  index led with the recorder (3.4 ms → 0.18 ms with the date second).
+- The pupil search read everyone the school has ever had (ILIKE can never be an
+  index condition under RLS). A partial index on `status = 'ACTIVE'` bounds it
+  by the roll, not by the school's age (39 → 20 ms).
+- Gate `an-index-the-tenant-cannot-use` walks the catalogue. Every expression
+  index on a row-security table must be UNIQUE (it enforces on write whoever
+  reads), leakproof, or named. It fails on the original index, recreated.
+- **Its first run found two more, both pre-existing**: `message_body_fts` and
+  `discussion_post_body_fts`, GIN indexes on `to_tsvector(body)` whose comments
+  said they served the searches. `to_tsvector` and `@@` are not leakproof, so
+  the app role never uses them, and no column would help, because `@@` itself is
+  the problem. Message search is bounded anyway by the caller's own thread
+  memberships. Discussion search reads every post a moderator can see and
+  computes the tsvector per row, so it grows with the forum. KNOWN, NOT FIXED,
+  named in the gate. The comments now say what is true.
+// GOTCHA: **EXPLAIN as postgres is EXPLAIN as nobody who uses the system.**
+// The CLAUDE.md rule (measure as the app role) exists for this; the expression
+// index looked right in every reading except the one that counts.
+
+### A pupil's account statement, built from the records every other figure is (finance 6d)
+
+`GET /students/:id/statement` (+ `.pdf`) and `/fees/students/[id]/statement`,
+linked from every invoice: one account per CURRENCY over a period of school
+days, with an opening balance (everything before, summed), every entry and the
+balance after it, and the closing one. It is built from the SAME records as
+every other figure, so it cannot disagree with them:
+- CHARGES are invoice LINES. An issued bill is one entry, dated when issued; a
+  line added later is its own dated entry. A line counts as part of the bill
+  when written within 60 seconds of issue, because lines take the database's
+  clock in the issuing transaction and `issuedAt` takes the server's. In
+  practice that is a late fee (+) or a credit note (−). A draft never appears.
+  A cancellation is a credit entry when cancelled.
+- MONEY is payment ALLOCATIONS. A payment's first allocation is dated when it
+  was PAID and carries its receipt number. A later group (a move between the
+  pupil's bills, which nets to 0) is dated when it happened, and money moved
+  into credit is labelled from the allocation's own reason, not guessed from a
+  REFUND kind.
+- A payment awaiting approval is listed, not in the balance. Credit held is
+  shown, not netted: it reduces a bill only when applied, and then appears as
+  an entry.
+- Who may read it is ONE rule, `assertCanSeePupilMoney`: the finance read
+  scope, the pupil, or a linked guardian, 404 otherwise. It was private to
+  FeesService; the invoice pages now call the same function. Audited.
+Real-Postgres `a-statement-that-agrees-with-the-ledger` (7 cases) builds a
+pupil's history in a Lagos school: two bills, a late fee, a credit note, a
+cancelled bill, a draft, a USD bill, a payment with its receipt, a move, money
+moved into credit, a pending payment, and a payment at 23:30 UTC on 31 March
+(1 April in Lagos). Mutation-validated four ways: later lines folded into the
+bill, a UTC period, no access rule, and the money sign flipped. At ten years
+(405,000 invoices, 391,700 allocations) one pupil's whole statement (59
+entries) is 3.6 ms with no sequential scan: it reads that pupil's records only.
+// GOTCHA: the shared PDF text reader decodes as latin1, so pdfkit's CP1252 em
+// dash arrives as the control character 0x97. `\s` does not match it, which is
+// exactly the trap the reader's own comment warns about. Match the words around
+// it.
+// GOTCHA, found by comparing the live statement with the invoices it covers:
+// they disagreed by ₦400 on the demo pupil. The statement was right. One bill
+// was cancelled before `cancelledAt` existed and before finding F-1, which now
+// stops a bill being cancelled while it holds money, and ₦400 paid on it stayed
+// on no live bill. The statement first dropped that cancellation entirely (it
+// required `cancelledAt`), charging the family for a withdrawn bill. It now
+// dates such an entry by `updatedAt` and says the money was left there. With
+// that, the closing balance equals what the open bills say is owed, less money
+// stranded on cancelled ones. The invoice list cannot see that money; the
+// statement can.
+
+### A mistyped period answered "not found" about a family's own child (finance 6c/6d)
+
+`apiGet` turns any 4xx into `null`, and the statement page rendered `null` as
+`notFound()`, which is right for a pupil the reader may not see. So a period
+typed backwards (`?from=2026-05-01&to=2026-01-01`, a 400) told a parent their
+own child's statement did not exist. The cash desk had the same flaw in another
+form: a mistyped `?date=` read "the day could not be loaded, try again in a
+moment", which retrying never fixes, and the date picker, the only way out, was
+inside the card that vanished. Both pages now check the period BEFORE asking,
+say what is wrong, and show the default (the last year, or today). The check is
+the API's own `isIsoDay`, moved into `@sms/types` and re-exported by
+`common/calendar-day.ts`, not a third copy. Verified live on both screens.
+// Measured at the same time: one pupil with fifteen years of history (450
+// bills, a late fee on a third, 900 payments with receipts) on the ten-year
+// fixture makes a 1,559-entry statement in 28.7 ms as the app role. Every read
+// is an index scan, at about 16 µs per entry of the pupil's OWN history.
+// Pending payments take 2.5 ms; credit held is 0.19 ms on a 200,000-row ledger.
+// Families now reach it without opening a bill: a Statement link per child on
+// /family, "Your statement" for a pupil on /fees, and a pointer from /fees to
+// /family for a parent.

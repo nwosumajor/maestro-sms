@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
+import { duplicateReferenceRefusal } from "@/lib/duplicate-reference";
 import { readJson } from "@/lib/read-json";
 import { useFormat } from "@/components/shell/RegionProvider";
 
@@ -31,6 +32,7 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
   const [amount, setAmount] = React.useState("");
   const [method, setMethod] = React.useState<(typeof METHODS)[number]>("CASH");
   const [reference, setReference] = React.useState("");
+  const [duplicate, setDuplicate] = React.useState<string | null>(null);
   const [excessToCredit, setExcessToCredit] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -53,9 +55,10 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
 
   const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e: React.FormEvent | null, confirmDuplicateReference = false) => {
+    e?.preventDefault();
     setError(null);
+    setDuplicate(null);
     if (!Number.isFinite(amountMinor) || amountMinor <= 0) return setError("Enter an amount above zero.");
     setBusy(true);
     const res = await fetch(`/api/sms/students/${data.studentId}/payments`, {
@@ -68,9 +71,12 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
         reference: reference.trim() || null,
         invoiceIds: chosen.length ? chosen : null,
         excessToCredit,
+        confirmDuplicateReference,
       }),
     });
     setBusy(false);
+    const dup = await duplicateReferenceRefusal(res);
+    if (dup) return setDuplicate(dup);
     if (!res.ok) return setError(await readApiError(res));
     setDone(await readJson<RecordAcrossResultDto>(res));
     setAmount("");
@@ -105,7 +111,7 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
         </Card>
       )}
 
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={(e) => submit(e)} className="space-y-4">
         {withBills.length > 1 && (
           <div className="space-y-1.5">
             <Label htmlFor="ra-currency">Currency</Label>
@@ -216,6 +222,14 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
           <Button type="submit" disabled={busy || amountMinor <= 0 || (plan.excessMinor > 0 && !excessToCredit)}>
             {busy ? "Recording…" : `Record ${money(Number.isFinite(amountMinor) ? amountMinor : 0, currency)}`}
           </Button>
+          {duplicate && (
+            <div className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
+              <p>{duplicate}</p>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => submit(null, true)}>
+                It is a different payment — record it
+              </Button>
+            </div>
+          )}
           {error && <p className="text-sm text-destructive">{error}</p>}
         </div>
       </form>

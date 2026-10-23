@@ -336,10 +336,13 @@ export class MessagingService {
 
   /**
    * Full-text search across the messages in the caller's OWN threads.
-   * Postgres FTS (GIN-indexed on to_tsvector(body)) rather than ILIKE '%x%',
-   * which cannot use an index and degrades linearly as history accumulates.
    * Participation is enforced by restricting to the caller's thread ids, and RLS
    * scopes the tenant underneath.
+   * // GOTCHA: the GIN index on to_tsvector(body) is NOT used by this query.
+   * // Under row-level security a non-leakproof function (to_tsvector, @@) is
+   * // never an index condition for the app role, so what bounds this search is
+   * // the participation join — it reads the caller's own messages, not the
+   * // school's. See an-index-the-tenant-cannot-use.e2e-spec.
    */
   async searchMessages(p: Principal, q: string, limit = 30) {
     const term = (q ?? "").trim();

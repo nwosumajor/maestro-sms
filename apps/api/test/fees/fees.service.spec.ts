@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { allocationsFromPayments, withAllocations } from "../support/allocations-from-payments";
+import { receiptsFor } from "../support/receipts";
 import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { FeesService } from "../../src/fees/fees.service";
 import { notificationsStub } from "../support/notifications-stub";
@@ -32,6 +33,7 @@ function makeService(f: Fakes) {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
+    get receipt() { return receiptsFor(this); },
     feeItem: { create: jest.fn().mockResolvedValue({ id: "fi-1" }), findMany: jest.fn().mockResolvedValue([]) },
     // The approval threshold is per-school now: 5,000,000 minor units is
     // ₦50,000 in a Nigerian school and £50,000 in a British one, so a single

@@ -13,6 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { dateTime, money, regionOf, shortDate, titleCase } from "@/lib/format";
 import { ReallocateForm } from "@/components/fees/ReallocateForm";
+import { ReceiptVoidForm } from "@/components/fees/ReceiptVoidForm";
+import { PaymentEvidencePanel } from "@/components/fees/PaymentEvidencePanel";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +80,75 @@ export default async function PaymentPage({ params }: { params: { id: string } }
         </div>
 
         {pay.note && <p className="text-sm text-muted-foreground">Note: {pay.note}</p>}
+
+        {(pay.evidence.length > 0 || pay.canAddEvidence) && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Proof of payment</CardTitle>
+              <CardDescription>The slip or transfer screenshot behind this payment — what the approver checks it against.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <PaymentEvidencePanel paymentId={pay.id} evidence={pay.evidence} canAdd={pay.canAddEvidence} />
+            </CardContent>
+          </Card>
+        )}
+
+        {pay.receipts.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Receipt</CardTitle>
+              <CardDescription>
+                The number and code printed on the receipt. Anyone holding it can check it against the school&rsquo;s own
+                record at the link.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {pay.receipts.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className={r.status === "VOID" ? "text-muted-foreground line-through" : "font-medium"}>{r.number}</span>
+                  <span className="font-mono text-xs text-muted-foreground">{r.verificationCode}</span>
+                  <span className="text-xs text-muted-foreground">
+                    issued {dateTime(r.issuedAt, region)}
+                    {r.status === "VOID" && r.voidedAt && <> · voided {dateTime(r.voidedAt, region)}{r.voidReason ? ` — ${r.voidReason}` : ""}</>}
+                  </span>
+                  <span className="flex gap-3">
+                    {r.status === "ISSUED" && (
+                      <a href={`/api/sms/payments/${pay.id}/receipt.pdf`} className="text-primary hover:underline" download>
+                        Download
+                      </a>
+                    )}
+                    <Link href={r.verifyPath} className="text-muted-foreground hover:underline">
+                      Public check
+                    </Link>
+                  </span>
+                </div>
+              ))}
+              {pay.pendingReceiptVoid && (
+                <Alert variant="info">
+                  <AlertTitle>
+                    {pay.pendingReceiptVoid.reissue ? "Void and reissue" : "Void"} of {pay.pendingReceiptVoid.receiptNumber} — waiting for approval
+                  </AlertTitle>
+                  <AlertDescription>
+                    Asked by {pay.pendingReceiptVoid.requestedByName ?? "a member of staff"} on {dateTime(pay.pendingReceiptVoid.requestedAt, region)}:{" "}
+                    {pay.pendingReceiptVoid.reason}. Nothing changes until a fee approver decides it under Approvals.
+                  </AlertDescription>
+                </Alert>
+              )}
+              {pay.canRequestReceiptVoid && (
+                <details className="pt-2">
+                  <summary className="cursor-pointer text-sm text-muted-foreground">Void this receipt…</summary>
+                  <div className="pt-3">
+                    {pay.receipts
+                      .filter((r) => r.status === "ISSUED")
+                      .map((r) => (
+                        <ReceiptVoidForm key={r.id} receiptId={r.id} number={r.number} />
+                      ))}
+                  </div>
+                </details>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {pay.allocationRequest && (
           <Alert variant="info">

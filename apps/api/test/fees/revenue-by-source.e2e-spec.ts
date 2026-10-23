@@ -113,7 +113,7 @@ d("FeesService.revenueBySource (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment_allocation", "payment", "invoice_line_item", "invoice", "audit_log"]) {
+    for (const t of ["receipt", "document_sequence", "payment_allocation", "payment", "invoice_line_item", "invoice", "audit_log"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

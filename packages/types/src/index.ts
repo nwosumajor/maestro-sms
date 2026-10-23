@@ -148,3 +148,4 @@ export * from "./dto/student-import-template";
 export * from "./storage-economics";
 export * from "./cv-retention";
 export * from "./attendance-calendar";
+export * from "./calendar-day";

@@ -128,7 +128,7 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["student_credit_entry", "invoice_installment", "payment_allocation", "payment", "invoice", "notification_delivery", "notification", "audit_log"]) {
+    for (const t of ["student_credit_entry", "invoice_installment", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "notification_delivery", "notification", "audit_log"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);

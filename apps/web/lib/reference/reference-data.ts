@@ -2667,6 +2667,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/cashier/day",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A desk's end of day: what one person keyed on one school day."
+ },
+ {
+  "method": "GET",
   "path": "/fees/categories",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2963,6 +2976,20 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read)."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/pupils/search",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Find a pupil to take a payment for — searched, capped, with a total."
  },
  {
   "method": "POST",
@@ -3616,6 +3643,47 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Approve Payment"
  },
  {
+  "method": "GET",
+  "path": "/payments/:id/evidence/:evidenceId",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Open one piece — the finance read scope; audited."
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/evidence/confirm",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Confirm Evidence"
+ },
+ {
+  "method": "POST",
+  "path": "/payments/:id/evidence/presign",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage",
+   "fee.payment.record"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on confirm."
+ },
+ {
   "method": "POST",
   "path": "/payments/:id/reallocate",
   "dir": "fees",
@@ -3664,6 +3732,30 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": true,
   "purpose": "Paystack webhook (HMAC-SHA512 verified; logs to `gateway_event`, dispatches disputes / subscription / admission / credits / prepay / dedicated-NUBAN / invoice)"
+ },
+ {
+  "method": "GET",
+  "path": "/public/receipt/verify/:slug/:code",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [],
+  "module": null,
+  "stepUp": false,
+  "isPublic": true,
+  "purpose": "Verify"
+ },
+ {
+  "method": "POST",
+  "path": "/receipts/:id/void",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Ask to void a receipt — with or without a replacement (stage 6b)."
  },
  {
   "method": "GET",
@@ -3718,6 +3810,32 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Prepay into the credit balance (hosted checkout)"
+ },
+ {
+  "method": "GET",
+  "path": "/students/:id/statement",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A pupil's account statement (stage 6d): per currency, opening, running and closing balance over `from`..`to` (school days)."
+ },
+ {
+  "method": "GET",
+  "path": "/students/:id/statement.pdf",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Statement Pdf"
  },
  {
   "method": "GET",

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { money } from "@/lib/format";
 import { readApiError } from "@/lib/api-error";
+import { duplicateReferenceRefusal } from "@/lib/duplicate-reference";
 
 const METHODS = ["CASH", "BANK_TRANSFER", "CARD", "MOBILE_MONEY", "OTHER"] as const;
 
@@ -33,12 +34,17 @@ export function RecordPaymentForm({
   const [amountMajor, setAmountMajor] = React.useState(String(toMajor(balanceMinor, currency)));
   const [method, setMethod] = React.useState<(typeof METHODS)[number]>("CASH");
   const [kind, setKind] = React.useState<"PAYMENT" | "REFUND">("PAYMENT");
+  // The bank transfer / teller-slip reference. It was never sent from this form,
+  // so a payment recorded here could not be matched to a statement line — and
+  // the duplicate check (stage 6c) had nothing to check.
+  const [reference, setReference] = React.useState("");
+  const [duplicate, setDuplicate] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [info, setInfo] = React.useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e: React.FormEvent | null, confirmDuplicateReference = false) => {
+    e?.preventDefault();
     const amountMinor = toMinor(parseFloat(amountMajor), currency);
     if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
       setError("Enter a valid amount.");
@@ -47,12 +53,15 @@ export function RecordPaymentForm({
     setBusy(true);
     setError(null);
     setInfo(null);
+    setDuplicate(null);
     const res = await fetch(`/api/sms/invoices/${invoiceId}/payments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amountMinor, method, kind }),
+      body: JSON.stringify({ amountMinor, method, kind, reference: reference.trim() || null, confirmDuplicateReference }),
     });
     setBusy(false);
+    const dup = await duplicateReferenceRefusal(res);
+    if (dup) return setDuplicate(dup);
     if (!res.ok) {
       // THE SERVER'S REASON, not a guess about it.
       //
@@ -74,11 +83,12 @@ export function RecordPaymentForm({
     }
     const pay = (await res.json()) as { status?: string };
     if (pay.status === "PENDING_APPROVAL") setInfo("Submitted for a second approver (maker-checker).");
+    setReference("");
     router.refresh();
   };
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
+    <form onSubmit={(e) => submit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
       <div className="space-y-1.5">
         <Label htmlFor="amount">Amount ({currency})</Label>
         <Input
@@ -104,6 +114,17 @@ export function RecordPaymentForm({
           ))}
         </select>
       </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="reference">Reference (optional)</Label>
+        <Input
+          id="reference"
+          value={reference}
+          onChange={(e) => setReference(e.target.value)}
+          placeholder="Transfer or slip no."
+          maxLength={128}
+          className="w-44"
+        />
+      </div>
       {allowRefund && (
       <div className="space-y-1.5">
         <Label htmlFor="kind">Type</Label>
@@ -121,6 +142,14 @@ export function RecordPaymentForm({
       <Button type="submit" disabled={busy}>
         {busy ? "Recording…" : `${kind === "REFUND" ? "Refund" : "Record"} ${money(toMinor(parseFloat(amountMajor || "0"), currency), currency)}`}
       </Button>
+      {duplicate && (
+        <div className="w-full space-y-2 rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
+          <p>{duplicate}</p>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => submit(null, true)}>
+            It is a different payment — record it
+          </Button>
+        </div>
+      )}
       {error && <p className="text-sm text-destructive sm:ml-3">{error}</p>}
       {info && <p className="text-sm text-muted-foreground sm:ml-3">{info}</p>}
     </form>

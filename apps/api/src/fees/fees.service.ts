@@ -46,6 +46,8 @@ import { AllocationService, pendingCancellationOf } from "./allocation.service";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { lockInvoices, openInvoicesOf, type OpenInvoiceRow } from "./open-invoices";
 import { planAllocation, type CancelInvoiceResultDto, type RecordAcrossResultDto, type StudentOpenInvoicesDto } from "@sms/types";
+import { assertReferenceNotUsed, normaliseReference, otherUse, usesOfReferences } from "./duplicate-reference";
+import { assertCanSeePupilMoney } from "./pupil-money-scope";
 
 /** Roles that see ALL billing rows in the tenant. */
 /** Invoices per page. One issue run for a class is ~30-40 rows, so a page shows a
@@ -94,6 +96,9 @@ export interface PaymentInput {
   reference?: string | null;
   note?: string | null;
   paidAt?: string;
+  /** The recorder confirmed this is a different payment from the earlier one
+   *  carrying the same reference (stage 6c). */
+  confirmDuplicateReference?: boolean;
 }
 
 /** One page of the approver queue. Oldest first — a queue is worked from the
@@ -1104,7 +1109,12 @@ export class FeesService {
       // A pending cancellation names who asked and why — office business, so
       // only the finance read scope sees it; a family sees the bill as it is.
       const pendingCancellation = this.isBillingWide(p) ? await pendingCancellationOf(tx, id) : null;
-      return { ...this.withBalance(inv), pendingCancellation };
+      const withBalance = this.withBalance(inv);
+      return {
+        ...withBalance,
+        payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null })),
+        pendingCancellation,
+      };
     });
   }
 
@@ -1210,6 +1220,10 @@ export class FeesService {
       if (kind === "REFUND" && input.amountMinor > refundable) {
         throw new BadRequestException(`Refund exceeds the amount paid ${refundable}`);
       }
+      // The same bank / teller reference already on another payment is, almost
+      // always, the same money recorded twice (stage 6c). A refund may cite
+      // the payment it returns, so only money received is checked.
+      const duplicateOf = kind === "PAYMENT" ? await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference) : null;
 
       const payment = await tx.payment.create({
         data: {
@@ -1219,10 +1233,12 @@ export class FeesService {
           method: input.method,
           kind,
           status: needsApproval ? "PENDING_APPROVAL" : "POSTED",
-          reference: input.reference ?? null,
+          reference: normaliseReference(input.reference),
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
+          // Keyed at the desk (stage 6c) — what the end-of-day report counts.
+          manual: true,
         },
       });
       // Posted now: apply its money to the invoice, in this transaction (the
@@ -1240,6 +1256,7 @@ export class FeesService {
         amountMinor: input.amountMinor,
         method: input.method,
         status: payment.status,
+        ...(duplicateOf ? { duplicateReferenceConfirmed: { reference: duplicateOf.reference, earlierPaymentId: duplicateOf.paymentId } } : {}),
       });
       return { payment, invoice, posted: !needsApproval, balanceAfter: inv.totalMinor - netAfter };
     });
@@ -1362,6 +1379,7 @@ export class FeesService {
           recentPostedMinor: recent._sum.amountMinor ?? 0,
           thresholdMinor: effectivePaymentApprovalThresholdMinor({ configuredMinor: school?.paymentApprovalThresholdMinor, currency: school?.currency }),
         });
+      const duplicateOf = await assertReferenceNotUsed(tx, input.reference, input.confirmDuplicateReference);
       const primaryId = plan.lines[0].invoiceId;
       const payment = await tx.payment.create({
         data: {
@@ -1371,10 +1389,11 @@ export class FeesService {
           method: input.method,
           kind: "PAYMENT",
           status: needsApproval ? "PENDING_APPROVAL" : "POSTED",
-          reference: input.reference ?? null,
+          reference: normaliseReference(input.reference),
           note: input.note ?? null,
           paidAt: input.paidAt ? new Date(input.paidAt) : new Date(),
           recordedById: p.userId,
+          manual: true,
           allocationRequest: needsApproval
             ? ({ studentId, invoiceIds: input.invoiceIds?.length ? input.invoiceIds : null, excessToCredit: Boolean(input.excessToCredit) } as Prisma.InputJsonValue)
             : Prisma.DbNull,
@@ -1392,6 +1411,7 @@ export class FeesService {
         status: payment.status,
         lines: plan.lines,
         excessMinor: plan.excessMinor,
+        ...(duplicateOf ? { duplicateReferenceConfirmed: { reference: duplicateOf.reference, earlierPaymentId: duplicateOf.paymentId } } : {}),
       });
       const outstandingAfter = needsApproval ? null : (await openInvoicesOf(tx, studentId, input.currency)).reduce((n, i) => n + i.outstandingMinor, 0);
       return { payment, lines, excessMinor: plan.excessMinor, outstandingAfter };
@@ -1520,8 +1540,22 @@ export class FeesService {
         }),
         tx.payment.count({ where }),
       ]);
+      // ONE query for the page: each payment's reference, used anywhere else?
+      // Each row excludes only ITSELF, so two queued payments carrying the same
+      // slip each show the other — the likeliest duplicate of all.
+      const uses = await usesOfReferences(tx, items.map((i) => i.reference ?? "").filter(Boolean));
+      // Proof of payment per queued payment — one grouped count for the page.
+      const evidence = items.length
+        ? new Map(
+            (await tx.paymentEvidence.groupBy({ by: ["paymentId"], where: { paymentId: { in: items.map((i) => i.id) } }, _count: { _all: true } })).map(
+              (g) => [g.paymentId, g._count._all],
+            ),
+          )
+        : new Map<string, number>();
       return {
         items: items.map(({ invoice, allocationRequest, ...row }) => ({
+          referenceUsedBy: otherUse(uses, row.reference, row.id),
+          evidenceCount: evidence.get(row.id) ?? 0,
           ...row,
           currency: invoice.currency,
           invoiceReference: invoice.reference,
@@ -1869,7 +1903,11 @@ export class FeesService {
       // Allocations, not payments, are what this invoice has been PAID (stage 5).
       include: {
         lineItems: true,
-        payments: { orderBy: { paidAt: "desc" } },
+        payments: {
+          orderBy: { paidAt: "desc" },
+          // The stored receipt number, printed beside the receipt link (6a).
+          include: { receipts: { where: { status: "ISSUED" }, select: { number: true }, take: 1 } },
+        },
         allocations: {
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {
@@ -1924,15 +1962,9 @@ export class FeesService {
   }
 
   private async assertCanAccessStudent(tx: TenantTx, p: Principal, studentId: string) {
-    if (this.isBillingWide(p)) return;
-    if (p.userId === studentId) return;
-    const link = await tx.parentChild.findFirst({
-      where: { parentId: p.userId, studentId },
-      select: { id: true },
-    });
-    if (link) return;
-    // SECURITY: 404, not 403 — never reveal another family's invoice.
-    throw new NotFoundException("Invoice not found");
+    // SECURITY: 404, not 403 — never reveal another family's invoice. The rule
+    // is shared with the account statement (pupil-money-scope.ts).
+    await assertCanSeePupilMoney(tx, p, studentId, "Invoice not found");
   }
 
   private async notifyGuardians(

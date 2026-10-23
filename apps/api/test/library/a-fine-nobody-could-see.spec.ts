@@ -30,6 +30,7 @@
 // =============================================================================
 
 import { allocationsFromPayments } from "../support/allocations-from-payments";
+import { receiptsFor } from "../support/receipts";
 import { invoiceSequenceQueryRaw } from "../support/invoice-sequence";
 import { LibraryService } from "../../src/library/library.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
@@ -50,6 +51,7 @@ function makeService(opts: {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
     get paymentAllocation() { return allocationsFromPayments(this); },
+    get receipt() { return receiptsFor(this); },
     bookLoan: {
       findFirst: jest.fn().mockResolvedValue(
         opts.loan ?? { id: LOAN, borrowerId: "pupil-1", bookId: "b1", fineMinor: 35000, finePaid: false },

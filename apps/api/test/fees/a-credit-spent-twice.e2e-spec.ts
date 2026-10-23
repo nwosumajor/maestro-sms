@@ -79,7 +79,7 @@ d("a pupil's credit cannot be spent twice (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["student_credit_entry", "payment_allocation", "payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
+    for (const t of ["student_credit_entry", "receipt", "document_sequence", "payment_allocation", "payment", "invoice_line_item", "invoice", "notification_delivery", "notification", "audit_log", "\"user\"", "school"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [SA]).catch(async () => {
         await admin.query(`DELETE FROM ${t} WHERE id = $1`, [SA]).catch(() => undefined);
       });

@@ -236,12 +236,27 @@ model Payment {
   /// one-invoice payment, and irrelevant once posted (the allocations are the
   /// record of where the money went).
   allocationRequest Json?
+  /// KEYED AT THE DESK by a member of staff (stage 6c) — recorded through the
+  /// one-invoice or across-invoices form — as opposed to settled by a rail
+  /// (card, mobile money, a dedicated account) or moved by the system. A rail
+  /// payment is stored with `recordedById` = whoever raised the invoice, so
+  /// `recordedById` alone would put a parent's online payment into the bursar's
+  /// till count. False on every row before the column existed: nothing recorded
+  /// which door a payment came through, so history is not guessed at.
+  manual            Boolean       @default(false)
+  /// `lower(btrim(reference))`, kept by a TRIGGER (migration 20270612000000) —
+  /// never written by the app. A plain column because an index on the
+  /// EXPRESSION cannot be used by the app role under row-level security
+  /// (lower/btrim are not leakproof); `"referenceKey" = …` is.
+  referenceKey      String?
 
   createdAt DateTime @default(now())
 
   school      School              @relation(fields: [schoolId], references: [id])
   invoice     Invoice             @relation(fields: [invoiceId], references: [id])
   allocations PaymentAllocation[]
+  receipts    Receipt[]
+  evidence    PaymentEvidence[]
 
   @@index([schoolId])
   @@index([schoolId, invoiceId])
@@ -275,7 +290,13 @@ model Payment {
   /// NULL references are unaffected: Postgres treats NULLs as distinct, so a
   /// manual payment with no gateway reference still inserts freely, and a bank
   /// slip covering two invoices differs by `invoiceId`.
-  @@unique([invoiceId, reference])
+  ///
+  /// PARTIAL since stage 6c (migration 20270609000001): `WHERE status <>
+  /// 'REJECTED'`, which Prisma cannot express, so it is no longer declared
+  /// here. A REJECTED payment held the key for ever, so a cashier whose slip
+  /// was rejected for a mistyped amount could never record the corrected one
+  /// against the same slip on the same bill. Gateway payments are never
+  /// REJECTED, so the webhook's idempotency is exactly what it was.
   /// NOTE: also a PARTIAL COVERING index, payment_posted_invoice_net_idx —
   /// ("invoiceId") INCLUDE ("schoolId", kind, "amountMinor") WHERE status =
   /// 'POSTED' — created in migration 20270401000000_payment_posted_net_cover.
@@ -683,4 +704,76 @@ model PaymentAllocation {
   /// "net paid per invoice" aggregate is served from it, as
   /// payment_posted_invoice_net_idx served them before.
   @@map("payment_allocation")
+}
+
+/// A RECEIPT is a document the school issued for money it RECEIVED (finance
+/// stage 6). Before this the number was DERIVED at render time from the
+/// payment's date and id, so there was nothing to void, re-issue or verify —
+/// and the journal CSV derived it from `paidAt` while the PDF used `createdAt`,
+/// so a backdated payment carried two different "receipt numbers".
+///
+/// Issued by the ONE writer every posting goes through (`allocatePayment`), for
+/// kind PAYMENT only: a refund, applied credit or scholarship award is not money
+/// the payer handed over. One ISSUED receipt per payment (partial unique index
+/// in the migration); a VOIDED one stays, so the number a family holds is never
+/// reused or silently replaced.
+///
+/// APPEND-ONLY for the app role in stage 6a (RLS 120). Void (6b) gets a
+/// column-level UPDATE on the void columns alone.
+model Receipt {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  paymentId        String    @db.Uuid
+  /// `RCT-2026-000001` from the school's own RECEIPT sequence (D5). Backfilled
+  /// receipts keep the derived `RCP-<date>-<id8>` the payer already holds.
+  number           String
+  /// ISSUED | VOID.
+  status           String    @default("ISSUED")
+  issuedAt         DateTime  @default(now())
+  /// Who posted the payment the receipt is for (SYSTEM for a gateway webhook).
+  issuedById       String    @db.Uuid
+  /// 12 characters of Crockford-style base32 (no I/L/O/U), printed on the PDF
+  /// and in its QR. The public check takes the school's slug AND this code.
+  verificationCode String    @unique
+  voidedAt         DateTime?
+  voidReason       String?
+  voidedById       String?   @db.Uuid
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@unique([schoolId, number])
+  @@index([schoolId])
+  @@index([paymentId])
+  @@map("receipt")
+}
+
+/// PROOF OF PAYMENT (stage 6c): a teller slip, a transfer screenshot — what the
+/// second signature should look at before posting a payment keyed at the desk.
+/// Recorded only once the server has READ the bytes (arrived, within size, a
+/// PDF / JPEG / PNG by content); the hash is audited. APPEND-ONLY (rls/122):
+/// evidence about money is not edited away. Finance read scope only — a bank
+/// slip can carry account details a family should not see of another family.
+model PaymentEvidence {
+  id           String   @id @default(uuid()) @db.Uuid
+  schoolId     String   @db.Uuid
+  paymentId    String   @db.Uuid
+  /// Object-storage key: `payments/<schoolId>/<paymentId>/<ms>_<name>`.
+  fileKey      String   @unique
+  fileName     String
+  /// As READ at confirm — never the uploader's claim.
+  contentType  String
+  sizeBytes    Int
+  sha256       String
+  /// Scalar + DB FK to user (no Prisma relation).
+  uploadedById String   @db.Uuid
+  createdAt    DateTime @default(now())
+
+  school  School  @relation(fields: [schoolId], references: [id])
+  payment Payment @relation(fields: [paymentId], references: [id])
+
+  @@index([schoolId])
+  @@index([paymentId])
+  @@map("payment_evidence")
 }

@@ -14,7 +14,6 @@
 
 import { withAllocation } from "../support/posted-payment";
 import { Pool } from "pg";
-import { inflateSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@sms/db";
 import { FeeOpsService } from "../../src/fees/fee-ops.service";
@@ -24,6 +23,7 @@ import { PrismaTenantService } from "../../src/foundation/prisma-tenant.service"
 import { AuditLogService } from "../../src/foundation/audit-log.service";
 import type { Principal } from "../../src/integrity/integrity.foundation";
 import { SchoolRegionService } from "../../src/foundation/school-region.service";
+import { pdfLines } from "../support/pdf-text";
 
 const APP_URL = process.env.TEST_DATABASE_URL;
 const ADMIN_URL = process.env.TEST_ADMIN_URL;
@@ -131,7 +131,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
   afterAll(async () => {
     for (const t of [
       "invoice_adjustment",
-      "payment_allocation", "payment",
+      "receipt", "document_sequence", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       // An approved adjustment draws a credit-note number (stage 3, D3).
@@ -208,47 +208,14 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
     expect((still.rows[0] as { totalMinor: number }).totalMinor).toBe(45_000);
   });
 
-  /**
-   * The text a payer actually sees.
-   *
-   * pdfkit FLATE-compresses its content streams and writes text as HEX runs, so
-   * the bytes have to be inflated and the runs glued back together. Same
-   * technique as `reportcard-pdf.spec.ts`, and the CP1252 mapping matters: an em
-   * dash is 0x97 there, which latin1 treats as a control character — read
-   * without the mapping it silently disappears and reads as a double space. It
-   * cost me one false finding before I checked the byte.
-   */
-  function receiptText(pdf: Buffer): string {
-    const out: string[] = [];
-    let i = 0;
-    for (;;) {
-      const st = pdf.indexOf("\nstream", i);
-      if (st === -1) break;
-      let from = st + 7;
-      while (pdf[from] === 0x0d || pdf[from] === 0x0a) from += 1;
-      const e = pdf.indexOf("endstream", from);
-      if (e === -1) break;
-      i = e + 9;
-      let raw: string;
-      try {
-        raw = inflateSync(pdf.subarray(from, e)).toString("latin1");
-      } catch {
-        continue;
-      }
-      for (const chunk of raw.split(/\bTm\b/)) {
-        const line = [...chunk.matchAll(/<([0-9A-Fa-f]+)>/g)]
-          .map((m) => Buffer.from(m[1], "hex").toString("latin1"))
-          .join("");
-        if (line.trim()) out.push(line.trim());
-      }
-    }
-    return out.join("\n");
-  }
+
 
   it("receipt PDF: guardian downloads it; an unrelated parent gets 404", async () => {
     const { buffer, filename } = await svc.receiptPdf(guardian(), paymentId);
     expect(buffer.subarray(0, 5).toString()).toBe("%PDF-");
-    expect(filename).toMatch(/^RCP-\d{8}-[0-9A-F]{8}\.pdf$/);
+    // The STORED receipt number from the school's own sequence (stage 6a) —
+    // no longer a `RCP-<date>-<id8>` derived at render time.
+    expect(filename).toMatch(/^RCT-\d{4}-\d{6}\.pdf$/);
     await expect(svc.receiptPdf(outsider(), paymentId)).rejects.toMatchObject({ status: 404 });
   });
 
@@ -264,7 +231,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
    */
   it("receipt PDF: the figure on it is the payment that was recorded", async () => {
     const { buffer } = await svc.receiptPdf(guardian(), paymentId);
-    const text = receiptText(buffer);
+    const text = pdfLines(buffer);
     expect(text).toContain("OFFICIAL RECEIPT");
     // The fixture posts 25000 minor units in the school's currency.
     expect(text).toMatch(/Amount received:\s*NGN\s*250\.00/);
@@ -280,7 +247,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
     // the buffer fails against a perfectly good receipt. My first version did
     // exactly that and this test caught it.
     return svc.receiptPdf(guardian(), paymentId).then(({ buffer }) => {
-      const text = receiptText(buffer);
+      const text = pdfLines(buffer);
       expect(text).not.toContain("\xa6"); // the broken bar a naira sign becomes
       expect(text).not.toMatch(/[₦₵]/);
       expect(text).toContain("NGN");
@@ -405,7 +372,7 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
     await admin.query(`UPDATE school SET timezone = 'America/Toronto' WHERE id = $1`, [SA]);
     await admin.query(`UPDATE payment SET "paidAt" = $2 WHERE id = $1`, [paymentId, "2026-09-01T01:30:00.000Z"]);
     try {
-      const text = receiptText((await svc.receiptPdf(guardian(), paymentId)).buffer);
+      const text = pdfLines((await svc.receiptPdf(guardian(), paymentId)).buffer);
       expect(text).toMatch(/Date:\s*2026-08-31/);
       expect(text).not.toMatch(/Date:\s*2026-09-01/);
     } finally {

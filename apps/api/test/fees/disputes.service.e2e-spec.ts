@@ -140,7 +140,7 @@ d("DisputesService chargeback lifecycle (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["payment_dispute", "notification_delivery", "notification", "audit_log", "payment_allocation", "payment", "invoice", "user_role"]) {
+    for (const t of ["payment_dispute", "notification_delivery", "notification", "audit_log", "receipt", "document_sequence", "payment_allocation", "payment", "invoice", "user_role"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = ANY($1)`, [[SA, SB]]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = ANY($1)`, [[SA, SB]]);

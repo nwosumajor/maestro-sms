@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **995 routes across 97 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -492,6 +492,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
 | POST | `/fees/adjustments/:id/decide` | 🔑 `fee.approve` · 📦 `fees` | Approve/reject an adjustment (must differ from the requester) |
+| GET | `/fees/cashier/day` | 🔑 `fee.read` · 📦 `fees` | A desk's end of day: what one person keyed on one school day. |
 | GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
 | POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
 | PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
@@ -514,6 +515,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95
 | PUT | `/fees/numbering` | 🔑 `fee.schedule.write` · 📦 `fees` | Set Numbering |
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
+| GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
 | POST | `/fees/reconciliation/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | Cross-tenant gateway reconciliation sweep (super_admin; also daily via BullMQ) |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |
@@ -563,14 +565,21 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **986 routes across 95
 | POST | `/operator/gateway-events/:id/replay` | 🔑 `fee.reconcile.run` · ⬆️ step-up | Re-dispatch a FAILED (or stuck) delivery through the webhook's own dispatcher. |
 | GET | `/payments/:id` | 🔑 `fee.read` · 📦 `fees` | Payment |
 | POST | `/payments/:id/approve` | 🔑 `fee.approve` · 📦 `fees` | Approve Payment |
+| GET | `/payments/:id/evidence/:evidenceId` | 🔑 `fee.read` · 📦 `fees` | Open one piece — the finance read scope; audited. |
+| POST | `/payments/:id/evidence/confirm` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Confirm Evidence |
+| POST | `/payments/:id/evidence/presign` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Proof of payment (stage 6c): presign -> PUT -> confirm, the bytes read on confirm. |
 | POST | `/payments/:id/reallocate` | 🔑 `fee.manage` · 📦 `fees` | Reallocate |
 | GET | `/payments/:id/receipt.pdf` | 🔑 `fee.read` · 📦 `fees` | Numbered receipt PDF for a POSTED payment (family/staff scoped, audited) |
 | POST | `/payments/:id/reject` | 🔑 `fee.approve` · 📦 `fees` | Reject Payment |
 | POST | `/payments/webhook` | 🌐 public · 📦 `fees` | Paystack webhook (HMAC-SHA512 verified; logs to `gateway_event`, dispatches disputes / subscription / admission / credits / prepay / dedicated-NUBAN / invoice) |
+| GET | `/public/receipt/verify/:slug/:code` | 🌐 public | Verify |
+| POST | `/receipts/:id/void` | 🔑 `fee.manage` · 📦 `fees` | Ask to void a receipt — with or without a replacement (stage 6b). |
 | GET | `/students/:id/credit` | 🔑 `fee.read` · 📦 `fees` | Student credit balance + append-only ledger (self/guardian/staff) |
 | GET | `/students/:id/open-invoices` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Open Invoices |
 | POST | `/students/:id/payments` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Either opens the route; a record-only holder's payment always waits. |
 | POST | `/students/:id/prepay/init` | 🔑 `fee.read` · 📦 `fees` | Prepay into the credit balance (hosted checkout) |
+| GET | `/students/:id/statement` | 🔑 `fee.read` · 📦 `fees` | A pupil's account statement (stage 6d): per currency, opening, running and closing balance over `from`..`to` (school days). |
+| GET | `/students/:id/statement.pdf` | 🔑 `fee.read` · 📦 `fees` | Statement Pdf |
 | GET | `/students/:id/virtual-account` | 🔑 `fee.read` · 📦 `fees` | Read / provision a dedicated NUBAN (transfers auto-credit the oldest open invoice) |
 | POST | `/students/:id/virtual-account` | 🔑 `fee.manage` · 📦 `fees` | Read / provision a dedicated NUBAN (transfers auto-credit the oldest open invoice) |
 

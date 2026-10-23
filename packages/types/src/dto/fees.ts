@@ -51,6 +51,8 @@ export interface InvoicePaymentDto {
   kind: string;
   paidAt: Date;
   reference: string | null;
+  /** The ISSUED receipt's stored number (stage 6a) — money received only. */
+  receiptNumber: string | null;
 }
 
 export interface InvoiceDetailDto {
@@ -178,6 +180,14 @@ export interface PaymentDetailDto {
   /** The invoice it was recorded against. */
   invoiceId: string;
   invoiceReference: string;
+  /** Its receipts (money received only), oldest first: one ISSUED, plus any VOID. */
+  receipts: ReceiptSummaryDto[];
+  /** Proof of payment attached to it (6c), oldest first, and whether the reader may add some. */
+  evidence: PaymentEvidenceDto[];
+  canAddEvidence: boolean;
+  /** A void of its receipt waiting for approval (6b), and whether the reader may ask for one. */
+  pendingReceiptVoid: PendingReceiptVoidDto | null;
+  canRequestReceiptVoid: boolean;
   /** Recorded across several invoices and still waiting — what it asked for. */
   allocationRequest: { invoiceIds: string[] | null; excessToCredit: boolean } | null;
   /** Every allocation row, oldest first — the history, reversals included. */
@@ -236,6 +246,13 @@ export interface PendingPaymentDto {
   /** Recorded across several of a pupil's invoices (stage 5b): where it goes
    *  is decided at approval — the approver opens the payment to see the ask. */
   across: boolean;
+  /** The bank / teller reference the recorder typed (it was always on the wire). */
+  reference: string | null;
+  /** Another payment already carrying the same reference (stage 6c) — the
+   *  recorder confirmed it is different; the approver decides. Null if none. */
+  referenceUsedBy: ReferenceUseDto | null;
+  /** Pieces of proof of payment attached (6c) — opened on the payment's page. */
+  evidenceCount: number;
 }
 
 /**
@@ -783,4 +800,177 @@ export interface GatewayEventPageDto {
   pageSize: number;
   /** Over the whole inbox, independent of the filter. */
   counts: { failed: number; stuck: number };
+}
+
+/**
+ * What the PUBLIC receipt check answers (`GET /public/receipt/verify/:slug/:code`,
+ * page `/verify/receipt/[slug]/[code]`). It shows what the document itself
+ * carries, so a holder can COMPARE a forwarded or doctored PDF against the
+ * school's own record — and nothing the document does not: no balance, no
+ * payment history, no contact details.
+ */
+export interface ReceiptVerificationDto {
+  schoolName: string;
+  /** The issuing school's locale/timezone — a public page has no session to
+   *  read a region from, and dates must read as the school wrote them. */
+  schoolLocale: string;
+  schoolTimezone: string;
+  receiptNumber: string;
+  /** ISSUED, or VOID with when — a voided receipt still answers, and says so. */
+  status: "ISSUED" | "VOID";
+  issuedAt: Date;
+  voidedAt: Date | null;
+  paidAt: Date;
+  amountMinor: number;
+  /** The payment's own currency. A total never travels without one. */
+  currency: string;
+  method: string;
+  invoiceReference: string;
+  studentName: string;
+}
+
+/** A payment's receipt as staff and families see it on the payment/invoice pages. */
+export interface ReceiptSummaryDto {
+  id: string;
+  number: string;
+  status: "ISSUED" | "VOID";
+  issuedAt: Date;
+  /** Grouped `ABCD-EFGH-JKMN`, as printed. */
+  verificationCode: string;
+  /** The public check page for it, `/verify/receipt/<school slug>/<code>`. */
+  verifyPath: string;
+  /** VOID only: when, why — the reason is office business, shown to staff. */
+  voidedAt: Date | null;
+  voidReason: string | null;
+}
+
+/** A receipt void waiting for a second signature (stage 6b). */
+export interface PendingReceiptVoidDto {
+  requestId: string;
+  receiptNumber: string;
+  /** True: a replacement with a new number and code is issued on approval. */
+  reissue: boolean;
+  reason: string;
+  requestedByName: string | null;
+  requestedAt: Date;
+}
+
+/**
+ * Another payment that already carries the same bank / teller reference
+ * (stage 6c). Recording a second one is refused until the recorder confirms it
+ * is a different payment, and the approver is shown it beside the payment.
+ */
+export interface ReferenceUseDto {
+  paymentId: string;
+  reference: string;
+  amountMinor: number;
+  /** The invoice's currency — the amount is in it. */
+  currency: string;
+  paidAt: Date;
+  status: string;
+  invoiceReference: string;
+  studentName: string | null;
+  recordedByName: string | null;
+}
+
+/** One line of a desk's end-of-day totals — ONE currency, method, kind and status. */
+export interface CashierDayTotalDto {
+  currency: string;
+  method: string;
+  /** PAYMENT, or a REFUND keyed at the desk (counted separately, never netted). */
+  kind: string;
+  /** POSTED, PENDING_APPROVAL or REJECTED — what the till holds is not what has posted. */
+  status: string;
+  count: number;
+  amountMinor: number;
+}
+
+export interface CashierDayPaymentDto {
+  id: string;
+  /** When it was keyed — the till's clock, not the date on the slip. */
+  recordedAt: Date;
+  paidAt: Date;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  kind: string;
+  status: string;
+  reference: string | null;
+  invoiceId: string;
+  invoiceReference: string;
+  studentName: string | null;
+  receiptNumber: string | null;
+}
+
+/**
+ * A desk's END OF DAY (stage 6c): the payments one person KEYED at the desk on
+ * one school day — not money a rail settled — totalled per currency, method,
+ * kind and status, never summed across currencies.
+ */
+export interface CashierDayDto {
+  /** The school's calendar day, `YYYY-MM-DD`. */
+  date: string;
+  timezone: string;
+  recorderId: string;
+  recorderName: string | null;
+  /** OWN: a cashier sees their own till only. OFFICE: any recorder's. */
+  scope: "OWN" | "OFFICE";
+  /** OFFICE: everyone who keyed a payment that day, with how many. */
+  recorders: Array<{ id: string; name: string | null; count: number }>;
+  totals: CashierDayTotalDto[];
+  payments: { items: CashierDayPaymentDto[]; total: number; shown: number };
+}
+
+/** A piece of proof of payment (stage 6c) — finance read scope only. */
+export interface PaymentEvidenceDto {
+  id: string;
+  fileName: string;
+  /** As READ from the bytes at confirm. */
+  contentType: string;
+  sizeBytes: number;
+  uploadedByName: string | null;
+  createdAt: Date;
+}
+
+/** One entry on a pupil's account statement (stage 6d). */
+export interface StatementLineDto {
+  /** When it happened — a bill when issued, a payment when paid, a move when made. */
+  at: Date;
+  /** INVOICE | CHARGE (a later charge on a bill: a late fee) | CREDIT (a later
+   *  reduction: a credit note) | CANCELLED | PAYMENT | REFUND | CREDIT_APPLIED |
+   *  SCHOLARSHIP | MOVED (between this pupil's bills, or into credit). */
+  kind: string;
+  description: string;
+  invoiceReference: string | null;
+  receiptNumber: string | null;
+  /** Signed: + adds to what is owed, − reduces it. */
+  amountMinor: number;
+  /** What was owed after this entry, in this currency. */
+  balanceMinor: number;
+}
+
+/** A pupil's account in ONE currency over the period. Never mixed with another. */
+export interface StatementCurrencyDto {
+  currency: string;
+  /** Owed at the start of the period — everything before it, summed. */
+  openingMinor: number;
+  lines: StatementLineDto[];
+  /** Owed at the end of the period. */
+  closingMinor: number;
+  /** Payments recorded but awaiting a second signature — NOT in the balance yet. */
+  awaitingApprovalMinor: number;
+  /** Credit held for the pupil in this currency (spent on a bill only when applied). */
+  creditMinor: number;
+}
+
+/** A pupil's account statement (stage 6d) — staff, the pupil and their guardians. */
+export interface StatementDto {
+  studentId: string;
+  studentName: string;
+  schoolName: string;
+  /** The period, as the SCHOOL's calendar days. */
+  from: string;
+  to: string;
+  timezone: string;
+  currencies: StatementCurrencyDto[];
 }
