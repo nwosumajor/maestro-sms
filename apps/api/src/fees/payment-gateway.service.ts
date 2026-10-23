@@ -271,7 +271,8 @@ export class PaymentGatewayService {
         throw new ServiceUnavailableException("USD payments are not configured");
       }
       const base = publicWebUrl();
-      return this.withAttempt(p, { invoiceId, spread, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey }, () => this.stripe.createCheckoutSession({
+      // The USD rail has no split: a Stripe charge settles to the PLATFORM's account.
+      return this.withAttempt(p, { invoiceId, spread, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey, splitTo: "PLATFORM" }, () => this.stripe.createCheckoutSession({
         email,
         amountMinor: balance,
         reference,
@@ -310,7 +311,9 @@ export class PaymentGatewayService {
       feeBearerOverride && isPlatformFeeBearer(feeBearerOverride) ? feeBearerOverride : cfg.bearer;
     const chargedMinor = bearer === PLATFORM_FEE_BEARERS.PARENT ? balance + feeMinor : balance;
 
-    return this.withAttempt(p, { invoiceId, spread, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey }, () => this.paystack.initialize({
+    // Where this charge's money goes, recorded with it: the school's subaccount
+    // as it is NOW, or the platform's account when the school has none.
+    return this.withAttempt(p, { invoiceId, spread, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey, splitTo: splitTo ?? "PLATFORM" }, () => this.paystack.initialize({
       email,
       amountMinor: chargedMinor,
       // The INVOICE's currency. Anything Paystack cannot settle is refused by the
@@ -391,6 +394,8 @@ export class PaymentGatewayService {
       feeMinor: number;
       reference: string;
       idempotencyKey?: string;
+      /** Where the money goes: the subaccount code, or "PLATFORM". */
+      splitTo: string;
     },
     open: () => Promise<{ authorizationUrl: string }>,
   ): Promise<InvoicePayInitDto> {
@@ -457,6 +462,9 @@ export class PaymentGatewayService {
           chargedMinor: a.chargedMinor,
           // The SAME bills — a live checkout for one bill is not a checkout for three.
           spreadInvoiceIds: { equals: a.spread ?? [] },
+          // And the SAME destination: a checkout opened before the school changed
+          // its settlement account pays the OLD one, and is not handed back after.
+          splitTo: a.splitTo,
           status: "PENDING",
           expiresAt: { gt: now },
           authorizationUrl: { not: null },
@@ -499,6 +507,7 @@ export class PaymentGatewayService {
           chargedMinor: a.chargedMinor,
           platformFeeMinor: a.feeMinor,
           spreadInvoiceIds: a.spread ?? [],
+          splitTo: a.splitTo,
         },
         select: { id: true },
       })

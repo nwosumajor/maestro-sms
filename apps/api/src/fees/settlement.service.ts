@@ -53,7 +53,16 @@ const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
  * the rails that carry no metadata at all, which are the ones most likely to
  * land unsplit.
  */
-async function settledToPlatform(tx: TenantTx, schoolId: string): Promise<boolean> {
+async function settledToPlatform(tx: TenantTx, schoolId: string, reference: string, declared: string | null | undefined): Promise<boolean> {
+  // WHERE THIS CHARGE'S MONEY WENT is a fact about the charge — recorded when
+  // it was opened (its checkout), or by the rail it came through (a dedicated
+  // account). Decided from the school's CURRENT subaccount, a transfer into an
+  // account made with no split read "not held" once the school had registered
+  // a bank: the platform kept the cash and nothing said it was owed.
+  const attempt = await tx.paymentAttempt.findFirst({ where: { reference }, select: { splitTo: true } });
+  const route = attempt?.splitTo ?? declared ?? null;
+  if (route) return route === "PLATFORM";
+  // Not recorded (a charge from before routes were): as it always was decided.
   const school = await tx.school.findFirst({
     where: { id: schoolId },
     select: { paystackSubaccountCode: true },
@@ -88,6 +97,10 @@ export interface OnlinePaymentInput {
   /** Ledger method — CARD for checkout charges (default), BANK_TRANSFER for
    *  dedicated-account (virtual NUBAN) credits. */
   method?: "CARD" | "BANK_TRANSFER";
+  /** Where the money landed, when the CALLER knows (a dedicated account's own
+   *  record): a subaccount code or "PLATFORM". A checkout's is read from its
+   *  record by reference; this is for a rail with no checkout. */
+  splitTo?: string | null;
 }
 
 export type SettlementOutcome =
@@ -365,7 +378,7 @@ export class InvoiceSettlementService {
           // nothing recorded before this column existed. Read here rather than
           // derived later, because derived from current state it would silently
           // stop being owed the day the school registers a bank.
-          settledToPlatform: await settledToPlatform(tx, schoolId),
+          settledToPlatform: await settledToPlatform(tx, schoolId, input.reference, input.splitTo),
             note: input.note,
             recordedById: inv.createdById,
           },
@@ -563,7 +576,7 @@ export class InvoiceSettlementService {
           status: "POSTED",
           reference: input.reference,
           platformFeeMinor: input.platformFeeMinor ?? 0,
-          settledToPlatform: await settledToPlatform(tx, schoolId),
+          settledToPlatform: await settledToPlatform(tx, schoolId, input.reference, input.splitTo),
           note: input.note,
           recordedById: named.createdById,
         },

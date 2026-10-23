@@ -255,7 +255,7 @@ export class PaymentPlansService {
     const { currency } = await this.region.forSchool(p.schoolId);
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       if (!(await this.canSeeStudent(tx, p, studentId))) throw new NotFoundException("Not found");
-      return this.balanceInTx(tx, studentId, currency);
+      return this.balanceInTx(tx, p.schoolId, studentId, currency);
     });
   }
 
@@ -265,7 +265,7 @@ export class PaymentPlansService {
    * exactly what it read before; `balances` is what a mixed-currency ledger
    * needs, and is the only figure a reader may put a currency symbol in front of.
    */
-  private async balanceInTx(tx: TenantTx, studentId: string, schoolCurrency: string): Promise<CreditBalanceDto> {
+  private async balanceInTx(tx: TenantTx, schoolId: string, studentId: string, schoolCurrency: string): Promise<CreditBalanceDto> {
     // Grouped in the DATABASE. One row per currency, not one per entry: this is
     // a sum, and hydrating a pupil's whole ledger to add it up in Node is the
     // habit `counting in Node` exists to name.
@@ -284,9 +284,13 @@ export class PaymentPlansService {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
+    // The same rule `initPrepay` refuses on, so the screen offers what it allows.
+    // By id: the school registry is global, so RLS narrows nothing here.
+    const school = await tx.school.findFirst({ where: { id: schoolId }, select: { paystackSubaccountCode: true } });
     return {
       studentId,
       currency: schoolCurrency,
+      prepayOnline: Boolean(school?.paystackSubaccountCode),
       balanceMinor: byCurrency.get(schoolCurrency) ?? 0,
       // A ZERO bucket is still reported when it has rows, because "you have no
       // credit in dollars" and "there is no dollar ledger" are different answers
@@ -309,11 +313,24 @@ export class PaymentPlansService {
   /** Parent/student starts a PREPAYMENT checkout (credited on webhook). */
   async initPrepay(p: Principal, studentId: string, amountMinor: number): Promise<{ authorizationUrl: string; reference: string }> {
     if (!this.paystack.isConfigured()) throw new ServiceUnavailableException("Online payments are not configured");
-    const email = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const { email, subaccount } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (!(await this.canSeeStudent(tx, p, studentId))) throw new NotFoundException("Not found");
       const u = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
-      return u?.email ?? "payer@school";
+      const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: { paystackSubaccountCode: true } });
+      return { email: u?.email ?? "payer@school", subaccount: school?.paystackSubaccountCode ?? null };
     });
+    // A PREPAYMENT IS THE SCHOOL'S MONEY, so it is split to the school's own
+    // account. It was opened with no subaccount, so every prepayment landed in
+    // the PLATFORM's account and was recorded only as the pupil's credit: when
+    // that credit later paid a bill, the bill read paid and the school had never
+    // received the cash — with nothing saying the platform owed it. Until the
+    // school has registered its bank there is nowhere to send it, so it is
+    // refused here rather than taken: a bill can still be paid online directly.
+    if (!subaccount) {
+      throw new BadRequestException(
+        "Paying ahead into credit online opens once the school has registered its bank for settlement. You can still pay each bill online from its own page.",
+      );
+    }
     // Prepayment becomes a student CREDIT in the school's own currency, so the
     // charge must be raised in it — crediting a ledger in one currency from a
     // charge in another is a balance that silently drifts.
@@ -332,6 +349,7 @@ export class PaymentPlansService {
         currency,
         amountMinor,
         reference: `PRE-${studentId.slice(0, 8)}-${Date.now()}`,
+        splitTo: subaccount,
       }),
     );
     if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference };
@@ -345,6 +363,10 @@ export class PaymentPlansService {
         reference,
         metadata: { kind: "prepay", schoolId: p.schoolId, studentId, payerId: p.userId },
         callbackUrl: `${publicWebUrl()}/fees?prepaid=1`,
+        // Split to the school, which bears the provider's processing fee as it
+        // does on its own bills; no platform take on a prepayment.
+        subaccount,
+        bearer: "subaccount",
       }));
     } catch (err) {
       await failCheckout(this.db, this.ctx(p), begun.attemptId, err);

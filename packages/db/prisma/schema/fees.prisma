@@ -415,6 +415,9 @@ model StudentVirtualAccount {
   customerCode  String  @unique
   accountNumber String
   bankName      String
+  /// What the account was created to split to: a subaccount code, or
+  /// "PLATFORM" (every account made before migration 20270702000000).
+  splitTo       String?
   active        Boolean @default(true)
 
   createdAt DateTime @default(now())
@@ -675,6 +678,9 @@ model PaymentAttempt {
   /// 8b); the first is the bill the attempt names. Empty = that one bill only.
   /// Fixed once the checkout opens (trigger in migration 20270621000000).
   spreadInvoiceIds   String[] @default([]) @db.Uuid
+  /// Where the charge was split: the subaccount code it was opened with, or
+  /// "PLATFORM". Null = not recorded (older rows). Migration 20270702000000.
+  splitTo            String?
 
   /// CREATED → PENDING → SUCCEEDED | FAILED. PENDING NEVER auto-fails: one past
   /// `expiresAt` is shown as abandoned, and still settles if the money arrives.

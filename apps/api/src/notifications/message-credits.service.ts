@@ -116,6 +116,8 @@ export class MessageCreditsService {
         currency: CURRENCIES.NGN,
         amountMinor: bundle.priceMinor,
         reference: `CRD-${p.schoolId.slice(0, 8)}-${Date.now()}`,
+        // A credit bundle is the platform's own sale.
+        splitTo: "PLATFORM",
       }),
     );
     if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference };

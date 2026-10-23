@@ -24,6 +24,7 @@ function makeService(rows: HeldRow[]) {
   const tx = {
     $queryRaw: raw.fn,
     school: { findFirst: jest.fn(async () => ({ paystackSubaccountCode: null, paymentFeeBearer: null })) },
+    schoolSettlementAccount: { findFirst: jest.fn(async () => null) },
   } as unknown as TenantTx;
   const svc = Object.create(PaymentGatewayService.prototype) as PaymentGatewayService;
   Object.assign(svc, {

@@ -91,7 +91,8 @@ export class VirtualAccountsService {
       const student = await tx.user.findFirst({ where: { id: studentId }, select: { name: true, email: true } });
       if (!student) throw new NotFoundException("Student not found");
       const existing = await tx.studentVirtualAccount.findFirst({ where: { studentId } });
-      return { student, existing };
+      const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: { paystackSubaccountCode: true } });
+      return { student, existing, subaccount: school?.paystackSubaccountCode ?? null };
     });
     if (pre.existing) return this.toDto(pre.existing as VaRow);
 
@@ -101,11 +102,14 @@ export class VirtualAccountsService {
       firstName: firstName || "Student",
       lastName: rest.join(" ") || "Account",
     });
-    const { accountNumber, bankName } = await this.paystack.createDedicatedAccount(customerCode);
+    // Split to the SCHOOL's subaccount when it has one: a transfer into an
+    // account made without one lands in the PLATFORM's account (and is then
+    // owed to the school). What it was made with is recorded beside it.
+    const { accountNumber, bankName } = await this.paystack.createDedicatedAccount(customerCode, pre.subaccount);
 
     const created = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await tx.studentVirtualAccount.create({
-        data: { schoolId: p.schoolId, studentId, customerCode, accountNumber, bankName },
+        data: { schoolId: p.schoolId, studentId, customerCode, accountNumber, bankName, splitTo: pre.subaccount ?? "PLATFORM" },
       });
       await this.audit.record(
         {
@@ -179,7 +183,7 @@ export class VirtualAccountsService {
     }
     const va = await client.studentVirtualAccount.findFirst({
       where: { customerCode: code },
-      select: { schoolId: true, studentId: true, active: true },
+      select: { schoolId: true, studentId: true, active: true, splitTo: true },
     });
     if (!va) {
       this.logger.error(`dedicated transfer ${event.data.reference}: no pupil holds customer ${code} — left FAILED for the operator`);
@@ -212,6 +216,8 @@ export class VirtualAccountsService {
         reference: event.data.reference,
         note: "Bank transfer (dedicated account)",
         method: "BANK_TRANSFER",
+        // Where this transfer landed, as the account was made to split it.
+        splitTo: va.splitTo,
       });
       return { ok: true };
     }

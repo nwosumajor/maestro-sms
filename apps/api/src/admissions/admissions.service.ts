@@ -254,6 +254,8 @@ export class AdmissionsService {
         currency,
         amountMinor: feeMinor,
         reference: `ADM-${applicationId.slice(0, 8)}-${Date.now()}`,
+        // The form fee is the school's: split to its subaccount when it has one.
+        splitTo: subaccount ?? "PLATFORM",
       }),
     );
     if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference, amountMinor: feeMinor };

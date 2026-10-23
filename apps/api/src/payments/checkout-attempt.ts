@@ -45,6 +45,9 @@ export interface CheckoutRequest {
   amountMinor: number;
   /** The reference a NEW checkout will use (a handed-back one keeps its own). */
   reference: string;
+  /** Where the money goes: a school's subaccount code, or "PLATFORM". Required:
+   *  "was this the school's money, held by the platform?" is answered from it. */
+  splitTo: string;
 }
 
 export type CheckoutDecision =
@@ -85,6 +88,8 @@ export async function beginCheckoutInTx(tx: TenantTx, audit: AuditLogService, r:
       provider: r.provider,
       currency: r.currency,
       chargedMinor: r.amountMinor,
+      // A checkout opened to another destination (before an account change) is not this one.
+      splitTo: r.splitTo,
       status: "PENDING",
       expiresAt: { gt: now },
       authorizationUrl: { not: null },
@@ -105,6 +110,7 @@ export async function beginCheckoutInTx(tx: TenantTx, audit: AuditLogService, r:
         currency: r.currency,
         invoiceAmountMinor: r.amountMinor,
         chargedMinor: r.amountMinor,
+        splitTo: r.splitTo,
       },
       select: { id: true },
     })

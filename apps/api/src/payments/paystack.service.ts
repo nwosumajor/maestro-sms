@@ -546,7 +546,7 @@ export class PaystackService {
    * no metadata — which is why StudentVirtualAccount maps code -> student.
    * Bank overridable via PAYSTACK_DEDICATED_BANK (default wema-bank).
    */
-  async createDedicatedAccount(customerCode: string): Promise<{ accountNumber: string; bankName: string }> {
+  async createDedicatedAccount(customerCode: string, subaccount: string | null): Promise<{ accountNumber: string; bankName: string }> {
     const secret = this.secret();
     const res = await fetchWithTimeout(`${PAYSTACK}/dedicated_account`, {
       method: "POST",
@@ -554,6 +554,8 @@ export class PaystackService {
       body: JSON.stringify({
         customer: customerCode,
         preferred_bank: process.env.PAYSTACK_DEDICATED_BANK ?? "wema-bank",
+        // Transfers into this account are split to the school's subaccount.
+        ...(subaccount ? { subaccount } : {}),
       }),
     });
     if (!res.ok) {

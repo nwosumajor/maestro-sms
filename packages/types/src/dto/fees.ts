@@ -610,6 +610,9 @@ export interface CreditBalanceDto {
   balanceMinor: number;
   balances: Array<{ currency: string; balanceMinor: number }>;
   entries: CreditEntryDto[];
+  /** Whether paying ahead ONLINE is open: only once the school has a settlement
+   *  account, since a prepayment is the school's money and must be split to it. */
+  prepayOnline: boolean;
 }
 
 /** A maker-checker discount/waiver on an invoice. */
