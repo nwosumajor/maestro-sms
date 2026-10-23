@@ -74,6 +74,22 @@ export function reconCaseFigures(type: ReconCaseType, actualMinor: number, expec
   }
 }
 
+/**
+ * Is the school SHORT of money on this case — a card payment no settlement has
+ * covered, or a charge settled for less than we took? Closing such a case says
+ * the missing money is accounted for, which is a write-off under another name:
+ * one person could take a payment that never settled and close the trail with a
+ * five-character note while the write-off beside it needed two. So a shortfall
+ * closes only through a second fee approver; money the provider paid that we do
+ * not explain (not ours, twice, another currency) is not missing, and one person
+ * may still close it.
+ */
+export function reconCaseIsShortfall(type: string, expectedMinor: number | null, actualMinor: number): boolean {
+  if (type === "UNSETTLED") return (expectedMinor ?? 0) > 0;
+  if (type === "AMOUNT_MISMATCH") return expectedMinor !== null && actualMinor < expectedMinor;
+  return false;
+}
+
 /** What happened, in a sentence — written when the case is opened, and kept. */
 export function reconCaseReason(type: ReconCaseType, f: { reference: string; settled: string; expected: string | null }): string {
   switch (type) {

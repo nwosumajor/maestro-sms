@@ -27,6 +27,8 @@ import {
   OPEN_RECON_CASE_STATUSES,
   RECON_AGEING_BUCKETS,
   RECON_RESOLUTIONS,
+  RECON_RESOLUTION_LABELS,
+  reconCaseIsShortfall,
   RECON_WRITE_OFF_CHAIN,
   formatMoney,
   inFinanceReadScope,
@@ -69,6 +71,9 @@ export type ReconWriteOffPayload = {
   currency: string;
   note: string;
   summary: string;
+  /** Set when the request CLOSES a shortfall case with this resolution; absent
+   *  for a write-off. The same second approver decides both. */
+  resolution?: ReconResolution;
 };
 
 type CaseRow = {
@@ -375,7 +380,12 @@ export class ReconciliationCaseService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.lockOpen(tx, id);
       if (row.writeOffRequestId) {
-        throw new ConflictException(`A write-off of ${row.number} is awaiting a fee approver — it is decided there (Approvals). Ask them to reject it first if it is not needed.`);
+        throw new ConflictException(`A decision on ${row.number} is awaiting a fee approver — it is decided there (Approvals). Ask them to reject it first if it is not needed.`);
+      }
+      if (reconCaseIsShortfall(row.type, row.expectedMinor, row.actualMinor)) {
+        throw new BadRequestException(
+          `${row.number} is ${formatMoney(row.differenceMinor, row.currency)} the school has not received, so closing it is decided by a different fee approver — send it for approval with how it ended.`,
+        );
       }
       const after = await tx.reconciliationCase.update({
         where: { id },
@@ -386,14 +396,20 @@ export class ReconciliationCaseService {
     });
   }
 
-  /** Ask a DIFFERENT fee approver to write the case off. */
-  async requestWriteOff(p: Principal, id: string, note: string): Promise<{ pendingApproval: true; requestId: string }> {
+  /** Ask a DIFFERENT fee approver to write the case off — or, with a
+   *  `resolution`, to close a shortfall case that way. */
+  async requestWriteOff(p: Principal, id: string, note: string, resolution: ReconResolution | null = null): Promise<{ pendingApproval: true; requestId: string }> {
     this.assertFinance(p);
     const text = (note ?? "").trim();
-    if (text.length < 5) throw new BadRequestException("Say why this cannot be recovered or explained — the approver decides on it.");
+    if (text.length < 5) {
+      throw new BadRequestException(resolution ? "Say what it was — the approver decides on it." : "Say why this cannot be recovered or explained — the approver decides on it.");
+    }
     const payload = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.lockOpen(tx, id);
-      if (row.writeOffRequestId) throw new ConflictException(`A write-off of ${row.number} is already awaiting a fee approver.`);
+      if (row.writeOffRequestId) throw new ConflictException(`A decision on ${row.number} is already awaiting a fee approver.`);
+      if (resolution && !reconCaseIsShortfall(row.type, row.expectedMinor, row.actualMinor)) {
+        throw new BadRequestException(`${row.number} is not money the school is short of — close it yourself.`);
+      }
       if (!(await hasSecondApprover(tx, FEES_PERMISSIONS.FEE_APPROVE, [p.userId]))) {
         throw new BadRequestException(noSecondApproverMessage("Writing off a reconciliation case", FEES_PERMISSIONS.FEE_APPROVE));
       }
@@ -404,14 +420,17 @@ export class ReconciliationCaseService {
         differenceMinor: row.differenceMinor,
         currency: row.currency,
         note: text.slice(0, 500),
-        summary: `Write off reconciliation case ${row.number} (${money} at issue). ${row.reason} Why it cannot be recovered: ${text.slice(0, 300)}`,
+        summary: resolution
+          ? `Close reconciliation case ${row.number} as "${RECON_RESOLUTION_LABELS[resolution]}" (${money} the school has not received). ${row.reason} What it was: ${text.slice(0, 300)}`
+          : `Write off reconciliation case ${row.number} (${money} at issue). ${row.reason} Why it cannot be recovered: ${text.slice(0, 300)}`,
+        ...(resolution ? { resolution } : {}),
       };
       await this.audit.record({ actorId: p.userId, action: "fee.reconcile.case.writeoff_requested", entity: "reconciliation_case", entityId: id, schoolId: p.schoolId, metadata: { number: row.number, differenceMinor: row.differenceMinor, currency: row.currency, note: pl.note } }, tx);
       return pl;
     });
     const req = (await this.workflow.createRequest(p, {
       type: "RECON_WRITE_OFF",
-      title: `Write off ${payload.number} — ${formatMoney(payload.differenceMinor, payload.currency)}`,
+      title: `${payload.resolution ? "Close" : "Write off"} ${payload.number} — ${formatMoney(payload.differenceMinor, payload.currency)}`,
       // `summary` is the ONE payload field the Approvals inbox renders.
       payload: { ...payload, summary: payload.summary },
       stages: [...RECON_WRITE_OFF_CHAIN],
@@ -446,6 +465,18 @@ export class ReconciliationCaseService {
       );
     }
     const approverId = (await this.lastDecider(tx, req.id)) ?? req.initiatorId;
+    if (pl.resolution) {
+      // A shortfall closed the way the requester said, on a second person's word.
+      await tx.reconciliationCase.update({
+        where: { id: row.id },
+        data: { status: "RESOLVED", resolution: pl.resolution, resolutionNote: pl.note, resolvedById: approverId, resolvedAt: new Date(), writeOffRequestId: null },
+      });
+      await this.audit.record(
+        { actorId: approverId, action: "fee.reconcile.case.resolved", entity: "reconciliation_case", entityId: row.id, schoolId: req.schoolId, metadata: { number: row.number, resolution: pl.resolution, workflowRequestId: req.id, requestedById: req.initiatorId, differenceMinor: row.differenceMinor, currency: row.currency } },
+        tx,
+      );
+      return;
+    }
     await tx.reconciliationCase.update({
       where: { id: row.id },
       data: { status: "WRITTEN_OFF", resolution: "WRITTEN_OFF", resolutionNote: pl.note, resolvedById: approverId, resolvedAt: new Date() },
@@ -523,6 +554,7 @@ export class ReconciliationCaseService {
         resolvedByName: n(r.resolvedById),
         resolvedAt: r.resolvedAt,
         writeOffPending: OPEN.includes(r.status) && r.writeOffRequestId !== null,
+        closeNeedsApprover: reconCaseIsShortfall(r.type, r.expectedMinor, r.actualMinor),
         writeOffRequestId: r.writeOffRequestId,
         ageDays: Math.max(0, Math.floor(((r.resolvedAt?.getTime() ?? now) - r.createdAt.getTime()) / DAY_MS)),
         createdAt: r.createdAt,

@@ -1251,6 +1251,9 @@ export interface ReconCaseDto {
   resolvedAt: Date | null;
   /** A write-off is awaiting a second fee approver. */
   writeOffPending: boolean;
+  /** The school is short of money on it (`reconCaseIsShortfall`): closing it,
+   *  however it ended, is decided by a different fee approver. */
+  closeNeedsApprover: boolean;
   writeOffRequestId: string | null;
   /** Whole days since it was opened (or until it was closed). */
   ageDays: number;

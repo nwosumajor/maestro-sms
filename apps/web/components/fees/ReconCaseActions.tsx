@@ -20,12 +20,15 @@ export function ReconCaseActions({
   caseId,
   assignedToId,
   writeOffPending,
+  closeNeedsApprover,
   assignees,
   me,
 }: {
   caseId: string;
   assignedToId: string | null;
   writeOffPending: boolean;
+  /** Money the school is short of: closing it goes to a second fee approver. */
+  closeNeedsApprover: boolean;
   assignees: Assignee[];
   me: string;
 }) {
@@ -88,14 +91,23 @@ export function ReconCaseActions({
         className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
-          void post("resolve", "resolve", { resolution, note: note.trim() }, "Closed.");
+          if (closeNeedsApprover) {
+            void post("resolve", "write-off", { resolution, note: note.trim() }, "Sent to a fee approver — it is decided under Approvals.");
+          } else {
+            void post("resolve", "resolve", { resolution, note: note.trim() }, "Closed.");
+          }
         }}
       >
         <p className="text-sm font-medium">Close it</p>
         {writeOffPending ? (
-          <p className="text-sm text-muted-foreground">A write-off is awaiting a fee approver under Approvals — it is decided there.</p>
+          <p className="text-sm text-muted-foreground">A decision on this case is awaiting a fee approver under Approvals — it is decided there.</p>
         ) : (
           <>
+            {closeNeedsApprover && (
+              <p className="text-xs text-muted-foreground">
+                This is money the school has not received, so a different fee approver decides how it closes — say how it ended and it is sent to them.
+              </p>
+            )}
             <div className="flex flex-wrap gap-3">
               {RECON_RESOLUTIONS.map((r) => (
                 <label key={r} className="flex items-center gap-2 text-sm">
@@ -107,7 +119,7 @@ export function ReconCaseActions({
             <Label htmlFor="recon-note" className="sr-only">What it was</Label>
             <Textarea id="recon-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What it was, and what was done — this is the record of how the case ended." rows={3} maxLength={1000} />
             <Button type="submit" size="sm" disabled={busy !== null || note.trim().length < 5}>
-              {busy === "resolve" ? "Closing…" : "Close the case"}
+              {busy === "resolve" ? (closeNeedsApprover ? "Sending…" : "Closing…") : closeNeedsApprover ? "Send for approval" : "Close the case"}
             </Button>
           </>
         )}

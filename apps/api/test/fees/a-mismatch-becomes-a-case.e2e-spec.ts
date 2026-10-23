@@ -285,6 +285,26 @@ d("a mismatch becomes a case (real Postgres)", () => {
     await expect(workflow.review(head as never, w3.requestId, "APPROVE")).rejects.toMatchObject({ status: 400 });
   });
 
+  it("money the school never received is closed only by a DIFFERENT fee approver — however it ended", async () => {
+    // One person could take a card payment that never settled and close the
+    // trail with a note, while the write-off beside it needed two.
+    const gone = (await fees.recordPayment(bursar as never, await bill(S, BURSAR, 250_000), { amountMinor: 250_000, method: "CARD", reference: ref("GONE") })) as { id: string };
+    await admin.query(`UPDATE payment SET manual = false WHERE id = $1`, [gone.id]); // taken online, as WAIT is
+    const c = await cases.openForUnsettledPayment(bursar as never, gone.id);
+    expect(c).toMatchObject({ type: "UNSETTLED", differenceMinor: 250_000, closeNeedsApprover: true });
+    await expect(cases.resolve(clerk as never, c.id, "EXPLAINED", "Checked with Paystack, all fine.")).rejects.toThrow(
+      /has not received, so closing it is decided by a different fee approver/,
+    );
+    const req = await cases.requestWriteOff(clerk as never, c.id, "Settled late into the platform account; moved on 20 Oct.", "PROVIDER_CORRECTED");
+    expect((await cases.detail(bursar as never, c.id)).case.writeOffPending).toBe(true);
+    await expect(workflow.review({ ...clerk, permissions: [...MANAGE, "fee.approve", "workflow.review"] } as never, req.requestId, "APPROVE")).rejects.toBeTruthy();
+    await workflow.review(head as never, req.requestId, "APPROVE");
+    expect((await cases.detail(bursar as never, c.id)).case).toMatchObject({ status: "RESOLVED", resolution: "PROVIDER_CORRECTED", resolvedByName: "Head Hauwa", writeOffPending: false });
+    // Money the provider paid that we do not explain is not missing: one person closes it.
+    const [nobody] = await casesOf(ref("NOBODY"));
+    expect((await cases.detail(bursar as never, nobody.id)).case.closeNeedsApprover).toBe(false);
+  });
+
   it("ages every open case on the dashboard, per currency — and the list's filter does not narrow it", async () => {
     const before = await cases.summary(bursar as never);
     // Two cases a month and a quarter old.

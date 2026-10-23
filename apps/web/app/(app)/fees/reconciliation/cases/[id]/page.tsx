@@ -97,7 +97,7 @@ export default async function ReconCasePage({ params }: { params: Promise<{ id: 
               <p className="text-sm">{c.resolutionNote}</p>
             ) : canManage && d.canManage ? (
               assignees ? (
-                <ReconCaseActions caseId={c.id} assignedToId={c.assignedToId} writeOffPending={c.writeOffPending} assignees={assignees} me={user.id} />
+                <ReconCaseActions caseId={c.id} assignedToId={c.assignedToId} writeOffPending={c.writeOffPending} closeNeedsApprover={c.closeNeedsApprover} assignees={assignees} me={user.id} />
               ) : (
                 <p className="text-sm text-muted-foreground">The people who can take it could not be loaded — try again in a moment.</p>
               )
