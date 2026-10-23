@@ -194,7 +194,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   student: [
     "assessment.read", "submission.read", "submission.write",
     "integrity.signal.create", "class.read", "grade.read", "subject.select",
-    "student.profile.read", "attendance.read",
+    "student.profile.read", "student.profile.self", "attendance.read",
     "notification.read", "fee.read", "document.read",
     "timetable.read", "message.read", "message.send", "event.read", "announcement.read",
     "game.play", "game.leaderboard.read", "cbt.take",
@@ -206,7 +206,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   parent: ["directory.people.read", 
     "poll.vote", "family.read", "meeting.book", "meeting.request", "meeting.request.read",
     "class.read", "grade.read",
-    "student.profile.read", "student.contact.read", "student.medical.read",
+    "student.profile.read", "student.profile.self", "student.contact.read", "student.medical.read",
     "attendance.read",
     "notification.read", "fee.read", "document.read",
     "timetable.read", "message.read", "message.send", "event.read", "announcement.read",

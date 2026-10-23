@@ -100,6 +100,8 @@ function harness(session: SessionRow, opts: { bytes?: Buffer } = {}) {
     // from the SAME bytes the download double serves, so the two cannot disagree.
     head: jest.fn(async (_k: string, n: number) => { const b = opts.bytes ?? null; return b ? { size: b.length, first: b.subarray(0, n) } : null; }),
     delete: jest.fn(async (k: string) => { deleted.push(k); }),
+    // A server-side copy (F73's seal for a large file): there is something to copy, or there is not.
+    copy: jest.fn(async () => (opts.bytes ?? null) !== null),
   };
 
   const svc = new LmsContentService(
@@ -332,8 +334,10 @@ describe("a DELIBERATE removal also clears the CDN's copy", () => {
     const NEW = `lms/${SCHOOL}/live-${SESSION}/1800000000_fixed.mp4`;
     const { svc, deleted, current, auditRows } = harness(recorded(), { bytes: MP4 });
     await svc.confirmRecording(TEACHER, SESSION, NEW);
-    expect(current().recordingKey).toBe(NEW);
-    expect(deleted).toEqual([KEY]);
+    // The sealed copy is what is live (F73); the upload's own key goes with
+    // the seal, and the OLD recording once the new one is live.
+    expect(current().recordingKey).toBe(`${NEW}.sealed`);
+    expect(deleted).toEqual([NEW, KEY]);
     expect(purged).toEqual([[new URL(signCdnUrl(cdnConfig()!, KEY, 60)).pathname]]);
     expect(metaOf(auditRows, "lms.live.recording.confirm")).toMatchObject({ replaced: true });
   });
@@ -341,7 +345,9 @@ describe("a DELIBERATE removal also clears the CDN's copy", () => {
   it("a FIRST upload removes nothing", async () => {
     const { svc, deleted } = harness(recorded({ recordingKey: null }), { bytes: MP4 });
     await svc.confirmRecording(TEACHER, SESSION, KEY);
-    expect(deleted).toEqual([]);
+    // Only the upload's own key, sealed away — no previous recording, and
+    // nothing ever served from it, so nothing to purge from the edge.
+    expect(deleted).toEqual([KEY]);
     expect(purged).toEqual([]);
   });
 

@@ -114,6 +114,16 @@ export function SettlementImportForm() {
           )}
         </p>
       )}
+      {/* A FILE does not close "not yet settled" cases on its own word: they wait
+          for a second fee approver. Said in full — including when there is none. */}
+      {result?.confirmationNote && (
+        <p className="text-sm text-muted-foreground">
+          {result.confirmationNote}{" "}
+          {result.awaitingConfirmation > 0 && (
+            <Link href="/workflows" className="underline">Approvals</Link>
+          )}
+        </p>
+      )}
     </form>
   );
 }

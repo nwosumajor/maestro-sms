@@ -55,6 +55,8 @@ export default async function FamilyPage() {
   // sends a parent to ring the school about a link that already exists, on the
   // one page whose whole purpose is their own family.
   const overview = await apiGet<Overview>("/family/overview");
+  // Each child's school profile is filled in by the family (student.profile.self).
+  const canFillProfile = hasPermission(user.permissions, "student.profile.self");
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="family" permissions={user.permissions}>
@@ -96,6 +98,11 @@ export default async function FamilyPage() {
                     {c.studentName}
                   </Link>
                   {c.className && <span className="text-muted-foreground"> · {c.className}</span>}
+                  {canFillProfile && (
+                    <Link className="ml-2 text-sm font-normal text-primary hover:underline" href="/profile">
+                      School profile
+                    </Link>
+                  )}
                   {/* SAY THAT THEY HAVE LEFT.
 
                       A departed pupil has no ACTIVE enrolment, so `className`

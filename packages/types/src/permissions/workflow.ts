@@ -369,6 +369,13 @@ export const WORKFLOW_TYPES = [
   // /fees/reconciliation/cases/:id/write-off). Raised by ReconciliationCaseService
   // only, finalised by its hook.
   "RECON_WRITE_OFF",
+  // A SETTLEMENT FILE someone imported says card payments the provider had not
+  // been seen to settle were settled. One person's file must not close those
+  // "not yet settled" cases on its own word — a forged line would hide money
+  // that never arrived — so the cases it covers wait here for a DIFFERENT fee
+  // approver. A settlement the PROVIDER reports (the daily pull) still closes
+  // them by itself. Raised by ReconciliationCaseService only.
+  "RECON_SETTLEMENT_CONFIRM",
 ] as const;
 export type WorkflowType = (typeof WORKFLOW_TYPES)[number];
 
@@ -475,6 +482,7 @@ export const WORKFLOW_TYPE_META: Record<WorkflowType, WorkflowTypeMeta> = {
   RECEIPT_VOID: { label: "Void a receipt", selfService: false, systemOnly: true },
   REFUND_REQUEST: { label: "Refund a payment", selfService: false, systemOnly: true },
   RECON_WRITE_OFF: { label: "Close or write off a reconciliation case", selfService: false, systemOnly: true },
+  RECON_SETTLEMENT_CONFIRM: { label: "Confirm a settlement file's not-yet-settled payments", selfService: false, systemOnly: true },
   PURCHASE_ORDER: { label: "Purchase order", selfService: false, initiatePermission: "fee.manage" },
   DISCIPLINARY: { label: "Disciplinary", selfService: false, initiatePermission: "rbac.manage" },
   LMS_CONTENT_PUBLISH: { label: "Content publish", selfService: false, systemOnly: true },
@@ -630,6 +638,11 @@ export function workflowSubjectHref(type: string, payload: unknown): string | nu
       // The case: what the provider paid, what we expected, and who has looked.
       const caseId = id(pl.caseId);
       return caseId ? `/fees/reconciliation/cases/${caseId}` : null;
+    }
+    case "RECON_SETTLEMENT_CONFIRM": {
+      // The settlement as imported: every line, and which payment each matched.
+      const settlementId = id(pl.settlementId);
+      return settlementId ? `/fees/settlements/${settlementId}` : "/fees/reconciliation";
     }
     default:
       return null;

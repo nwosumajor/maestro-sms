@@ -128,15 +128,15 @@ export class SisNudgeService {
       let body: string;
       if (missing.length === 0 && row.profileStatus === "INCOMPLETE") {
         title = "Submit your school profile";
-        body = "Your profile looks complete — open it and press Submit so your class supervisor can check it.";
+        body = "Your profile looks complete — open School profile in the menu and press Submit so your class supervisor can check it.";
       } else if (row.profileStatus === "CHANGES_REQUESTED") {
         title = "Your school profile needs a change";
-        body = `${row.reviewNote ?? "Your class supervisor asked for a change."} Please update it and submit again.`;
+        body = `${row.reviewNote ?? "Your class supervisor asked for a change."} Open School profile in the menu, update it and submit again.`;
       } else {
         title = "Finish your school profile";
         // Recompute from the SAME pure helper the prompt and submit guard use, so
         // the reminder can never name a field the form does not ask for.
-        body = `Your school record is incomplete. Still needed: ${missing.join(", ")}.`;
+        body = `Your school record is incomplete. Still needed: ${missing.join(", ")}. Fill it in under School profile in the menu.`;
       }
       const key = `${row.schoolId}\u0000${title}\u0000${body}`;
       const g = groups.get(key) ?? { title, body, to: new Set<string>(), actor: row.studentId };

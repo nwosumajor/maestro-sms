@@ -76,7 +76,7 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { isRecordingUploadType, sniffUploadType } from "../documents/sniff-upload";
-import { sealUpload, verifyLargeUpload } from "../documents/verify-upload";
+import { sealLargeUpload, sealUpload } from "../documents/verify-upload";
 import { purgeFromCdn, type CdnPurgeOutcome } from "../documents/cdn-purge";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { classIdsTaughtBy } from "../common/teaches";
@@ -443,17 +443,17 @@ export class LmsContentService {
     });
 
     if (isVideo) {
-      // Size and first bytes only — never the whole video in memory.
-      const v = await verifyLargeUpload(this.storage, key, {
+      // Size and first bytes only — never the whole video in memory — checked
+      // on a COPY made inside storage, so the video pupils play is the one that
+      // was checked, not whatever the upload link wrote afterwards (F73).
+      const v = await sealLargeUpload(this.storage, key, {
         maxBytes: MAX_RECORDING_BYTES,
         accept: "video/mp4",
         tooLarge: recordingTooLargeMessage,
         wrongType: "That file is not an MP4. Pupils can only play an MP4 in the browser.",
         missing: "No video has arrived yet. Please choose the file again.",
       });
-      // A video is NOT sealed: up to 1.5 GB cannot be read into memory to be
-      // rewritten. Its served type is pinned to video/mp4 (see playVideo).
-      return this.markFileReady(p, contentId, key, v.sizeBytes, key);
+      return this.markFileReady(p, contentId, key, v.sizeBytes, v.key);
     }
 
     // Bounded read (F13's sibling): never more than the ceiling plus one byte.
@@ -2650,8 +2650,9 @@ export class LmsContentService {
     }
     // SIZE AND FIRST BYTES ONLY. This read the whole recording into one Buffer
     // — up to 1.5 GB in a single API task's memory, an out-of-memory crash for
-    // the first big lesson rather than a check.
-    const verified = await verifyLargeUpload(this.storage, key, {
+    // the first big lesson rather than a check. Checked on a COPY made inside
+    // storage (F73), so what pupils play back is what was checked.
+    const verified = await sealLargeUpload(this.storage, key, {
       maxBytes: MAX_RECORDING_BYTES,
       accept: "video/mp4",
       tooLarge: recordingTooLargeMessage,
@@ -2668,11 +2669,11 @@ export class LmsContentService {
       // A REPLACEMENT is a deliberate removal of the old file — the wrong video,
       // usually. It was left in the bucket for ever (nothing referenced it, so
       // not even retention reached it) and on the edge for a day.
-      previousKey = row.recordingKey && row.recordingKey !== key ? row.recordingKey : null;
+      previousKey = row.recordingKey && row.recordingKey !== verified.key ? row.recordingKey : null;
       const updated = await tx.lmsLiveSession.update({
         where: { id: sessionId },
         data: {
-          recordingKey: key,
+          recordingKey: verified.key,
           recordingSizeBytes: bytes.length,
           recordingUploadedAt: new Date(),
           recordingExpiresAt: await this.recordingExpiryFor(tx, row.startsAt),

@@ -84,7 +84,7 @@ d("a settlement, matched against the ledger (real Postgres)", () => {
     const allocation = new AllocationService(tenant as never, audit, workflow, hooks, notifications as never);
     const region = { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos", locale: "en-NG" }) };
     fees = new FeesService(tenant as never, audit, notifications as never, { isConfigured: () => false } as never, region as never, allocation);
-    svc = new SettlementImportService(tenant as never, audit);
+    svc = new SettlementImportService(tenant as never, audit, { requestSettlementConfirmation: jest.fn(async () => ({ awaiting: 0, requestId: null, reason: null })) } as never);
 
     // The ledger the settlement is compared with.
     await fees.recordPayment(bursar as never, await bill(S, BURSAR, 1_500_000), { amountMinor: 1_500_000, method: "CARD", reference: ref("OK") });

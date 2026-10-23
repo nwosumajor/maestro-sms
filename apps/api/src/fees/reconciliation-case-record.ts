@@ -107,10 +107,35 @@ export async function closeLineCasesInTx(
   return n;
 }
 
-/** A settlement now covers these payments: their "not yet settled" cases close. */
-export async function closeUnsettledCasesInTx(tx: TenantTx, paymentIds: string[], actorId: string, note: string): Promise<number> {
-  let n = 0;
+/**
+ * A settlement now covers these payments: their "not yet settled" cases close —
+ * when the PROVIDER said so (`source: "API"`, the daily pull). When a FILE
+ * somebody imported says so (`"CSV"`), nothing closes: one person's file closing
+ * the cases about money that never arrived is how a forged line would hide it.
+ * Those cases are returned, still open, for a second fee approver to confirm
+ * (`ReconciliationCaseService.requestSettlementConfirmation`). `source` is
+ * REQUIRED: a default would have chosen for every caller.
+ */
+export async function closeUnsettledCasesInTx(
+  tx: TenantTx,
+  paymentIds: string[],
+  actorId: string,
+  note: string,
+  source: "API" | "CSV",
+): Promise<{ closed: number; awaitingConfirmation: string[] }> {
   const ids = [...new Set(paymentIds)];
+  if (source === "CSV") {
+    const awaiting: string[] = [];
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      const rows = await tx.reconciliationCase.findMany({
+        where: { type: "UNSETTLED", paymentId: { in: ids.slice(i, i + CHUNK) }, status: { in: OPEN }, writeOffRequestId: null },
+        select: { id: true },
+      });
+      awaiting.push(...rows.map((r) => r.id));
+    }
+    return { closed: 0, awaitingConfirmation: awaiting };
+  }
+  let n = 0;
   for (let i = 0; i < ids.length; i += CHUNK) {
     const r = await tx.reconciliationCase.updateMany({
       where: { type: "UNSETTLED", paymentId: { in: ids.slice(i, i + CHUNK) }, status: { in: OPEN } },
@@ -118,5 +143,5 @@ export async function closeUnsettledCasesInTx(tx: TenantTx, paymentIds: string[]
     });
     n += r.count;
   }
-  return n;
+  return { closed: n, awaitingConfirmation: [] };
 }

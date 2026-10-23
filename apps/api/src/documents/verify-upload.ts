@@ -138,6 +138,35 @@ export async function verifyLargeUpload(
 }
 
 /**
+ * SEAL A LARGE UPLOAD — a lesson video or a recording, up to 1.5 GB — without
+ * reading it into memory (F73). `sealUpload` rewrites the checked bytes, which
+ * a video cannot afford, so videos were left on the uploader's key: writable by
+ * the upload link for fifteen minutes after the check, and served to pupils.
+ *
+ * The ORDER is the point: COPY first (inside storage, the bytes never touch the
+ * API), then check the COPY, which no upload link names. Checking first and
+ * copying after would seal whatever was written between the two. A copy that
+ * fails the check is removed; the uploader's key goes once the copy is good.
+ */
+export async function sealLargeUpload(
+  storage: StorageProvider,
+  key: string,
+  opts: { maxBytes: number; accept: "video/mp4"; tooLarge: (bytes: number) => string; wrongType: string; missing: string },
+): Promise<{ key: string; contentType: "video/mp4"; sizeBytes: number }> {
+  const sealed = `${key}.sealed`;
+  if (!(await storage.copy({ from: key, to: sealed, contentType: opts.accept }))) throw new BadRequestException(opts.missing);
+  let verified: { contentType: "video/mp4"; sizeBytes: number };
+  try {
+    verified = await verifyLargeUpload(storage, sealed, opts);
+  } catch (e) {
+    await storage.delete(sealed).catch(() => undefined);
+    throw e;
+  }
+  await storage.delete(key).catch(() => undefined);
+  return { key: sealed, ...verified };
+}
+
+/**
  * WRITE THE CHECKED BYTES WHERE ONLY THE SERVER CAN WRITE (finding F73).
  *
  * A presigned PUT stays valid for its whole TTL — fifteen minutes — after the

@@ -37,7 +37,8 @@ export function ProfileReviewChain({
   canApprove,
 }: {
   studentId: string;
-  /** Holds student.profile.write — the pupil, their parent, or SIS staff. */
+  /** May submit: SIS staff (student.profile.write) or the pupil / their parent
+   *  (student.profile.self — on the family's own page). */
   canSubmit: boolean;
   /** Holds student.profile.read — the supervisor check is relationship-scoped
    *  server-side, so a non-supervisor's press is refused there. */
@@ -99,7 +100,10 @@ export function ProfileReviewChain({
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-full border border-border px-2 py-0.5 text-xs">{LABEL[status] ?? status}</span>
+          <span className="rounded-full border border-border px-2 py-0.5 text-xs">
+            {/* WHOSE desk it is on: "waiting for review" said nothing about which of the two stages. */}
+            {status === "SUBMITTED" ? (state.supervisorReviewedAt ? "With the school office" : "With the class supervisor") : (LABEL[status] ?? status)}
+          </span>
           {state.submittedAt && (
             <span className="text-xs text-muted-foreground">submitted {String(state.submittedAt).slice(0, 10)}</span>
           )}

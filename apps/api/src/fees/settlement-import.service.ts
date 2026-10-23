@@ -37,6 +37,7 @@ import {
   type UnsettledPaymentPageDto,
 } from "@sms/types";
 import { Prisma } from "@sms/db";
+import { ReconciliationCaseService } from "./reconciliation-case.service";
 import { matchLine, recordSettlementInTx, settlementFacts } from "./settlement-record";
 import { closeLineCasesInTx, closeUnsettledCasesInTx, isExceptionStatus, openLineCasesInTx } from "./reconciliation-case-record";
 import {
@@ -75,6 +76,8 @@ export class SettlementImportService {
   constructor(
     @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
     @Inject(AUDIT_LOG_SERVICE) private readonly audit: AuditLogService,
+    // A file's word on "not yet settled" payments goes to a second fee approver.
+    private readonly cases: ReconciliationCaseService,
   ) {}
 
   private ctx(p: Principal): TenantContext {
@@ -141,6 +144,8 @@ export class SettlementImportService {
         let lines = 0;
         let casesOpened = 0;
         let unsettledClosed = 0;
+        const awaiting: string[] = [];
+        let firstSettlementId: string | null = null;
         for (const s of fresh) {
           const written = await recordSettlementInTx(tx, facts, seenInFile, p.userId, {
             schoolId: p.schoolId,
@@ -158,6 +163,8 @@ export class SettlementImportService {
           lines += written.lines;
           casesOpened += written.casesOpened;
           unsettledClosed += written.unsettledClosed;
+          awaiting.push(...written.unsettledAwaiting);
+          firstSettlementId ??= written.settlementId;
         }
         await this.audit.record(
           {
@@ -170,11 +177,19 @@ export class SettlementImportService {
           },
           tx,
         );
-        return { importId: imp.id, skipped: [...held], lines, counts, created: fresh.length, casesOpened };
+        return { importId: imp.id, skipped: [...held], lines, counts, created: fresh.length, casesOpened, awaiting, firstSettlementId };
       },
       { timeoutMs: IMPORT_TIMEOUT_MS },
     );
+    // AFTER the import commits: the file is recorded whatever the approver says.
+    const confirm = outcome.awaiting.length && outcome.firstSettlementId
+      ? await this.cases.requestSettlementConfirmation(p, { settlementId: outcome.firstSettlementId, caseIds: outcome.awaiting, source: fileName ?? "imported file" })
+      : { awaiting: 0, requestId: null, reason: null };
     return {
+      awaitingConfirmation: confirm.awaiting,
+      confirmationNote: confirm.reason ?? (confirm.awaiting > 0
+        ? `${confirm.awaiting} not-yet-settled payment(s) this file covers stay open until a different fee approver confirms the file (under Approvals).`
+        : null),
       importId: outcome.importId,
       alreadyImported: false,
       settlementsCreated: outcome.created,
@@ -206,15 +221,18 @@ export class SettlementImportService {
         linesImported: grouped.reduce((n, g) => n + g._count._all, 0),
         matchCounts: Object.fromEntries(grouped.map((g) => [g.matchStatus, g._count._all])),
         casesOpened: cases[0]?.n ?? 0,
+        awaitingConfirmation: 0,
+        confirmationNote: null,
         errors: [],
       };
     });
   }
 
   /** Match a settlement's unsettled lines again — after the ledger has moved. */
-  async rematch(p: Principal, settlementId: string): Promise<{ rematched: number; changed: number; matchCounts: Record<string, number>; casesOpened: number; casesClosed: number }> {
+  async rematch(p: Principal, settlementId: string): Promise<{ rematched: number; changed: number; matchCounts: Record<string, number>; casesOpened: number; casesClosed: number; awaitingConfirmation: number }> {
     this.assertFinance(p);
-    return this.db.runAsTenant(
+    let awaiting: string[] = [];
+    const done = await this.db.runAsTenant(
       this.ctx(p),
       async (tx) => {
         // Serialised: two re-matches of one settlement at once would each close
@@ -222,7 +240,7 @@ export class SettlementImportService {
         // An ADVISORY lock — a settlement is append-only, so the app role holds
         // no UPDATE on it and FOR UPDATE is refused.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"settlement_rematch:" + settlementId}))`;
-        const s = await tx.settlement.findFirst({ where: { id: settlementId }, select: { id: true } });
+        const s = await tx.settlement.findFirst({ where: { id: settlementId }, select: { id: true, source: true } });
         if (!s) throw new NotFoundException("Settlement not found");
         const lines = await tx.settlementTransaction.findMany({
           where: { settlementId, matchStatus: { in: REMATCHABLE } },
@@ -261,12 +279,15 @@ export class SettlementImportService {
         const nowDifferent = changes.filter((c) => isExceptionStatus(c.status)).map((c) => c.id);
         let casesClosed = await closeLineCasesInTx(tx, nowExplained, "MATCHED", p.userId, "The ledger explains this charge now (matched again).");
         casesClosed += await closeLineCasesInTx(tx, nowDifferent, "SUPERSEDED", p.userId, "Matched again: the charge has a different problem now, named in a new case.");
-        casesClosed += await closeUnsettledCasesInTx(
+        const unsettled = await closeUnsettledCasesInTx(
           tx,
           changes.filter((c) => c.status === "MATCHED" && c.paymentId).map((c) => c.paymentId as string),
           p.userId,
           "Matched again: a settlement now covers this payment.",
+          s.source === "API" ? "API" : "CSV",
         );
+        casesClosed += unsettled.closed;
+        awaiting = unsettled.awaitingConfirmation;
         const fresh = nowDifferent.length === 0 ? [] : await tx.settlementTransaction.findMany({
           where: { id: { in: nowDifferent } },
           select: { id: true, matchStatus: true, providerReference: true, currency: true, amountMinor: true, expectedMinor: true, matchedPaymentId: true },
@@ -283,6 +304,10 @@ export class SettlementImportService {
       },
       { timeoutMs: IMPORT_TIMEOUT_MS },
     );
+    const confirm = awaiting.length
+      ? await this.cases.requestSettlementConfirmation(p, { settlementId, caseIds: awaiting, source: "re-matched file" })
+      : { awaiting: 0 };
+    return { ...done, awaitingConfirmation: confirm.awaiting };
   }
 
   // ---------------------------------------------------------------------------

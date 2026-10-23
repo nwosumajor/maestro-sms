@@ -52,6 +52,9 @@ function makeService(opts: { provider?: string; status?: string; fileUploaded?: 
     presignUpload: jest.fn(async () => ({ url: "https://put", expiresInSeconds: 60 })),
     presignDownload: jest.fn(async (a: { key: string; inline?: string }) => ({ url: `https://get/${a.key}?${a.inline}`, expiresInSeconds: 60 })),
     head: jest.fn(async () => ("head" in opts ? opts.head : { size: MP4.length, first: MP4.subarray(0, 64) })),
+    // The video is sealed by a copy INSIDE storage — never read into memory.
+    copy: jest.fn(async () => ("head" in opts ? opts.head !== null : true)),
+    delete: jest.fn(async () => undefined),
     download: jest.fn(async () => {
       throw new Error("download must not be called for a video — it would hold the whole file in memory");
     }),
@@ -100,8 +103,11 @@ describe("a lesson video a teacher uploads", () => {
     const { svc, storage, update, pending } = makeService();
     const dto = await svc.confirmUpload(teacher as never, "c-1");
     expect(storage.download).not.toHaveBeenCalled();
-    // A video is too big to seal by rewriting it: it stays where it was uploaded.
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: MP4.length, fileKey: "lms/S/c-1/123_lesson.mp4" } }));
+    // Sealed by a copy INSIDE storage, checked on the copy: pupils play the
+    // video that was looked at, which no upload link can overwrite.
+    expect(storage.copy).toHaveBeenCalledWith({ from: "lms/S/c-1/123_lesson.mp4", to: "lms/S/c-1/123_lesson.mp4.sealed", contentType: "video/mp4" });
+    expect(storage.head).toHaveBeenCalledWith("lms/S/c-1/123_lesson.mp4.sealed", 64);
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: MP4.length, fileKey: "lms/S/c-1/123_lesson.mp4.sealed" } }));
     expect(pending.deleteMany).toHaveBeenCalledWith({ where: { fileKey: "lms/S/c-1/123_lesson.mp4" } });
     expect(dto.fileReady).toBe(true);
   });

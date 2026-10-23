@@ -1789,6 +1789,10 @@
       "kind": "ui",
       "note": "Leavers register on /admin/students \u2014 who has left and when. Paged; the list only ever grows."
     },
+    "GET /students/my-profiles": {
+      "kind": "ui",
+      "note": "app/(app)/profile/page.tsx \u2014 the family's School profile page (a pupil, or each of a parent's children)"
+    },
     "GET /students/profile-reviews": {
       "kind": "ui",
       "note": "components/sis/ProfileReviewQueue.tsx \u2014 the reviewer's queue"
@@ -4000,6 +4004,10 @@
     "PUT /students/:p/profile": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "PUT /students/:p/profile/self": {
+      "kind": "ui",
+      "note": "components/sis/MyProfileCard.tsx \u2014 the family saves its half of the profile"
     },
     "PUT /students/exited/retention": {
       "kind": "ui",

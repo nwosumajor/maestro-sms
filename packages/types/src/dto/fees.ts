@@ -1156,6 +1156,11 @@ export interface SettlementImportResultDto {
   matchCounts: Record<string, number>;
   /** Reconciliation cases opened for this file's exception lines (stage 7d). */
   casesOpened: number;
+  /** Not-yet-settled payments this file covers, held for a second fee
+   *  approver's confirmation rather than closed on the importer's word. */
+  awaitingConfirmation: number;
+  /** What happened to them, in a sentence — including when no second approver exists. */
+  confirmationNote: string | null;
   /** A file with any error is imported not at all. */
   errors: Array<{ line: number; message: string }>;
 }

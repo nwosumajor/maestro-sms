@@ -97,6 +97,12 @@ export interface StorageProvider {
   exists(key: string): Promise<boolean>;
   /** Remove the stored object (best-effort cleanup on document delete). */
   delete(key: string): Promise<void>;
+  /**
+   * Copy an object to a new key INSIDE storage — the bytes never pass through
+   * the API, so a 1.5 GB lesson video costs no memory. false if the source is
+   * absent. How a LARGE upload is sealed (F73): copy first, then check the copy.
+   */
+  copy(args: { from: string; to: string; contentType: string }): Promise<boolean>;
 }
 
 /**
@@ -247,6 +253,18 @@ export class StubStorageProvider implements StorageProvider {
     try {
       const st = await fs.stat(this.pathFor(key));
       return st.isFile() && st.size > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  async copy({ from, to }: { from: string; to: string; contentType: string }): Promise<boolean> {
+    const dest = this.pathFor(to);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    try {
+      await fs.copyFile(this.pathFor(from), dest);
+      this.logger.log(`[stub] copy ${from} -> ${to}`);
+      return true;
     } catch {
       return false;
     }

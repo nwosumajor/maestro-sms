@@ -15,6 +15,7 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   DeleteObjectCommand,
+  CopyObjectCommand,
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -143,6 +144,28 @@ export class S3StorageProvider implements StorageProvider {
   async upload({ key, body, contentType }: { key: string; body: Buffer; contentType: string }): Promise<void> {
     await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: body, ContentType: contentType }));
     this.logger.log(`upload ${key} (${body.length} bytes)`);
+  }
+
+  async copy({ from, to, contentType }: { from: string; to: string; contentType: string }): Promise<boolean> {
+    try {
+      // Server-side: up to 5 GB in one request, the bytes never leave S3. The
+      // type is REPLACED with the one the server vouches for, never the PUT's.
+      await this.client.send(
+        new CopyObjectCommand({
+          Bucket: this.bucket,
+          Key: to,
+          CopySource: `${this.bucket}/${from.split("/").map(encodeURIComponent).join("/")}`,
+          MetadataDirective: "REPLACE",
+          ContentType: contentType,
+        }),
+      );
+      this.logger.log(`copy ${from} -> ${to}`);
+      return true;
+    } catch (err) {
+      const name = (err as { name?: string }).name;
+      if (name === "NoSuchKey" || name === "NotFound") return false;
+      throw err;
+    }
   }
 
   async head(key: string, bytes: number): Promise<{ size: number; first: Buffer } | null> {

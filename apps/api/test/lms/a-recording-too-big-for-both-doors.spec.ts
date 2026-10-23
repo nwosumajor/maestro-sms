@@ -73,6 +73,8 @@ function harness(bytes: Buffer | null) {
     // from the SAME bytes the download double serves, so the two cannot disagree.
     head: jest.fn(async (_k: string, n: number) => { const b = bytes; return b ? { size: b.length, first: b.subarray(0, n) } : null; }),
     delete: jest.fn(async () => undefined),
+    // A server-side copy (F73's seal for a large file): there is something to copy, or there is not.
+    copy: jest.fn(async () => bytes !== null && bytes !== undefined),
   };
 
   const svc = new LmsContentService(

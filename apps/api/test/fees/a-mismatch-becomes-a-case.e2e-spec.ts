@@ -128,8 +128,8 @@ d("a mismatch becomes a case (real Postgres)", () => {
     const allocation = new AllocationService(tenant as never, audit, workflow, hooks, notifications as never);
     const region = { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos", locale: "en-NG" }) };
     fees = new FeesService(tenant as never, audit, notifications as never, { isConfigured: () => false } as never, region as never, allocation);
-    settlements = new SettlementImportService(tenant as never, audit);
     cases = new ReconciliationCaseService(tenant as never, audit, workflow, hooks, notifications as never);
+    settlements = new SettlementImportService(tenant as never, audit, cases);
 
     // The ledger.
     await fees.recordPayment(bursar as never, await bill(S, BURSAR, 1_500_000), { amountMinor: 1_500_000, method: "CARD", reference: ref("OK") });
@@ -215,8 +215,32 @@ d("a mismatch becomes a case (real Postgres)", () => {
     // A payment that is not a card payment taken online is refused, naming why.
     const ok = (await admin.query(`SELECT id FROM payment WHERE "schoolId" = $1 AND reference = $2`, [S, ref("OK")])).rows[0] as { id: string };
     await expect(cases.openForUnsettledPayment(bursar as never, ok.id)).rejects.toMatchObject({ status: 400 });
+    // A FILE one person imported does not close it on its own word — a forged
+    // line would hide money that never arrived. It waits for a second fee approver.
     await importFile([[ref("WAIT"), "4000.00"]]);
+    const [held] = await casesOf(ref("WAIT"));
+    expect(held).toMatchObject({ type: "UNSETTLED", status: "OPEN" });
+    const reqId = ((await admin.query(`SELECT "writeOffRequestId" FROM reconciliation_case WHERE id = $1`, [held.id])).rows[0] as { writeOffRequestId: string }).writeOffRequestId;
+    expect(reqId).toBeTruthy();
+    expect((await cases.detail(bursar as never, held.id)).case.writeOffPending).toBe(true);
+    // The importer cannot confirm their own file; a different fee approver can.
+    await expect(workflow.review({ ...bursar, permissions: [...MANAGE, "fee.approve", "workflow.review"] } as never, reqId, "APPROVE")).rejects.toBeTruthy();
+    await workflow.review(head as never, reqId, "APPROVE");
     expect(await casesOf(ref("WAIT"))).toMatchObject([{ type: "UNSETTLED", status: "RESOLVED", resolution: "MATCHED" }]);
+    expect((await cases.detail(bursar as never, held.id)).case).toMatchObject({ resolvedByName: "Head Hauwa", writeOffPending: false });
+  });
+
+  it("a settlement file the approver REJECTS leaves its cases open, unlinked, and workable", async () => {
+    const late = (await fees.recordPayment(bursar as never, await bill(S, BURSAR, 300_000), { amountMinor: 300_000, method: "CARD", reference: ref("LATE") })) as { id: string };
+    await admin.query(`UPDATE payment SET manual = false WHERE id = $1`, [late.id]);
+    const c = await cases.openForUnsettledPayment(bursar as never, late.id);
+    await importFile([[ref("LATE"), "3000.00"]]);
+    const reqId = ((await admin.query(`SELECT "writeOffRequestId" FROM reconciliation_case WHERE id = $1`, [c.id])).rows[0] as { writeOffRequestId: string }).writeOffRequestId;
+    expect(reqId).toBeTruthy();
+    // While the file waits, nobody closes the case round the approver.
+    await expect(cases.requestWriteOff(clerk as never, c.id, "Too late to chase.", "PROVIDER_CORRECTED")).rejects.toMatchObject({ status: 409 });
+    await workflow.review(head as never, reqId, "REJECT");
+    expect((await cases.detail(bursar as never, c.id)).case).toMatchObject({ status: "OPEN", writeOffPending: false });
   });
 
   it("gives a case only to somebody still here who can work it — and tells them", async () => {

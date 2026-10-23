@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { MAX_UPLOAD_BYTES } from "@sms/types";
 import { stripComments } from "../support/strip-comments";
 import { StubStorageProvider } from "../../src/documents/storage.provider";
-import { sealUpload, verifyAndSealUpload, verifyUploadedFile } from "../../src/documents/verify-upload";
+import { sealLargeUpload, sealUpload, verifyAndSealUpload, verifyUploadedFile } from "../../src/documents/verify-upload";
 import { downloadFilename } from "../../src/documents/safe-content-type";
 import { DocumentsService } from "../../src/documents/documents.service";
 import { LmsContentService } from "../../src/lms/lms-content.service";
@@ -116,6 +116,32 @@ describe("F73 — the served file is the inspected file, named by its real type"
     expect(supplied.match(/storageKey: sealedKey/g) ?? []).toHaveLength(2);
   });
 
+  it("a LARGE upload is sealed by a copy inside storage and checked ON THE COPY — never read into memory", async () => {
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypmp42"), Buffer.alloc(52)]);
+    const opts = { maxBytes: 1_000, accept: "video/mp4" as const, tooLarge: () => "too big", wrongType: "not an MP4", missing: "nothing arrived" };
+    const make = (objects: Record<string, Buffer>) => {
+      const calls: string[] = [];
+      const storage = {
+        copy: jest.fn(async ({ from, to }: { from: string; to: string }) => { calls.push(`copy ${from}`); if (!objects[from]) return false; objects[to] = objects[from]; return true; }),
+        head: jest.fn(async (k: string, n: number) => { calls.push(`head ${k}`); const b = objects[k]; return b ? { size: b.length, first: b.subarray(0, n) } : null; }),
+        delete: jest.fn(async (k: string) => { calls.push(`delete ${k}`); delete objects[k]; }),
+        download: jest.fn(async () => { throw new Error("a video is never downloaded"); }),
+      };
+      return { storage, calls, objects };
+    };
+    const ok = make({ "lms/s/v.mp4": mp4 });
+    await expect(sealLargeUpload(ok.storage as never, "lms/s/v.mp4", opts)).resolves.toEqual({ key: "lms/s/v.mp4.sealed", contentType: "video/mp4", sizeBytes: mp4.length });
+    // The ORDER: copy, check the copy, then drop the upload — checking first would seal whatever came after.
+    expect(ok.calls).toEqual(["copy lms/s/v.mp4", "head lms/s/v.mp4.sealed", "delete lms/s/v.mp4"]);
+    expect(Object.keys(ok.objects)).toEqual(["lms/s/v.mp4.sealed"]);
+    // Nothing arrived: refused, nothing written.
+    await expect(sealLargeUpload(make({}).storage as never, "lms/s/v.mp4", opts)).rejects.toThrow("nothing arrived");
+    // Not an MP4: the COPY is removed and the upload left, so the teacher can simply retry.
+    const bad = make({ "lms/s/v.mp4": Buffer.from("<html>not a video</html>") });
+    await expect(sealLargeUpload(bad.storage as never, "lms/s/v.mp4", opts)).rejects.toThrow("not an MP4");
+    expect(Object.keys(bad.objects)).toEqual(["lms/s/v.mp4"]);
+  });
+
   it("a confirm records the SEALED key: the bytes it checked, out of reach of the upload link", async () => {
     const pdf = Buffer.from("%PDF-1.7\n%body");
     const upload = jest.fn(async () => undefined);
@@ -152,7 +178,10 @@ describe("F73 — the served file is the inspected file, named by its real type"
     // must seal what it confirms.
     const doors = files.filter((f) => /\bstorage\.presignUpload\(/.test(code(f)));
     expect(doors.length).toBeGreaterThanOrEqual(7);
-    expect(doors.filter((f) => !/\b(sealUpload|verifyAndSealUpload)\(/.test(code(f))).map((f) => path.relative(root, f))).toEqual([]);
+    expect(doors.filter((f) => !/\b(sealUpload|verifyAndSealUpload|sealLargeUpload)\(/.test(code(f))).map((f) => path.relative(root, f))).toEqual([]);
+    // A LARGE upload is checked only on its sealed COPY: a bare `verifyLargeUpload`
+    // outside the helper checks a key the upload link can still overwrite.
+    expect(files.filter((f) => !f.endsWith("verify-upload.ts") && /\bverifyLargeUpload\(/.test(code(f))).map((f) => path.relative(root, f))).toEqual([]);
     const sealing = files.filter((f) => /\bverifyAndSealUpload\(/.test(code(f)) && !f.endsWith("verify-upload.ts"));
     expect(sealing.length).toBeGreaterThanOrEqual(4);
     for (const f of sealing) {

@@ -2,7 +2,7 @@ import { isoDay } from "../common/calendar-day";
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { MODULES } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
-import type { ContactDto, MedicalRecordDto, ProfileReviewPageDto, StudentProfileDto, SisCompletionDto, StudentGuardianDto } from "@sms/types";
+import type { ContactDto, MedicalRecordDto, MyProfileDto, ProfileReviewPageDto, SisFamilyField, StudentProfileDto, SisCompletionDto, StudentGuardianDto } from "@sms/types";
 import { pageNumber } from "../common/status-filter";
 import { z } from "zod";
 import { SIS_PERMISSIONS, ADMIN_PERMISSIONS } from "@sms/types";
@@ -30,6 +30,28 @@ const profileSchema = z.object({
   postalCode: nullableStr,
   notes: nullableStr,
 });
+// The FAMILY's half only (SIS_FAMILY_PROFILE_FIELDS). `.strict()`: a key the
+// family may not write — the admission number, the office's notes — is refused
+// rather than silently dropped, so a client cannot believe it saved one.
+export const familyProfileSchema = z
+  .object({
+    dateOfBirth: isoDay.nullish(),
+    gender: nullableStr,
+    phone: z.string().max(50).nullish(),
+    email: z.union([z.string().email(), z.literal("")]).nullish(),
+    addressLine1: nullableStr,
+    addressLine2: nullableStr,
+    city: z.string().max(200).nullish(),
+    state: z.string().max(200).nullish(),
+    country: z.string().max(200).nullish(),
+    postalCode: z.string().max(40).nullish(),
+  })
+  .strict();
+// Every family field is in the schema, and nothing else: compile-time.
+type _FamilySchemaKeys = keyof z.infer<typeof familyProfileSchema>;
+const _familySchemaIsComplete: Exclude<SisFamilyField, _FamilySchemaKeys> | Exclude<_FamilySchemaKeys, SisFamilyField> extends never ? true : never = true;
+void _familySchemaIsComplete;
+
 const contactSchema = z.object({
   name: z.string().min(1).max(200),
   relationship: z.string().min(1).max(100),
@@ -71,6 +93,17 @@ export class SisController {
     return this.sis.upsertProfile(p, studentId, body);
   }
 
+  /** The pupil, or their parent, saves the FAMILY's half of the profile. */
+  @Put("profile/self")
+  @RequirePermission(SIS_PERMISSIONS.STUDENT_PROFILE_SELF)
+  updateOwnProfile(
+    @CurrentPrincipal() p: Principal,
+    @Param("studentId") studentId: string,
+    @Body(new ZodValidationPipe(familyProfileSchema)) body: z.infer<typeof familyProfileSchema>,
+  ): Promise<MyProfileDto> {
+    return this.sis.updateOwnProfile(p, studentId, body);
+  }
+
   // --- emergency contacts ---
   /** What the pupil still has to fill in (drives the first-sign-in prompt). */
   @Get("profile/completion")
@@ -81,7 +114,8 @@ export class SisController {
 
   /** The pupil (or their parent) submits the finished profile for review. */
   @Post("profile/submit")
-  @RequirePermission(SIS_PERMISSIONS.STUDENT_PROFILE_WRITE)
+  // Either opens the route; the service narrows a family to their own pupil.
+  @RequirePermission(SIS_PERMISSIONS.STUDENT_PROFILE_WRITE, SIS_PERMISSIONS.STUDENT_PROFILE_SELF)
   submitProfile(@CurrentPrincipal() p: Principal, @Param("studentId") studentId: string): Promise<SisCompletionDto> {
     return this.sis.submitProfile(p, studentId);
   }
@@ -200,6 +234,14 @@ export class SisQueueController {
    * class) or `rbac.manage` for the approval stage, and the service applies
    * both. A caller with neither simply sees an empty queue.
    */
+  /** The pupils whose profile the caller fills in as their family: themself,
+   *  or their children. Bounded by the size of a family. */
+  @Get("my-profiles")
+  @RequirePermission(SIS_PERMISSIONS.STUDENT_PROFILE_SELF)
+  myProfiles(@CurrentPrincipal() p: Principal): Promise<MyProfileDto[]> {
+    return this.sis.myProfiles(p);
+  }
+
   @Get("profile-reviews")
   @RequirePermission(SIS_PERMISSIONS.STUDENT_PROFILE_READ)
   profileReviews(
