@@ -22,13 +22,14 @@ import { GameEventsService } from "../../src/game/game-events.service";
 import { StaleGameService } from "../../src/game/stale-game.service";
 import { GameService } from "../../src/game/game.service";
 import { RingService } from "../../src/game/ring.service";
+import { ensureSystemActor, SYSTEM_ACTOR_ID } from "../support/system-actor";
 
 jest.setTimeout(120_000);
 
 const APP_URL = process.env.TEST_DATABASE_URL;
 const ADMIN_URL = process.env.TEST_ADMIN_URL;
 const d = APP_URL && ADMIN_URL ? describe : describe.skip;
-const SYSTEM = "00000000-0000-0000-0000-000000000000";
+const SYSTEM = SYSTEM_ACTOR_ID;
 
 d("the stale-game sweep (real Postgres)", () => {
   let admin: Pool;
@@ -90,10 +91,7 @@ d("the stale-game sweep (real Postgres)", () => {
     for (const u of [T, P1, P2, P3]) {
       await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,$3,'U','x',now())`, [u, S, `${u}@stale.test`]);
     }
-    await admin.query(
-      `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,'system@stale.test','System','x',now()) ON CONFLICT (id) DO NOTHING`,
-      [SYSTEM, S],
-    );
+    await ensureSystemActor(admin);
     for (const [id, endHours] of [[COMP_OVER, -2], [COMP_RUNNING, 48]] as const) {
       await admin.query(
         `INSERT INTO competition (id,"schoolId",type,name,"difficultyLength",status,"startAt","endAt","createdById","updatedAt")
@@ -166,7 +164,6 @@ d("the stale-game sweep (real Postgres)", () => {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [S]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1 AND id <> $2`, [S, SYSTEM]);
-    await admin.query(`DELETE FROM "user" WHERE id = $1 AND "schoolId" = $2`, [SYSTEM, S]).catch(() => undefined);
     await admin.query(`DELETE FROM school WHERE id = $1`, [S]).catch(() => undefined);
     await admin.end();
     await privileged.$disconnect();

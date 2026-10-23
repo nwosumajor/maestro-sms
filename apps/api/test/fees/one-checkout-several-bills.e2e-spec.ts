@@ -31,6 +31,7 @@ import { PaymentGatewayService } from "../../src/fees/payment-gateway.service";
 import { GatewayEventService } from "../../src/payments/gateway-event.service";
 import { invoiceSealFields, sealCheckout } from "../../src/payments/checkout-seal";
 import type { PaystackEvent } from "../../src/payments/paystack.service";
+import { ensureSystemActor } from "../support/system-actor";
 
 jest.setTimeout(120_000);
 
@@ -97,7 +98,7 @@ d("one checkout, several bills (real Postgres)", () => {
     // The finance office, so an overpayment has somebody to tell.
     const bursarRole = ((await admin.query(`INSERT INTO role (id,name) VALUES (gen_random_uuid(),'bursar') ON CONFLICT (name) DO UPDATE SET name=EXCLUDED.name RETURNING id`)).rows[0] as { id: string }).id;
     await admin.query(`INSERT INTO user_role (id,"schoolId","userId","roleId") VALUES ($1,$2,$3,$4)`, [randomUUID(), S, STAFF, bursarRole]);
-    await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ('00000000-0000-0000-0000-000000000000',$1,'system@pacr.test','System','x',now()) ON CONFLICT (id) DO NOTHING`, [S]);
+    await ensureSystemActor(admin);
     const tenant = new PrismaTenantService() as never;
     const audit = new AuditLogService();
     const notifications = new NotificationService(tenant, audit, { add: jest.fn() } as never);

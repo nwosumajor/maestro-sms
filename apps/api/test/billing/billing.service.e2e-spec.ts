@@ -31,6 +31,7 @@ import { ReferralService } from "../../src/billing/referral.service";
 import { GrowthService } from "../../src/billing/growth.service";
 import type { NotificationService } from "../../src/notifications/notification.service";
 import type { Principal } from "../../src/integrity/integrity.foundation";
+import { ensureSystemActor } from "../support/system-actor";
 
 /** A three-term school; other calendars are covered in billing-pricing.spec. */
 const TERMS = 3;
@@ -77,14 +78,9 @@ d("BillingService integration (per-seat checkout, webhook, dunning, RLS)", () =>
     );
     // The SYSTEM actor (zero UUID): the referral-reward grant audits as it, and
     // audit_log.actorId carries a FK to user. The seed creates it in real DBs;
-    // create it here so the suite stays hermetic. Attach to school A (any
-    // school satisfies the FK) and never delete another run's row.
-    await admin.query(
-      `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash",status,"updatedAt")
-       VALUES ('00000000-0000-0000-0000-000000000000',$1,'system@sms.platform','System','!','DISABLED',now())
-       ON CONFLICT (id) DO NOTHING`,
-      [SA],
-    );
+    // create it here so the suite stays hermetic, on the shared fixture school
+    // (never on school A, or A could not be deleted in teardown).
+    await ensureSystemActor(admin);
 
     const tenant = new PrismaTenantService() as never;
     entitlements = new ModuleEntitlementService(tenant);

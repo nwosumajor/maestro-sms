@@ -33,8 +33,7 @@ import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.pro
 export const MAX_LOGO_BYTES = 1_000_000; // 1 MB
 import { RedisPubSubService } from "../common/redis-pubsub.service";
 import { TenantCache } from "../common/tenant-cache";
-
-const SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
+import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 
 // Branding is read on nearly every page load (signed-in shell + public login) and
 // changes only when a school edits its logo/theme — a textbook read-through cache

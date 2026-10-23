@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 import { prisma, PrismaClient } from "@sms/db";
 import { cvRetainUntil } from "@sms/types";
 import { CvRetentionService } from "../../src/documents/cv-retention.service";
+import { ensureSystemActor } from "../support/system-actor";
 
 const ADMIN_URL = process.env.TEST_ADMIN_URL;
 const d = ADMIN_URL && process.env.TEST_DATABASE_URL ? describe : describe.skip;
@@ -39,7 +40,6 @@ d("CV retention (real DB)", () => {
   const key = (id: string) => `careers/${S}/${id}.pdf`;
   const deleted: string[] = [];
   let refuse: string | null = null;
-  let createdSystem = false;
   const storage = {
     delete: async (k: string) => {
       if (k === refuse) throw new Error("store refused");
@@ -55,16 +55,8 @@ d("CV retention (real DB)", () => {
     // The SYSTEM audit actor every sweep writes as. Production seeds it; a test
     // DB may not have it, and without it every audit row fails its FK — which
     // the sweep would count as `failed`, after the file had already gone.
-    // Created only if absent, and removed afterwards only if WE created it.
-    createdSystem =
-      (
-        await admin.query(
-          `INSERT INTO "user" (id,"schoolId",email,name,"passwordHash",status,"updatedAt")
-           VALUES ('00000000-0000-0000-0000-000000000000',$1,'system@sms.platform','System','!','DISABLED',now())
-           ON CONFLICT (id) DO NOTHING RETURNING id`,
-          [S],
-        )
-      ).rowCount === 1;
+    // Never removed: other suites running beside this one rely on it.
+    await ensureSystemActor(admin);
     await admin.query(
       `INSERT INTO job_requisition (id,"schoolId",title,status,"closedAt","createdById","updatedAt") VALUES ($1,$2,'Open','OPEN',NULL,$3,now()),($4,$2,'Closed','CLOSED','2026-07-01T10:00:00Z',$3,now())`,
       [OPEN, S, U, CLOSED],
@@ -94,7 +86,6 @@ d("CV retention (real DB)", () => {
     await admin.query(`DELETE FROM applicant WHERE "schoolId" = $1`, [S]);
     await admin.query(`DELETE FROM job_requisition WHERE "schoolId" = $1`, [S]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1 AND id <> '00000000-0000-0000-0000-000000000000'`, [S]);
-    if (createdSystem) await admin.query(`DELETE FROM "user" WHERE id = '00000000-0000-0000-0000-000000000000'`);
     await admin.query(`DELETE FROM school WHERE id = $1`, [S]);
     await admin.end();
     await privileged.$disconnect();
