@@ -171,7 +171,7 @@ describe("task attachments: claimed, then checked", () => {
     const log = jest.fn();
     const tx = { taskAssignment: { findFirst: async () => ({ id: "a1" }), update }, task: { findFirst: async () => ({ status: "OPEN" }) } };
     const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(100, 32)]);
-    const s = Object.assign(svc(tx, { download: async () => pdf }), { log, taskDto: async () => ({}) }) as TaskService;
+    const s = Object.assign(svc(tx, { download: async () => pdf, upload: async () => undefined, delete: async () => undefined }), { log, taskDto: async () => ({}) }) as TaskService;
     await s.confirmAttachment(P("u1") as never, "t1", { key: `tasks/${SCHOOL}/t1/u1/1_w.pdf`, fileName: "w.pdf.exe" });
     expect(update).toHaveBeenCalled();
     expect((log.mock.calls[0] as unknown[])[4]).toMatchObject({ contentType: "application/pdf", sizeBytes: pdf.length });

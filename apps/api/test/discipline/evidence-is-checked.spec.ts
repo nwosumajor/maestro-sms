@@ -36,7 +36,9 @@ function makeService(bytes: Buffer | null) {
   const service = new DisciplineService(
     { runAsTenant: run, runAsTenantReadOnly: run } as never,
     { record: jest.fn(async (e: { action: string; metadata: Record<string, unknown> }) => void audits.push(e)) } as never,
-    { presignUpload: jest.fn().mockResolvedValue({ url: "https://put" }), download: jest.fn().mockResolvedValue(bytes) } as never,
+    // Modelled on the contract: every real provider can upload and delete, which
+    // the seal (F73) uses to move the checked bytes out of the link's reach.
+    { presignUpload: jest.fn().mockResolvedValue({ url: "https://put" }), download: jest.fn().mockResolvedValue(bytes), upload: jest.fn(async () => undefined), delete: jest.fn(async () => undefined) } as never,
     { enqueue: jest.fn(), enqueueMany: jest.fn() } as never,
   );
   // The case read-back after a write is not what is under test here.
@@ -49,6 +51,8 @@ describe("a piece of evidence is checked before it is recorded", () => {
     const { service, created, audits, pending } = makeService(JPEG);
     await service.confirmEvidence(manager, "c-1", { key: KEY, fileName: "photo.jpg" });
     expect(created).toHaveLength(1);
+    // The row names the SEALED copy, never the key the upload link can still write.
+    expect(created[0]).toMatchObject({ fileKey: `${KEY}.sealed` });
     expect(pending).toHaveLength(0);
     expect(audits.at(-1)?.metadata).toMatchObject({ contentType: "image/jpeg", sizeBytes: JPEG.length, sha256: expect.any(String) });
   });

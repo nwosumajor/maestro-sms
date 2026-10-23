@@ -126,7 +126,9 @@ function harness(opts: { state?: string; type?: string; stages?: unknown; approv
       return { url: `https://get/${a.key}` };
     },
     download: async (key: string) => files[key] ?? null,
-    delete: async () => undefined,
+    // The seal (F73) writes the checked bytes under a new key and drops the old.
+    upload: async ({ key, body }: { key: string; body: Buffer }) => void (files[key] = body),
+    delete: async (key: string) => void delete files[key],
   };
   const audit = { record: async (e: { action: string; metadata: Record<string, unknown> }) => void audits.push(e) };
   const svc = new WorkflowService(
@@ -267,7 +269,8 @@ describe("removing and opening a file", () => {
     await expect(h.svc.attachmentUrl(P("nosy"), REQ, a.id)).rejects.toThrow(/not found/i);
     expect(h.audits.length).toBe(before);
     await h.svc.attachmentUrl(P("head", ["workflow.review.head"]), REQ, a.id);
-    expect(h.presigned.at(-1)).toMatchObject({ key: key("a.pdf"), inline: "application/pdf" });
+    // What is served is the sealed copy, never the key the upload link can reach (F73).
+    expect(h.presigned.at(-1)).toMatchObject({ key: `${key("a.pdf")}.sealed`, inline: "application/pdf" });
     expect(h.audits.at(-1)).toMatchObject({ action: "workflow.attachment.read" });
   });
 });

@@ -25,7 +25,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
-import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
+import { assertClaimedUpload, safeFileSegment, verifyAndSealUpload } from "../documents/verify-upload";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 
 /** The evidence on one payment, oldest first, with who added each. */
@@ -84,14 +84,14 @@ export class PaymentEvidenceService {
     await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.payableFor(tx, p, paymentId));
     // Read OUTSIDE a transaction: up to 10 MB from storage must not hold a
     // pooled connection.
-    const verified = await verifyUploadedFile(this.storage, input.key);
+    const verified = await verifyAndSealUpload(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.payableFor(tx, p, paymentId);
       const ev = await tx.paymentEvidence.create({
         data: {
           schoolId: p.schoolId,
           paymentId,
-          fileKey: input.key,
+          fileKey: verified.key,
           fileName: input.fileName.slice(0, 200),
           contentType: verified.contentType,
           sizeBytes: verified.sizeBytes,

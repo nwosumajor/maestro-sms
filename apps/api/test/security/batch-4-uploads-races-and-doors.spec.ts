@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { MAX_UPLOAD_BYTES } from "@sms/types";
 import { stripComments } from "../support/strip-comments";
 import { StubStorageProvider } from "../../src/documents/storage.provider";
-import { sealUpload, verifyUploadedFile } from "../../src/documents/verify-upload";
+import { sealUpload, verifyAndSealUpload, verifyUploadedFile } from "../../src/documents/verify-upload";
 import { downloadFilename } from "../../src/documents/safe-content-type";
 import { DocumentsService } from "../../src/documents/documents.service";
 import { LmsContentService } from "../../src/lms/lms-content.service";
@@ -114,6 +114,47 @@ describe("F73 — the served file is the inspected file, named by its real type"
     const supplied = src("documents/supplied-documents.service.ts");
     expect(supplied.match(/await sealUpload\(this\.storage, row\.storageKey, bytes, actual\)/g) ?? []).toHaveLength(2);
     expect(supplied.match(/storageKey: sealedKey/g) ?? []).toHaveLength(2);
+  });
+
+  it("a confirm records the SEALED key: the bytes it checked, out of reach of the upload link", async () => {
+    const pdf = Buffer.from("%PDF-1.7\n%body");
+    const upload = jest.fn(async () => undefined);
+    const del = jest.fn(async () => undefined);
+    const storage = { download: jest.fn(async () => pdf), head: jest.fn(), upload, delete: del };
+    const v = await verifyAndSealUpload(storage as never, "payments/s/p/1_slip.pdf");
+    expect(v).toMatchObject({ key: "payments/s/p/1_slip.pdf.sealed", contentType: "application/pdf", sizeBytes: pdf.length });
+    expect(upload).toHaveBeenCalledWith({ key: "payments/s/p/1_slip.pdf.sealed", body: pdf, contentType: "application/pdf" });
+    expect(del).toHaveBeenCalledWith("payments/s/p/1_slip.pdf");
+  });
+
+  it("every confirm of a presigned upload seals — the plain check is only for a file this request did not upload", () => {
+    // F73 was applied to supplied documents and nowhere else: four confirms kept
+    // recording the uploader's key. Computed from source, so a fifth cannot.
+    const root = join(__dirname, "../../src");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of require("node:fs").readdirSync(dir, { withFileTypes: true }) as Array<{ name: string; isDirectory(): boolean }>) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (e.name.endsWith(".ts") && !e.name.endsWith(".spec.ts")) files.push(full);
+      }
+    };
+    walk(root);
+    const code = (f: string) => stripComments(readFileSync(f, "utf8"));
+    const plain = files.filter((f) => !f.endsWith("verify-upload.ts") && /\bverifyUploadedFile\(/.test(code(f)));
+    expect(plain.map((f) => path.relative(root, f))).toEqual(["workflow/workflow.service.ts"]);
+    // ...and there, only inside verifyStoredFile (the leave form's sick note, already in the vault).
+    expect(code(plain[0]).match(/\bverifyUploadedFile\(/g)).toHaveLength(1);
+    expect(code(plain[0])).toMatch(/verifyStoredFile\(key: string\): Promise<\{[^}]*\}> \{\s*return verifyUploadedFile\(this\.storage, key\);/);
+    const sealing = files.filter((f) => /\bverifyAndSealUpload\(/.test(code(f)) && !f.endsWith("verify-upload.ts"));
+    expect(sealing.length).toBeGreaterThanOrEqual(4);
+    for (const f of sealing) {
+      // The row points at what the helper returned, never at the key the caller sent.
+      expect({ file: path.relative(root, f), recordsCallerKey: /(fileKey|attachmentKey|storageKey):\s*input\.key|recordVerified\(p, id, input\.key/.test(code(f)) }).toEqual({
+        file: path.relative(root, f),
+        recordsCallerKey: false,
+      });
+    }
   });
 
   it("the download name drops whatever the uploader typed and takes the served type's extension", () => {

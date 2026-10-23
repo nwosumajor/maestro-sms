@@ -28,7 +28,7 @@ import { Prisma } from "@sms/db";
 import { randomUUID } from "node:crypto";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
-import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
+import { assertClaimedUpload, safeFileSegment, verifyAndSealUpload, verifyUploadedFile } from "../documents/verify-upload";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import {
   CUSTOM_CHAIN_MAX_STAGES,
@@ -870,8 +870,8 @@ export class WorkflowService {
     await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.editableRequest(tx, p, id));
     // Read the bytes OUTSIDE a transaction — up to 10 MB from storage must not
     // hold a pooled connection open.
-    const verified = await verifyUploadedFile(this.storage, input.key);
-    return this.recordVerified(p, id, input.key, input.fileName, verified);
+    const verified = await verifyAndSealUpload(this.storage, input.key);
+    return this.recordVerified(p, id, verified.key, input.fileName, verified, input.key);
   }
 
   /**
@@ -893,7 +893,7 @@ export class WorkflowService {
     fileName: string,
     verified: { contentType: string; sizeBytes: number; sha256: string },
   ): Promise<WorkflowAttachmentDto> {
-    return this.recordVerified(p, id, key, fileName, verified);
+    return this.recordVerified(p, id, key, fileName, verified, key);
   }
 
   private recordVerified(
@@ -902,6 +902,10 @@ export class WorkflowService {
     key: string,
     fileNameIn: string,
     verified: { contentType: string; sizeBytes: number; sha256: string },
+    // The key the upload link was issued for — what `pending_upload` names. It
+    // differs from `key` once the bytes are sealed (F73), so it is asked for
+    // rather than assumed: clearing the sealed key crossed nothing off.
+    uploadKey: string,
   ): Promise<WorkflowAttachmentDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       // RE-ASSERTED INSIDE THE WRITE: the check above is a snapshot, and the
@@ -925,7 +929,7 @@ export class WorkflowService {
         },
       })) as { id: string; createdAt: Date };
       // Confirmed in the same transaction that records it — never swept.
-      await clearPendingUpload(tx, key);
+      await clearPendingUpload(tx, uploadKey);
       await this.audit.record(
         {
           actorId: p.userId,

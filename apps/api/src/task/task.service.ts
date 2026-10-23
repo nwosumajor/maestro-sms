@@ -11,7 +11,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 import type { PageDto, TaskAttachmentPresignDto, TaskDto } from "@sms/types";
 import { decodeCursor, pageLimit, seekWhere, toPage } from "../common/keyset-cursor";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
-import { assertClaimedUpload, verifyUploadedFile } from "../documents/verify-upload";
+import { assertClaimedUpload, verifyAndSealUpload } from "../documents/verify-upload";
 import { downloadFilename } from "../documents/safe-content-type";
 import {
   AUDIT_LOG_SERVICE,
@@ -146,7 +146,7 @@ export class TaskService {
       tx.taskAssignment.findFirst({ where: { taskId, assigneeId: p.userId }, select: { id: true } }),
     );
     if (!assigned) throw new NotFoundException("Task not found");
-    const verified = await verifyUploadedFile(this.storage, input.key);
+    const verified = await verifyAndSealUpload(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const assignment = await tx.taskAssignment.findFirst({ where: { taskId, assigneeId: p.userId } });
       if (!assignment) throw new NotFoundException("Task not found");
@@ -154,7 +154,7 @@ export class TaskService {
       // The NAME is the browser's; the extension is the sniffed type's (F73), so a
       // PDF sent as `work.pdf.exe` is filed and offered as `work.pdf`.
       const attachmentName = downloadFilename(input.fileName, verified.contentType);
-      await tx.taskAssignment.update({ where: { id: assignment.id }, data: { attachmentKey: input.key, attachmentName } });
+      await tx.taskAssignment.update({ where: { id: assignment.id }, data: { attachmentKey: verified.key, attachmentName } });
       // The trail names WHICH file — its sniffed type, size and fingerprint.
       await this.log(tx, p, "task.attachment", assignment.id, {
         fileName: attachmentName,
