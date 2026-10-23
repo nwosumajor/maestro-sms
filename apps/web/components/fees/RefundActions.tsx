@@ -1,5 +1,6 @@
 "use client";
 
+import { postWithStepUp } from "@/lib/stepup";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { REFUND_PAYOUT_METHODS } from "@sms/types";
@@ -42,11 +43,16 @@ export function RefundActions({
   const post = async (path: string, body?: unknown) => {
     setError(null);
     setBusy(true);
-    const res = await fetch(`/api/sms/fees/refunds/${refund.id}/${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
+    // Paying out and sending move money, so the API asks for a fresh
+    // re-authentication on those two; cancel and check do not.
+    const res =
+      path === "payout" || path === "send"
+        ? await postWithStepUp(`fees/refunds/${refund.id}/${path}`, body ?? {})
+        : await fetch(`/api/sms/fees/refunds/${refund.id}/${path}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body ?? {}),
+          });
     setBusy(false);
     if (!res.ok) return setError(await readApiError(res));
     setMode("none");

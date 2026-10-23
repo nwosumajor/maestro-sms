@@ -538,8 +538,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1031 routes across 1
 | GET | `/fees/refunds` | 🔑 `fee.read` · 📦 `fees` | The refunds queue, one status at a time, oldest first; counted. |
 | POST | `/fees/refunds/:id/cancel` | 🔑 `fee.refund.request` · 🔑 `fee.refund.process` · 📦 `fees` | Cancel |
 | POST | `/fees/refunds/:id/check` | 🔑 `fee.refund.process` · 📦 `fees` | Ask the provider what became of a card refund that is in flight. |
-| POST | `/fees/refunds/:id/payout` | 🔑 `fee.refund.process` · 📦 `fees` | The school has paid it out by hand: how, and the reference that proves it. |
-| POST | `/fees/refunds/:id/send` | 🔑 `fee.refund.process` · 📦 `fees` | Send an approved card refund back through the provider that took it. |
+| POST | `/fees/refunds/:id/payout` | 🔑 `fee.refund.process` · 📦 `fees` · ⬆️ step-up | The school has paid it out by hand: how, and the reference that proves it. |
+| POST | `/fees/refunds/:id/send` | 🔑 `fee.refund.process` · 📦 `fees` · ⬆️ step-up | Send an approved card refund back through the provider that took it. |
 | POST | `/fees/refunds/recovery/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | The hourly fleet sweep, on demand — a PLATFORM act (it reads every school's refunds in flight), gated like reconciliation and mobile-money recovery. |
 | POST | `/fees/reminders/run` | 🔑 `fee.manage` · 📦 `fees` | Send fee reminders (also runs weekly per school, overdue-only) |
 | GET | `/fees/reports` | 🔑 `fee.read` · 📦 `fees` | Receivables aging + collection |

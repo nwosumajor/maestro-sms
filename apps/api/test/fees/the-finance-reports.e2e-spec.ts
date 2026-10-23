@@ -135,6 +135,16 @@ d("the finance reports (real Postgres)", () => {
     });
   });
 
+  it("a page naming pupils is audited like its export; a page of class totals is not", async () => {
+    const audited = async (key: string) =>
+      Number(((await admin.query(`SELECT count(*)::int AS n FROM audit_log WHERE "schoolId" = $1 AND action = 'fee.report.read' AND "entityId" = $2`, [S, key])).rows[0] as { n: number }).n);
+    const [reg, cls] = [await audited("invoice-register"), await audited("outstanding-by-class")];
+    await svc.page(bursar as never, "invoice-register", P);
+    await svc.page(bursar as never, "outstanding-by-class", {});
+    expect(await audited("invoice-register")).toBe(reg + 1);
+    expect(await audited("outstanding-by-class")).toBe(cls);
+  });
+
   it("outstanding by class, as at now — overdue by the school's day", async () => {
     const r = await svc.page(bursar as never, "outstanding-by-class", {});
     expect(r.rows).toEqual(

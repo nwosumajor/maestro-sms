@@ -3287,7 +3287,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
    "fee.refund.process"
   ],
   "module": "fees",
-  "stepUp": false,
+  "stepUp": true,
   "isPublic": false,
   "purpose": "The school has paid it out by hand: how, and the reference that proves it."
  },
@@ -3300,7 +3300,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
    "fee.refund.process"
   ],
   "module": "fees",
-  "stepUp": false,
+  "stepUp": true,
   "isPublic": false,
   "purpose": "Send an approved card refund back through the provider that took it."
  },
