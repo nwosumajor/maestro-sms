@@ -11,6 +11,7 @@
 //    grade, score, or student record.
 // =============================================================================
 
+import { sealUpload } from "../documents/verify-upload";
 import { Inject, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { teachesClass } from "../common/teaches";
 import { Prisma } from "@sms/db";
@@ -191,23 +192,32 @@ export class IntegrityService {
 
   /** Mark the student's file as uploaded (after the PUT to storage succeeds). */
   async confirmSubmissionFile(ctx: TenantContext, submissionId: string): Promise<void> {
-    await this.db.runAsTenant(ctx, async (tx) => {
+    const key = await this.db.runAsTenantReadOnly(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
       if (!submission.fileKey) throw new BadRequestException("No upload was started");
-      // AN UPLOAD IS A CLAIM UNTIL THE SERVER LOOKS. This set `fileUploaded` on
-      // the pupil's word: a PUT that failed still read "uploaded", and the
-      // teacher was refused by storage when they opened it. The stored size is
-      // read (a ranged head, never the whole file), so the answer is the
-      // bucket's, not the browser's. Types are fixed at presign; Word and text
-      // files have no magic bytes to sniff, so the type is not re-checked here.
-      const h = await this.storage.head(submission.fileKey, 1);
-      if (!h || h.size === 0) throw new BadRequestException("The file has not arrived yet. Please choose it again.");
-      if (h.size > MAX_SUBMISSION_FILE_BYTES) {
-        throw new BadRequestException(`That file is ${(h.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.`);
-      }
-      await tx.submission.update({ where: { id: submissionId }, data: { fileUploaded: true } });
+      return submission.fileKey;
+    });
+    // AN UPLOAD IS A CLAIM UNTIL THE SERVER LOOKS. This set `fileUploaded` on
+    // the pupil's word: a PUT that failed still read "uploaded", and the teacher
+    // was refused by storage when they opened it. Types are fixed at presign;
+    // Word and text files have no magic bytes to sniff, so the type is not
+    // re-checked here. The bytes are read — bounded, OUTSIDE a transaction —
+    // and SEALED (F73): the upload link can overwrite the pupil's key for
+    // fifteen minutes, which let a file answered at the deadline be swapped for
+    // another after it was handed in. The teacher marks the copy that was looked at.
+    const bytes = await this.storage.download(key, MAX_SUBMISSION_FILE_BYTES);
+    if (!bytes || bytes.length === 0) throw new BadRequestException("The file has not arrived yet. Please choose it again.");
+    if (bytes.length > MAX_SUBMISSION_FILE_BYTES) {
+      const size = (await this.storage.head(key, 1))?.size ?? bytes.length;
+      throw new BadRequestException(`That file is ${(size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.`);
+    }
+    const sealed = await sealUpload(this.storage, key, bytes, "application/octet-stream");
+    await this.db.runAsTenant(ctx, async (tx) => {
+      const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
+      if (submission.fileKey !== key) throw new ConflictException("A newer upload was started for this answer — confirm that one.");
+      await tx.submission.update({ where: { id: submissionId }, data: { fileUploaded: true, fileKey: sealed } });
       await this.audit.record(
-        { actorId: ctx.userId, action: "integrity.submission.file.confirm", entity: "submission", entityId: submissionId, schoolId: ctx.schoolId },
+        { actorId: ctx.userId, action: "integrity.submission.file.confirm", entity: "submission", entityId: submissionId, schoolId: ctx.schoolId, metadata: { sizeBytes: bytes.length } },
         tx,
       );
     });

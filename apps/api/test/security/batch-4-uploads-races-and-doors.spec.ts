@@ -78,8 +78,8 @@ describe("F12/F13 — a download reads at most its ceiling, whatever was PUT", (
     const tx = { document: { update } };
     const svc = Object.assign(Object.create(DocumentsService.prototype), {
       db: run(tx),
-      storage: { head: async () => ({ size: MAX_UPLOAD_BYTES + 1, first: Buffer.alloc(1) }) },
-      requireWritable: async () => ({ id: "d1", storageKey: "k", sizeBytes: 10 }),
+      storage: { head: async () => ({ size: MAX_UPLOAD_BYTES + 1, first: Buffer.alloc(1) }), download: async () => Buffer.alloc(MAX_UPLOAD_BYTES + 1) },
+      requireWritable: async () => ({ id: "d1", storageKey: "k", sizeBytes: 10, status: "PENDING", contentType: "application/pdf" }),
       log: jest.fn(),
     }) as DocumentsService;
     await expect(svc.confirmUpload(P("u1", ["school_admin"]) as never, "d1", 10)).rejects.toBeInstanceOf(BadRequestException);
@@ -90,12 +90,12 @@ describe("F12/F13 — a download reads at most its ceiling, whatever was PUT", (
     const update = jest.fn(async (a: { data: Record<string, unknown> }) => ({ id: "d1", ...a.data, studentId: null }));
     const svc = Object.assign(Object.create(DocumentsService.prototype), {
       db: run({ document: { update } }),
-      storage: { head: async () => ({ size: 4_242, first: Buffer.alloc(1) }) },
-      requireWritable: async () => ({ id: "d1", storageKey: "k", sizeBytes: 1 }),
+      storage: { head: async () => ({ size: 4_242, first: Buffer.alloc(1) }), download: async () => Buffer.alloc(4_242), upload: async () => undefined, delete: async () => undefined },
+      requireWritable: async () => ({ id: "d1", storageKey: "k", sizeBytes: 1, status: "PENDING", contentType: "application/pdf" }),
       log: jest.fn(),
     }) as DocumentsService;
     await svc.confirmUpload(P("u1", ["school_admin"]) as never, "d1", 1);
-    expect(update.mock.calls[0][0].data).toMatchObject({ status: "UPLOADED", sizeBytes: 4_242 });
+    expect(update.mock.calls[0][0].data).toMatchObject({ status: "UPLOADED", sizeBytes: 4_242, storageKey: "k.sealed" });
   });
 });
 
@@ -146,6 +146,13 @@ describe("F73 — the served file is the inspected file, named by its real type"
     // ...and there, only inside verifyStoredFile (the leave form's sick note, already in the vault).
     expect(code(plain[0]).match(/\bverifyUploadedFile\(/g)).toHaveLength(1);
     expect(code(plain[0])).toMatch(/verifyStoredFile\(key: string\): Promise<\{[^}]*\}> \{\s*return verifyUploadedFile\(this\.storage, key\);/);
+    // Counted from the DOORS, not from the helpers: the vault and the pupil's
+    // file answer used neither verify function, so a gate keyed on them could
+    // not see they sealed nothing. Every service that issues an upload link
+    // must seal what it confirms.
+    const doors = files.filter((f) => /\bstorage\.presignUpload\(/.test(code(f)));
+    expect(doors.length).toBeGreaterThanOrEqual(7);
+    expect(doors.filter((f) => !/\b(sealUpload|verifyAndSealUpload)\(/.test(code(f))).map((f) => path.relative(root, f))).toEqual([]);
     const sealing = files.filter((f) => /\bverifyAndSealUpload\(/.test(code(f)) && !f.endsWith("verify-upload.ts"));
     expect(sealing.length).toBeGreaterThanOrEqual(4);
     for (const f of sealing) {

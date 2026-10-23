@@ -93,7 +93,9 @@ function makeService(opts: { bytes?: Buffer | null; fileUploaded?: boolean } = {
       const b = "bytes" in opts ? opts.bytes : PDF;
       return b ? { size: b.length, first: b.subarray(0, 64) } : null;
     }),
-    upload: jest.fn(),
+    upload: jest.fn(async () => undefined),
+    // The seal (F73) writes the checked bytes elsewhere and drops the uploader's key.
+    delete: jest.fn(async () => undefined),
     exists: jest.fn(async () => true),
   };
 
@@ -135,10 +137,12 @@ describe("confirming an upload checks the bytes, not the caller's word", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("accepts a real PDF and marks it attached", async () => {
+  it("accepts a real PDF and marks it attached — pointing at the SEALED copy pupils will open", async () => {
     const { svc, update } = makeService({ bytes: PDF });
     await svc.confirmUpload(teacher as never, "c-1");
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: PDF.length } }));
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: PDF.length, fileKey: "lms/S/c-1/123_notes.pdf.sealed" } }),
+    );
   });
 });
 
