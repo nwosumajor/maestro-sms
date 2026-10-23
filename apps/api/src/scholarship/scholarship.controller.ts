@@ -258,14 +258,23 @@ export class ScholarshipController {
   /**
    * The published results, readable by EVERY SCHOOL on the platform.
    *
-   * Same audience as the portal — families and the school's reviewer — because
-   * publishing is the point: a scholarship is a growth lever, and a result
-   * nobody outside the winning school sees does not advertise anything.
+   * The portal's audience — families and the school's reviewer — AND the
+   * school's oversight (`scholarship.read`: board, school_admin) and the
+   * platform owner who publishes them (`scholarship.admin`), because publishing
+   * is the point: a scholarship is a growth lever, and a result nobody outside
+   * the winning school sees does not advertise anything. The page asked on
+   * `scholarship.read` while this route refused it, so leadership were shown
+   * "could not load" about results that are public by design.
    *
    * It carries SCHOOL, POSITION and SCORE. Never a pupil's name.
    */
   @Get("results")
-  @RequirePermission(SCHOLARSHIP_PERMISSIONS.APPLY, WORKFLOW_PERMISSIONS.REVIEW_PRINCIPAL)
+  @RequirePermission(
+    SCHOLARSHIP_PERMISSIONS.APPLY,
+    WORKFLOW_PERMISSIONS.REVIEW_PRINCIPAL,
+    SCHOLARSHIP_PERMISSIONS.READ,
+    SCHOLARSHIP_PERMISSIONS.ADMIN,
+  )
   publishedResults(): Promise<PublishedScholarshipResultsDto[]> {
     return this.admin.publishedResults();
   }

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 export function PrivacyPanel({ studentId }: { studentId: string }) {
   const [busy, setBusy] = React.useState(false);
@@ -19,12 +20,7 @@ export function PrivacyPanel({ studentId }: { studentId: string }) {
     if (!res.ok) { setMsg(`Export failed (${res.status}).`); return; }
     const data = await res.json();
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `student-${studentId}-data.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `student-${studentId}-data.json`);
     setMsg("Data exported.");
   };
 

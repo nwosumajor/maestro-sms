@@ -62,6 +62,7 @@ import { admissionFormSealFields, checkoutSealValid, sealCheckout } from "../pay
 import { allocateAdmissionNumber, loadUsedAdmissionNumbers, schoolAdmissionYear } from "../foundation/admission-number";
 import { SuppliedDocumentsService } from "../documents/supplied-documents.service";
 import { mintDocumentUploadToken } from "../documents/document-upload-token";
+import { likeLiteral } from "../common/like-literal";
 
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
@@ -353,9 +354,9 @@ export class AdmissionsService {
       ...(needle
         ? {
             OR: [
-              { childName: { contains: needle, mode: "insensitive" as const } },
-              { applicantName: { contains: needle, mode: "insensitive" as const } },
-              { applicantEmail: { contains: needle, mode: "insensitive" as const } },
+              { childName: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+              { applicantName: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+              { applicantEmail: { contains: likeLiteral(needle), mode: "insensitive" as const } },
             ],
           }
         : {}),

@@ -79,7 +79,9 @@ export const SCHEDULED_JOBS = [
   },
   {
     key: "fees.ops",
-    label: "Late fees + overdue reminders",
+    // Three schedules on one queue, one entry: daily late fees, weekly overdue
+    // reminders, and (stage 8e) the daily "due soon" notice, once per bill.
+    label: "Late fees + overdue reminders + due-soon notices",
     everyMinutes: 1440,
     // Per-school: the fees page has the button, and it bills THAT school.
     manual: { path: "fees/reminders/run", permission: "fee.manage", scope: "SCHOOL", where: "Fees → reports" },
@@ -304,6 +306,22 @@ export const SCHEDULED_JOBS = [
       path: "documents/uploads/abandoned/run",
       permission: "platform.operate",
       // PLATFORM: one pass over every school's unconfirmed uploads.
+      scope: "PLATFORM",
+    },
+  },
+  {
+    key: "game.staleSweep",
+    label: "Stale games closed",
+    // HOURLY at :37 (`DEFAULT_STALE_GAME_CRON`). Closes duels and rings nobody
+    // started after a day, class races left open after a day, and tournament
+    // races once their tournament's window has ended — each by its module's own
+    // end-of-game path (results kept). A duel or ring whose current turn has
+    // stood a day is FORFEITED by the player whose turn it is (spec §4).
+    everyMinutes: 60,
+    manual: {
+      path: "operator/games/stale/run",
+      permission: "platform.operate",
+      // PLATFORM: one pass over every school's games.
       scope: "PLATFORM",
     },
   },

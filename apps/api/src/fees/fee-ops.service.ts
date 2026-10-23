@@ -55,7 +55,6 @@ import {
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { NotificationService } from "../notifications/notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
-import type { InvoiceStatus } from "@sms/db";
 import { FeesService } from "./fees.service";
 import { currencyDecimals, formatMoney, resolveRegion, schoolDateString, schoolToday, toMajor } from "@sms/types";
 import { BrandingService } from "../branding/branding.service";
@@ -67,17 +66,34 @@ import { issueReceiptInTx } from "./receipt";
 import { formatVerificationCode } from "../common/verification-code";
 import { publicWebUrl } from "../common/public-url";
 import { drawQrCode } from "../certificate/qr";
+import { Prisma } from "@sms/db";
 
 export const FEE_OPS_QUEUE = "fee-ops";
 export const LATE_FEE_JOB = "fee-late-fee-sweep";
 export const REMINDER_JOB = "fee-reminder-sweep";
 export const LATE_FEE_SCHEDULER_ID = "fee-late-fee-daily";
 export const REMINDER_SCHEDULER_ID = "fee-reminder-weekly";
+/** "Due in a few days" (stage 8e): daily, once per bill. */
+export const DUE_SOON_JOB = "fee-due-soon-sweep";
+export const DUE_SOON_SCHEDULER_ID = "fee-due-soon-daily";
+export const DEFAULT_DUE_SOON_CRON = "40 6 * * *";
 /** 05:20 daily (late fees) / 06:00 Mondays (reminders). Env-overridable. */
 export const DEFAULT_LATE_FEE_CRON = "20 5 * * *";
 export const DEFAULT_REMINDER_CRON = "0 6 * * 1";
 /** Marker prefix that makes the late-fee line item idempotent per invoice. */
 const LATE_FEE_MARKER = "Late payment fee";
+/**
+ * The marker as a LITERAL pattern, spelled exactly as the predicate of
+ * `invoice_line_item_late_fee_idx` (migration 20270626000000). Postgres uses a
+ * partial index only when it can PROVE the query implies the predicate, and a
+ * bound parameter proves nothing — sent as `LIKE $1`, the sweep's backlog count
+ * hashed every line item the school ever billed (445 ms at ten years; 15 ms with
+ * the index). Change
+ * the marker and the migration together; `late-fee-sweep-reaches-every-invoice`
+ * reads the migration and fails if they part.
+ */
+export const LATE_FEE_LINE_PATTERN = `${LATE_FEE_MARKER}%`;
+if (!/^[A-Za-z ]+%$/.test(LATE_FEE_LINE_PATTERN)) throw new Error("LATE_FEE_MARKER must stay plain text: it is inlined into SQL");
 /** How many invoices one school's late-fee run will touch. A cap, not a
  *  target: it exists so one enormous school cannot monopolise the nightly job,
  *  and the run says so when it truncates rather than reporting a quiet night. */
@@ -537,54 +553,36 @@ export class FeeOpsService {
         // A school stopped charging late fees for ever and nothing said so.
         // ONE predicate, shared by the page and by the backlog count below —
         // a count drawn from a different `where` describes a different set.
-        const overdueWhere = {
-          status: { in: ["ISSUED", "PARTIALLY_PAID"] as InvoiceStatus[] },
-          dueDate: { lt: cutoff },
-          lineItems: { none: { description: { startsWith: LATE_FEE_MARKER } } },
-          currency: schoolCurrency,
-        };
+        // RAW, with the statuses and the marker as LITERALS. Prisma sends an
+        // enum as `CAST($1::text AS "InvoiceStatus")`, and under RLS a partial
+        // index is used only when the query PROVES its predicate — a parameter
+        // proves nothing. Measured at ten years (405,000 bills, 1.2M lines), as
+        // the app role on a generic plan: the page read every bill the school
+        // ever raised, 162 ms -> 15 ms (index-only on `invoice_open_cover_idx`);
+        // the backlog count hashed every line item, 445 ms -> 15 ms (with
+        // `invoice_line_item_late_fee_idx`). ONE fragment, shared by the page and
+        // the backlog count, so the count describes the set the page is drawn from.
+        const cutoffDay = cutoff.toISOString().slice(0, 10);
+        const overdueFrom = Prisma.sql`
+          FROM invoice i
+         WHERE i.status IN ('ISSUED', 'PARTIALLY_PAID')
+           AND i."dueDate" < ${cutoffDay}::date
+           AND i.currency = ${schoolCurrency}
+           AND NOT EXISTS (SELECT 1 FROM invoice_line_item l WHERE l."invoiceId" = i.id AND l.description LIKE ${Prisma.raw(`'${LATE_FEE_LINE_PATTERN}'`)})`;
+        // THE FEE IS A FIGURE IN THE SCHOOL'S OWN CURRENCY, and an invoice
+        // carries ITS OWN — a policy of NGN 2,500 once charged a USD invoice
+        // USD 2,500.00. An invoice in another currency is SKIPPED, never
+        // converted: there is no FX rate in this platform.
         const overdue = await this.db.runAsTenantReadOnly(
           { schoolId: school.id, userId: SYSTEM_ACTOR_ID },
           (tx) =>
-            tx.invoice.findMany({
-              where: {
-                status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-                dueDate: { lt: cutoff },
-                lineItems: { none: { description: { startsWith: LATE_FEE_MARKER } } },
-                // THE FEE IS A FIGURE IN THE SCHOOL'S OWN CURRENCY, and an
-                // invoice carries ITS OWN — this platform bills USD through
-                // Stripe alongside a school's local rail.
-                //
-                // `lateFeeFlatMinor` was applied to every overdue invoice
-                // whatever it was raised in. Measured live on one school with a
-                // policy of 250,000 minor (NGN 2,500): the NGN invoice was
-                // charged NGN 2,500 and the USD invoice beside it was charged
-                // **USD 2,500.00** — about 1,600x the intended fee, on a
-                // family's bill.
-                //
-                // Fifth instance of the class this file records under "A NAIRA
-                // CONSTANT IS NOT A RULE FOR EVERY SCHOOL", and the same answer
-                // as the other four: there is no FX rate in this platform, so
-                // an invoice in a currency the policy does not describe is
-                // SKIPPED, never converted and never guessed at. An unset
-                // charge goes to zero, because a charge that guesses bills a
-                // family.
-                currency: schoolCurrency,
-              },
-              select: {
-                id: true,
-                totalMinor: true,
-                studentId: true,
-                reference: true,
-                createdById: true,
-                currency: true,
-              },
-              // OLDEST FIRST. Unordered, "the first 500" is whatever Postgres
-              // hands back, so a capped sweep could return a different slice
-              // each night and starve the same invoices indefinitely.
-              orderBy: { dueDate: "asc" },
-              take: LATE_FEE_SWEEP_LIMIT,
-            }),
+            tx.$queryRaw<Array<{ id: string; totalMinor: number; studentId: string; reference: string; createdById: string; currency: string }>>`
+              SELECT i.id, i."totalMinor", i."studentId", i.reference, i."createdById", i.currency
+              ${overdueFrom}
+              -- OLDEST FIRST: unordered, "the first 500" is whatever Postgres
+              -- hands back, and a capped sweep could starve the same bills.
+              ORDER BY i."dueDate", i.id
+              LIMIT ${LATE_FEE_SWEEP_LIMIT}`,
         );
         // NO SILENT CAP — and a WARNING IS NOT A SIGNAL. This logged when it hit
         // the cap and returned a summary that looked clean, so the jobs console
@@ -594,7 +592,7 @@ export class FeeOpsService {
         if (overdue.length === LATE_FEE_SWEEP_LIMIT) {
           const due = await this.db.runAsTenantReadOnly(
             { schoolId: school.id, userId: SYSTEM_ACTOR_ID },
-            (tx) => tx.invoice.count({ where: overdueWhere }),
+            async (tx) => Number((await tx.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS n ${overdueFrom}`)[0]?.n ?? 0),
           );
           backlog += Math.max(0, due - overdue.length);
           this.logger.warn(
@@ -768,6 +766,36 @@ export class FeeOpsService {
       } catch (e) {
         failed += 1;
         this.logger.warn(`reminder sweep failed for school ${school.id}: ${(e as Error).message}`);
+      }
+    }
+    return { schools: schools.length, reminded, unreachable, failed, backlog };
+  }
+
+  /** Daily "due soon" sweep (stage 8e): every ACTIVE school under a SYSTEM
+   *  principal, once per bill. Counted like the overdue reminder beside it —
+   *  a school this run could not do is `failed`, never a quiet line. */
+  async dueSoonSweep(): Promise<{ schools: number; reminded: number; unreachable: number; failed: number; backlog: number; skipped?: boolean }> {
+    const client = this.privileged.client;
+    if (!client) {
+      this.logger.warn("Due-soon sweep requested but no privileged DB — skipping. No family was told a bill is due.");
+      return { schools: 0, reminded: 0, unreachable: 0, failed: 0, backlog: 0, skipped: true };
+    }
+    // A switched-off school does not write to its families.
+    const schools = await client.school.findMany({ where: { isPlatform: false, status: "ACTIVE" }, select: { id: true } });
+    let reminded = 0;
+    let unreachable = 0;
+    let failed = 0;
+    let backlog = 0;
+    for (const school of schools) {
+      try {
+        const system: Principal = { userId: SYSTEM_ACTOR_ID, schoolId: school.id, roles: [], permissions: [] };
+        const r = await this.fees.sendDueSoonNotices(system);
+        reminded += r.reminded;
+        unreachable += r.unreachable;
+        backlog += r.backlog;
+      } catch (e) {
+        failed += 1;
+        this.logger.warn(`due-soon sweep failed for school ${school.id}: ${(e as Error).message}`);
       }
     }
     return { schools: schools.length, reminded, unreachable, failed, backlog };

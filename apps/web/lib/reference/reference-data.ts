@@ -2719,6 +2719,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/class/:classId/status",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.status.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Whether each pupil in the caller's FORM class has fees overdue (stage 8e, decision D4) — so a class teacher can have the quiet word a school expects of them without being handed a family's figures."
+ },
+ {
+  "method": "GET",
   "path": "/fees/credit-notes/:id/document.pdf",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2862,6 +2875,58 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/fees/family-summary",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Summary"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/family/:studentId/bills",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "One child's open bills, to choose what to pay in one checkout (stage 8b)."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/finance-reports/:key",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.report.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Page"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/finance-reports/:key/export.csv",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.report.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Csv"
+ },
+ {
+  "method": "GET",
   "path": "/fees/items",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -2990,6 +3055,71 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Find a pupil to take a payment for — searched, capped, with a total."
+ },
+ {
+  "method": "GET",
+  "path": "/fees/queries",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — queries"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Raise"
+ },
+ {
+  "method": "GET",
+  "path": "/fees/queries/:id",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Detail"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries/:id/close",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Close"
+ },
+ {
+  "method": "POST",
+  "path": "/fees/queries/:id/reply",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Reply"
  },
  {
   "method": "GET",
@@ -4099,6 +4229,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "POST",
+  "path": "/students/:id/pay/init",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.read"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "ONE checkout across several of a pupil's bills (stage 8b): the bills, in the order the payer wants them paid."
+ },
+ {
+  "method": "POST",
   "path": "/students/:id/payments",
   "dir": "fees",
   "section": "Fees, invoices & the ledger",
@@ -4767,6 +4910,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Start"
+ },
+ {
+  "method": "POST",
+  "path": "/operator/games/stale/run",
+  "dir": "game",
+  "section": "Games & competitions",
+  "permissions": [
+   "platform.operate"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Run"
  },
  {
   "method": "GET",
@@ -11765,10 +11921,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "path": "/scholarships/results",
   "dir": "scholarship",
   "section": "Scholarships (platform-sponsored)",
-  "permissions": [
-   "scholarship.apply",
-   "workflow.review.principal"
-  ],
+  "permissions": [],
   "module": "cbt",
   "stepUp": false,
   "isPublic": false,

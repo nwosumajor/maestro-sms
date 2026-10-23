@@ -41,12 +41,16 @@ export async function GET(req: Request) {
   // then <header> (body content). HTML5 makes both tags optional, so the parser
   // closes the implied head at the first body element — wrapping it in an explicit
   // <head> instead would pull the whole document into the head and render nothing.
+  // The middleware's per-request nonce. The page's CSP runs only scripts that
+  // carry it, so the document's own script (Print, ?print=1) is stamped with it
+  // here — these documents are generated from our own files, never user content.
+  const nonce = req.headers.get("x-nonce") ?? "";
   const doc = `<!doctype html>
 <html lang="en">
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
-${MANUAL_HTML}
+${MANUAL_HTML.replace(/<script>/g, `<script nonce="${nonce}">`)}
 </html>`;
 
   return new NextResponse(doc, {

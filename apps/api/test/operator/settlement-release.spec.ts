@@ -17,6 +17,7 @@
 import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { SettlementReleaseService } from "../../src/operator/settlement-release.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { heldPaymentsQueryRaw, type HeldRow } from "../support/held-payments-double";
 
 const operator: Principal = {
   schoolId: "PLATFORM",
@@ -28,27 +29,38 @@ const SCHOOL = "school-a";
 
 type Held = { id: string; amountMinor: number; currency: string };
 
-function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?: boolean; noSchool?: boolean } = {}) {
-  const held = [...(opts.held ?? [])];
+function makeService(
+  opts: { held?: Held[]; releases?: unknown[]; noPrivileged?: boolean; noSchool?: boolean; stampedMeanwhile?: string } = {},
+) {
+  const held: HeldRow[] = (opts.held ?? []).map((h) => ({ ...h }));
+  const raw = heldPaymentsQueryRaw(() => held);
   const created: Array<Record<string, unknown>> = [];
   const stamped: Array<{ ids: string[]; releaseId: string }> = [];
   const audits: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
 
   const tx = {
+    // The held read is raw SQL; the double honours the predicate it is sent.
+    $queryRaw: raw.fn,
     payment: {
-      findMany: jest.fn(async () =>
-        held.map((h) => ({ id: h.id, amountMinor: h.amountMinor, invoice: { currency: h.currency } })),
+      updateMany: jest.fn(
+        async (a: { where: { id: { in: string[] }; platformReleaseId?: null }; data: { platformReleaseId: string } }) => {
+          stamped.push({ ids: a.where.id.in, releaseId: a.data.platformReleaseId });
+          // Discharged rows are MARKED released, not removed: they leave the held
+          // set only because the read asks for `"platformReleaseId" IS NULL`. The
+          // stamp honours its own `platformReleaseId: null` the same way, and
+          // COUNTS what it stamped — the service checks that count.
+          // A writer that reached a row between the read and this stamp.
+          for (const h of held) if (h.id === opts.stampedMeanwhile) h.released = true;
+          const claimOnly = "platformReleaseId" in a.where && a.where.platformReleaseId === null;
+          let count = 0;
+          for (const h of held) {
+            if (!a.where.id.in.includes(h.id) || (claimOnly && h.released)) continue;
+            h.released = true;
+            count += 1;
+          }
+          return { count };
+        },
       ),
-      updateMany: jest.fn(async (a: { where: { id: { in: string[] } }; data: { platformReleaseId: string } }) => {
-        stamped.push({ ids: a.where.id.in, releaseId: a.data.platformReleaseId });
-        // Discharged rows leave the held set, exactly as the `platformReleaseId:
-        // null` filter would make them.
-        for (const id of a.where.id.in) {
-          const i = held.findIndex((h) => h.id === id);
-          if (i >= 0) held.splice(i, 1);
-        }
-        return { count: a.where.id.in.length };
-      }),
     },
     platformSettlementRelease: {
       create: jest.fn(async (a: { data: Record<string, unknown> }) => {
@@ -95,6 +107,7 @@ function makeService(opts: { held?: Held[]; releases?: unknown[]; noPrivileged?:
     stamped,
     audits,
     tx,
+    sql: raw.seen,
   };
 }
 
@@ -117,11 +130,11 @@ describe("what the platform still owes", () => {
     // Invoice money carries its own currency per row, so an old NGN invoice
     // stays NGN whatever the school later charges in. Reading the school's
     // current currency would misdescribe every older payment.
-    const { service, tx } = makeService({ held: [NGN("p1", 100)] });
-    await service.holding(operator, SCHOOL);
-    expect((tx.payment.findMany as jest.Mock).mock.calls[0][0].select).toMatchObject({
-      invoice: { select: { currency: true } },
-    });
+    const { service, sql } = makeService({ held: [NGN("p1", 100)] });
+    const out = await service.holding(operator, SCHOOL);
+    expect(sql[0]).toMatch(/JOIN invoice i ON i\.id = p\."invoiceId"/);
+    expect(sql[0]).toMatch(/SELECT i\.currency/);
+    expect(out.held).toEqual([{ currency: "NGN", amountMinor: 100, paymentCount: 1 }]);
   });
 });
 
@@ -226,5 +239,18 @@ describe("a school holding more than one currency", () => {
   it("refuses a currency nothing is held in", async () => {
     const { service } = makeService({ held: mixed });
     await expect(service.release(operator, SCHOOL, { reference: "FT-1", currency: "KES" })).rejects.toThrow(/KES/);
+  });
+});
+
+describe("a payment discharged between the read and the stamp", () => {
+  // The read takes the rows' lock, so today nothing can reach them in between.
+  // The stamp is a CLAIM anyway — only still-unreleased rows, and all of them —
+  // so a writer that ever skips the lock cannot make one transfer two records.
+  it("refuses, in the words an overlapping press gets, and records nothing", async () => {
+    const { service, audits } = makeService({ held: [NGN("p1", 30000), NGN("p2", 20000)], stampedMeanwhile: "p2" });
+    await expect(service.release(operator, SCHOOL, { reference: "FT2026081600123" })).rejects.toThrow(
+      "Nothing is held for this school in NGN.",
+    );
+    expect(audits).toEqual([]);
   });
 });

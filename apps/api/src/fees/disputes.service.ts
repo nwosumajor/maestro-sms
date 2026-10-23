@@ -50,6 +50,7 @@ import { StripeService, type StripeEvent } from "../payments/stripe.service";
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import { reverseChargebackInTx, type ChargebackReversal } from "./chargeback";
+import { likeLiteral } from "../common/like-literal";
 
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
 // The finance office — the ONE shared definition (@sms/types).
@@ -160,8 +161,13 @@ export class DisputesService {
     const resolved = await this.resolvePaystackSchoolId(tx?.metadata ?? null, reference, tx);
     const schoolId = resolved?.schoolId ?? null;
     if (!schoolId) {
-      this.logger.warn(`dispute ${disputeId}: could not resolve a school for reference ${reference} — dropped`);
-      return { ok: true };
+      // REFUSED, NOT DROPPED. A chargeback is money the provider has taken back,
+      // and this answered `{ ok: true }` after a log line: the inbox recorded it
+      // PROCESSED and nobody was ever shown a dispute nobody could attribute.
+      // It is still never guessed onto a school (payer-written metadata can name
+      // any school — F3); thrown, it waits FAILED in /operator/gateway-events
+      // with this reason, which is where an operator can see it and decide.
+      throw new Error(`dispute ${disputeId}: no school can be resolved for reference ${reference} — not filed; investigate, then replay`);
     }
     const amount = event.data.amount ?? event.data.transaction?.amount ?? 0;
     const n: NormalizedDispute = {
@@ -241,8 +247,9 @@ export class DisputesService {
       reference?: string;
     };
     if (!meta.schoolId) {
-      this.logger.warn(`stripe dispute ${disputeId}: no schoolId metadata on charge ${obj.charge ?? "?"} — dropped`);
-      return { ok: true };
+      // Refused, not dropped — see `applyDisputeEvent`: never guessed onto a
+      // school, but left FAILED in the operator's inbox rather than PROCESSED.
+      throw new Error(`stripe dispute ${disputeId}: no schoolId metadata on charge ${obj.charge ?? "?"} — not filed; investigate, then replay`);
     }
     const n: NormalizedDispute = {
       schoolId: meta.schoolId,
@@ -554,7 +561,11 @@ export class DisputesService {
       });
       const where = reversal.lines.map((l) => l.reference).join(", ");
       await this.notifications.enqueueMany({ schoolId, userId: SYSTEM_ACTOR_ID }, recipients, {
-        type: "BILLING",
+        // PAYMENT_REVERSED, not BILLING: BILLING is the school's own subscription
+        // to the platform, so a family's chargeback notice was filed (and
+        // mutable) as a platform-billing message (stage 8e). This one cannot be
+        // muted — it says a paid bill is owed again.
+        type: "PAYMENT_REVERSED",
         title: "A card payment was reversed by your bank",
         body: `After a chargeback, your bank returned ${this.formatAmount(reversal.reversedMinor, currency)} to your card, so ${where} ${reversal.lines.length > 1 ? "are" : "is"} owed again. Contact the school's finance office if you did not expect this.`,
         data: { reversalPaymentId: reversal.reversalPaymentId },
@@ -661,8 +672,8 @@ export class DisputesService {
       ...(needle
         ? {
             OR: [
-              { transactionReference: { contains: needle, mode: "insensitive" as const } },
-              { gatewayDisputeId: { contains: needle, mode: "insensitive" as const } },
+              { transactionReference: { contains: likeLiteral(needle), mode: "insensitive" as const } },
+              { gatewayDisputeId: { contains: likeLiteral(needle), mode: "insensitive" as const } },
             ],
           }
         : {}),

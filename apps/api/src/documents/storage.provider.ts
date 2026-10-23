@@ -188,9 +188,14 @@ export class StubStorageProvider implements StorageProvider {
     return `${base}/local-storage/${key}?exp=${exp}&sig=${sig}${size === undefined ? "" : `&size=${size}`}`;
   }
 
-  // The stub is filesystem-backed under a temp dir so server-side upload/download
-  // (e.g. embedding a school logo into a generated PDF) works end-to-end locally.
-  private readonly root = path.join(os.tmpdir(), "sms-storage");
+  // The stub is filesystem-backed so server-side upload/download (e.g. embedding a
+  // school logo into a generated PDF) works end-to-end locally.
+  // LOCAL_STORAGE_DIR, because a TEMP DIR INSIDE THE CONTAINER IS NOT STORAGE:
+  // every `docker compose up --build` recreated the backend and silently emptied
+  // it, so each report card, upload, logo and material that survived in the
+  // database 404'd on download ("File not found in storage") — the local stack's
+  // downloads broke on every rebuild. Compose mounts a named volume here.
+  private readonly root = process.env.LOCAL_STORAGE_DIR || path.join(os.tmpdir(), "sms-storage");
   private pathFor(key: string): string {
     // Contain the key within root (no traversal), preserving its folder structure.
     const safe = key.replace(/\.\./g, "").replace(/^\/+/, "");

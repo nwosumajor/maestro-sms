@@ -47,6 +47,7 @@ import { lockPerson } from "../common/person-lock";
 import { asDuplicateConflict } from "../common/unique-violation";
 import { dateFilter, dateWindow } from "../common/status-filter";
 import { createPdfDocument } from "../common/pdf-document";
+import { likeLiteral } from "../common/like-literal";
 
 /** How many upcoming exams a personal list will return. A student sits a dozen a
  *  term; a parent of several children a few dozen. Well clear of real use, but it
@@ -539,7 +540,7 @@ export class ExamService {
       if (filter.hall) where.hall = { equals: filter.hall, mode: "insensitive" };
       if (filter.q) {
         const q = filter.q.trim();
-        if (q) where.OR = [{ title: { contains: q, mode: "insensitive" } }, { subject: { contains: q, mode: "insensitive" } }];
+        if (q) where.OR = [{ title: { contains: likeLiteral(q), mode: "insensitive" } }, { subject: { contains: likeLiteral(q), mode: "insensitive" } }];
       }
       // COUNTED, over the same predicate the page draws from. The list is a
       // record a school reads for years, and a newest-first cap with no count

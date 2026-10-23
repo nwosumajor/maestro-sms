@@ -5,6 +5,7 @@ import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 import Link from "next/link";
 import type { InvoiceListItemDto, InvoiceSummaryDto, Serialized } from "@sms/types";
+import { INVOICE_SEARCH_MAX } from "@sms/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -186,23 +187,33 @@ export function InvoiceBrowser({
           </Button>
         )}
         <input
-          placeholder="Search reference…"
-          className="w-52 rounded-md border bg-background p-1.5 text-sm"
+          type="search"
+          aria-label="Search bills by number, pupil name or admission number"
+          placeholder="Bill number, pupil or admission no…"
+          // Bounded here AND at the API: a search box is not a place to paste a
+          // document, and the server refuses anything longer.
+          maxLength={INVOICE_SEARCH_MAX}
+          autoComplete="off"
+          spellCheck={false}
+          className="w-64 rounded-md border bg-background p-1.5 text-sm"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => setQ(e.target.value.slice(0, INVOICE_SEARCH_MAX))}
         />
         {busy && <span className="text-xs text-muted-foreground">Loading…</span>}
       </div>
 
       <Card>
         <CardContent className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[56rem] text-sm">
             <thead className="border-b border-border text-left text-muted-foreground">
               <tr>
-                <th className="px-4 py-2.5 font-medium">Reference</th>
+                <th className="px-4 py-2.5 font-medium">Bill</th>
+                <th className="px-4 py-2.5 font-medium">Pupil</th>
+                <th className="px-4 py-2.5 font-medium">Class</th>
                 <th className="px-4 py-2.5 font-medium">Due</th>
                 <th className="px-4 py-2.5 font-medium">Status</th>
                 <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+                <th className="px-4 py-2.5 text-right font-medium">Balance</th>
               </tr>
             </thead>
             <tbody>
@@ -212,17 +223,25 @@ export function InvoiceBrowser({
                     <Link href={`/fees/${inv.id}`} className="font-medium text-primary hover:underline">
                       {inv.reference}
                     </Link>
+                    {/* What it is FOR — the schedule that raised it, or its lines. */}
+                    <span className="block max-w-[16rem] truncate text-xs text-muted-foreground" title={inv.purpose}>{inv.purpose}</span>
                   </td>
+                  <td className="px-4 py-2.5">
+                    {inv.studentName ?? "—"}
+                    {inv.admissionNumber && <span className="block font-mono text-xs text-muted-foreground">{inv.admissionNumber}</span>}
+                  </td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{inv.className ?? "—"}</td>
                   <td className="px-4 py-2.5 text-muted-foreground">{inv.dueDate ? shortDate(inv.dueDate) : "—"}</td>
                   <td className="px-4 py-2.5">
                     <Badge variant={STATUS_VARIANT[inv.status] ?? "outline"}>{titleCase(inv.status.replace("_", " "))}</Badge>
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{money(inv.totalMinor, inv.currency)}</td>
+                  <td className={`px-4 py-2.5 text-right tabular-nums ${inv.balanceMinor > 0 ? "" : "text-muted-foreground"}`}>{money(inv.balanceMinor, inv.currency)}</td>
                 </tr>
               ))}
               {rows.length === 0 && !busy && (
                 <tr>
-                  <td colSpan={4} className="px-4 py-6 text-center text-muted-foreground">
+                  <td colSpan={7} className="px-4 py-6 text-center text-muted-foreground">
                     No invoices match.
                   </td>
                 </tr>

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 101 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1031 routes across 105 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -496,6 +496,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | GET | `/fees/categories` | 🔑 `fee.read` · 📦 `fees` | List Categories |
 | POST | `/fees/categories` | 🔑 `fee.schedule.write` · 📦 `fees` | Create Category |
 | PATCH | `/fees/categories/:id` | 🔑 `fee.schedule.write` · 📦 `fees` | Update Category |
+| GET | `/fees/class/:classId/status` | 🔑 `fee.status.read` · 📦 `fees` | Whether each pupil in the caller's FORM class has fees overdue (stage 8e, decision D4) — so a class teacher can have the quiet word a school expects of them without being handed a family's figures. |
 | GET | `/fees/credit-notes/:id/document.pdf` | 🔑 `fee.read` · 📦 `fees` | A credit note (an APPROVED adjustment) as a PDF — scoped as its invoice. |
 | GET | `/fees/discounts` | 🔑 `fee.read` · 📦 `fees` | List — discounts |
 | POST | `/fees/discounts` | 🔑 `fee.manage` · 📦 `fees` | Request |
@@ -507,6 +508,10 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | GET | `/fees/disputes/:id` | 🔑 `fee.manage` · 📦 `fees` | Get — disputes |
 | POST | `/fees/disputes/:id/respond` | 🔑 `fee.manage` · 📦 `fees` | Record the school's evidence response on an OPEN dispute |
 | GET | `/fees/export/journal.csv` | 🔑 `fee.manage` · 📦 `fees` | Posted-payments journal CSV (formula-guarded; audited) |
+| GET | `/fees/family-summary` | 🔑 `fee.read` · 📦 `fees` | Summary |
+| GET | `/fees/family/:studentId/bills` | 🔑 `fee.read` · 📦 `fees` | One child's open bills, to choose what to pay in one checkout (stage 8b). |
+| GET | `/fees/finance-reports/:key` | 🔑 `fee.report.read` · 📦 `fees` | Page |
+| GET | `/fees/finance-reports/:key/export.csv` | 🔑 `fee.report.read` · 📦 `fees` | Csv |
 | GET · POST | `/fees/items` | 🔑 `fee.manage` · 📦 `fees` | Fee catalog |
 | PATCH | `/fees/items/:id` | 🔑 `fee.manage` · 📦 `fees` | Edit a fee item |
 | GET | `/fees/late-fee-config` | 🔑 `fee.manage` · 📦 `fees` | Per-school automatic late-fee policy (flat + grace days) |
@@ -516,6 +521,11 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | GET | `/fees/payments/pending` | 🔑 `fee.approve` · 📦 `fees` | Payments awaiting maker-checker approval |
 | GET | `/fees/pupils` | 🔑 `fee.manage` · 📦 `fees` | Pupils on roll, for the raise-an-invoice picker (finance roles lack class.read). |
 | GET | `/fees/pupils/search` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Find a pupil to take a payment for — searched, capped, with a total. |
+| GET | `/fees/queries` | 🔑 `fee.read` · 📦 `fees` | List — queries |
+| POST | `/fees/queries` | 🔑 `fee.read` · 📦 `fees` | Raise |
+| GET | `/fees/queries/:id` | 🔑 `fee.read` · 📦 `fees` | Detail |
+| POST | `/fees/queries/:id/close` | 🔑 `fee.read` · 📦 `fees` | Close |
+| POST | `/fees/queries/:id/reply` | 🔑 `fee.read` · 📦 `fees` | Reply |
 | GET | `/fees/reconciliation/assignees` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Who a case can be given to. |
 | GET | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — cases |
 | POST | `/fees/reconciliation/cases` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Open a case for a card payment no settlement has covered. |
@@ -600,6 +610,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | POST | `/receipts/:id/void` | 🔑 `fee.manage` · 📦 `fees` | Ask to void a receipt — with or without a replacement (stage 6b). |
 | GET | `/students/:id/credit` | 🔑 `fee.read` · 📦 `fees` | Student credit balance + append-only ledger (self/guardian/staff) |
 | GET | `/students/:id/open-invoices` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Open Invoices |
+| POST | `/students/:id/pay/init` | 🔑 `fee.read` · 📦 `fees` | ONE checkout across several of a pupil's bills (stage 8b): the bills, in the order the payer wants them paid. |
 | POST | `/students/:id/payments` | 🔑 `fee.manage` · 🔑 `fee.payment.record` · 📦 `fees` | Either opens the route; a record-only holder's payment always waits. |
 | POST | `/students/:id/prepay/init` | 🔑 `fee.read` · 📦 `fees` | Prepay into the credit balance (hosted checkout) |
 | GET | `/students/:id/statement` | 🔑 `fee.read` · 📦 `fees` | A pupil's account statement (stage 6d): per currency, opening, running and closing balance over `from`..`to` (school days). |
@@ -663,6 +674,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | POST | `/hangman/:id/guess` | 🔑 `game.play` · 📦 `games` | Guess |
 | POST | `/hangman/:id/join` | 🔑 `game.play` · 📦 `games` | Join |
 | POST | `/hangman/:id/start` | 🔑 `game.hangman.host` · 📦 `games` | Start |
+| POST | `/operator/games/stale/run` | 🔑 `platform.operate` | Run |
 | GET | `/quiz-sessions` | 🔑 `game.leaderboard.read` · 📦 `games` | List Sessions |
 | POST | `/quiz-sessions` | 🔑 `game.quiz.host` · 📦 `games` | Open |
 | GET | `/quiz-sessions/:id` | 🔑 `game.leaderboard.read` · 📦 `games` | Get Session |
@@ -1188,7 +1200,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1019 routes across 1
 | POST | `/scholarships/questions` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Create Library Question |
 | PUT | `/scholarships/questions/:id` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Update Library Question |
 | DELETE | `/scholarships/questions/:id` | 🔑 `scholarship.admin` · 📦 `cbt` · ⬆️ step-up | Papers already built are UNAFFECTED — they hold a copy, not a reference. |
-| GET | `/scholarships/results` | 🔑 `scholarship.apply` · 🔑 `workflow.review.principal` · 📦 `cbt` | The published results, readable by EVERY SCHOOL on the platform. |
+| GET | `/scholarships/results` | 📦 `cbt` | The published results, readable by EVERY SCHOOL on the platform. |
 | GET | `/scholarships/school-applications` | 🔑 `scholarship.read` · 📦 `cbt` | School leadership's oversight of their OWN school's applications. |
 | GET | `/scholarships/sittings/:id` | 🔑 `scholarship.apply` · 📦 `cbt` | Exam Sitting |
 | POST | `/scholarships/sittings/:id/answer` | 🔑 `scholarship.apply` · 📦 `cbt` | Answer Exam |

@@ -5,6 +5,7 @@ import { postSms } from "@/components/game/play-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { saveBlob } from "@/lib/save-blob";
 
 type IdName = { id: string; name: string };
 type Result = {
@@ -51,12 +52,7 @@ export function ClassIssuer({ classes }: { classes: IdName[] }) {
       setMsg("Could not generate that certificate.");
       return;
     }
-    const url = URL.createObjectURL(await res.blob());
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${type.toLowerCase()}-${s.name.replace(/[^a-zA-Z0-9]+/g, "-")}.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(await res.blob(), `${type.toLowerCase()}-${s.name.replace(/[^a-zA-Z0-9]+/g, "-")}.pdf`);
   };
 
   if (classes.length === 0) return null;

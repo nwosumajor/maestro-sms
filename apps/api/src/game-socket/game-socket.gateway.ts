@@ -50,6 +50,11 @@ import { RaceService as DurableRaceService } from "../game/race.service";
 import { CompetitionService as DurableCompetitionService } from "../game/competition.service";
 import { UltimateService } from "../game/ultimate.service";
 import { GameEventsService } from "../game/game-events.service";
+import { LiveQuizService } from "../game/live-quiz.service";
+import { HangmanService } from "../game/hangman.service";
+import { TypingRaceService } from "../game/typing-race.service";
+import { CheckersService } from "../game/checkers.service";
+import { ChessService } from "../game/chess.service";
 
 @Injectable()
 export class GameSocketGateway implements OnApplicationShutdown {
@@ -66,6 +71,13 @@ export class GameSocketGateway implements OnApplicationShutdown {
     private readonly durableRaces: DurableRaceService,
     private readonly durableCompetitions: DurableCompetitionService,
     private readonly durableUltimate: UltimateService,
+    // The classroom games. Each already announced every committed change; the
+    // screens polled every 1.5 s anyway, because nothing here could read them.
+    private readonly quizzes: LiveQuizService,
+    private readonly hangman: HangmanService,
+    private readonly typing: TypingRaceService,
+    private readonly checkers: CheckersService,
+    private readonly chess: ChessService,
     private readonly events: GameEventsService,
     private readonly rolePerms: RolePermissionsService,
     private readonly schoolStatus: SchoolStatusService,
@@ -192,9 +204,11 @@ export class GameSocketGateway implements OnApplicationShutdown {
   }
 
   /**
-   * Live spectator of a DURABLE game (the §10 push bridge), across the three
-   * turn/parallel modes that have a single durable game id: `duel`, `ring`,
-   * `race` (the `mode` query param; default `duel`). Read-only: the socket never
+   * Live spectator of a DURABLE game (the §10 push bridge), for every mode with a
+   * durable id — `duel`, `ring`, `race`, `league`, `ultimate`, and the classroom
+   * games `quiz`, `hangman`, `typing`, `checkers`, `chess` (the `mode` query
+   * param; default `duel`) — plus `hub`, the school's joinable games, which has
+   * no id and follows the school's lobby channel. Read-only: the socket never
    * mutates — the HTTP API stays the sole authority. On every committed change to
    * `gameId`, re-reads the RLS-scoped, viewer-redacted view via the matching
    * durable service and pushes it, so the wire carries exactly what the mode's
@@ -214,11 +228,13 @@ export class GameSocketGateway implements OnApplicationShutdown {
   ): void {
     // Per-mode: the coarse permission the HTTP GET enforces + its viewer-redacted
     // reader. ALL modes gate on game.leaderboard.read, mirroring the REST GETs —
-    // duel/ring services still scope non-staff viewers to their own seat
-    // (participant OR school-wide/moderator oversight), 404-not-403.
+    // the services still scope non-staff viewers to their own seat (participant
+    // OR school-wide/moderator oversight), 404-not-403.
     // `league`/`ultimate` ids are competition ids, not game
     // ids; `ultimate` reads the CROSS-SCHOOL leaderboard — pseudonymous handles +
     // school names + scores only, no PII (the leaderboard DTO is the boundary).
+    // `hub` has NO id: it is the school's joinable games (open duels + races), and
+    // it follows the school's LOBBY channel rather than one game's.
     const readers: Record<
       string,
       { permission: string; read: (p: Principal, id: string) => Promise<unknown> }
@@ -228,6 +244,21 @@ export class GameSocketGateway implements OnApplicationShutdown {
       race: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.durableRaces.getRace(p, id) },
       league: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.durableCompetitions.get(p, id) },
       ultimate: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.durableUltimate.leaderboard(p, id) },
+      // The classroom games — each mirrors its own `GET …/:id` exactly.
+      quiz: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.quizzes.getSession(p, id) },
+      hangman: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.hangman.getGame(p, id) },
+      typing: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.typing.getRace(p, id) },
+      checkers: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.checkers.getGame(p, id) },
+      chess: { permission: GAME_PERMISSIONS.LEADERBOARD_READ, read: (p, id) => this.chess.getGame(p, id) },
+      // The hub: each list only if the caller may read it — open duels need
+      // game.play exactly as `GET /games/open` does; null says "not yours to see".
+      hub: {
+        permission: GAME_PERMISSIONS.LEADERBOARD_READ,
+        read: async (p) => ({
+          openDuels: p.permissions.includes(GAME_PERMISSIONS.PLAY) ? await this.durableGames.listOpenGames(p) : null,
+          races: await this.durableRaces.listRaces(p),
+        }),
+      },
     };
     const reader = readers[mode ?? "duel"];
     if (!reader) {
@@ -240,7 +271,8 @@ export class GameSocketGateway implements OnApplicationShutdown {
       socket.close(4403, "forbidden");
       return;
     }
-    if (!gameId) {
+    const isHub = mode === "hub";
+    if (!gameId && !isHub) {
       send({ type: "error", code: "BAD_REQUEST", message: "gameId is required" });
       socket.close(4400, "bad request");
       return;
@@ -256,7 +288,7 @@ export class GameSocketGateway implements OnApplicationShutdown {
     };
 
     let closed = false;
-    const pushView = async (): Promise<void> => {
+    const readOnce = async (): Promise<void> => {
       if (closed) return;
       try {
         // Re-asked on every push, not only at the handshake: this is the
@@ -277,14 +309,14 @@ export class GameSocketGateway implements OnApplicationShutdown {
           socket.close(4404, "not found");
           return;
         }
-        const game = await reader.read(p, gameId);
-        send({ type: "state", game });
+        const game = await reader.read(p, gameId ?? "");
+        if (!closed) send({ type: "state", game });
       } catch (err) {
         // 404 = not a participant / cross-tenant / gone. Don't leak which.
         if (err instanceof NotFoundException) {
           send({ type: "error", code: "NOT_FOUND", message: "game not found" });
         } else {
-          this.logger.warn(`watch push failed for ${gameId}: ${String(err)}`);
+          this.logger.warn(`watch push failed for ${gameId ?? "hub"}: ${String(err)}`);
           send({ type: "error", code: "INTERNAL", message: "view unavailable" });
         }
         closed = true;
@@ -292,10 +324,34 @@ export class GameSocketGateway implements OnApplicationShutdown {
       }
     };
 
-    // Subscribe to commits, filtered to this game; nudges trigger a fresh re-read.
-    const unsubscribe = this.events.onChanged((changedId) => {
-      if (changedId === gameId) void pushView();
-    });
+    // ONE READ AT A TIME, the last change always wins. Two moves a few
+    // milliseconds apart used to start two reads in parallel; whichever finished
+    // LAST was pushed last, so the slower, OLDER read could overwrite the newer
+    // state on screen. Now a change during a read marks the socket dirty and
+    // exactly one more read follows — every burst ends with a read that began
+    // after its last change, and a flurry of moves costs two reads, not twenty.
+    let reading = false;
+    let dirty = false;
+    const pushView = async (): Promise<void> => {
+      if (reading) {
+        dirty = true;
+        return;
+      }
+      reading = true;
+      try {
+        do {
+          dirty = false;
+          await readOnce();
+        } while (dirty && !closed);
+      } finally {
+        reading = false;
+      }
+    };
+
+    // Subscribe to THIS game's commits only (or this school's lobby, for the hub).
+    const unsubscribe = isHub
+      ? this.events.onLobby(p.schoolId, () => void pushView())
+      : this.events.onGame(gameId as string, () => void pushView());
     const teardown = () => {
       closed = true;
       unsubscribe();

@@ -245,6 +245,8 @@ model School {
   paymentEvidence      PaymentEvidence[]
   refundRequests       RefundRequest[]
   reconciliationCases  ReconciliationCase[]
+  feeQueries           FeeQuery[]
+  feeQueryMessages     FeeQueryMessage[]
   settlementImports    SettlementImport[]
   settlements          Settlement[]
   settlementLines      SettlementTransaction[]
@@ -1020,4 +1022,20 @@ model JobRun {
 
   @@index([job, startedAt])
   @@map("job_run")
+}
+
+/// The words of a person's name, lower-cased, for indexed name search (finance
+/// 8 follow-up). Written ONLY by the trigger on "user" (migration
+/// 20270624000000); the app role reads it, within the school, and writes
+/// nothing. Prefix search goes through the text_pattern_ops index — under RLS
+/// ILIKE can use no index at all.
+model UserNameToken {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+  /// Scalar + DB FK to user (ON DELETE CASCADE).
+  userId   String @db.Uuid
+  token    String
+
+  @@unique([userId, token])
+  @@map("user_name_token")
 }

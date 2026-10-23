@@ -29,10 +29,6 @@ const SRC = join(__dirname, "../../src");
  * has been paid. Each says why the refund sign does not apply.
  */
 const NOT_A_BALANCE: Record<string, string> = {
-  "src/fees/payment-gateway.service.ts":
-    "heldByPlatformMinor — money sitting in the PLATFORM's account awaiting a " +
-    "settlement release. A refund to the payer is not a release to the school, " +
-    "so kind: PAYMENT is genuinely the question being asked.",
   "src/fees/fees.service.ts":
     "the maker-checker WINDOW total — how much has been recorded in the last N " +
     "hours, so splitting a payment cannot slip under the threshold. A refund does " +

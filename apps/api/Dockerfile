@@ -97,6 +97,10 @@ COPY --from=build --chown=app:app /app/apps/api/node_modules  ./apps/api/node_mo
 COPY --from=build --chown=app:app /app/apps/api/package.json  ./apps/api/package.json
 COPY --chown=app:app apps/api/docker-entrypoint.sh         ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh
+# The local storage stub's directory, owned by the runtime user BEFORE the
+# switch: a named volume mounted here copies this ownership on first use, and
+# a root-owned mount would refuse every upload (see LOCAL_STORAGE_DIR).
+RUN mkdir -p /var/lib/sms-storage && chown app:app /var/lib/sms-storage
 USER app
 EXPOSE 3001
 ENTRYPOINT ["./docker-entrypoint.sh"]

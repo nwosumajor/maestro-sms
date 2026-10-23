@@ -45,6 +45,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { toMinor } from "../common/money";
 import { dateWindow } from "../common/status-filter";
+import { likeLiteral } from "../common/like-literal";
 
 /** What the ledger needs to know about a school, beyond its name. */
 interface SchoolFacts {
@@ -153,7 +154,7 @@ export class OperatorPaymentsService {
       // than an arbitrary page, and crossing it is REPORTED rather than
       // silently applied.
       const schools = await this.client().school.findMany({
-        where: { name: { contains: filters.q.trim(), mode: "insensitive" } },
+        where: { name: { contains: likeLiteral(filters.q.trim()), mode: "insensitive" } },
         select: { id: true },
         take: SCHOOL_MATCH_CAP + 1,
       });

@@ -100,6 +100,9 @@ export class RaceService {
     const out = await this.db.runAsTenant(this.ctx(p), fn);
     const raceId = id ?? (out as { id?: string }).id ?? null;
     if (raceId) this.events.emitChanged(raceId);
+    // Every race mutation can move the hub's race list — opened, joined (the
+    // seat count), started, ended — so the school's lobby is nudged with it.
+    this.events.emitLobbyChanged(p.schoolId);
     return out;
   }
 
@@ -240,7 +243,7 @@ export class RaceService {
       if (race.status === "FINISHED" || race.status === "ABANDONED") {
         throw new ConflictException("Race is already over");
       }
-      await this.finishRace(tx, race);
+      if (!(await this.finishRace(tx, race))) throw new ConflictException("Race is already over");
       await this.log(tx, p, "race.end", raceId);
       return this.buildRaceView(tx, raceId, p.userId);
     });
@@ -264,30 +267,43 @@ export class RaceService {
    */
   async listRaces(p: Principal): Promise<RaceSummaryDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      let races;
+      // RAW, with mode and status as LITERALS, for the reason `listOpenGames`
+      // gives: through Prisma these read every game the school had ever played
+      // (167 ms at ten years) to find the few still live. Stated as literals
+      // they walk `game_live_idx` (migration 20270627000000).
+      type LiveRace = {
+        id: string; classId: string | null; difficultyLength: number; status: string;
+        startedAt: Date | null; competitionId: string | null; createdAt: Date;
+      };
+      let races: LiveRace[];
       if (this.isSchoolWide(p)) {
-        races = await tx.game.findMany({
-          where: { mode: "RACE", status: { in: ["LOBBY", "ACTIVE"] } },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        });
+        races = await tx.$queryRaw<LiveRace[]>`
+          SELECT g.id, g."classId", g."difficultyLength", g.status::text AS status, g."startedAt", g."competitionId", g."createdAt"
+            FROM game g
+           WHERE g.mode = 'RACE' AND g.status IN ('LOBBY', 'ACTIVE')
+           ORDER BY g."createdAt" DESC
+           LIMIT 50`;
       } else {
-        const [taught, enrolled, seats] = await Promise.all([
-          classIdsTaughtBy(tx, p.userId).then((ids: string[]) => ids.map((classId) => ({ classId }))),
+        const [taught, enrolled] = await Promise.all([
+          classIdsTaughtBy(tx, p.userId),
           tx.enrollment.findMany({ where: { studentId: p.userId }, select: { classId: true } }),
-          tx.gamePlayer.findMany({ where: { userId: p.userId }, select: { gameId: true } }),
         ]);
-        const classIds = [...new Set([...taught.map((t) => t.classId), ...enrolled.map((e) => e.classId)])];
-        const gameIds = seats.map((s) => s.gameId);
-        races = await tx.game.findMany({
-          where: {
-            mode: "RACE",
-            status: { in: ["LOBBY", "ACTIVE"] },
-            OR: [{ classId: { in: classIds } }, { id: { in: gameIds } }],
-          },
-          orderBy: { createdAt: "desc" },
-          take: 50,
-        });
+        const classIds = [...new Set([...taught, ...enrolled.map((e) => e.classId)])];
+        // "Plus any they've joined" is an EXISTS against the caller's own seats,
+        // asked only of the live races. It used to read EVERY seat the caller
+        // had ever held and send them back as an id list — a list that grows
+        // with every game a pupil plays, through a table with no index on the
+        // player, so each read scanned every seat in the school (~1M at ten
+        // years). `game_player_school_user_idx` bounds it to the pupil's own
+        // seats: 1.3 ms for 2,000 of them.
+        races = await tx.$queryRaw<LiveRace[]>`
+          SELECT g.id, g."classId", g."difficultyLength", g.status::text AS status, g."startedAt", g."competitionId", g."createdAt"
+            FROM game g
+           WHERE g.mode = 'RACE' AND g.status IN ('LOBBY', 'ACTIVE')
+             AND (g."classId" = ANY(${classIds}::uuid[])
+                  OR EXISTS (SELECT 1 FROM game_player gp WHERE gp."gameId" = g.id AND gp."userId" = ${p.userId}::uuid))
+           ORDER BY g."createdAt" DESC
+           LIMIT 50`;
       }
       if (races.length === 0) return [];
 
@@ -335,7 +351,7 @@ export class RaceService {
     }
     if (endAt <= startAt) throw new BadRequestException("endAt must be after startAt");
 
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const view = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const settings = await this.settings(tx, p.schoolId);
       if (!settings.gamesEnabled) {
         throw new ForbiddenException("Games are disabled for your school");
@@ -380,6 +396,12 @@ export class RaceService {
       await this.log(tx, p, "race.tournament.open", comp.id, { classes: classIds.length });
       return this.buildTournamentView(tx, comp.id);
     });
+    // It opened one race per class and announced none of them: the hub's race
+    // list stayed as it was until somebody reloaded. Nudge the lobby (and the
+    // tournament's own watchers) after the commit, like every other race write.
+    this.events.emitChanged(view.id);
+    this.events.emitLobbyChanged(p.schoolId);
+    return view;
   }
 
   async getTournament(p: Principal, tournamentId: string): Promise<RaceTournamentDto> {
@@ -421,7 +443,7 @@ export class RaceService {
   private async finishRace(
     tx: TenantTx,
     race: { id: string; competitionId: string | null },
-  ): Promise<void> {
+  ): Promise<boolean> {
     const first = await tx.gameResult.findFirst({ where: { gameId: race.id, rank: 1 } });
     let winnerPlayerId: string | null = null;
     if (first) {
@@ -429,11 +451,49 @@ export class RaceService {
       winnerPlayerId = pl?.id ?? null;
     }
     // Retention: clear the target once the race is over (server-only, §10).
-    await tx.game.update({
-      where: { id: race.id },
+    // A CLAIM, not a blind write: a race can now be closed by a teacher, by its
+    // third winner, or by the stale-game sweep, and two of those can meet. Only
+    // a race still open is finished; whoever arrives second changes nothing and
+    // is told so (false), rather than re-finishing it.
+    const claimed = await tx.game.updateMany({
+      where: { id: race.id, status: { in: ["LOBBY", "ACTIVE"] } },
       data: { status: "FINISHED", finishedAt: new Date(), winnerPlayerId, targetSecret: null },
     });
+    if (claimed.count === 0) return false;
     if (race.competitionId) await this.maybeFinishTournament(tx, race.competitionId);
+    return true;
+  }
+
+  /**
+   * Close a race nobody closed — the stale-game sweep's door into the race
+   * lifecycle, so a race left open ends exactly as a teacher's "end race" would.
+   *
+   * ACTIVE -> FINISHED through `finishRace`: whoever cracked the target keeps
+   * their place, the target is cleared, and a tournament whose last race this
+   * was is finished. LOBBY (never started) -> ABANDONED: nobody played, so there
+   * is no result to keep; the target is cleared all the same.
+   *
+   * The state is RE-READ here, in the closing transaction: the sweep chose this
+   * race from a scan that is already stale, and a teacher may have started or
+   * ended it since. A race that is no longer what the sweep saw is left alone.
+   * Both closes are CLAIMS (`finishRace` and the abandon below update only a
+   * race still open), so a teacher ending it at the same moment and the sweep
+   * cannot both close it: the second changes nothing.
+   */
+  async closeStaleRaceInTx(tx: TenantTx, raceId: string, expected: "LOBBY" | "ACTIVE"): Promise<"FINISHED" | "ABANDONED" | null> {
+    const race = await tx.game.findFirst({
+      where: { id: raceId, mode: "RACE" },
+      select: { id: true, status: true, competitionId: true },
+    });
+    if (!race || race.status !== expected) return null;
+    if (expected === "ACTIVE") return (await this.finishRace(tx, race)) ? "FINISHED" : null;
+    const claimed = await tx.game.updateMany({
+      where: { id: raceId, status: "LOBBY" },
+      data: { status: "ABANDONED", finishedAt: new Date(), targetSecret: null },
+    });
+    if (claimed.count === 0) return null;
+    if (race.competitionId) await this.maybeFinishTournament(tx, race.competitionId);
+    return "ABANDONED";
   }
 
   private async maybeFinishTournament(tx: TenantTx, competitionId: string): Promise<void> {

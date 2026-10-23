@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { saveBlob } from "@/lib/save-blob";
 
 type Batch = Serialized<ParentImportBatchDto>;
 type Student = Serialized<IdNameDto>;
@@ -50,10 +51,7 @@ function credsCsv(creds: Cred[]): string {
 }
 
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
+  saveBlob(new Blob([text], { type: "text/csv" }), name);
 }
 
 function AccountCell({ a }: { a: ParentImportRowPreview["account"] }) {

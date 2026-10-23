@@ -8,6 +8,7 @@ import * as React from "react";
 import { sendWithStepUp } from "@/lib/stepup";
 import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
+import { saveBlob } from "@/lib/save-blob";
 
 export function StudentDataExport({ schoolId, schoolName }: { schoolId: string; schoolName: string }) {
   const [includeMedical, setIncludeMedical] = React.useState(false);
@@ -25,12 +26,7 @@ export function StudentDataExport({ schoolId, schoolName }: { schoolId: string; 
     }
     const bundle = (await res.json()) as { count: number };
     const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `students-export-${schoolName.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, `students-export-${schoolName.replace(/\s+/g, "-").toLowerCase()}-${new Date().toISOString().slice(0, 10)}.json`);
     setMsg({ ok: true, text: `Exported ${bundle.count} student record(s) — download started. This disclosure is audited.` });
   };
 

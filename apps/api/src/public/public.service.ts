@@ -33,6 +33,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { assertNotPublishedPassword } from "../auth/published-secrets";
 import { inviteStillLive, mintPasswordResetToken, verifyInviteToken, verifyPasswordResetToken } from "../auth/invite";
 import { publicWebUrl } from "../common/public-url";
+import { likeLiteral } from "../common/like-literal";
 
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
@@ -126,7 +127,7 @@ export class PublicService {
     const where = {
       status: "ACTIVE",
       isPlatform: false,
-      ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}),
+      ...(q ? { name: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
     };
     return this.db.runAsTenant({ schoolId: ZERO, userId: ZERO }, async (tx) => {
       // COUNTED in the database, and counted over the SAME predicate the page is

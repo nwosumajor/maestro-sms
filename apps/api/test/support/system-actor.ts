@@ -16,8 +16,10 @@
  * helper creates both — the same lesson as `ensureRoles`.
  */
 import type { Pool } from "pg";
+import { SYSTEM_ACTOR_ID } from "../../src/billing/billing.constants";
 
-export const SYSTEM_ACTOR_ID = "00000000-0000-0000-0000-000000000000";
+/** The one definition, re-exported so a suite never retypes the zero uuid. */
+export { SYSTEM_ACTOR_ID };
 /** A school that exists only to hold the SYSTEM actor in a test database. Never delete it. */
 export const SYSTEM_ACTOR_HOME = "00000000-0000-4000-8000-00000000a0a0";
 

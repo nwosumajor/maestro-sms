@@ -81,6 +81,9 @@ model MessageCreditEntry {
   /// (schoolId, createdAt) WHERE reason = 'CHECKPOINT' — Prisma cannot express
   /// a partial index, so it lives in the migration. Without it, finding the
   /// checkpoint is a 44ms seq scan and the fast tail-sum buys nothing.
+  /// NOTE: also a PARTIAL index message_credit_entry_not_send_idx — ("schoolId",
+  /// reason) INCLUDE ("deltaCredits") WHERE reason <> 'SEND' — in migration
+  /// 20270627000001: lifetime totals without reading a single SEND row.
   @@map("message_credit_entry")
 }
 

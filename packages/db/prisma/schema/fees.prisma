@@ -86,6 +86,10 @@ model Invoice {
   studentId   String        @db.Uuid
   /// Human-friendly invoice number, unique within the school.
   reference   String
+  /// reverse(upper(reference)), kept by a BEFORE trigger on every write
+  /// (migration 20270624000001) — never set by the app. It lets a search by the
+  /// END of a bill number use an index under RLS; see that migration.
+  referenceReversed String?
   status      InvoiceStatus @default(DRAFT)
   currency    String        @default("NGN")
   /// Sum of line totals (amountMinor * quantity), in minor units.
@@ -97,6 +101,9 @@ model Invoice {
   /// sweep's predicate: ordering by due date alone chased the same capped page
   /// every week and the rest never at all.
   lastRemindedAt DateTime?
+  /// When the "due in a few days" notice was SENT for this bill (stage 8e) —
+  /// once per bill, stamped only when a family was told.
+  dueSoonNotifiedAt DateTime?
   /// When and why it was cancelled (finding F-1). Null on invoices cancelled
   /// before the reason was recorded.
   cancelledAt        DateTime?
@@ -183,6 +190,10 @@ model InvoiceLineItem {
   @@index([invoiceId])
   // FK enforcement, and "how many bills has this discount reached".
   @@index([studentDiscountId])
+  /// NOTE: also a PARTIAL index invoice_line_item_late_fee_idx — ("invoiceId")
+  /// WHERE description LIKE 'Late payment fee%' — in migration 20270626000000:
+  /// the late-fee sweep's "not yet charged" test. The sweep states the pattern
+  /// as a LITERAL, or the index is never proven usable.
   @@map("invoice_line_item")
 }
 
@@ -305,6 +316,10 @@ model Payment {
   /// Prisma cannot express partial or INCLUDE indexes, so it lives in SQL only;
   /// it serves every "net paid per invoice" aggregate (finance report, group
   /// console, ledger integrity). Declared here so it is not read as missing.
+  /// NOTE: also a PARTIAL index payment_pending_queue_idx — ("schoolId",
+  /// "createdAt", id) WHERE status = 'PENDING_APPROVAL' — in migration
+  /// 20270626000001: the approver queue, read oldest first. Under RLS the
+  /// [schoolId, status] index cannot use `status` (enum `=` is not leakproof).
   /// NOTE: also a PARTIAL index payment_card_settlement_idx — ("schoolId",
   /// "paidAt") WHERE method = 'CARD' AND NOT manual AND kind = 'PAYMENT' AND
   /// status = 'POSTED' — in migration 20270618000001: the "not yet settled"
@@ -649,6 +664,10 @@ model PaymentAttempt {
   /// What the card is charged — the invoice amount plus any payer-borne fee.
   chargedMinor       Int
   platformFeeMinor   Int     @default(0)
+  /// Every bill this ONE checkout covers, in the order the payer chose (stage
+  /// 8b); the first is the bill the attempt names. Empty = that one bill only.
+  /// Fixed once the checkout opens (trigger in migration 20270621000000).
+  spreadInvoiceIds   String[] @default([]) @db.Uuid
 
   /// CREATED → PENDING → SUCCEEDED | FAILED. PENDING NEVER auto-fails: one past
   /// `expiresAt` is shown as abandoned, and still settles if the money arrives.
@@ -883,6 +902,65 @@ model RefundRequest {
   /// "destinationType" = 'ORIGINAL_METHOD' — in migration 20270614000000: the
   /// hourly fleet sweep reads only what is in flight, not every refund ever.
   @@map("refund_request")
+}
+
+/// A FAMILY'S QUESTION about a bill or a payment (finance stage 8c): raised by a
+/// guardian or the pupil, answered by the finance office, closed by either side.
+/// What it is ABOUT is fixed (a column-level grant); only its status, owner and
+/// close change. The conversation is `FeeQueryMessage`, append-only.
+model FeeQuery {
+  id           String    @id @default(uuid()) @db.Uuid
+  schoolId     String    @db.Uuid
+  /// `FQ-2026-000001` from the school's own FEE_QUERY sequence.
+  number       String
+  /// A FEE_QUERY_CATEGORIES value.
+  category     String
+  /// Scalar + DB FK to user: whose money it is about.
+  studentId    String    @db.Uuid
+  /// Scalar + DB FK: the bill or payment it is about, when one is named.
+  invoiceId    String?   @db.Uuid
+  paymentId    String?   @db.Uuid
+  /// Scalar + DB FK to user: the guardian or pupil who raised it.
+  raisedById   String    @db.Uuid
+  /// OPEN (waiting on the school) | ANSWERED (waiting on the family) | CLOSED.
+  status       String    @default("OPEN")
+  /// Scalar + DB FK to user: who in the office has it.
+  assignedToId String?   @db.Uuid
+  lastMessageAt DateTime
+  closedAt     DateTime?
+  /// Scalar + DB FK to user.
+  closedById   String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  school   School            @relation(fields: [schoolId], references: [id])
+  messages FeeQueryMessage[]
+
+  @@unique([schoolId, number])
+  @@index([studentId])
+  @@index([raisedById])
+  /// NOTE: partial indexes in migration 20270622000000 — the office's open
+  /// queue (oldest first) and the closed record (newest first).
+  @@map("fee_query")
+}
+
+/// One message on a family's fee question (stage 8c). APPEND-ONLY: what was said
+/// to a family about their money is never edited afterwards.
+model FeeQueryMessage {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolId   String   @db.Uuid
+  queryId    String   @db.Uuid
+  /// Scalar + DB FK to user.
+  authorId   String   @db.Uuid
+  fromFamily Boolean
+  body       String
+  createdAt  DateTime @default(now())
+
+  school School   @relation(fields: [schoolId], references: [id])
+  query  FeeQuery @relation(fields: [queryId], references: [id])
+
+  @@index([queryId, createdAt])
+  @@map("fee_query_message")
 }
 
 /// A RECONCILIATION CASE (finance stage 7d): a settled line the ledger does not

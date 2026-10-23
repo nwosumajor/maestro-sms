@@ -23,6 +23,7 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { likeLiteral } from "../common/like-literal";
 
 export interface SearchFilters {
   q?: string;
@@ -89,14 +90,14 @@ export class DirectorySearchService {
       const q = filters.q.trim();
       and.push({
         OR: [
-          { uniqueId: { contains: q, mode: insensitive } },
-          { name: { contains: q, mode: insensitive } },
-          { email: { contains: q, mode: insensitive } },
+          { uniqueId: { contains: likeLiteral(q), mode: insensitive } },
+          { name: { contains: likeLiteral(q), mode: insensitive } },
+          { email: { contains: likeLiteral(q), mode: insensitive } },
         ],
       });
     }
     if (withSchoolFilter && filters.school?.trim()) {
-      and.push({ school: { name: { contains: filters.school.trim(), mode: insensitive } } });
+      and.push({ school: { name: { contains: likeLiteral(filters.school.trim()), mode: insensitive } } });
     }
     if (filters.location?.trim()) {
       const loc = filters.location.trim();
@@ -104,9 +105,9 @@ export class DirectorySearchService {
         studentProfile: {
           is: {
             OR: [
-              { city: { contains: loc, mode: insensitive } },
-              { state: { contains: loc, mode: insensitive } },
-              { country: { contains: loc, mode: insensitive } },
+              { city: { contains: likeLiteral(loc), mode: insensitive } },
+              { state: { contains: likeLiteral(loc), mode: insensitive } },
+              { country: { contains: likeLiteral(loc), mode: insensitive } },
             ],
           },
         },

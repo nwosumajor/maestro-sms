@@ -20,6 +20,7 @@ import {
   type TenantContext,
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 
 interface AnnouncementRow {
@@ -107,8 +108,8 @@ export class AnnouncementsService {
         ...(q
           ? {
               OR: [
-                { title: { contains: q, mode: "insensitive" as const } },
-                { body: { contains: q, mode: "insensitive" as const } },
+                { title: { contains: likeLiteral(q), mode: "insensitive" as const } },
+                { body: { contains: likeLiteral(q), mode: "insensitive" as const } },
               ],
             }
           : {}),

@@ -36,6 +36,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { dateWindow } from "../common/status-filter";
 import { isIsoDay } from "../common/calendar-day";
+import { likeLiteral } from "../common/like-literal";
 
 const MAX_MINUTES = 480; // an elevation can last at most 8 hours
 // A HANDOVER covers absence — a trip, a term of leave — so it is measured in days
@@ -95,7 +96,7 @@ export class SecurityService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const where: Record<string, unknown> = {};
       if (f.actorId) where.actorId = f.actorId;
-      if (f.action) where.action = { contains: f.action };
+      if (f.action) where.action = { contains: likeLiteral(f.action) };
       if (f.entity) where.entity = f.entity;
       if (f.entityId) where.entityId = f.entityId;
       // `new Date(f.from)` unguarded answered 500 to `?from=abc` — a typo in a
@@ -170,7 +171,7 @@ export class SecurityService {
     const term = q.trim();
     if (!term) return { items: [], total: 0 };
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const where = { schoolId: p.schoolId, name: { contains: term, mode: "insensitive" as const } };
+      const where = { schoolId: p.schoolId, name: { contains: likeLiteral(term), mode: "insensitive" as const } };
       const [items, total] = await Promise.all([
         tx.user.findMany({ where, orderBy: [{ name: "asc" }, { id: "asc" }], take: 20, select: { id: true, name: true } }),
         tx.user.count({ where }),

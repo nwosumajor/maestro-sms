@@ -28,6 +28,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { assertStillHere } from "../common/still-here";
+import { likeLiteral } from "../common/like-literal";
 
 const STATUSES = ["OPEN", "IN_REVIEW", "RESOLVED", "DISMISSED"];
 /**
@@ -675,7 +676,7 @@ export class DisciplineService {
     const needle = (q ?? "").trim();
     // Name only, and never email: this endpoint exists to name a person in a
     // complaint, not to confirm which addresses exist.
-    const like = needle ? { name: { contains: needle, mode: Prisma.QueryMode.insensitive } } : {};
+    const like = needle ? { name: { contains: likeLiteral(needle), mode: Prisma.QueryMode.insensitive } } : {};
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       if (this.canManage(p)) {
         const where = {

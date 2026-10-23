@@ -1,4 +1,5 @@
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 /**
  * Generate a report card and save it under the name the SERVER chose.
@@ -24,12 +25,7 @@ export async function downloadReportCard(
 
   const filename = filenameFrom(res.headers.get("content-disposition")) ?? `report-card-${studentId}.pdf`;
   const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  saveBlob(blob, filename);
   return { ok: true, filename, note: filedNote(res.headers) };
 }
 

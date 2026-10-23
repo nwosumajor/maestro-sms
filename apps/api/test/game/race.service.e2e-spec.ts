@@ -219,6 +219,24 @@ d("RaceService integration (Class Race + tournament, RLS, server authority)", ()
     noTarget(rows, await targetOf(opened.id));
   });
 
+  it("listRaces also shows a race the caller has JOINED, even outside their classes", async () => {
+    // "Plus any they've joined" is an EXISTS over the caller's own seats now
+    // (it read every seat they had ever held). S4 is enrolled in no class of
+    // this race; seated directly, as another route to a seat would, they see it
+    // — and only that one is theirs to see.
+    const opened = await svc.openRace(teacher(), { classId: CLS, difficultyLength: 4 });
+    expect((await svc.listRaces(student(S4))).some((r) => r.id === opened.id)).toBe(false);
+    await admin.query(
+      `INSERT INTO game_player (id, "schoolId", "gameId", "userId", "updatedAt") VALUES (gen_random_uuid(), $1, $2, $3, now())`,
+      [SA, opened.id, S4],
+    );
+    const rows = await svc.listRaces(student(S4));
+    expect(rows.find((r) => r.id === opened.id)).toMatchObject({ joined: true, participantCount: 1 });
+    // Joined is not "enrolled": another CLS race S4 has no seat in stays hidden.
+    const other = await svc.openRace(teacher(), { classId: CLS, difficultyLength: 4 });
+    expect((await svc.listRaces(student(S4))).some((r) => r.id === other.id)).toBe(false);
+  });
+
   it("rejects a teacher opening a race for a class they don't teach", async () => {
     const stranger: Principal = { userId: S1, schoolId: SA, roles: ["teacher"], permissions: [] };
     await expect(

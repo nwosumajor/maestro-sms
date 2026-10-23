@@ -1429,6 +1429,50 @@
       "kind": "ui",
       "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
+    "GET /fees/finance-reports/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 any of the eight finance reports (8d)"
+    },
+    "GET /fees/finance-reports/:p/export.csv": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 the same rows as a spreadsheet (8d)"
+    },
+    "GET /fees/queries": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/page.tsx \u2014 families' questions about fees (8c)"
+    },
+    "GET /fees/queries/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/[id]/page.tsx (8c)"
+    },
+    "POST /fees/queries": {
+      "kind": "ui",
+      "note": "components/fees/ReportProblemForm.tsx \u2014 report a problem with a bill (8c)"
+    },
+    "POST /fees/queries/:p/reply": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
+    "POST /fees/queries/:p/close": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
+    "GET /fees/family/:p/bills": {
+      "kind": "ui",
+      "note": "app/(app)/fees/students/[studentId]/checkout/page.tsx \u2014 a child's open bills to pay at once (8b)"
+    },
+    "POST /students/:p/pay/init": {
+      "kind": "ui",
+      "note": "components/fees/PayBillsForm.tsx \u2014 one checkout across several bills (8b)"
+    },
+    "GET /fees/class/:p/status": {
+      "kind": "ui",
+      "note": "app/(app)/classes/[id]/roster/page.tsx \u2014 the form teacher's fees-overdue markers (8e, D4)"
+    },
+    "GET /fees/family-summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/page.tsx \u2014 each child's fees at a glance (8a)"
+    },
     "GET /fees/reconciliation/summary": {
       "kind": "ui",
       "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"
@@ -4076,6 +4120,10 @@
     "POST /receipts/:p/void": {
       "kind": "ui",
       "note": "reviewed: components/fees/ReceiptVoidForm.tsx \u2014 Ask for approval (void, with or without a replacement)"
+    },
+    "POST /operator/games/stale/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     }
   }
 }

@@ -40,13 +40,25 @@ interface Getters {
   race?: jest.Mock;
   league?: jest.Mock;
   ultimate?: jest.Mock;
+  quiz?: jest.Mock;
+  hangman?: jest.Mock;
+  typing?: jest.Mock;
+  checkers?: jest.Mock;
+  chess?: jest.Mock;
+  openDuels?: jest.Mock;
+  races?: jest.Mock;
 }
 
 function setup(getters: Getters = {}, schoolIsActive = true) {
   const events = new GameEventsService();
-  const durableGames = { getGame: getters.game ?? jest.fn() };
+  const durableGames = { getGame: getters.game ?? jest.fn(), listOpenGames: getters.openDuels ?? jest.fn().mockResolvedValue([]) };
   const durableRings = { getRing: getters.ring ?? jest.fn() };
-  const durableRaces = { getRace: getters.race ?? jest.fn() };
+  const durableRaces = { getRace: getters.race ?? jest.fn(), listRaces: getters.races ?? jest.fn().mockResolvedValue([]) };
+  const quizzes = { getSession: getters.quiz ?? jest.fn() };
+  const hangman = { getGame: getters.hangman ?? jest.fn() };
+  const typing = { getRace: getters.typing ?? jest.fn() };
+  const checkers = { getGame: getters.checkers ?? jest.fn() };
+  const chess = { getGame: getters.chess ?? jest.fn() };
   const durableCompetitions = { get: getters.league ?? jest.fn() };
   const durableUltimate = { leaderboard: getters.ultimate ?? jest.fn() };
   const gateway = new GameSocketGateway(
@@ -55,6 +67,11 @@ function setup(getters: Getters = {}, schoolIsActive = true) {
     durableRaces as never,
     durableCompetitions as never,
     durableUltimate as never,
+    quizzes as never,
+    hangman as never,
+    typing as never,
+    checkers as never,
+    chess as never,
     events,
     { forRoles: jest.fn().mockResolvedValue([]) } as never,
     // A socket is re-authorised on every push now: a switched-off school
@@ -70,7 +87,10 @@ function setup(getters: Getters = {}, schoolIsActive = true) {
         watch: (s: unknown, send: (m: unknown) => void, p: GamePrincipal, id: string | null, mode: string | null) => void;
       }
     ).watch(socket, send, principal, gameId, mode);
-  return { events, durableGames, durableRings, durableRaces, durableCompetitions, durableUltimate, socket, sent, watch };
+  return {
+    events, durableGames, durableRings, durableRaces, durableCompetitions, durableUltimate,
+    quizzes, hangman, typing, checkers, chess, socket, sent, watch,
+  };
 }
 
 const principal = (permissions: string[]): GamePrincipal => ({
@@ -223,5 +243,113 @@ describe("GameSocketGateway — /ws/watch security dispatch", () => {
     watch(principal([GAME_PERMISSIONS.LEADERBOARD_READ]), "g1", null);
     await flush();
     expect(durableGames.getGame).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+// =============================================================================
+// The classroom games, the hub, and how a push is scheduled
+// =============================================================================
+describe("GameSocketGateway — classroom games and the hub", () => {
+  const LB = GAME_PERMISSIONS.LEADERBOARD_READ;
+
+  it.each([
+    ["quiz", "quizzes", "getSession"],
+    ["hangman", "hangman", "getGame"],
+    ["typing", "typing", "getRace"],
+    ["checkers", "checkers", "getGame"],
+    ["chess", "chess", "getGame"],
+  ] as const)("%s routes to its own reader, gated on leaderboard.read like its GET", async (mode, svc, method) => {
+    const denied = setup();
+    denied.watch(principal([GAME_PERMISSIONS.PLAY]), "x1", mode);
+    await flush();
+    expect(denied.sent[0]?.code).toBe("FORBIDDEN");
+    expect((denied[svc] as Record<string, jest.Mock>)[method]).not.toHaveBeenCalled();
+
+    const allowed = setup({ [mode === "quiz" ? "quiz" : mode]: jest.fn().mockResolvedValue({ id: "x1", state: "LIVE" }) });
+    allowed.watch(principal([LB]), "x1", mode);
+    await flush();
+    expect((allowed[svc] as Record<string, jest.Mock>)[method]).toHaveBeenCalledWith(expect.objectContaining({ userId: "u1" }), "x1");
+    expect(allowed.sent.at(-1)).toEqual({ type: "state", game: { id: "x1", state: "LIVE" } });
+  });
+
+  it("a classroom game that is not the viewer's is a 404, never a 403", async () => {
+    const { watch, sent, socket } = setup({ chess: jest.fn().mockRejectedValue(new NotFoundException("Game not found")) });
+    watch(principal([LB]), "c1", "chess");
+    await flush();
+    expect(sent.at(-1)).toEqual({ type: "error", code: "NOT_FOUND", message: "game not found" });
+    expect(socket.closed?.code).toBe(4404);
+  });
+
+  it("a move in ANOTHER game wakes nobody here — dispatch is per game", async () => {
+    const getGame = jest.fn().mockResolvedValue({ id: "h1" });
+    const { watch, events } = setup({ hangman: getGame });
+    watch(principal([LB]), "h1", "hangman");
+    await flush();
+    expect(getGame).toHaveBeenCalledTimes(1);
+    events.emitChanged("someone-elses-game");
+    await flush();
+    expect(getGame).toHaveBeenCalledTimes(1);
+    events.emitChanged("h1");
+    await flush();
+    expect(getGame).toHaveBeenCalledTimes(2);
+  });
+
+  it("the hub needs no game id, and pushes both lists the caller may read", async () => {
+    const openDuels = jest.fn().mockResolvedValue([{ id: "d1" }]);
+    const races = jest.fn().mockResolvedValue([{ id: "r1" }]);
+    const { watch, sent } = setup({ openDuels, races });
+    watch(principal([LB, GAME_PERMISSIONS.PLAY]), null, "hub");
+    await flush();
+    expect(sent.at(-1)).toEqual({ type: "state", game: { openDuels: [{ id: "d1" }], races: [{ id: "r1" }] } });
+  });
+
+  it("the hub withholds open duels from a viewer without game.play, as GET /games/open does", async () => {
+    const openDuels = jest.fn().mockResolvedValue([{ id: "d1" }]);
+    const { watch, sent } = setup({ openDuels });
+    watch(principal([LB]), null, "hub");
+    await flush();
+    expect(openDuels).not.toHaveBeenCalled();
+    expect(sent.at(-1)).toEqual({ type: "state", game: { openDuels: null, races: [] } });
+  });
+
+  it("the hub follows ITS school's lobby only", async () => {
+    const races = jest.fn().mockResolvedValue([]);
+    const { watch, events } = setup({ races });
+    watch(principal([LB]), null, "hub");
+    await flush();
+    expect(races).toHaveBeenCalledTimes(1);
+    events.emitLobbyChanged("another-school");
+    await flush();
+    expect(races).toHaveBeenCalledTimes(1);
+    events.emitLobbyChanged("s1");
+    await flush();
+    expect(races).toHaveBeenCalledTimes(2);
+  });
+
+  it("changes during a slow read end in ONE more read, and the newest state is what is left on screen", async () => {
+    // Version increments with each committed change; reads take time and
+    // return whatever version was current when they STARTED.
+    let version = 0;
+    const releases: Array<() => void> = [];
+    const getGame = jest.fn(() => {
+      const seen = version;
+      return new Promise((resolve) => releases.push(() => resolve({ id: "q1", version: seen })));
+    });
+    const { watch, events, sent } = setup({ quiz: getGame });
+    watch(principal([LB]), "q1", "quiz");
+    await flush(); // initial read in flight (sees v0)
+    version = 1; events.emitChanged("q1");
+    version = 2; events.emitChanged("q1");
+    version = 3; events.emitChanged("q1");
+    await flush();
+    expect(getGame).toHaveBeenCalledTimes(1); // the burst waits, it does not stack
+    releases.shift()!();
+    await flush(); await flush();
+    expect(getGame).toHaveBeenCalledTimes(2); // exactly one follow-up for the burst
+    releases.shift()!();
+    await flush(); await flush();
+    const states = sent.filter((f) => f.type === "state").map((f) => (f.game as { version: number }).version);
+    expect(states).toEqual([0, 3]);
   });
 });

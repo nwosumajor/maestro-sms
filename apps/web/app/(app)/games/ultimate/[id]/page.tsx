@@ -33,7 +33,9 @@ export default async function UltimateDetailPage({ params }: { params: { id: str
   const [comps, board, entry, students, guardians] = await Promise.all([
     apiGet<Serialized<UltimateCompetitionDto>[]>("/ultimate/competitions"),
     apiGet<Serialized<UltimateLeaderboardDto>>(`/ultimate/competitions/${params.id}/leaderboard`),
-    apiGet<Serialized<UltimateEntryDto>>(`/ultimate/competitions/${params.id}/me`),
+    // The caller's own entry needs game.play — the platform owner watches the
+    // arena without playing, and asking anyway was a refused read every visit.
+    canEnter ? apiGet<Serialized<UltimateEntryDto>>(`/ultimate/competitions/${params.id}/me`) : Promise.resolve(null),
     canConsent ? apiGet<Serialized<IdNameDto>[]>("/students") : Promise.resolve(null),
     // Guardians, so consent names the person who gave it rather than only the
     // admin who recorded it. The server still verifies the pick really is a

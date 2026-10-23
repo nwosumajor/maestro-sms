@@ -26,6 +26,15 @@ const TABLES = [
   "erasureRequest",
 ] as const;
 
+/** A `$queryRaw` that answers the payment source through `mock`, passing the SQL text and its parameters. */
+function rawPayment(mock: jest.Mock) {
+  return jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const text = strings.join("?");
+    if (!/FROM payment/.test(text)) throw new Error(`unexpected raw SQL: ${text}`);
+    return mock({ text, values });
+  });
+}
+
 function makeService(rowsByTable: Partial<Record<(typeof TABLES)[number], unknown[]>> = {}) {
   const findMany: Record<string, jest.Mock> = {};
   const tx: Record<string, unknown> = {
@@ -35,6 +44,10 @@ function makeService(rowsByTable: Partial<Record<(typeof TABLES)[number], unknow
     findMany[t] = jest.fn().mockResolvedValue(rowsByTable[t] ?? []);
     tx[t] = { findMany: findMany[t] };
   }
+  // The payment source is RAW SQL (a literal status, for the partial index).
+  // `findMany.payment` stands in for it, called with the query's text and
+  // parameters, so the source-gating assertions below read the same way.
+  tx.$queryRaw = rawPayment(findMany.payment);
   const db = {
     runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx as unknown as TenantTx),
   };
@@ -83,7 +96,9 @@ describe("PendingApprovalsService", () => {
     );
     // Every self-requested exclusion uses that source's own requester column.
     expect(findMany.invoiceAdjustment.mock.calls[0][0].where).toMatchObject({ requestedById: { not: "me" } });
-    expect(findMany.payment.mock.calls[0][0].where).toMatchObject({ recordedById: { not: "me" } });
+    // The payment source is raw SQL: the caller is excluded by `<>`, as a parameter.
+    expect(findMany.payment.mock.calls[0][0].text).toMatch(/"recordedById" <> \?::uuid/);
+    expect(findMany.payment.mock.calls[0][0].values).toContain("me");
     expect(findMany.privilegeGrant.mock.calls[0][0].where).toMatchObject({ requestedById: { not: "me" } });
     expect(findMany.staffExit.mock.calls[0][0].where).toMatchObject({ initiatedById: { not: "me" } });
     expect(findMany.payrollRun.mock.calls[0][0].where).toMatchObject({ runById: { not: "me" } });
@@ -125,6 +140,7 @@ describe("PendingApprovalsService", () => {
       findMany[t] = jest.fn().mockResolvedValue(t === "invoiceAdjustment" ? rows : []);
       tx[t] = { findMany: findMany[t] };
     }
+    tx.$queryRaw = rawPayment(findMany.payment);
     const db = { runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx as unknown as TenantTx) };
     const service = new PendingApprovalsService(db as never);
 
@@ -165,4 +181,19 @@ describe("PendingApprovalsService", () => {
       expect({ model, status: findMany[table].mock.calls[0][0].where.status }).toEqual({ model, status: expected });
     }
   });
+});
+
+// The payment source states its status as a LITERAL: `payment_pending_queue_idx`
+// is partial on `status = 'PENDING_APPROVAL'`, and under RLS a bound status
+// read every payment the school ever took on each load of /workflows (118-262
+// ms at ten years). Nothing else fails if it goes back to a parameter.
+it("the pending-payment source names its status as the partial index's literal", async () => {
+  const { service, findMany } = makeService();
+  await service.listPending(principal(["fee.approve"]));
+  expect(findMany.payment.mock.calls[0][0].text).toMatch(/WHERE status = 'PENDING_APPROVAL' AND /);
+  const mig = join(__dirname, "../../../../packages/db/prisma/migrations");
+  const dir = readdirSync(mig).find((d) => d.endsWith("_pending_payment_queue_index"))!;
+  expect(readFileSync(join(mig, dir, "migration.sql"), "utf8").replace(/--.*$/gm, "")).toMatch(
+    /WHERE status = 'PENDING_APPROVAL'/,
+  );
 });

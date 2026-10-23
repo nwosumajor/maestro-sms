@@ -55,6 +55,7 @@ import {
   type Campus,
   type CampusFigures,
 } from "./campus-metrics";
+import { likeLiteral } from "../common/like-literal";
 
 /** How many director candidates one search returns; the total says if there are more. */
 const DIRECTOR_CANDIDATE_PAGE = 20;
@@ -672,8 +673,8 @@ export class GroupService {
       ...(term
         ? {
             OR: [
-              { name: { contains: term, mode: "insensitive" as const } },
-              { email: { contains: term, mode: "insensitive" as const } },
+              { name: { contains: likeLiteral(term), mode: "insensitive" as const } },
+              { email: { contains: likeLiteral(term), mode: "insensitive" as const } },
             ],
           }
         : {}),

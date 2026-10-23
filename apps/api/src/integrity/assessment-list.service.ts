@@ -27,6 +27,7 @@ import {
   type TenantDatabase,
   type TenantTx,
 } from "./integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 // Aligned with the two sibling services in this module — IntegrityReportService
 // and ExemptionService both read {school_admin, principal}. Assessment listing
@@ -83,7 +84,7 @@ export class AssessmentListService {
       // narrow what the caller was already entitled to see.
       if (filter.classId) where = { AND: [where, { classId: filter.classId }] };
       const q = filter.q?.trim();
-      if (q) where = { AND: [where, { title: { contains: q, mode: "insensitive" } }] };
+      if (q) where = { AND: [where, { title: { contains: likeLiteral(q), mode: "insensitive" } }] };
       const page = Math.max(1, Math.floor(filter.page ?? 1));
       const [assessments, total] = await Promise.all([
         tx.assessment.findMany({

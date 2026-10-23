@@ -92,13 +92,27 @@ function wsBase(): string {
  * `refresh()` is still a plain REST GET, so optimistic post-then-refresh keeps
  * working unchanged.
  */
+/** Every /ws/watch mode the gateway serves — one per durable game kind, plus the hub. */
+export type LiveMode =
+  | "duel" | "ring" | "race" | "league" | "ultimate"
+  | "quiz" | "hangman" | "typing" | "checkers" | "chess"
+  | "hub";
+
 export function useLiveGame<T>(
   gameId: string,
   restPath: string,
   initial: T,
-  opts: { stop?: (data: T) => boolean; fallbackMs?: number; mode?: "duel" | "ring" | "race" | "league" | "ultimate" } = {},
+  opts: {
+    stop?: (data: T) => boolean;
+    fallbackMs?: number;
+    mode?: LiveMode;
+    /** How the fallback reads, when one REST path cannot (the hub reads two). Null = refused. */
+    fetchView?: () => Promise<T | null>;
+  } = {},
 ): { data: T; refresh: () => Promise<void>; live: boolean; stale: boolean } {
-  const { stop, fallbackMs = 2500, mode = "duel" } = opts;
+  const { stop, fallbackMs = 2500, mode = "duel", fetchView } = opts;
+  const fetchRef = React.useRef(fetchView);
+  fetchRef.current = fetchView;
   const [data, setData] = React.useState<T>(initial);
   const [live, setLive] = React.useState(false);
   const [stale, setStale] = React.useState(false);
@@ -114,6 +128,16 @@ export function useLiveGame<T>(
   // nothing new on it. `live` already says whether the socket is up; `stale`
   // says whether the fallback is getting through, which is a different fact.
   const refresh = React.useCallback(async () => {
+    if (fetchRef.current) {
+      const view = await fetchRef.current().catch(() => null);
+      if (view !== null) {
+        setData(view);
+        setStale(false);
+        return;
+      }
+      setStale(true);
+      return;
+    }
     const res = await fetch(`/api/sms/${restPath}`, { cache: "no-store" }).catch(() => null);
     if (res?.ok) {
       setData((await res.json()) as T);
@@ -131,13 +155,23 @@ export function useLiveGame<T>(
     let attempts = 0;
     let disposed = false;
 
+    // A HIDDEN TAB DOES NOT POLL. Nobody is looking, and a class with games
+    // open in background tabs was spending the school's request budget on
+    // screens no one could see. The socket stays open (a push costs nothing
+    // when nothing changes); only the fallback poll waits, and catches up the
+    // moment the tab is shown again.
+    const hidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
     const startPolling = () => {
       if (pollId) return;
       pollId = setInterval(() => {
-        if (stopped()) return;
+        if (stopped() || hidden()) return;
         void refresh();
       }, fallbackMs);
     };
+    const onVisible = () => {
+      if (!hidden() && !stopped()) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     const stopPolling = () => {
       if (pollId) clearInterval(pollId);
       pollId = null;
@@ -217,6 +251,7 @@ export function useLiveGame<T>(
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisible);
       stopPolling();
       if (retry) clearTimeout(retry);
       if (socket) {

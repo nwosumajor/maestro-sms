@@ -32,14 +32,14 @@ import { AuditLogService } from "../../src/foundation/audit-log.service";
 import { SettlementImportService } from "../../src/fees/settlement-import.service";
 import { SettlementSyncService } from "../../src/fees/settlement-sync.service";
 import type { PaystackSettlement, PaystackSettlementLine } from "../../src/payments/paystack.service";
-import { ensureSystemActor } from "../support/system-actor";
+import { ensureSystemActor, SYSTEM_ACTOR_ID } from "../support/system-actor";
 
 jest.setTimeout(180_000);
 
 const APP_URL = process.env.TEST_DATABASE_URL;
 const ADMIN_URL = process.env.TEST_ADMIN_URL;
 const d = APP_URL && ADMIN_URL ? describe : describe.skip;
-const SYSTEM = "00000000-0000-0000-0000-000000000000";
+const SYSTEM = SYSTEM_ACTOR_ID;
 
 d("each school sees only its own settlements (real Postgres)", () => {
   let admin: Pool;

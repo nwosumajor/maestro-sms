@@ -65,5 +65,12 @@ model BookLoan {
   @@index([schoolId])
   @@index([schoolId, borrowerId])
   @@index([bookId, status])
+  // The desk's loan list, as it is read (migration 20270627000002): newest
+  // first, and the same within one status. Overdue rides the status index —
+  // ISSUED is only the books out today. Without them every page and count read
+  // the school's whole lending history (24-36 ms at 200,000 loans, growing).
+  // `library-loans-read-their-index.spec` fails if the ORDER BY stops matching.
+  @@index([schoolId, issuedAt, id])
+  @@index([schoolId, status, issuedAt, id])
   @@map("book_loan")
 }

@@ -158,11 +158,18 @@ const PRINT_EXTRAS = `<style>
   }
 </style>
 <div class="printbar">
-  <button type="button" onclick="window.print()">Download PDF / print</button>
-  <span>Choose &ldquo;Save as PDF&rdquo; as the destination.</span>
+  <a href="__PDF_HREF__" download>Download PDF</a>
+  <button type="button" data-print>Print</button>
 </div>
 <script>
-  // Opened from the Runbooks page's download button.
+  // NO INLINE HANDLERS. The app's Content-Security-Policy allows only scripts
+  // carrying the page's nonce (the route handler stamps it on this tag), so an
+  // \`onclick="window.print()"\` attribute was silently ignored: the button
+  // labelled "Download PDF / print" did nothing at all. Downloading is now a
+  // plain link to the generated PDF, which needs no script; Print is wired here.
+  document.querySelectorAll("[data-print]").forEach(function (b) {
+    b.addEventListener("click", function () { window.print(); });
+  });
   if (new URLSearchParams(location.search).get("print") === "1") {
     window.addEventListener("load", function () { window.print(); });
   }
@@ -185,7 +192,7 @@ for (const doc of DOCS) {
   });
   const html = `<title>${doc.title} — MAESTRO-SMS</title>
 ${style}
-${PRINT_EXTRAS}
+${PRINT_EXTRAS.replace("__PDF_HREF__", `/runbooks/${doc.key}.pdf`)}
 
 <header class="masthead">
   <div class="masthead-inner">

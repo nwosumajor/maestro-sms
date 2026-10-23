@@ -29,6 +29,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { EmailService } from "../notifications/email.service";
+import { likeLiteral } from "../common/like-literal";
 
 interface AlumnusInput {
   userId?: string | null;
@@ -131,7 +132,7 @@ export class AlumniService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const where: Record<string, unknown> = {};
       if (opts.year) where.graduationYear = opts.year;
-      if (opts.q?.trim()) where.name = { contains: opts.q.trim(), mode: "insensitive" };
+      if (opts.q?.trim()) where.name = { contains: likeLiteral(opts.q.trim()), mode: "insensitive" };
       const [rows, total] = await Promise.all([
         tx.alumnus.findMany({
           where,

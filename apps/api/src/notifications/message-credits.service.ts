@@ -25,6 +25,7 @@ import { PaymentChannelService } from "../payments/payment-channel.service";
 import { NotificationService } from "./notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { publicWebUrl } from "../common/public-url";
+import { creditBalanceInTx } from "./credit-balance";
 
 @Injectable()
 export class MessageCreditsService {
@@ -63,18 +64,8 @@ export class MessageCreditsService {
    * reconciliation sweep writes its first one.
    */
   async balanceInTx(tx: TenantTx, schoolId: string): Promise<number> {
-    const checkpoint = await tx.messageCreditEntry.findFirst({
-      where: { schoolId, reason: "CHECKPOINT" },
-      orderBy: { createdAt: "desc" },
-      select: { balanceAfter: true, createdAt: true },
-    });
-    const agg = await tx.messageCreditEntry.aggregate({
-      where: checkpoint
-        ? { schoolId, createdAt: { gt: checkpoint.createdAt } }
-        : { schoolId },
-      _sum: { deltaCredits: true },
-    });
-    return (checkpoint?.balanceAfter ?? 0) + (agg._sum.deltaCredits ?? 0);
+    // The rule lives in `credit-balance.ts`, shared with the operator's page.
+    return creditBalanceInTx(tx, schoolId);
   }
 
   /** The billing screen's credits panel. */

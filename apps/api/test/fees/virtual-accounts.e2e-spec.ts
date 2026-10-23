@@ -171,6 +171,18 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
     expect(newPay.rowCount).toBe(0);
   });
 
+  it("a transfer to a customer code no pupil holds is REFUSED, not dropped as a success", async () => {
+    // It used to answer { ok: true } after a log line: the webhook inbox said
+    // PROCESSED, the provider stopped retrying, and the money had no row
+    // anywhere. Thrown, the inbox records it FAILED with this reason.
+    await expect(
+      svc.applyDedicatedCredit({
+        event: "charge.success",
+        data: { reference: `VA-UNKNOWN-${Date.now()}`, amount: 500000, currency: "NGN", channel: "dedicated_nuban", customer: { customer_code: "CUS_no_such_pupil" } },
+      } as never),
+    ).rejects.toThrow(/is not any pupil's dedicated account/);
+  });
+
   it("a transfer with NO open invoice lands on the CREDIT balance (idempotent) and tells finance", async () => {
     // Settle the remaining invoice first.
     await admin.query(`UPDATE invoice SET status = 'PAID' WHERE id = $1`, [newInvoice]);

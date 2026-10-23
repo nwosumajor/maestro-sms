@@ -1,4 +1,5 @@
 import type { FeeReportBucketDto, FeeReportDto, FeeSourceReportDto, LateFeeConfigDto, Serialized, SettlementAccountDto } from "@sms/types";
+import { FINANCE_REPORTS } from "@sms/types";
 import { SettlementAccountCard } from "@/components/fees/SettlementAccountCard";
 import { RevenueBySource } from "@/components/fees/RevenueBySource";
 import { LateFeeConfigCard } from "@/components/fees/LateFeeConfigCard";
@@ -56,6 +57,25 @@ export default async function FinanceReportsPage() {
             <Link href="/fees" className="text-sm text-muted-foreground hover:underline">← Fees</Link>
           </div>
         </div>
+
+        {hasPermission(user.permissions, "fee.report.read") && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Reports</CardTitle>
+              <CardDescription>Each one for a period you choose, with a total per currency and a spreadsheet export of the same rows.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {FINANCE_REPORTS.map((rep) => (
+                  <li key={rep.key}>
+                    <Link href={`/fees/reports/${rep.key}`} className="font-medium hover:underline">{rep.title}</Link>
+                    <p className="text-xs text-muted-foreground">{rep.description}</p>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        )}
 
         {/* `?? []` would turn a FAILED read into "the school earned nothing",
             which is a statement about money. A null read renders nothing. */}

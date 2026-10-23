@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 export function DocumentActions({
   id,
@@ -29,12 +30,7 @@ export function DocumentActions({
     setBusy(false);
     if (!res.ok) { setErr(await readApiError(res)); return; }
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = (title ?? "document").replace(/[^a-z0-9.\-_ ]/gi, "") || "document";
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, (title ?? "document").replace(/[^a-z0-9.\-_ ]/gi, "") || "document");
   };
 
   const remove = async () => {

@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **481 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **502 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -923,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **481 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **502 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1086,11 +1086,11 @@ These are the rules; the log is why each one exists.
 - **No silent truncation.** An export is complete or says it is short, and every
   row must be IDENTIFIABLE — the NDPR bundle returned 36 payslips as
   `{gross, net}` with no period, date or run: complete, and unreadable.
-- **Measure as the APP ROLE under RLS, with a BOUND PARAMETER, on volume, with a
-  realistic distribution.** All four have produced a wrong answer: `postgres`
-  bypasses RLS and plans differently; a literal picks an index a pooled app will
-  not get; a dev-sized table picks the other plan; one pupil holding every
-  invoice measures nothing.
+- **Measure as the APP ROLE, on a GENERIC plan, on volume, realistically, with
+  the fixture's indexes DIFFED against the migrations** (`sms_perf` had drifted).
+  Under RLS a non-leakproof predicate (`enum_eq`, `COALESCE`) is NEVER an index
+  condition: only a partial index whose predicate the query states as a LITERAL
+  helps, and Prisma states none — raw SQL, pinned to the migration by a test.
 - **O(lifetime), not O(size)** is the shape that degrades invisibly — it tracks
   how long a school, or a PUPIL, has been here. `/grades/mine` returned every
   mark ever, unpaged: 2,430 rows / 831 KB for a parent of three, to see this
@@ -1409,8 +1409,8 @@ visitor-controlled target; gateway callbacks are built from `publicWebUrl()`.
   `hrmanager@` / `headteacher@` / `headadmin@` / `warden@` / `driver@` /
   `headwarden@` / `headdriver@` / `librarian@` / `bursar@` / `cashier@` / `auditor@demo.school` (+ platform owner
   `owner@sms.platform`).
-- Local stack: `cd infrastructure && cp .env.example .env && docker compose up
-  --build` → app at http://localhost (nginx). Postgres/Redis are NOT host-exposed.
+- Local stack: `cd infrastructure && cp .env.example .env && docker compose up --build` →
+  http://localhost; demo finance data via `pnpm --filter @sms/web seed:demo-finance` (real API).
 
 ## Coding conventions
 - TypeScript strict mode on. No `any` without a `// reason:` comment.
@@ -1597,19 +1597,19 @@ thin read-only spectator bridge layered on top:
   in-memory step-2 transport; `/ws/watch?mode=…&gameId=…` is the durable bridge:
   on each matching nudge it re-reads the RLS-scoped, viewer-redacted view via the
   matching durable service and pushes it — exactly what the mode's HTTP GET
-  returns. Modes + their getter/permission (mirrors each GET): `duel`→`getGame`/
-  `game.play`, `ring`→`getRing`/`game.play`, `race`→`getRace`/`leaderboard.read`,
-  `league`→`competition.get`/`leaderboard.read`, `ultimate`→`ultimate.leaderboard`/
-  `leaderboard.read` (pseudonymous board only — no PII crosses). 404-not-403 +
-  token-derived identity preserved. Handshake auth: HS256 `?token=` (the web BFF
-  `GET /api/ws-ticket` mints a short-lived token from the session — the same
-  established `?token=` mechanism the step-2 sockets use). Unit-tested in
-  `game-socket.gateway.spec.ts` (per-mode permission gates, mode routing,
-  404-not-403, filtered re-read, teardown) + `game-events.service.spec.ts`.
-- Web `useLiveGame` (`play-ui.tsx`): fetches a ws-ticket, opens the watch socket,
-  pushes `{type:"state"}` frames into the view; pauses polling while connected and
-  resumes + reconnects (backoff) on any failure, so a screen NEVER goes stale even
-  where sockets are unavailable. `LiveDot` shows Live vs Polling.
+  returns. EVERY durable mode, each gated on `leaderboard.read` like its GET: `duel`
+  `ring` `race` `league` `ultimate` (pseudonymous board, no PII) and the classroom
+  `quiz` `hangman` `typing` `checkers` `chess`; plus `hub` (no id; the school's open
+  duels + races, nudged by `emitLobbyChanged` on every lobby-moving commit).
+  Dispatch is PER GAME (`onGame(id)`), and pushes are SERIALISED + coalesced per
+  socket, so an older read can never overwrite a newer state. 404-not-403 +
+  token identity. Handshake: HS256 `?token=` from `GET /api/ws-ticket`. Measured on
+  the stack: 25/25 pushes across every kind, median 51 ms, max 142 ms. Tests:
+  `game-socket.gateway.spec.ts` + `game-events.service.spec.ts`.
+- Web `useLiveGame` (`play-ui.tsx`): ws-ticket, watch socket, `{type:"state"}`
+  frames; polls only while the socket is down, NEVER in a hidden tab (nor does
+  `usePolled`), and reconnects with backoff. No game screen polls instead
+  (gate `a-screen-that-says-it-stopped-moving`). `LiveDot`: Live / Polling / Not updating.
 - Routing: local `infrastructure/nginx` proxies `/ws/` → backend; cloud Terraform
   forwards ONLY `/ws/*` to a dedicated API ALB target group (secret-header-gated
   listener rule; REST still flows web→api via Cloud Map). Dev sets

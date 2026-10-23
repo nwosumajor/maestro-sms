@@ -85,6 +85,18 @@ export const FEES_PERMISSIONS = {
    * platform-wide `fee.reconcile.run`, which sweeps every school.
    */
   FEE_RECONCILE_MANAGE: "fee.reconcile.manage",
+  /**
+   * READ the finance reports (plan §12, stage 8d) — school-wide figures and
+   * the per-pupil rows behind them, and their exports. Reading only; held by
+   * the finance office, the auditor and the board, never a family.
+   */
+  FEE_REPORT_READ: "fee.report.read",
+  /**
+   * Whether each pupil in the reader's OWN form class has fees overdue — a
+   * yes/no, never an amount or a bill (decision D4, stage 8e). Teachers; the
+   * service narrows it to the class's named supervisor.
+   */
+  FEE_STATUS_READ: "fee.status.read",
 } as const;
 
 /**

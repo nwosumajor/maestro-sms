@@ -95,6 +95,7 @@ import {
 import { isJoinable, normalizeJoinUrl } from "./lms-live.util";
 import { TermResultService } from "../gradebook/term-result.service";
 import { cdnConfig, signCdnUrl } from "../documents/cdn-signer";
+import { likeLiteral } from "../common/like-literal";
 
 /** How long a signed recording link lasts — a lesson's length plus slack, so a
  *  pupil who pauses half-way is not cut off. The CDN re-checks it per request. */
@@ -2475,7 +2476,7 @@ export class LmsContentService {
         // "Show me what I can watch back" — the recordings, not the diary.
         ...(opts.recorded ? { recordingKey: { not: null } } : {}),
         // Search the TOPIC. Case-insensitive, in SQL.
-        ...(q ? { title: { contains: q, mode: "insensitive" as const } } : {}),
+        ...(q ? { title: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
       };
 
       const [rows, total] = await Promise.all([

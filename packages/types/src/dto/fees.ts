@@ -32,6 +32,19 @@ export interface InvoiceListItemDto {
   currency: string;
   totalMinor: number;
   dueDate: Date;
+  /** WHOSE bill and what it is for — so a list of bills can be read without
+   *  opening each one. */
+  studentId: string;
+  studentName: string | null;
+  /** The school's own number for the pupil, when it has one. */
+  admissionNumber: string | null;
+  /** The pupil's current class (the first by name if in several), or null. */
+  className: string | null;
+  /** What it is for: the fee schedule that raised it, or its lines. */
+  purpose: string;
+  /** Net paid (its allocations) and what is left on it now. */
+  paidMinor: number;
+  balanceMinor: number;
 }
 
 export interface InvoiceLineItemDto {
@@ -411,10 +424,13 @@ export interface SettlementAccountDto {
    * and a school could go on collecting into someone else's balance believing
    * it had been paid. Surfaced so it is a visible balance rather than a silent
    * loss.
+   *
+   * PER CURRENCY, each in its INVOICES' currency. This was one
+   * `heldByPlatformMinor` summed across every currency and printed in the
+   * school's own — kobo added to cents — while the operator's view of the very
+   * same balance was already per currency. Empty = nothing held.
    */
-  heldByPlatformMinor: number;
-  /** How many payments make up `heldByPlatformMinor`. */
-  heldPaymentCount: number;
+  held: SettlementHeldDto[];
 }
 
 /** Returned by the pay-online init so the payer sees the full charge before the
@@ -974,6 +990,11 @@ export interface StatementCurrencyDto {
   lines: StatementLineDto[];
   /** Owed at the end of the period. */
   closingMinor: number;
+  /** The period's two legs: DEBITS (charges — what was added to what is owed)
+   *  and CREDITS (payments, reductions, money moved off — what came off it).
+   *  opening + debits − credits = closing, always. */
+  debitsMinor: number;
+  creditsMinor: number;
   /** Payments recorded but awaiting a second signature — NOT in the balance yet. */
   awaitingApprovalMinor: number;
   /** Credit held for the pupil in this currency (spent on a bill only when applied). */
@@ -1300,3 +1321,142 @@ export interface ReconAssigneeDto {
   id: string;
   name: string;
 }
+
+// --- A pupil's fees at a glance (finance stage 8a) -----------------------------
+
+/** One child's money, per currency (see summarisePupilFees). */
+/**
+ * A form class's fee status, for its teacher (stage 8e, decision D4): one
+ * yes/no per pupil on the roll — never an amount, a bill or a currency. "Not
+ * yet due" is not overdue, and money recorded and awaiting the school's
+ * approval already counts as paid, exactly as the family's own summary says.
+ */
+export interface ClassFeeStatusDto {
+  classId: string;
+  pupils: Array<{ studentId: string; feesOverdue: boolean }>;
+}
+
+export interface PupilFeeSummaryDto {
+  studentId: string;
+  studentName: string;
+  /** "Paid recently" covers this many days back from the school's today. */
+  paidWindowDays: number;
+  currencies: Array<{
+    currency: string;
+    outstandingMinor: number;
+    overdueMinor: number;
+    notYetDueMinor: number;
+    pendingMinor: number;
+    paidRecentlyMinor: number;
+    creditMinor: number;
+    openInvoices: number;
+    overdueInvoices: number;
+    /** `dueOn` is a calendar day, YYYY-MM-DD. */
+    nextDue: { invoiceId: string; reference: string; dueOn: string; outstandingMinor: number } | null;
+  }>;
+}
+
+/** A child's open bills, for a family choosing what to pay in one checkout (8b). */
+export interface FamilyBillsDto {
+  studentId: string;
+  studentName: string;
+  bills: Array<{
+    invoiceId: string;
+    reference: string;
+    currency: string;
+    /** A calendar day, YYYY-MM-DD. */
+    dueOn: string;
+    totalMinor: number;
+    paidMinor: number;
+    /** Recorded and awaiting the school's approval — shown, not deducted. */
+    pendingMinor: number;
+    /** What a checkout charges for it: the total less what is paid. */
+    toPayMinor: number;
+  }>;
+  /** The most bills one checkout may cover. */
+  maxPerCheckout: number;
+}
+
+// --- A family's question about a bill or a payment (finance stage 8c) -----------
+
+export interface FeeQueryMessageDto {
+  id: string;
+  body: string;
+  /** True when a guardian or the pupil wrote it; false for the school. */
+  fromFamily: boolean;
+  authorName: string | null;
+  createdAt: Date;
+}
+
+export interface FeeQueryDto {
+  id: string;
+  /** FQ-<year>-<n>, from the school's own sequence. */
+  number: string;
+  /** A FEE_QUERY_CATEGORIES value. */
+  category: string;
+  /** A FEE_QUERY_STATUSES value. */
+  status: string;
+  studentId: string;
+  studentName: string | null;
+  invoiceId: string | null;
+  invoiceReference: string | null;
+  paymentId: string | null;
+  raisedByName: string | null;
+  assignedToName: string | null;
+  /** The first message, for the list. */
+  preview: string;
+  messageCount: number;
+  lastMessageAt: Date;
+  /** Whole days since it was raised (or until it closed). */
+  ageDays: number;
+  createdAt: Date;
+  closedAt: Date | null;
+}
+
+export interface FeeQueryDetailDto {
+  query: FeeQueryDto;
+  messages: FeeQueryMessageDto[];
+  /** The reader may answer as the school (fee.manage, finance office). */
+  canAnswer: boolean;
+  /** The reader is the family (may reply and close their own question). */
+  isFamily: boolean;
+}
+
+export interface FeeQueryPageDto {
+  /** "open" (OPEN + ANSWERED, oldest first for the office) or "closed". */
+  view: "open" | "closed";
+  items: FeeQueryDto[];
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Office view only: waiting on the school (OPEN), across every page. */
+  waitingOnSchool: number | null;
+  /** Office CLOSED view only: read a school calendar year at a time (the
+   *  record only grows); defaults to the year of the latest close. */
+  year: number | null;
+  firstYear: number | null;
+  lastYear: number | null;
+}
+
+// --- The finance reports (plan §12, stage 8d) -----------------------------------
+
+export interface FinanceReportPageDto {
+  key: string;
+  title: string;
+  /** The period asked for (YYYY-MM-DD, the school's calendar), null for "as at". */
+  from: string | null;
+  to: string | null;
+  /** When an "as at" report was read. */
+  asAt: Date;
+  /** One page of rows, in the report's own order. Values: string | number | null. */
+  rows: Array<Record<string, string | number | null>>;
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Over EVERY matching row, per currency — never the page on screen. */
+  totals: Array<{ currency: string; rows: number; values: Record<string, number> }>;
+}
+
+/** The longest bill search (number, pupil name or admission number) — the
+ *  same bound in the box and at the API. */
+export const INVOICE_SEARCH_MAX = 80;

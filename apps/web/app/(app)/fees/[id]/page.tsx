@@ -19,6 +19,7 @@ import { RecordPaymentForm } from "@/components/fees/RecordPaymentForm";
 import { InvoiceActions } from "@/components/fees/InvoiceActions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PayOnlineButton } from "@/components/fees/PayOnlineButton";
+import { ReportProblemForm } from "@/components/fees/ReportProblemForm";
 import { MobileMoneyButton } from "@/components/fees/MobileMoneyButton";
 import { VerifyPaymentBanner } from "@/components/fees/VerifyPaymentBanner";
 import { VirtualAccountCard } from "@/components/fees/VirtualAccountCard";
@@ -84,6 +85,14 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
         </div>
 
         <VerifyPaymentBanner invoiceId={inv.id} />
+
+        {/* A family's way to the finance office about THIS bill (8c). */}
+        {!financeSees && inv.status !== "DRAFT" && (
+          <ReportProblemForm
+            invoiceId={inv.id}
+            payments={inv.payments.map((p) => ({ id: p.id, label: `${dateTime(p.paidAt, region)} — ${money(p.amountMinor, inv.currency)} by ${p.method.toLowerCase().replace(/_/g, " ")}` }))}
+          />
+        )}
 
         <VirtualAccountCard studentId={inv.studentId} initial={virtualAccount} canManage={canManage} />
 

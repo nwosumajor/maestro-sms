@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { readApiError } from "@/lib/api-error";
 import { StudentExitDialog } from "./StudentExitDialog";
@@ -13,13 +14,21 @@ export function RosterStudents({
   students,
   canWrite,
   canRequestExit,
+  feesOverdue,
 }: {
   classId: string;
   students: Student[];
   canWrite: boolean;
   /** Whether this staff member may raise a school exit (stage 1 of two). */
   canRequestExit: boolean;
+  /**
+   * The pupils with fees overdue, for the class's FORM TEACHER only (D4) —
+   * undefined for everyone else, who see no marker at all. A yes/no; never an
+   * amount. An array, not a Set: it crosses from a server component.
+   */
+  feesOverdue?: string[];
 }) {
+  const overdue = React.useMemo(() => new Set(feesOverdue ?? []), [feesOverdue]);
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);
@@ -58,6 +67,11 @@ export function RosterStudents({
           <div className="flex items-center gap-3">
             <span className="w-6 text-right text-xs text-muted-foreground">{i + 1}</span>
             <span className="font-medium">{s.name}</span>
+            {overdue.has(s.id) && (
+              <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400" title="This pupil has school fees past their due date. The finance office holds the details.">
+                Fees overdue
+              </Badge>
+            )}
             <span className="text-muted-foreground">{s.email}</span>
           </div>
           <div className="flex gap-1.5">

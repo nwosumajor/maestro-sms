@@ -113,11 +113,13 @@ async function resolveIds(admin) {
   // A real settlement when the school holds one, so its page is smoked with rows.
   const settlements = await admin.api("/fees/settlements");
   // A real reconciliation case, open or closed, when the school has one.
+  const feeQueries = await admin.api("/fees/queries");
   const openCases = await admin.api("/fees/reconciliation/cases");
   const reconCases = first(openCases?.items) ? openCases : await admin.api("/fees/reconciliation/cases?view=closed");
   return {
     settlementId: first(settlements?.items)?.id ?? DUMMY_UUID,
     reconCaseId: first(reconCases?.items)?.id ?? DUMMY_UUID,
+    feeQueryId: first(feeQueries?.items)?.id ?? DUMMY_UUID,
     studentId: first(students)?.id ?? DUMMY_UUID,
     classId: first(classes)?.id ?? DUMMY_UUID,
     assessmentId: first(assessments)?.id ?? DUMMY_UUID,
@@ -152,8 +154,11 @@ function fillKnown(route, ids) {
     .replace("/fees/payments/[id]", `/fees/payments/${ids.paymentId}`)
     .replace("/fees/settlements/[id]", `/fees/settlements/${ids.settlementId}`)
     .replace("/fees/reconciliation/cases/[id]", `/fees/reconciliation/cases/${ids.reconCaseId}`)
+    .replace("/fees/queries/[id]", `/fees/queries/${ids.feeQueryId}`)
+    .replace("/fees/reports/[key]", "/fees/reports/invoice-register")
     .replace("/fees/students/[studentId]/pay", `/fees/students/${ids.billedStudentId}/pay`)
     .replace("/fees/students/[studentId]/statement", `/fees/students/${ids.billedStudentId}/statement`)
+    .replace("/fees/students/[studentId]/checkout", `/fees/students/${ids.billedStudentId}/checkout`)
     .replace("/fees/[id]", `/fees/${ids.invoiceId}`)
     .replace("/hr/staff/[userId]", `/hr/staff/${ids.userId}`)
     // Game detail pages: a syntactically valid but non-existent id — a healthy
@@ -185,7 +190,7 @@ async function main() {
   const admin = makeClient();
   let ids = {
     studentId: DUMMY_UUID, classId: DUMMY_UUID, assessmentId: DUMMY_UUID, invoiceId: DUMMY_UUID,
-    paymentId: DUMMY_UUID, billedStudentId: DUMMY_UUID, userId: DUMMY_UUID, settlementId: DUMMY_UUID, reconCaseId: DUMMY_UUID,
+    paymentId: DUMMY_UUID, billedStudentId: DUMMY_UUID, userId: DUMMY_UUID, settlementId: DUMMY_UUID, reconCaseId: DUMMY_UUID, feeQueryId: DUMMY_UUID,
   };
   if (await admin.login("admin@demo.school")) ids = await resolveIds(admin);
   else if (await admin.login("owner@sms.platform")) ids = await resolveIds(admin);

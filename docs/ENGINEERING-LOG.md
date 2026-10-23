@@ -22588,3 +22588,856 @@ case opened, a matched line's case left open, a non-holder made owner, a
 resolve round a pending write-off, and a settlement leaving "not yet settled"
 open. The first version of the last mutation did not compile and was
 rewritten until it did.
+
+### A family's fees at a glance — and the family page that summed every currency, from payments (finance 8a)
+
+The plan's parent screen is a per-child summary: what is owed, overdue, paid,
+outstanding, the credit held and the next bill due. Building it found the
+family page's own fee figure wrong in TWO ways, each a rule already written down
+elsewhere in this repo:
+- **Currencies.** It summed a child's open bills into ONE number whatever their
+  currency, and printed it with the school's currency symbol. (Never sum across
+  currencies.)
+- **Payments.** It took "paid" from the POSTED payments that name each bill.
+  Since stage 5b a payment can pay several bills and names only the first, so
+  the second read as unpaid and the first was clamped. ("Paid" is the sum of an
+  invoice's ALLOCATIONS.)
+- Its own comment said "the SCHOOL's currency" two lines above the sum. It also
+  kept a private copy of the open-invoice statuses.
+
+**Now.** There is ONE rule, `summarisePupilFees` in `@sms/types` (pure,
+per currency), fed by ONE batched reader, `pupilFeeSummaries`. It is a fixed
+handful of grouped queries for any number of children. Both
+`GET /fees/family-summary` (the parent's or pupil's Fees page) and the family
+overview read it; a test asserts the two say the same thing.
+- **The figures.** Each bill's outstanding is total − allocations − money
+  awaiting approval: the pay-across definition. Pending is shown as pending,
+  never as paid. Credit sits beside the balance, never taken off it. "Paid
+  lately" is allocations over 120 days, signed, so a move between bills nets
+  out and a refund subtracts.
+- **The dates.** A bill is late from the day AFTER its due day, by the
+  school's calendar. The next bill due is the soonest not yet late.
+- **Who.** Guardian links and the caller's own id, never a request parameter.
+  The finance office gets an empty list, not the school.
+
+Measured at ten years (the busiest pupil, 30 invoices): paid lately for three
+children 0.20 ms, open bills 0.36 ms, credit 0.06 ms.
+
+Tests:
+- Real-Postgres `a-familys-fees-at-a-glance` caught two mutations: "paid"
+  taken from payments again, and a pupil not shown themself.
+- The pure rule's edges are pinned: due today is not late; a pending refund
+  does not raise what is owed; a currency with only credit still appears.
+
+### "Overdue" by the school's day everywhere, and one "outstanding" per page (finance 8a, follow-up)
+
+Putting the per-child cards on the parent's Fees page put them beside two older
+figures that disagreed with them. Both disagreements were the older figures'
+fault.
+- **`/invoices/summary`** counted a bill overdue when `"dueDate" < now()`. A
+  due date is a `@db.Date`, midnight UTC, so EVERY bill due TODAY was overdue
+  from the first minute of the day, on /fees and /admin, for every school. The
+  page said "1 overdue" above a card saying nothing was late. It now compares
+  with the school's calendar day (`schoolDateString`), the rule the cards
+  use. A test asserts the two counts agree, and putting `now()` back fails it.
+- **The invoice page's own `overdue` flag** used the UTC day. So a Toronto
+  bill due today turned overdue at 7 pm local, and a Lagos one due yesterday
+  was not overdue until 1 am. It now takes the school's day. The test pins
+  due-today against overdue; the time-zone edge itself only shows in the hour
+  either side of midnight and is fixed by construction, not by a test.
+- **Two "outstanding" figures.** The school-wide headline counts money awaiting
+  approval as owed; a family's card, rightly, does not. Both were on one page.
+  A family now reads its cards only, which is one aggregate fewer per load. The
+  headline stays the office's.
+Swept: no other due-date comparison against the server clock remains in the API.
+
+### One checkout, several bills — spread by OUR record of what it covered, on every door that posts it (finance 8b)
+
+A family can now pay several of a child's bills in one card payment
+(`POST /students/:id/pay/init`, `/fees/students/[id]/checkout`, migration
+`20270621000000`).
+
+**The decision that keeps it to one door.** The charge is an ordinary one, named
+against the FIRST bill and sealed exactly as a one-bill checkout. So the webhook,
+verify-on-return and the reconciliation sweep accept it unchanged. The attempt
+records every bill it covers (`spreadInvoiceIds`, in the order chosen). The ONE
+posting path, `InvoiceSettlementService.applyOnlinePayment`, reads that record by
+the charge's reference — never the gateway's metadata — and spreads the money
+(`postAcross`). Every door therefore spreads it the same way, and no new door
+exists. The list is fixed by a trigger once the checkout opens: settlement
+trusts it.
+
+**At settlement, the one-bill guards apply to every bill:**
+- **Order.** Every bill is locked, in id order.
+- **Currency.** It is checked against each bill.
+- **Duplicates.** A duplicate is recognised on ANY of them, because the payment
+  is named against the first OPEN bill, which can differ between deliveries.
+- **Which bills take money.** Only open bills take money, by `planAllocation`
+  in the order chosen, each at most what it still owes. A bill paid or cancelled
+  meanwhile takes nothing and keeps its status; the rest is an overpayment on
+  the first open bill and finance is told, exactly as for one bill.
+
+**At the start:** every bill must be the same pupil's (404 otherwise), issued,
+in the same currency and owing something — refused NAMING the bill, never
+silently left out. A live checkout is handed back only for the SAME bills in
+the same order.
+
+Real-Postgres `one-checkout-several-bills` (7 cases) covers start/reuse, every
+refusal, the webhook, a replay, a bill paid meanwhile, a bill cancelled
+meanwhile, verify-on-return, and the fixed list. It caught three mutations: the
+spread ignored, money onto a closed bill, and duplicates checked only on the
+named bill.
+// GOTCHA, the third: it SURVIVED at first. The unique (invoiceId, reference)
+// key still stopped a second payment, so the payment count stayed at one. But
+// a replay of a now fully-paid checkout came back as "not open" and told
+// finance a payment "could not be applied". It had been applied, the first
+// time. The test now asserts that a replay raises no alert: a false alarm about
+// money is its own defect, invisible to a test that only counts rows.
+
+### A checkout across several bills says so when the family comes back (finance 8b, follow-up)
+
+Measured at ten years with 200,000 checkout attempts, as the app role:
+- settlement's new lookup of the attempt by reference: 0.085 ms (the unique
+  `reference` index);
+- the "hand back a live checkout for the SAME bills" read: 0.062 ms;
+- the duplicate check across the bills: 0.045 ms;
+- a child's open bills: 0.31 ms.
+Nothing in 8b grows with a school's history.
+
+The card page returns the payer to the FIRST bill's page, whose banner said
+"Payment confirmed and recorded" — true, and it left a family that paid four
+bills looking at one of them. The return URL now carries `across=<n>` (Paystack
+and Stripe alike), and the banner says the payment covered n bills and links to
+every bill's balance. Asserted on the URL handed to the provider.
+
+### "Report a problem": a family's question about a bill, answered in a thread nobody can edit (finance 8c)
+
+`fee_query` + `fee_query_message` (migration `20270622000000`, rls/127),
+`FeeQueryService`, `/fees/queries` + `/fees/queries/[id]`, and "Report a problem
+with this bill" on every bill a family can see.
+
+**The rules.**
+- **Whose money.** It is taken from the BILL or the PAYMENT the question is
+  about — a pupil id sent alongside is ignored. Only a family member may raise
+  one, about their OWN child (or a pupil about themself). The office answers
+  questions; it does not raise them on a family's behalf, and anybody else gets
+  404, the same as an unknown id.
+- **States.** OPEN means waiting on the school; ANSWERED means waiting on the
+  family. So the office's queue — oldest first, with a "waiting on the school"
+  count no page narrows — shows what is waiting on IT, not every conversation.
+- **Who answers.** The finance office with `fee.manage`; the auditor reads and
+  cannot answer. The first member of staff to answer is the one handling it.
+- **Who is told.** A new question goes to everybody who can answer. A school
+  reply goes to whoever raised it and the pupil's guardians. A family reply
+  goes to whoever is handling it if still here, else everybody who can answer.
+  A family reads "the school", not a name.
+- **Fixed records.** What a question is ABOUT is fixed by a column grant. The
+  thread is append-only (INSERT + SELECT). A closed question takes no message,
+  enforced by a trigger at the database as well as in the service.
+- **A cap.** A family may hold at most 20 open questions.
+
+**Tests.** Real-Postgres `a-family-asks-about-a-bill` (7 cases) caught three
+mutations: the pupil taken from the request, a family list left unscoped, and
+the office answering without `fee.manage`. The second was first written so it
+did not compile ("Tests: 0 total") and was rewritten until it did.
+
+### Families' questions at ten years — the office's closed record read a year at a time, one shared rule (finance 8c, follow-up)
+
+I measured a pessimistic fixture as the app role: one school with 100,000 fee
+questions and 300,000 messages, 5,000 still open.
+- **Bounded already:** the open queue page 0.33 ms, its count 0.95 ms,
+  "waiting on the school" 4.5 ms, a family's own lists 0.13–0.21 ms, a page's
+  first messages and counts 0.63/0.40 ms.
+- **Growing:** the office's CLOSED record, the one list that only grows. Its
+  count was a sequential scan at 79 ms, its last page 38 ms, both growing with
+  the school's age. It is now read a school calendar year at a time, as 7d's
+  closed reconciliation cases already were: a year's count 1.9 ms, its last
+  page 7.8 ms. A family's own questions are a handful and stay whole.
+- **One rule, not two.** The window (`closedYearWindow`, `closed-year.ts`:
+  the school's calendar year, defaulting to the year of the LATEST close) is
+  now ONE shared helper. Reconciliation's inline copy moved onto it in the same
+  change — the second copy is where a rule starts to drift.
+- **The test was wrong, not the code.** It back-dated the only closed question
+  and expected the default page to be empty. It correctly opened on last year,
+  the latest close, which is the anchoring the rule exists for. Fixed.
+
+The notification inbox carries no links for ANY type. Every message names
+where to go in words, and the question messages did not; they now say "under
+Fees → Family questions" / "Fees → Your questions about fees". Real links in the
+inbox would be a platform-wide change, noted rather than made here.
+
+### The finance reports — eight on one engine, and why a period could not use its index under RLS (finance 8d)
+
+`FinanceReportsService` + `/fees/finance-reports/:key` (+ `/export.csv`),
+`/fees/reports/[key]`, catalogue `FINANCE_REPORTS` in `@sms/types`, new
+permission `fee.report.read` (finance office, auditor, board). The eight
+reports: invoice register, outstanding by class, payment methods, discounts &
+waivers, credit balances, refunds, reconciliation exceptions (the export 7d left
+for here), fee-category performance.
+
+**ONE engine.** Each report is a single SQL source of rows. The page, the totals
+and the CSV all read FROM it, so an export cannot disagree with the screen, and
+a total is an aggregate over the whole filter.
+- **Money.** Totals are per currency, never added across. The CSV prints money
+  in the currency's own units (`toMajor`), never "minor units".
+- **Period.** The school's calendar, the END day included; a test pays at 22:00
+  Lagos on the last day and asserts it is in.
+- **Export size.** Exports stream in chunks and refuse, naming the count, above
+  100,000 rows rather than cut short.
+- **Collected per category** is SHARED OUT by each category's net share of its
+  bill (a payment pays a bill, not a line), and the report says so.
+
+**Measured at ten years** (405,000 invoices, one school), app role, warm plans:
+- Before, three reports over an EMPTY month took 345 / 389 / 267 ms. The
+  issue-day predicate was `COALESCE("issuedAt","createdAt")`, and an index ON
+  that expression did not help.
+  // GOTCHA: **under RLS, a predicate Postgres cannot prove LEAKPROOF is applied
+  // AFTER the policy and cannot drive an index**. The expression index answered
+  // the school id alone (405,000 rows) and the dates filtered the heap. Rewritten
+  // as plain column comparisons ("issued in range, OR never issued and created
+  // in range") with two partial indexes: a BitmapOr, 0.18 ms. `enum_eq` is not
+  // leakproof either. A partial index whose PREDICATE names the status still
+  // works (predicate proof does not need leakproofness) — what fails is a
+  // non-leakproof INDEX CONDITION.
+  // GOTCHA: dates bound by Prisma must be cast `::timestamp` in raw SQL against
+  // a `timestamp(3)` column. Uncast, the payment-date index went unused (389 ms
+  // for an empty month); cast, 13 ms.
+- **Outstanding by class**: 1.76 s → 116 ms. A covering partial index of OPEN
+  bills only (13,500 of 405,000) makes that read index-only (249 ms → 3.7 ms),
+  each pupil's class is looked up once rather than per bill, and the bills'
+  payments are summed in one grouped pass.
+- **Grouped reports** (rows that are already totals) are read ONCE and paged,
+  counted and totalled from that read — exact, and one pass not three: a year
+  of payment methods 412 → 141 ms. Row reports take their count from the
+  totals' row counts, so two passes, not three.
+- **Now:** every report over a month is 8–16 ms, outstanding by class 116 ms.
+  A whole YEAR's invoice register is 409 ms for 40,500 bills — proportional to
+  the period asked for, not to the school's age.
+
+Real-Postgres `the-finance-reports` (8 cases) caught two mutations: totals taken
+off the page, and the end day excluded.
+
+### The accountant's admin page "could not load" what was never theirs; a bill says whose it is; typed text is not a pattern; the statement shows its two legs
+
+Reported by the school: the admin page warned "Some figures below could not be
+loaded" for accountants. **Reproduced, per role, against the running stack**:
+- **The cause.** The page opens on `fee.manage`, and asked every reader for
+  the pupil count and class list, which need `class.read`. The accountant and
+  bursar hold `fee.manage` and not `class.read`, so both reads were REFUSED on
+  every load. A refusal renders exactly like a failure: the dashes, and the
+  warning, about figures that had not failed.
+- **The fix.** It asks only for what the reader may read: the pupil, class and
+  approvals tiles show only to their own permissions. `undefined` (not yours: no
+  tile) and `null` (asked and failed: a dash and the warning) are now different
+  things; they used to be one.
+
+**A bill says whose it is.** The fees list showed a reference, a due date, a
+status and an amount — nothing saying whose bill or what for. Each row now
+carries:
+- the pupil's name, their admission number and current class (the reports'
+  rule: ACTIVE enrolment, first by name);
+- the PURPOSE: the schedule that raised it, else its lines, "X + n more";
+- what is paid (allocations) and the balance.
+
+All of it comes from a page of bills in a fixed handful of batched reads. The
+search now finds a bill by its number, the pupil's name or their admission
+number; a family's search still never widens past their own children (the
+visible-set scope applies on top).
+
+**Typed text is not a pattern.** Prisma's `contains` / `startsWith` /
+`endsWith` pass `%` and `_` through as LIKE wildcards: a search for "%" matched
+every bill. RLS kept it inside the school, but a search box was a pattern
+language nobody controlled.
+- **55 sites in 30 files** now go through ONE `likeLiteral()`, and so do the two
+  raw-SQL searches that escaped by hand.
+- **Gate:** `typed-text-is-not-a-pattern` fails on any such value that is not a
+  literal, a constant or `likeLiteral(...)`, naming the line. It went red when
+  one site's wrapper was removed.
+- **The bill search is bounded at the box and the API** (80 characters, no
+  control characters); its `studentId` and `cursor` must be ids — a 400 that
+  says so, never something the database chokes on.
+
+**The statement shows its two legs.** It had ONE signed "Amount" column. It
+now has DEBIT (charged) and CREDIT (paid, reduced, moved off) columns with the
+period's totals, on the page and the PDF: opening + debits − credits = closing,
+asserted on the real ledger.
+
+### The bill search scanned every bill and every person — no index can serve ILIKE under RLS
+
+The search added in the previous entry matched the typed text ANYWHERE
+(`ILIKE '%q%'`). Measured at ten years (405,000 bills, 43,506 people, one
+school), as the app role through the real service:
+
+| Search | Anywhere (ILIKE) | Now |
+|---|---|---|
+| a bill number | 264 ms | 13 ms |
+| the end of a bill number | (264 ms) | 20 ms |
+| a surname | 402 ms | refused as too broad (see below) |
+| a first name and surname | — | 60 ms (435 people, 4,050 bills) |
+| matches nothing | 238 ms | 3 ms |
+
+All of the ILIKE cost grew with the school's age, and was paid on every search.
+
+**Why no index helped.** Under RLS Postgres applies a predicate it cannot
+prove LEAKPROOF after the policy. `texticlike` and `textlike` are not
+leakproof, so no index — trigram included — can serve an ILIKE here. The
+PATTERN comparison operators are (`text_pattern_ge` / `text_pattern_lt`), so
+a PREFIX becomes an index range, `col ~>=~ q AND col ~<~ next(q)`, on a
+`text_pattern_ops` index.
+
+**Each kind of search got its own index:**
+- **A name, word by word.** A prefix of the whole name finds first names only,
+  so `user_name_token` (migration `20270624000000`, rls/128) holds each word
+  of every name, lower-cased. It is kept by a SECURITY DEFINER trigger on
+  `"user"`, so every writer of a name — app, importer, seed, operator — keeps
+  it true; the app role holds SELECT only. "oka" finds Ada Okafor, "ada oka"
+  narrows, a renamed pupil is found by the new name and not the old. The NDPR
+  gate counts it under account records: a derived copy of the name, cleared
+  when the name is.
+- **The END of a bill number.** The existing fee-ops test went red on the
+  first, prefix-only version, because staff type a bill's tail ("FO-LATE",
+  "000123") as often as its head. `reverse(reference)` is not leakproof either,
+  so the reversed text is a plain column, `invoice.referenceReversed`
+  (migration `20270624000001`), set by a BEFORE trigger on every insert and
+  update — so nothing can leave it disagreeing with the reference, even by
+  writing it directly.
+
+**Three plans were wrong before one was right**, each measured:
+1. **Ids handed back to Prisma: 108–132 ms.** `id IN ($1…$1350)` is one bind
+   parameter per id and a new statement shape each time, so it is re-planned
+   on every call. The matches now stay in SQL and the page is picked there,
+   with scope, status and cursor included; only the page's ids cross the wire.
+2. **An `OR` across the two match subqueries: 497 ms.** It could use neither
+   index and scanned the bills, so it is a UNION now.
+3. **A join from the matched people to their bills: 723 ms, then 332 ms.** The
+   planner misjudged how many people matched and scanned every bill twice, and
+   it flattened a `LATERAL` back into the same join. `OFFSET 0` fences it,
+   giving one indexed probe per person; unlike a LIMIT it drops nothing.
+
+The family scope rides into the SQL unchanged: removing it fails the
+family-search test. A searched list now pages like the plain list (a test
+walks it one bill at a time).
+
+**The refusal stays.** More than 500 matching people, or 2,000 bill numbers, is
+a 400 telling the reader to type more, rather than a silently truncated list.
+It is counted with a capped count, not by fetching ids. The ten-year fixture's
+surname search is refused only because it has 16 surnames over 43,506 people.
+
+### Twenty-one refused reads on seven pages — a refusal rendered as a failure
+
+After the accountant's admin page, the 403 log of a full route smoke (every
+page as every role) still showed 21 refused reads. Each was the same defect:
+a page asking the API for something the reader's role is not allowed to read,
+then showing the refusal as "could not load" or "not found" — or relying on it
+to hide a section. Grouped by cause:
+
+- **Class content and analytics** (board, hr_clerk, hr_manager — 9 refusals).
+  The pages open on `class.read`; both reads need `lms.content.read`, which
+  those roles do not hold. Worse, EVERY class card offered a **Content**
+  button, so the board met "could not load" by clicking what the product
+  offered. Fixed on both sides:
+  - the button shows only with `lms.content.read`;
+  - both pages send anyone without it back to `/classes`.
+- **The roster** (`/classes/:id`, board, parent, student). It needs
+  `enrollment.read`; the card already hid its button, but the page reached by
+  URL answered "not found" about a class the reader can see. It now redirects
+  to the class's info page.
+- **Published scholarship results** (board, school_admin, platform owner). The
+  page asked on `scholarship.read`; the route admitted only applicants and
+  final deciders. The results are public by design (school, position and score,
+  never a pupil's name) so the ROUTE was the wrong half: it now also admits
+  `scholarship.read` and `scholarship.admin`.
+- **The Ultimate arena entry** (platform owner). The page asked for "my entry",
+  which needs `game.play`; the owner watches without playing. It now asks only
+  when the reader can enter.
+- **Timetable class list** (head_admin, which holds `timetable.read` and not
+  `class.read`). It now asks only with `class.read`; a missing list already
+  rendered as no classes.
+- **A pupil's contacts and medical record** (teacher, junior_admin, student).
+  The page's own comment said it relied on the refusal to hide the sections;
+  each is now asked only with its own permission.
+
+Verified: two full smokes, every page as every role, ZERO refused reads (each
+run skipped a different page or few to the login rate limit; together they
+cover all). The pattern to remember: **gate the READ on the permission the
+endpoint names, not the one the page opens on** — a page's gate and its
+fetches' gates are different questions.
+
+### Stage 8e, part 1 — the form teacher's "fees overdue" marker (decision D4)
+
+Class teachers are expected to have a quiet word about unpaid fees, and had
+no way to know who owed without being handed a family's figures. D4 decided a
+status chip and no amounts. Built as narrowly as that allows:
+- **One fact per pupil**: whether fees are overdue. "Not yet due" is not
+  overdue, and money awaiting the school's approval already counts as paid.
+  It comes from the family summary's own rule (`pupilFeeSummaries`), so the
+  teacher and the family cannot disagree. Only `studentId` and `feesOverdue`
+  cross the wire; a test asserts the row's keys.
+- **The class's NAMED supervisor only** (`GET /fees/class/:classId/status`,
+  new `fee.status.read`, teachers). A subject teacher or another class's
+  teacher gets 404, and removing that check fails the test. Every read is
+  audited with the class and the number of pupils shown. Pupils who have left
+  the class are not shown.
+- **The roster** asks only when the reader IS the form teacher, so nobody else
+  makes a read the API would refuse. A failed read says that no markers are
+  shown, rather than looking like nobody owes.
+
+// GOTCHA: the first wiring injected `AuditLogService` by class. The fees
+// module provides it under `AUDIT_LOG_SERVICE`, so Nest could not build the
+// controller — every unit test of it passed, because tests construct it by
+// hand. `the-api-boots` caught it, and the run then HUNG rather than exiting,
+// because the failed boot left the app open: a test:db that runs far past its
+// usual time has failed, not stalled.
+
+### Stage 8e, part 2 — the notices a family was missing; and two sweeps whose index was never used
+
+**The notices** (plan §11). Each is sent after its transaction commits,
+through the existing guardian path.
+- `PAYMENT_PENDING`: a payment recorded at the desk and held for a second
+  signature tells the family it was received and is being confirmed. Nothing
+  says "paid" while the balance has not moved. Payments only, never a refund.
+- `PAYMENT_FAILED`:
+  - when a held payment is rejected, the family is told it is not on the
+    balance and to bring their receipt;
+  - when a mobile-money prompt did not complete, the payer is told nothing was
+    taken. This is sent on the CLAIM out of PENDING, so a callback and the
+    recovery sweep reading the same failure tell them once (mutation-tested).
+    // GOTCHA: it goes through `InvoiceSettlementService`. `module-graph` forbids
+    // mobile money importing NotificationModule (settlement owns every payment
+    // message), and the first version did exactly that.
+- `PAYMENT_REVERSED` (ESSENTIAL): the lost-chargeback notice was typed
+  `BILLING` — the school's subscription to the platform — so a family's "your
+  paid bill is owed again" was filed, and mutable, as platform billing.
+- `INVOICE_DUE_SOON` (mutable): a daily sweep, three days ahead on each school's
+  calendar.
+  - Sent once per bill, stamped only when a family was told; a pupil with no
+    guardian is counted `unreachable`, not marked done.
+  - Owed means net of allocations AND money awaiting approval, so it never asks
+    for cash already handed over.
+  - Counted with `failed`/`backlog` like its siblings.
+
+**Fixed beside it:**
+- The overdue reminder compared a `@db.Date` due day with the SERVER's clock. A
+  bill due today was chased the same day, or in a zone west of UTC the evening
+  before. It now uses the school's day (tested: due today is not chased).
+- `FeeOpsProcessor` returned `{ schools, reminded }`, dropping the `failed` and
+  `backlog` both services computed. The jobs console therefore read a clean line
+  for a run that skipped schools or fell behind — "a processor must also RETURN
+  the count", again. Every count now passes through.
+
+**The finding: a partial index on `status IN (…)` is invisible to Prisma.**
+Prisma sends an enum filter as `CAST($1::text AS "InvoiceStatus")`, and
+Postgres cannot prove that matches a partial index's literal predicate, even on
+a custom plan. Measured at ten years (405,000 bills, one school, the app's real
+statements read off the server log):
+- **The overdue reminder's `invoice_reminder_rotation_idx` had NEVER been used.**
+  The count took 830 ms and the page 311 ms, per school, per run, growing with
+  every bill the school has raised. The new due-soon read was 62 + 64 ms the
+  same way.
+- Both reads are now raw SQL with the statuses as LITERALS — an Index Only Scan
+  each:
+
+  | Sweep | Before | After |
+  |---|---|---|
+  | overdue reminder | 1,237 ms | 99 ms |
+  | an empty due-soon run | 139 ms | 18 ms |
+
+- Their stamps are one `= ANY($1::uuid[])` (1,500 binds had cost 229 ms).
+- Unique partial indexes are unaffected: a constraint is enforced on write,
+  whatever the reader's plan.
+- Not swept yet: other read-serving partial indexes reached through Prisma. Those
+  checked are bounded by a pupil or bill id, so they cannot grow with a school's
+  age; the rest is unmeasured.
+
+**Doubles follow.** The two reminder doubles answered Prisma's `findMany`, so
+they now model the raw SQL by what it MEANS:
+- `open-bill-sql-double` counts the same open set and stamps in one statement;
+- it reads the ORDER BY off the query's own text, so dropping `NULLS FIRST`
+  fails two tests rather than passing on the double's own sort;
+- a real-database case drives the reminder's date boundary (mutation-tested).
+
+### Stage 8e, part 3 — four reads swept for the index Prisma could not reach; one of them added kobo to cents
+
+Part 2 ended "not swept yet: other read-serving partial indexes reached through
+Prisma". This is that sweep, on the four reads a probe had already singled out
+(late-fee sweep, journal export, approver queue, held settlement). Each was
+measured at ten years (405,000 bills, 391,900 payments, one school) as the app
+role on a GENERIC plan — what a pooled connection runs after five executions —
+old Prisma shape against the new one, warm, three runs each.
+
+| Read | Before | After | What did it |
+|---|---|---|---|
+| late-fee page | 162 ms | 15 ms | statuses as literals -> `invoice_open_cover_idx` |
+| late-fee backlog count | 445 ms | 15 ms | new partial `invoice_line_item_late_fee_idx` + literal pattern |
+| approver queue page | 116 ms | 0.2 ms | new partial `payment_pending_queue_idx` + literal status |
+| approver queue count | 29 ms | 0.2 ms | same |
+| held settlement (x3 sites) | 120 ms | 0.5 ms | literal flags -> existing `payment_settledToPlatform_idx` |
+| journal export | 3.9 ms | 1.2 ms | **left alone** — a month window is already an index range |
+
+// GOTCHA, and the reason the queue needed an INDEX and not just a literal:
+// **under RLS a non-leakproof predicate can never be an index condition**, and
+// `enum_eq` is not leakproof. `payment_schoolId_status_idx (schoolId, status)`
+// looks made for the queue; it narrowed to the school and FILTERED every payment
+// the school ever took — with the literal too. What works is a partial index
+// whose predicate the query STATES: predicate proof needs no leakproofness, but
+// it needs the predicate to be a literal, which Prisma never sends (a bound
+// boolean defeated `WHERE "settledToPlatform"` the same way an enum cast does).
+// So the rule has two halves and both are required: the partial index, and raw
+// SQL that spells its predicate. Each pairing is pinned: the late-fee spec reads
+// the migration and fails if its pattern and the sweep's part; the queue spec
+// fails if the status goes back to a parameter. Both mutation-tested.
+
+// GOTCHA: **the perf fixture had drifted from production.** `sms_perf` carried
+// three hand-made indexes no migration creates — `(schoolId, status, paidAt)`,
+// `(schoolId, status, createdAt, id)`, `(schoolId, status, dueDate, id)` — and
+// lacked three the migrations do create (`payment_schoolId_status_idx`,
+// `payment_posted_paid_at_idx`, `invoice_schoolId_status_idx`). The first
+// journal and queue numbers were measured against indexes production does not
+// have. Found by listing every index on the three tables against the text of
+// all migrations; corrected to match. It also had ZERO line items, so the
+// late-fee anti-join had never been measured — 1.2M lines (three per bill, the
+// marker on half the overdue ones) are in it now. **Before trusting a fixture's
+// plan, diff its indexes against the migrations.**
+
+**Sibling asymmetry, found by sharing the read.** Three sites spelled out the
+held-settlement predicate. The operator's holding view and the release answered
+per currency (with a comment calling the alternative "kobo added to cents");
+the SCHOOL's own settlement card summed every currency into one
+`heldByPlatformMinor` and printed it in the school's currency — NGN 50,000 and
+USD 200 held read as NGN 50,200. All three now read `fees/held-settlement.ts`;
+`SettlementAccountDto.held` is a per-currency list and the card draws one notice
+per currency. The `a-balance-a-sum-cannot-express` exemption for that file went
+with the `_sum` (its reason — a refund to the payer is not a release to the
+school — now sits beside `kind = 'PAYMENT'` in the shared SQL).
+
+**Verified against Postgres, not only doubles:** the real sweep, with every
+write refused, took 500 and reported `backlog` 5,526 against a direct count of
+6,026; the real queue returned all 200 oldest-first with total 200; both held
+reads ran. Doubles for all three now model the SQL by meaning and honour its
+predicate (a shared `held-payments-double` returns released rows if
+`"platformReleaseId" IS NULL` is dropped). Mutations: marker exclusion removed,
+pattern as a parameter, migration predicate drifted, queue status as a
+parameter, queue order not restored after the by-id hydration, `IS NULL`
+dropped, grouping dropped — each fails the test named for it.
+
+### Stage 8e, part 4 — one bank transfer, one settlement release, even when two people press at once
+
+`SettlementReleaseService.release` read the school's unreleased held payments,
+recorded a release for their total, then stamped them — at READ COMMITTED, with
+nothing holding the rows in between. Its docstring promised "a duplicate press
+cannot create a second record of the same transfer", which was true only of
+presses that did not overlap.
+
+**Reproduced by interleaving on real Postgres** (a second connection locks and
+releases the NGN payments; the service starts while it holds them): the service
+waited on the first press's row UPDATE, then went ahead and **succeeded** —
+two release records for one transfer, the payments re-stamped to the second,
+`releasedTotals` counting the money as paid out twice, and the first record left
+covering payments that no longer pointed at it.
+
+**Two guards, each tested on its own:**
+- The release read is `FOR UPDATE OF p` (`heldPaymentsForReleaseInTx`; `OF p`
+  because the invoices are only read). An overlapping press waits at the READ;
+  when the first commits, Postgres re-checks the predicate on the rows it waited
+  for, the stamped ones no longer match `"platformReleaseId" IS NULL`, and the
+  second finds nothing — refused with "Nothing is held for this school in NGN.",
+  the same words a later press gets.
+- The stamp is a CLAIM: `platformReleaseId: null` in its `where`, and its count
+  must equal what was read, or it throws (rolling the release back) in those
+  same words.
+// GOTCHA: **either guard alone closes THIS interleaving**, so a mutation that
+// removes one passed the race test at first. The e2e now also asserts WHERE
+// the second press waits — on the `FOR UPDATE OF p` read, via
+// `pg_stat_activity`, before it has written anything — and a unit case stamps
+// a row between the read and the stamp. Mutations: no lock (e2e fails), no
+// claim (unit fails), neither (both fail).
+// GOTCHA: an interleaving test that fails before its COMMIT must ROLLBACK the
+// second connection in `finally`; released mid-transaction, it held the
+// payments' locks and the next case sat for 10 s.
+
+Also proven: a press for ANOTHER currency is not refused by the first (it waits,
+then releases its own), and two real service calls fired together leave exactly
+one release.
+
+### The lifetime-read inventory — 3,013 Prisma calls scanned, four reads fixed, five cleared by measurement
+
+Asked "will this lag in many years?", the answer was an inventory rather than a
+reassurance. A TypeScript-AST scanner read every `tx.<model>.<op>(` in the API
+(resolving `where` variables, spreads and `as never` casts), classified each
+filter as natural-key / date-range / enum-or-boolean / unbounded against a
+hand-made list of tables that grow with a school's age, and a raw-SQL pass did
+the same for `$queryRaw`. 104 candidates, read by hand; 10 measured on the
+ten-year fixture with synthetic history inserted in transactions that roll back.
+
+| Read | Before | After | Fix |
+|---|---|---|---|
+| games hub: open duels / races | 142-167 ms each | 0.1 ms | partial `game_live_idx` + literals |
+| a pupil's race list, "joined" | every seat in the school | 1.3 ms worst | EXISTS + `game_player_school_user_idx` |
+| approvals inbox, pending payments | 118-262 ms | 16 ms whole inbox | literal on the 8e/3b partial index |
+| operator credits page | 112-165 ms PER SCHOOL | 0.4 ms balance, 0.15 ms totals | checkpoint rule shared; SENT derived |
+| operator credit comp | 82 ms | checkpoint-bounded | same |
+| library loans (page / counts) | 24-36 ms | 0.17-4.6 ms | two composites (status is TEXT) |
+
+**Cleared by measurement, not changed:** the workflow approver scope (0.5 ms —
+`state` is TEXT, so leakproof); the message-credit balance before each send
+(0.9 ms on the plan Postgres actually keeps); every attendance read (bounded by
+pupil or register); the notification recovery sweep (privileged client, no RLS);
+the group console's invoice-status count (35 ms, rare). The ledger-integrity
+count is a full pass by design.
+
+// GOTCHA: **forcing `plan_cache_mode = force_generic_plan` exaggerates a RANGE
+// predicate.** The credit balance read as 41 ms that way; the default `auto`
+// keeps a custom plan and it is 0.9 ms. Forcing generic is right for the enum /
+// RLS class (it fails on any plan) and wrong for ranking a range read.
+// GOTCHA: **a one-school fixture lies about per-school selectivity.** With every
+// row belonging to one school, "this school's rows after X" is a third of the
+// table to the planner, and it seq-scans; with 100 other schools present the
+// same statement is an index range at 0.4 ms. Add other tenants' rows before
+// believing a plan.
+// GOTCHA: **a status column is not automatically the non-leakproof case** —
+// `workflow_request.state` and `book_loan.status` are TEXT; only the enums
+// (payment, game, admission, grant, erasure) need the literal + partial index.
+// GOTCHA: a correlated EXISTS against a table with no index on its filter column
+// was planned as a hashed SubPlan that seq-scans the whole table (48 ms - 1 s for
+// the race list, CTE and join variants included); an index on the column the
+// EXISTS filters by is what made every shape cheap.
+
+**Sibling asymmetry, twice more.** The inbox's pending payments were the
+sibling of the queue fixed in 8e/3b; the operator's credit reads were the
+sibling of the school-side balance fixed long before. Each now shares the one
+definition (`credit-balance.ts`) or the one index.
+
+**Found, not fixed:** nothing closes a stale lobby or an unended race, so the
+LIVE set of games grows slowly for ever. Both hub lists are newest-first on the
+index and stay fast; the stale rows are a product gap.
+
+### Stale games — closing the duels, rings and races nobody closed
+
+Nothing ever ended a duel nobody joined, a ring whose players never set their
+secrets, or a class race a teacher opened and walked away from. They stayed
+LOBBY / SETUP / ACTIVE for ever: the hub's "open duels" filled with last term's
+lobbies, and the LIVE set the hub reads (`game_live_idx`, the inventory fix)
+grew with the school's age instead of with what is being played.
+
+`StaleGameService` (`game.staleSweep`, hourly at :37, PLATFORM manual trigger
+`POST /operator/games/stale/run`) closes, each through its module's OWN
+end-of-game path:
+- a DUEL or RING never started (LOBBY or SETUP) after 24 h -> ABANDONED, secrets
+  cleared — what the host's withdraw and a moderator's end already write;
+- a class RACE still in its lobby after 24 h -> ABANDONED, target cleared;
+- a class RACE running 24 h after it started -> FINISHED through `finishRace`, so
+  whoever cracked the target KEEPS their place;
+- a TOURNAMENT race once its tournament's `endAt` has passed (the principal's
+  window, not a flat age), and the tournament finishes through the existing hook.
+NOT closed: a duel or ring abandoned mid-game. Somebody may be winning; whether
+that is a forfeit or a void is a rule of the game, left as a decision.
+
+The scan is privileged and cross-tenant but only FINDS — a bitmap-OR of
+`game_live_idx`, the new `game_setup_idx` (migration 20270627000003) and the
+tournament lookup, 0.5 ms over 500,000 games in 50 schools. Every close runs in
+the game's own school as SYSTEM, re-reads state, claims (updates only a game
+still in the state the scan saw), is audited (`game.expire`), and nudges live
+screens after commit. Per school `failed`, a `backlog` on the page's own
+predicate, `changedMeanwhile` for games that moved under it.
+
+`finishRace` became a CLAIM (only an open race is finished; `endRace` answers
+"already over" if it lost), because a race can now be closed by a teacher, its
+third winner, or the sweep. // GOTCHA: no sequential test can catch that claim's
+removal — the re-read stops a second close first; it guards only true overlap.
+
+// GOTCHA: the first draft of the tournament-window mutation DELETED the branch,
+// which left `now` unused and failed to COMPILE — `Tests: 0 total`, proving
+// nothing. Rewritten as `AND false`, it fails three tests.
+// GOTCHA: `tsc --noEmit` on the API now needs ~2.3 GB and dies at Node's default
+// heap on this machine — measured identical with and without this change, so it
+// was already at the edge. Use NODE_OPTIONS=--max-old-space-size=4096.
+
+### Stale games, part 2 — a duel or ring left mid-game is forfeited by the player whose turn it is
+
+The stale-game sweep closed only games nobody had started; a duel or ring
+abandoned part-way stayed live for ever. Decided: a FORFEIT, by the player
+whose TURN it is — the spec's own rule (§4: three missed turns forfeit), which
+the live 60-second timers enforce only while a socket is open. The ring had a
+durable version (`timeoutTurn`, skip twice then forfeit) that only a
+PARTICIPANT could trigger, so a ring everyone walked away from had nobody left
+to nudge it. The sweep is that nudge, at 24 hours — far past three missed turns.
+
+- DUEL (`GameService.forfeitStalledDuelInTx`): stalled = no move for 24 h, where
+  the last move is the newest guess or the start (a duel keeps no turn clock).
+  The player whose turn it is forfeits through `finish` — FORFEIT result for
+  them, WON for the opponent, secrets cleared — what their own forfeit writes.
+- RING (`RingService.forfeitStalledTurnInTx`): `turnStartedAt` 24 h old -> that
+  player is eliminated (`eliminate`, the ring re-closes) and the turn passes
+  (`advanceTurn`, fresh clock). ONE turn per run: the next player has not stalled
+  yet, so a deserted ring winds down a turn a day until one player is left.
+- Both LOCK the row and RE-READ (a guess may have landed since the scan) and use
+  the same cutoff the scan used, so the two cannot disagree. League/knockout
+  matches are excluded; their overdue sweep owns them. An unstarted game is still
+  ABANDONED, never forfeited — nobody has a stake yet.
+- Audited as `game.expire` with `to: FORFEIT` and the forfeiting user, so a
+  family asking why a child "lost" a game they never finished has an answer.
+
+Not Golden Rule #8 territory: that rule is about integrity signals becoming
+verdicts. This is a game's own result rule, applied where the timer could not be.
+
+Real Postgres: the duel's result rows (P2 WON / P1 FORFEIT), the three-player
+ring re-closing with a fresh clock, the two-player ring finishing with a winner,
+and a duel with a move an hour ago left alone. Mutations — the wrong player
+forfeits, the turn not passed, the stall measured from the start ignoring moves
+— each fail. The hourly fleet scan stays 2.5 ms with a million guesses (the
+duel's last move is read per LIVE duel through `(schoolId, gameId)`).
+// GOTCHA: a test reading `turnStartedAt` through `pg` got it an hour out: the
+// column is `timestamp without time zone` holding UTC and the driver parses it in
+// the runner's zone (Lagos). Measure ages in SQL.
+
+### Every game live in milliseconds — the classroom games, the hub, and two push defects
+
+Asked whether the games update in real time without refreshing, the answer was
+"half of them". Duel, ring, race, league and Ultimate pushed over `/ws/watch`;
+Live Quiz, Hangman, Typing Race, Checkers and Chess POLLED every 1.5 s — and a
+live quiz went over the school's request budget at class size (21% of refreshes
+refused at 40 players, 39% at 60, measured earlier) — while the games hub
+rendered its open duels and races once and never again.
+
+**The classroom games were already announcing every change** (each service's
+`withEmit` called `emitChanged` after commit); nothing could READ them. The
+gateway now serves `quiz`, `hangman`, `typing`, `checkers`, `chess`, each through
+its own `GET …/:id` getter and gated on the same `leaderboard.read`; the five
+screens use `useLiveGame` and poll only while the socket is down.
+
+**The hub is live.** `mode=hub` has no id and follows the school's new LOBBY
+channel (`emitLobbyChanged`), pushed after every commit that opens, fills,
+withdraws, starts or closes a duel or race — including `openTournament`, which
+opened a race per class and announced none, and the stale-game sweep. Each list
+is the caller's own (open duels only with `game.play`, as `GET /games/open`).
+
+**Two defects in the push itself:**
+- **An older read could overwrite a newer state.** Each nudge started its own
+  read, in parallel; two moves milliseconds apart raced, and whichever read
+  finished LAST was pushed last — sometimes the older one. Reads are now
+  serialised per socket and coalesced: a change during a read marks it dirty and
+  exactly one more read follows, so a burst ends on a read that began after its
+  last change, and twenty moves cost two reads. Pinned with a slow-read test
+  whose screen must end on the newest version.
+- **Every move woke every socket on the task.** Each watcher listened to every
+  change and filtered by id — O(sockets) per move. `onGame(id)` listens on that
+  game's own event, so a move wakes only its watchers.
+
+**Hidden tabs no longer poll** (`useLiveGame`'s fallback and `usePolled` alike);
+they catch up on `visibilitychange`. The socket stays open — a push costs
+nothing when nothing changes.
+
+**Measured on the running stack**, two pupils and a host driving every kind:
+25/25 pushes delivered, **median 51 ms, max 142 ms** from the moment the action
+was SENT (so including that request) — hub, hangman, typing, checkers, chess,
+quiz. Probe rows removed by id afterwards.
+
+// GOTCHA: `a-screen-that-says-it-stopped-moving` pinned "these five screens use
+// usePolled" — wiring, not the property. Re-anchored to what it protects: every
+// game screen says when it has stopped updating, only when the socket is down
+// too (a refused BACKUP read must not tell a moving screen it is frozen), every
+// read path catches, no play screen polls, no hidden tab polls.
+// GOTCHA: I started a `docker compose up --build` in the same command as a
+// mutation check, and the image captured the MUTATED file: "Cannot find name
+// 'usePolled'" in a build of correct code. Never mutate while an image builds.
+
+### Downloads that did nothing — a button the CSP ignored, files that vanished on rebuild, and thirteen copies of a fragile save
+
+Reported: "the download button is not functioning — the runbook, help, and
+others". Every download was probed over HTTP first (41 of them: 28 links, 13
+fetch-and-save buttons): every PDF and CSV came back 200 with the right type,
+an attachment filename and real bytes. The fault was in the browser, so it was
+then driven in headless Chrome over CDP.
+
+**1. A button the Content-Security-Policy silently ignored.** The manual (Help
+-> "Open the manual") and every runbook carried "Download PDF / print" as
+`onclick="window.print()"`, plus an inline `<script>` for `?print=1`. The app's
+policy is `script-src 'self' 'nonce-…' 'strict-dynamic'` with no
+'unsafe-inline', and an inline handler can never carry a nonce: Chrome dropped
+it ("Executing inline event handler violates the following Content Security
+Policy directive…"), and the button did nothing, with no error a user would
+see. Download is now a plain link to the generated PDF (no script needed);
+Print is a listener in the document's own script, which `/manual` and
+`/runbooks/[doc]` stamp with the request's `x-nonce`. Proven in Chrome: Download
+saves `school-leaders-manual.pdf` (104 KB) and `incident-runbook.pdf`, Print
+fires, and the old inline button re-created on the same page as a CONTROL is
+refused. Gate: `a-button-the-policy-silently-ignores` (no inline handler in any
+served document, a real PDF link, the nonce stamped).
+
+**2. Stored files vanished on every rebuild.** The local storage stub wrote to
+`os.tmpdir()` INSIDE the backend container, with no volume: each `docker compose
+up --build` emptied it, so every report card, upload, logo and material that
+survived in the database 404'd on download ("File not found in storage").
+`LOCAL_STORAGE_DIR` now points it at a named volume (`local_storage`), with the
+directory created `app`-owned in the image so the mount is writable. Proven: a
+report card filed, the container FORCE-RECREATED, the same document downloaded
+again — 3,748 bytes, `%PDF-`. Files lost before this cannot be recovered; their
+rows still 404 until regenerated.
+
+**3. Thirteen copies of a fragile save.** Every fetch-and-save button wrote its
+own `a.click(); URL.revokeObjectURL(url);` on a detached link. Chrome forgives
+it; Firefox and Safari read the blob after the handler returns and can cancel
+or empty the download. One `lib/save-blob.ts` now (attached link, revoked a
+minute later), and gate `a-download-revoked-before-it-began` fails on any other
+`createObjectURL`. Hardening — Firefox is not available here, so the failure is
+the documented engine behaviour, not one reproduced in this session.
+
+**Cleared in Chrome, not changed:** proxied attachments (invoice PDF, receipt,
+journal CSV) download despite the proxy's `CSP: sandbox` — an attachment is not
+a document; the report-card button saves through `saveBlob`; LMS materials open
+inline from `/local-storage/` (nginx -> API, no sandbox). The payroll bank export
+403s for the admin because both the link and the route need `hr.payroll.run`.
+
+### Money that arrived and could not be placed was recorded as a success
+
+Writing the runbook's "unmatched transfers" section meant reading what the code
+does with one, and it did nothing: `VirtualAccountsService.applyDedicatedCredit`
+logged "unknown customer — dropped" and answered `{ ok: true }`. The webhook
+inbox (stage 4) records a delivery FAILED only when its dispatch THROWS, so a
+family's transfer to a dedicated account no pupil held was recorded PROCESSED,
+the provider stopped retrying, and the money had no row anywhere — the exact
+outcome the inbox was built to surface. The same shape, twice more, in
+`DisputesService`: a chargeback on a charge no school could be resolved for
+(Paystack) or with no `schoolId` metadata (Stripe) was dropped as a success —
+money the provider had taken back, recorded nowhere. And a missing privileged
+client turned a configuration fault into the same silent success.
+
+All four now THROW with a reason naming the cause and the way out, so each
+waits FAILED in `/operator/gateway-events`, replayable once fixed, while the
+provider retries (settlement is idempotent on the reference, so a retry never
+double-posts). The F3 property is unchanged: a dispute is still never guessed
+onto a school from payer-written metadata — it is refused, not filed. Tests
+re-expressed from "answers ok" to "refuses, and files nothing"; a new e2e case
+for the unknown customer. Mobile-money callbacks are deliberately left as they
+are: they are unsigned, must always answer 2xx, and our own intents are
+recovered by the hourly sweep.
+// GOTCHA: `{ ok: true }` after a log line is the commonest way a webhook
+// handler lies. The inbox can only see what THROWS.
+
+Runbook §5.6 gained "Money that arrived and could not be placed" and
+"Reconciliation: when the settlements do not agree with the books" (definition
+of done #19), regenerated into the in-app copy.
+
+### Demo finance data, made through the real API (definition of done #2)
+
+The invoice & payment plan requires the demo school to show schedules,
+invoices, payments, allocations, a refund and a reconciliation case. The seed
+wrote none of them — the demo school's finance rows came from other fixture
+scripts. Raw inserts were rejected: these tables carry invariants only the code
+keeps (per-school numbering, the deferred allocation trigger, two-person
+approval through the workflow engine, receipt verification codes).
+
+`apps/web/scripts/seed-demo-finance.mjs` (`pnpm --filter @sms/web
+seed:demo-finance`) drives the HTTP API as the demo staff, through the same BFF
+the browser uses: the accountant writes and submits a schedule, the BURSAR
+approves it (a different person), publishing generates and issues the bills,
+then a full (and, with two pupils, a part) payment, a refund request, and a
+settlement whose line is not ours — which opens an RC- case. Verified in the
+database: schedule PUBLISHED, bill PAID, payment allocated in full, receipt
+RCT-…, refund REQUESTED, one settlement, RC-… OPEN/UNMATCHED.
+// GOTCHA: publishing IS generating (it returns the run, and takes `issue`);
+// `/generate` is the re-run for pupils not yet billed.
+// GOTCHA: made IDEMPOTENT after a half-run left an approved, unpublished
+// schedule: every name derives from the schedule, a paid bill reuses its
+// payment, the refund key is fixed, and the settlement file's content is fixed so
+// its hash is recognised. A second run changes nothing.

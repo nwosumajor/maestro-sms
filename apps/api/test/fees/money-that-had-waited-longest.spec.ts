@@ -60,28 +60,56 @@ const POSTED = Array.from({ length: 300 }, (_, i) => ({
   ...PENDING[0], id: `posted-${i}`, status: "POSTED",
 }));
 
+/** Flatten a tagged-template call (with nested Prisma.Sql fragments) to text + params. */
+function flatten(strings: readonly string[], values: unknown[]) {
+  const parts: string[] = [];
+  const params: unknown[] = [];
+  const walk = (st: readonly string[], vs: unknown[]) =>
+    st.forEach((piece, k) => {
+      parts.push(piece);
+      if (k >= vs.length) return;
+      const v = vs[k] as { strings?: string[]; values?: unknown[] };
+      if (v && Array.isArray(v.strings)) walk(v.strings, v.values ?? []);
+      else { params.push(v); parts.push("?"); }
+    });
+  walk(strings, values);
+  return { text: parts.join(""), params };
+}
+
 function makeService(rows = [...PENDING, ...POSTED]) {
-  const match = (where: Record<string, unknown> = {}) =>
-    rows.filter((r) => (where.status ? r.status === where.status : true));
+  const sqlSeen: string[] = [];
   const tx = {
+    // The queue is RAW SQL now (the status as a literal, so the planner can use
+    // the partial index). The double models what that SQL MEANS — the status
+    // it names, its order, LIMIT and OFFSET — and ignores none of them, or it
+    // would pass against a service that stopped filtering.
+    $queryRaw: jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const { text, params } = flatten(strings, values);
+      sqlSeen.push(text);
+      const status = /status = '([A-Z_]+)'/.exec(text)?.[1];
+      const matched = rows.filter((r) => r.status === status);
+      if (/count\(\*\)/i.test(text)) return [{ n: matched.length }];
+      const ordered = /ORDER BY "createdAt", id/.test(text)
+        ? [...matched].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+        : [...matched].reverse();
+      const [limit, offset] = params as number[];
+      return ordered.slice(offset ?? 0, (offset ?? 0) + (limit ?? ordered.length)).map((r) => ({ id: r.id }));
+    }),
     payment: {
-      findMany: jest.fn(async ({ where, orderBy, take, skip }: Record<string, never>) => {
-        const desc = JSON.stringify(orderBy ?? "").includes('"desc"');
-        const out = [...match(where)].sort((a, b) =>
-          desc
-            ? b.createdAt.getTime() - a.createdAt.getTime()
-            : a.createdAt.getTime() - b.createdAt.getTime(),
-        );
-        const from = (skip as number) ?? 0;
-        // The queue reads each payment's INVOICE for its currency and reference
-        // (a payment has no currency of its own) — modelled as the include asks.
-        return out.slice(from, from + ((take as number) ?? out.length)).map((r) => ({
-          ...r,
-          invoice: { currency: "NGN", reference: `INV-${r.invoiceId}` },
-          allocationRequest: null,
-        }));
-      }),
-      count: jest.fn(async ({ where }: Record<string, never>) => match(where).length),
+      // Hydrates the page BY ID, in whatever order the database likes — the
+      // service must restore the queue's order itself.
+      findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        rows
+          .filter((r) => where.id.in.includes(r.id))
+          .reverse()
+          .map((r) => ({
+            ...r,
+            // The queue reads each payment's INVOICE for its currency and
+            // reference (a payment has no currency of its own).
+            invoice: { currency: "NGN", reference: `INV-${r.invoiceId}` },
+            allocationRequest: null,
+          })),
+      ),
     },
     // Proof of payment per queued payment (6c): this fixture's payments carry
     // none, so the grouped count is honestly empty — and it is asked only for
@@ -101,7 +129,7 @@ function makeService(rows = [...PENDING, ...POSTED]) {
       runAsTenantReadOnly: <T,>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
     },
   });
-  return { svc, tx };
+  return { svc, tx, sqlSeen };
 }
 
 describe("the approver queue is worked from the front", () => {
@@ -145,11 +173,17 @@ describe("the approver queue is worked from the front", () => {
   });
 
   it("counts in the DATABASE, over the page's own predicate", async () => {
-    const { svc, tx } = makeService();
+    const { svc, sqlSeen } = makeService();
     await svc.listPendingPayments(approver);
-    const count = (tx as unknown as { payment: { count: jest.Mock } }).payment.count;
-    expect(count).toHaveBeenCalled();
-    expect(count.mock.calls[0][0].where).toMatchObject({ status: "PENDING_APPROVAL" });
+    const count = sqlSeen.find((t) => /count\(\*\)/i.test(t));
+    const page = sqlSeen.find((t) => /ORDER BY/.test(t));
+    expect(count).toBeDefined();
+    // The SAME predicate, as a LITERAL — the partial index's predicate. A bound
+    // parameter would compile, pass every other test here, and read every
+    // payment the school ever took.
+    const pred = (t: string) => t.slice(t.indexOf("FROM payment"), t.indexOf("'PENDING_APPROVAL'") + 18);
+    expect(pred(count!)).toBe("FROM payment WHERE status = 'PENDING_APPROVAL'");
+    expect(pred(page!)).toBe(pred(count!));
   });
 
   it("a school with nothing waiting is unchanged", async () => {

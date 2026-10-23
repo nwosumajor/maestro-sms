@@ -31,6 +31,7 @@
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { SettlementReleaseDto, SettlementHoldingDto, SettlementHeldDto } from "@sms/types";
+import { heldByCurrencyInTx, heldPaymentsForReleaseInTx } from "../fees/held-settlement";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -127,29 +128,10 @@ export class SettlementReleaseService {
    * A SUM over unreleased rows rather than a stored total, so the balance cannot
    * drift from the payments it is made of.
    */
-  private async heldInTx(tx: TenantTx, schoolId: string): Promise<SettlementHeldDto[]> {
-    // A payment carries no currency of its own — the INVOICE does, per row, so
-    // an NGN invoice stays NGN whatever the school later charges in. Read
-    // through it rather than assuming the school's current currency, which
-    // would misdescribe every older payment.
-    const raw = (await tx.payment.findMany({
-      where: { schoolId, settledToPlatform: true, status: "POSTED", kind: "PAYMENT", platformReleaseId: null },
-      select: { id: true, amountMinor: true, invoice: { select: { currency: true } } },
-    })) as Array<{ id: string; amountMinor: number; invoice: { currency: string } | null }>;
-    const rows = raw.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: r.invoice?.currency ?? null }));
-    // Currency is per row on this ledger, so the ANSWER is per currency. It used
-    // to be one scalar with `currency: null` whenever there were two — kobo
-    // added to cents, printed under the platform's own symbol. The release path
-    // already settled one currency at a time and was right; the read was not.
-    const by = new Map<string, { currency: string; amountMinor: number; paymentCount: number }>();
-    for (const r of rows) {
-      if (!r.currency) continue;
-      const e = by.get(r.currency) ?? { currency: r.currency, amountMinor: 0, paymentCount: 0 };
-      e.amountMinor += r.amountMinor;
-      e.paymentCount += 1;
-      by.set(r.currency, e);
-    }
-    return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  private heldInTx(tx: TenantTx, schoolId: string): Promise<SettlementHeldDto[]> {
+    // Per currency, summed in SQL — see `fees/held-settlement.ts`, which the
+    // school's own settlement card and the release below read through too.
+    return heldByCurrencyInTx(tx, schoolId);
   }
 
   /**
@@ -159,6 +141,8 @@ export class SettlementReleaseService {
    * transaction, and stamps each with the release. Refuses when there is nothing
    * to release, so a duplicate press cannot create a second record of the same
    * transfer — the second attempt finds no unreleased payments and says so.
+   * That held only for presses that did NOT overlap until the read took the
+   * rows' lock; `one-transfer-one-release.e2e-spec` interleaves two.
    */
   async release(
     p: Principal,
@@ -175,11 +159,8 @@ export class SettlementReleaseService {
     if (!school) throw new NotFoundException("School not found");
 
     await this.db.runAsTenant({ schoolId, userId: p.userId }, async (tx) => {
-      const raw = (await tx.payment.findMany({
-        where: { schoolId, settledToPlatform: true, status: "POSTED", kind: "PAYMENT", platformReleaseId: null },
-        select: { id: true, amountMinor: true, invoice: { select: { currency: true } } },
-      })) as Array<{ id: string; amountMinor: number; invoice: { currency: string } | null }>;
-      const rows = raw.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: r.invoice?.currency ?? null }));
+      // Locked: an overlapping press waits here, then finds nothing (see the helper).
+      const rows = await heldPaymentsForReleaseInTx(tx, schoolId);
 
       const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => !!c))];
       const currency = input.currency?.toUpperCase() ?? (currencies.length === 1 ? currencies[0] : null);
@@ -210,10 +191,18 @@ export class SettlementReleaseService {
       // Stamp the payments this covers. In the SAME transaction as the release,
       // so a balance can never show discharged money with no record of where it
       // went, nor a release covering payments still counted as owed.
-      await tx.payment.updateMany({
-        where: { id: { in: covered.map((r) => r.id) } },
+      // A CLAIM, not a blind write: only rows still unreleased are stamped, and
+      // every one read must be. The row lock above makes a shortfall impossible
+      // today; this is what keeps it so if a writer ever reaches these rows
+      // without the lock. A shortfall throws, rolling the release back with it,
+      // in the same words an overlapping press gets.
+      const stamped = await tx.payment.updateMany({
+        where: { id: { in: covered.map((r) => r.id) }, platformReleaseId: null },
         data: { platformReleaseId: release.id },
       });
+      if (stamped.count !== covered.length) {
+        throw new BadRequestException(`Nothing is held for this school in ${currency}.`);
+      }
 
       await this.audit.record(
         {

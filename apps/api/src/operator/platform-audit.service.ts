@@ -29,6 +29,7 @@ import {
   type Principal,
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
+import { likeLiteral } from "../common/like-literal";
 
 export interface PlatformAuditFilter {
   schoolId?: string;
@@ -88,7 +89,7 @@ export class PlatformAuditService {
     }
     if (f.actorEmail) {
       const users = await client.user.findMany({
-        where: { schoolId: { in: customerIds }, email: { contains: f.actorEmail, mode: "insensitive" } },
+        where: { schoolId: { in: customerIds }, email: { contains: likeLiteral(f.actorEmail), mode: "insensitive" } },
         select: { id: true },
       });
       const emailIds = new Set(users.map((u) => u.id));
@@ -106,7 +107,7 @@ export class PlatformAuditService {
     // list and the CSV export, so the guard covers both doors.
     if (actorIdFilter && actorIdFilter.length === 0) return [];
     if (actorIdFilter) where.actorId = { in: actorIdFilter };
-    if (f.action) where.action = { contains: f.action, mode: "insensitive" };
+    if (f.action) where.action = { contains: likeLiteral(f.action), mode: "insensitive" };
     if (f.entity) where.entity = f.entity;
     if (f.from || f.to) {
       where.createdAt = { ...(f.from ? { gte: new Date(f.from) } : {}), ...(f.to ? { lte: new Date(f.to) } : {}) };

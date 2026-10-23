@@ -27,6 +27,8 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { likeLiteral } from "../common/like-literal";
+import { creditBalanceInTx, creditTotalsFor } from "../notifications/credit-balance";
 
 /** Most-recent ledger rows shown on a school's drill-down — an oversight view,
  *  not a full statement; matches the notifications-inbox-style cap elsewhere. */
@@ -65,7 +67,7 @@ export class OperatorCreditsService {
     const pageSize = Math.min(Math.max(Math.floor(f.pageSize ?? 20), 1), 50);
     const where = {
       isPlatform: false,
-      ...(f.q ? { name: { contains: f.q, mode: "insensitive" as const } } : {}),
+      ...(f.q ? { name: { contains: likeLiteral(f.q), mode: "insensitive" as const } } : {}),
     };
     const [total, schools] = await Promise.all([
       client.school.count({ where }),
@@ -78,28 +80,10 @@ export class OperatorCreditsService {
       }),
     ]);
     const schoolIds = schools.map((s) => s.id);
-    // One grouped aggregate for the whole page, keyed by (school, reason) — not
-    // an N-query loop. `by` needs both columns since totals are reason-split.
-    const sums = schoolIds.length
-      ? await client.messageCreditEntry.groupBy({
-          by: ["schoolId", "reason"],
-          where: { schoolId: { in: schoolIds } },
-          _sum: { deltaCredits: true },
-        })
-      : [];
-    const agg = new Map<string, { balance: number; purchased: number; sent: number; adjusted: number }>();
-    for (const s of schools) agg.set(s.id, { balance: 0, purchased: 0, sent: 0, adjusted: 0 });
-    for (const row of sums) {
-      const a = agg.get(row.schoolId);
-      if (!a) continue;
-      const v = row._sum.deltaCredits ?? 0;
-      a.balance += v;
-      if (row.reason === "PURCHASE") a.purchased += v;
-      // SEND rows are stored as negative deltas; report consumption as a
-      // positive count ("2,341 sent"), not a confusing negative number.
-      else if (row.reason === "SEND") a.sent += -v;
-      else if (row.reason === "ADJUST") a.adjusted += v;
-    }
+    // Checkpoint-bounded balances and non-SEND totals, with SENT derived — the
+    // shared rule in `credit-balance.ts`. This summed every row of every school
+    // on the page: 112-165 ms PER SCHOOL at five years of 500 messages a day.
+    const agg = await creditTotalsFor(client, schoolIds);
     const rows = schools.map((s) => {
       const a = agg.get(s.id)!;
       return {
@@ -209,8 +193,9 @@ export class OperatorCreditsService {
       await tx.messageCreditEntry.create({
         data: { schoolId, deltaCredits: delta, reason: "ADJUST", reference: trimmed.slice(0, 200) },
       });
-      const sum = await tx.messageCreditEntry.aggregate({ where: { schoolId }, _sum: { deltaCredits: true } });
-      return sum._sum.deltaCredits ?? 0;
+      // Checkpoint-bounded, the school-side rule — this summed the school's
+      // whole ledger (82 ms at 900,000 rows) on every comp.
+      return creditBalanceInTx(tx, schoolId);
     });
 
     await this.auditAsOperator(p, {

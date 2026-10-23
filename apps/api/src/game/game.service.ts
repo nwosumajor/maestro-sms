@@ -93,6 +93,8 @@ export class GameService {
       return this.buildGameView(tx, game.id, p.userId);
     });
     this.events.emitChanged(view.id);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -111,11 +113,17 @@ export class GameService {
    */
   async listOpenGames(p: Principal): Promise<OpenGameDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const games = await tx.game.findMany({
-        where: { status: "LOBBY", mode: "DUEL" },
-        orderBy: { createdAt: "desc" },
-        take: 100,
-      });
+      // RAW, with status and mode as LITERALS. Under RLS an enum `=` is never an
+      // index condition, and through Prisma it is a parameter that cannot prove
+      // a partial index — so this read every game the school had ever played,
+      // newest first, to find the handful still waiting: 142-164 ms at ten years
+      // (500,000 games) on the games hub, a child's first screen. Stated as
+      // literals it walks `game_live_idx` (migration 20270627000000): 0.1 ms.
+      const games = await tx.$queryRaw<Array<{ id: string; difficultyLength: number; createdAt: Date }>>`
+        SELECT id, "difficultyLength", "createdAt" FROM game
+         WHERE status = 'LOBBY' AND mode = 'DUEL'
+         ORDER BY "createdAt" DESC
+         LIMIT 100`;
       if (games.length === 0) return [];
 
       const seats = (await tx.gamePlayer.findMany({
@@ -180,6 +188,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -209,6 +219,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 
@@ -325,6 +337,42 @@ export class GameService {
     return view;
   }
 
+  /**
+   * The stale-game sweep's forfeit: a duel nobody has moved in for a day is
+   * forfeited by the player whose TURN it is, and the opponent wins — the
+   * spec's own rule for a player who will not take their turn (§4: three missed
+   * turns forfeit), applied durably because the live turn timers only run while
+   * a socket is open. Through `finish`, so the result rows, the cleared secrets
+   * and the FORFEIT outcome are exactly what a player's own forfeit writes.
+   *
+   * LOCKED and RE-READ: the sweep chose this game from a scan that is already
+   * stale, and a guess may have landed since. A game that moved, finished, or is
+   * a competition match (the league's overdue sweep owns those) is left alone.
+   * "Last move" is the newest guess, or the start if nobody has guessed — a duel
+   * keeps no turn clock of its own.
+   */
+  async forfeitStalledDuelInTx(
+    tx: TenantTx,
+    gameId: string,
+    stalledBefore: Date,
+  ): Promise<{ forfeiterUserId: string; winnerUserId: string } | null> {
+    await tx.$executeRaw`SELECT id FROM game WHERE id = ${gameId}::uuid FOR UPDATE`;
+    const [g] = await tx.$queryRaw<
+      Array<{ status: string; mode: string; competitionId: string | null; currentTurnPlayerId: string | null; lastMove: Date }>
+    >`
+      SELECT g.status::text AS status, g.mode::text AS mode, g."competitionId", g."currentTurnPlayerId",
+             COALESCE((SELECT max(gu."createdAt") FROM guess gu WHERE gu."schoolId" = g."schoolId" AND gu."gameId" = g.id),
+                      g."startedAt", g."createdAt") AS "lastMove"
+        FROM game g WHERE g.id = ${gameId}::uuid`;
+    if (!g || g.status !== "ACTIVE" || g.mode !== "DUEL" || g.competitionId || !g.currentTurnPlayerId) return null;
+    if (g.lastMove.getTime() >= stalledBefore.getTime()) return null;
+    const staller = await tx.gamePlayer.findFirst({ where: { id: g.currentTurnPlayerId, gameId } });
+    if (!staller) return null;
+    const opponent = await this.opponent(tx, gameId, staller.id);
+    await this.finish(tx, gameId, opponent.id, "FORFEIT", staller.id);
+    return { forfeiterUserId: staller.userId, winnerUserId: opponent.userId };
+  }
+
   /** Moderator force-end (mirrors RingService.endRing): a stuck or abusive
    *  duel is closed as ABANDONED — no winner is declared, secrets are cleared
    *  (retention, §10), and competition standings are NOT touched (the overdue
@@ -344,6 +392,8 @@ export class GameService {
       return this.buildGameView(tx, gameId, p.userId);
     });
     this.events.emitChanged(gameId);
+    // The hub's open-duel list moved too (opened, filled, withdrawn, ended).
+    this.events.emitLobbyChanged(p.schoolId);
     return view;
   }
 

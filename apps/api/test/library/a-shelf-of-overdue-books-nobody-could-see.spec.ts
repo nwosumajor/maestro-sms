@@ -278,3 +278,56 @@ describe("a lending desk three years in", () => {
     expect(page.items).toHaveLength(20);
   });
 });
+
+// =============================================================================
+// Every view of the list reads an index that is ORDERED the way it asks
+// =============================================================================
+// Only (schoolId) and (schoolId, borrowerId) served this list, so each page and
+// count read the school's whole lending history and sorted it: 24-36 ms at
+// 200,000 loans, growing every term. Migration 20270627000002 indexes it as it
+// is read. A list whose ORDER BY drifts from its index is correct and silently
+// slow again — so this asks the SERVICE what it sends and the SCHEMA what it
+// declares, and fails when they part.
+describe("the loan list reads an index shaped like each of its views", () => {
+  const declared = (() => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync } = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { join } = require("path") as typeof import("path");
+    const schema = readFileSync(join(__dirname, "../../../../packages/db/prisma/schema/library.prisma"), "utf8");
+    const model = schema.slice(schema.indexOf("model BookLoan "), schema.indexOf("\n}", schema.indexOf("model BookLoan ")));
+    return [...model.matchAll(/^\s*@@index\(\[([^\]]+)\]/gm)].map((m) => m[1].split(",").map((c) => c.trim()));
+  })();
+  /** The columns a view needs, in index order: RLS's schoolId, equality filters, then the sort. */
+  const needs = async (opts: Parameters<LibraryService["listLoans"]>[1]) => {
+    const { svc, tx } = makeService(threeYears(200));
+    await svc.listLoans(librarian, opts);
+    const call = (tx.bookLoan.findMany as jest.Mock).mock.calls[0][0] as { where: Record<string, unknown>; orderBy: unknown };
+    const eq = Object.entries(call.where).filter(([, v]) => typeof v !== "object").map(([k]) => k);
+    const sort = (Array.isArray(call.orderBy) ? call.orderBy : [call.orderBy]).map((o) => Object.keys(o as object)[0]);
+    return { eq, sort };
+  };
+  const servedBy = (cols: string[]) => declared.some((ix) => cols.every((c, i) => ix[i] === c));
+
+  it("found the indexes it checks against", () => {
+    expect(declared.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("the default view (newest first) walks (schoolId, issuedAt, id)", async () => {
+    const { eq, sort } = await needs({});
+    expect(eq).toEqual([]);
+    expect(servedBy(["schoolId", ...sort])).toBe(true);
+  });
+
+  it("a status view walks (schoolId, status, issuedAt, id)", async () => {
+    const { eq, sort } = await needs({ status: "LOST" });
+    expect(eq).toEqual(["status"]);
+    expect(servedBy(["schoolId", ...eq, ...sort])).toBe(true);
+  });
+
+  it("the overdue view narrows on the status index — only the books out today are read", async () => {
+    const { eq } = await needs({ overdue: true });
+    expect(eq).toEqual(["status"]);
+    expect(servedBy(["schoolId", "status"])).toBe(true);
+  });
+});

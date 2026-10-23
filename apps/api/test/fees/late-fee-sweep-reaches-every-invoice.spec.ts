@@ -26,14 +26,16 @@
 // =============================================================================
 
 import { Logger } from "@nestjs/common";
-import { FeeOpsService } from "../../src/fees/fee-ops.service";
+import { readFileSync, readdirSync } from "fs";
+import { join } from "path";
+import { FeeOpsService, LATE_FEE_LINE_PATTERN } from "../../src/fees/fee-ops.service";
 
 type Inv = {
   id: string; totalMinor: number; studentId: string; reference: string;
   createdById: string; currency: string; dueDate: Date; marked: boolean;
 };
 
-const seen: { lastArgs?: { orderBy?: unknown; take?: number; where?: unknown } } = {};
+const seen: { lastArgs?: { orderBy?: unknown; take?: number; cutoffDay?: string }; sql: string[] } = { sql: [] };
 
 /** Enough invoices to make the cap bite: N already marked, then some not. */
 function invoices(markedCount: number, unmarkedCount: number): Inv[] {
@@ -61,26 +63,38 @@ function build(rows: Inv[], opts: { failOn?: string; country?: string; timezone?
   const notified: string[] = [];
 
   const readTx = {
-    invoice: {
-      findMany: (args: { where: Record<string, unknown>; orderBy?: unknown; take?: number }) => {
-        events.push("query");
-        seen.lastArgs = args;
-        // The fake honours the filter the SERVICE asks for. If the service does
-        // not ask to exclude marked invoices, the marked ones come back and eat
-        // the cap — which is exactly the bug.
-        const excludesMarked = JSON.stringify(args.where).includes("none");
-        const rs = rows
-          .filter((r) => !excludesMarked || !r.marked)
-          .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
-        return Promise.resolve(rs.slice(0, args.take ?? rs.length));
-      },
-      // Drawn from the SAME rows and the SAME filter as `findMany`: the sweep
-      // reports `backlog` as due-minus-taken, and a count over a different set
-      // would vouch for a number that describes neither.
-      count: (args: { where: Record<string, unknown> }) => {
-        const excludesMarked = JSON.stringify(args.where).includes("none");
-        return Promise.resolve(rows.filter((r) => !excludesMarked || !r.marked).length);
-      },
+    // The sweep's read is raw SQL now (statuses as literals, so the planner can
+    // see them). The fake models what that SQL MEANS, and records what it was
+    // ASKED for — order, limit and cutoff — as the Prisma version's args did.
+    $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+      // Fragments arrive as Prisma.Sql values; flatten text and parameters.
+      const parts: string[] = [];
+      const params: unknown[] = [];
+      const walk = (st: readonly string[], vs: unknown[]) => {
+        st.forEach((piece, k) => {
+          parts.push(piece);
+          if (k < vs.length) {
+            const v = vs[k] as { strings?: string[]; values?: unknown[] };
+            if (v && Array.isArray(v.strings)) walk(v.strings, v.values ?? []);
+            else { params.push(v); parts.push("?"); }
+          }
+        });
+      };
+      walk(strings, values);
+      const text = parts.join("");
+      seen.sql.push(text);
+      // The fake honours the filter the SERVICE asks for. If the query does
+      // not exclude bills already carrying the marker, they come back and eat
+      // the cap — which is exactly the bug.
+      const excludesMarked = /NOT EXISTS[\s\S]*description LIKE/.test(text);
+      const cutoffDay = params.find((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) as string | undefined;
+      const rs = rows.filter((r) => !excludesMarked || !r.marked);
+      if (/count\(\*\)/i.test(text)) return Promise.resolve([{ n: rs.length }]);
+      events.push("query");
+      const take = params.filter((v) => typeof v === "number").pop() as number | undefined;
+      seen.lastArgs = { orderBy: /ORDER BY i\."dueDate", i\.id/.test(text) ? { dueDate: "asc" } : undefined, take, cutoffDay };
+      const sorted = [...rs].sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+      return Promise.resolve(sorted.slice(0, take ?? sorted.length));
     },
     parentChild: { findMany: () => Promise.resolve([{ parentId: "parent-1" }]) },
   };
@@ -243,7 +257,7 @@ describe("when the grace period runs out", () => {
     jest.setSystemTime(new Date(opts.at));
     const { svc } = build(invoices(0, 0), { timezone: opts.timezone, country: opts.country });
     await svc.lateFeeSweep();
-    return (seen.lastArgs?.where as { dueDate: { lt: Date } }).dueDate.lt;
+    return new Date(`${seen.lastArgs?.cutoffDay}T00:00:00.000Z`);
   }
 
   it("measures from the school's calendar day, not the moment of the run", async () => {
@@ -270,5 +284,40 @@ describe("when the grace period runs out", () => {
     const nullRegion = await cutoffFor({ at: "2026-08-20T02:00:00.000Z", timezone: null });
     const lagos = await cutoffFor({ at: "2026-08-20T02:00:00.000Z", timezone: "Africa/Lagos" });
     expect(nullRegion.toISOString()).toBe(lagos.toISOString());
+  });
+});
+
+// =============================================================================
+// The index is only used if the query PROVES its predicate
+// =============================================================================
+// `invoice_line_item_late_fee_idx` is partial on `description LIKE 'Late payment
+// fee%'`. Postgres uses it only when the query implies that predicate, and a
+// bound parameter implies nothing — sent as `LIKE $1` the backlog count hashed
+// every line item the school ever billed: 445 ms per capped school per night at
+// ten years, 15 ms with the index. Nothing else fails if the two part: the
+// sweep stays CORRECT and silently goes back to slow.
+describe("the marker test and its index agree", () => {
+  const MIGRATIONS = join(__dirname, "../../../../packages/db/prisma/migrations");
+  const predicate = () => {
+    const dir = readdirSync(MIGRATIONS).find((d) => d.endsWith("_late_fee_marker_index"));
+    expect(dir).toBeDefined();
+    const sql = readFileSync(join(MIGRATIONS, dir!, "migration.sql"), "utf8").replace(/--.*$/gm, "");
+    return /WHERE\s+description\s+LIKE\s+'([^']*)'/.exec(sql)?.[1];
+  };
+
+  it("the migration's predicate is the sweep's pattern", () => {
+    expect(predicate()).toBe(LATE_FEE_LINE_PATTERN);
+  });
+
+  it("the sweep sends that pattern as a LITERAL, in the page AND the backlog count", async () => {
+    seen.sql = [];
+    const { svc } = build(invoices(0, 600));
+    await svc.lateFeeSweep();
+    const literal = `l.description LIKE '${LATE_FEE_LINE_PATTERN}'`;
+    const page = seen.sql.find((t) => /ORDER BY/.test(t));
+    const count = seen.sql.find((t) => /count\(\*\)/i.test(t));
+    expect(page).toContain(literal);
+    // 600 unmarked against a cap of 500: the count runs, and must say the same.
+    expect(count).toContain(literal);
   });
 });

@@ -26,14 +26,27 @@ function makePrivilegedClient() {
       ]),
       findFirst: jest.fn().mockResolvedValue({ id: "s1" }),
     },
+    // The page's two reads are raw SQL (`credit-balance.ts`): checkpoint-bounded
+    // balances, and the NON-SEND totals. The double answers each by its text and
+    // never hands back a SEND row — the page must not need one. s1: bought
+    // 1,000, comped 50, sent 340 -> balance 710. s2: bought 200, sent nothing.
+    $queryRaw: jest.fn(async (q: { strings: string[] }) => {
+      const text = q.strings.join("?");
+      if (/reason = 'CHECKPOINT'/.test(text)) return [{ schoolId: "s1", balance: 710 }, { schoolId: "s2", balance: 200 }];
+      if (/reason <> 'SEND'/.test(text)) {
+        return [
+          { schoolId: "s1", reason: "PURCHASE", d: 1000 },
+          { schoolId: "s1", reason: "ADJUST", d: 50 },
+          { schoolId: "s1", reason: "CHECKPOINT", d: 0 },
+          { schoolId: "s2", reason: "PURCHASE", d: 200 },
+        ];
+      }
+      throw new Error(`unexpected SQL: ${text}`);
+    }),
     messageCreditEntry: {
-      groupBy: jest.fn().mockResolvedValue([
-        { schoolId: "s1", reason: "PURCHASE", _sum: { deltaCredits: 1000 } },
-        { schoolId: "s1", reason: "SEND", _sum: { deltaCredits: -340 } },
-        { schoolId: "s1", reason: "ADJUST", _sum: { deltaCredits: 50 } },
-        { schoolId: "s2", reason: "PURCHASE", _sum: { deltaCredits: 200 } },
-        // s2 has never sent or been adjusted — no rows for those reasons.
-      ]),
+      groupBy: jest.fn(async () => {
+        throw new Error("the page must not group the whole ledger");
+      }),
       findMany: jest.fn().mockResolvedValue([
         { id: "e2", deltaCredits: 50, reason: "ADJUST", channel: null, reference: "goodwill comp", createdAt: new Date() },
         { id: "e1", deltaCredits: 1000, reason: "PURCHASE", channel: null, reference: "PSK-ref", createdAt: new Date() },
@@ -48,7 +61,9 @@ function makeService(client: ReturnType<typeof makePrivilegedClient> | null) {
     school: { findFirst: jest.fn().mockResolvedValue({ id: TARGET_SCHOOL }) },
     messageCreditEntry: {
       create: jest.fn().mockResolvedValue({}),
-      aggregate: jest.fn().mockResolvedValue({ _sum: { deltaCredits: 150 } }),
+      // The comp returns the checkpoint-bounded balance: checkpoint 100 + 50 since.
+      findFirst: jest.fn().mockResolvedValue({ balanceAfter: 100, createdAt: new Date("2026-10-01T00:00:00Z") }),
+      aggregate: jest.fn().mockResolvedValue({ _sum: { deltaCredits: 50 } }),
     },
   } as unknown as TenantTx;
   const db = {
@@ -153,5 +168,23 @@ describe("OperatorCreditsService", () => {
         data: { schoolId: TARGET_SCHOOL, deltaCredits: -50, reason: "ADJUST", reference: "correcting duplicate comp" },
       });
     });
+  });
+});
+
+// `message_credit_entry_not_send_idx` is partial on `reason <> 'SEND'`, and is
+// used only when the query states that predicate as a literal. Through a bind
+// the totals would read every message ever sent again — and pass every test.
+describe("the non-SEND totals read the index their migration builds", () => {
+  it("states the migration's predicate verbatim", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { readFileSync, readdirSync } = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { join } = require("path") as typeof import("path");
+    const mig = join(__dirname, "../../../../packages/db/prisma/migrations");
+    const dir = readdirSync(mig).find((d) => d.endsWith("_message_credit_not_send_index"))!;
+    const sql = readFileSync(join(mig, dir, "migration.sql"), "utf8").replace(/--.*$/gm, "");
+    expect(sql).toMatch(/WHERE reason <> 'SEND'/);
+    const src = readFileSync(join(__dirname, "../../src/notifications/credit-balance.ts"), "utf8").replace(/\/\/.*$/gm, "");
+    expect(src).toMatch(/AND reason <> 'SEND'\n/);
   });
 });

@@ -12,6 +12,7 @@
 
 import { FAMILY_DISCLOSED_COMPLAINT_STATUSES } from "../discipline/discipline.service";
 import { currentTermWindow, unrecordedCount } from "../attendance/roll";
+import { pupilFeeSummaries } from "../fees/pupil-fee-summary";
 import { Inject, Injectable } from "@nestjs/common";
 import { averageOf } from "@sms/types";
 import type {
@@ -28,7 +29,6 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 
-const OPEN_INVOICE_STATUSES = ["ISSUED", "PARTIALLY_PAID"] as const;
 
 @Injectable()
 export class ParentService {
@@ -68,7 +68,7 @@ export class ParentService {
       const unrecordedByChild = new Map(
         await Promise.all(childIds.map(async (id) => [id, await unrecordedCount(tx, id, termWindow)] as const)),
       );
-      const [children, enrollments, attendance, results, complaints, assignments, invoices] =
+      const [children, enrollments, attendance, results, complaints, assignments, feeSummaries] =
         await Promise.all([
           // `exitedAt` too: a departed pupil has no ACTIVE enrolment, so their class
           // goes null and reads exactly like a pupil whose class was never set.
@@ -118,14 +118,8 @@ export class ParentService {
               task: { select: { title: true, dueAt: true } },
             },
           }),
-          tx.invoice.findMany({
-            where: { studentId: { in: childIds }, status: { in: [...OPEN_INVOICE_STATUSES] } },
-            select: {
-              studentId: true,
-              totalMinor: true,
-              payments: { where: { status: "POSTED" }, select: { amountMinor: true, kind: true } },
-            },
-          }),
+          // The ONE rule the parent's fees page reads too, per currency.
+          pupilFeeSummaries(tx, p.schoolId, childIds),
         ]);
 
       const classIds = [...new Set(enrollments.map((e) => e.classId))];
@@ -168,16 +162,6 @@ export class ParentService {
             };
           }
 
-          // Outstanding fees: sum of open invoices minus their posted payments
-          // (REFUND rows subtract from paid, mirroring FeesService).
-          const myInvoices = invoices.filter((i) => i.studentId === child.id);
-          const outstandingMinor = myInvoices.reduce((sum, inv) => {
-            const paid = inv.payments.reduce(
-              (s, pay) => s + (pay.kind === "REFUND" ? -pay.amountMinor : pay.amountMinor),
-              0,
-            );
-            return sum + Math.max(0, inv.totalMinor - paid);
-          }, 0);
 
           return {
             studentId: child.id,
@@ -211,7 +195,7 @@ export class ParentService {
                 assignmentStatus: a.status,
                 dueAt: a.task.dueAt,
               })),
-            fees: { outstandingMinor, unpaidInvoices: myInvoices.length },
+            fees: { currencies: feeSummaries.get(child.id) ?? [] },
           };
         });
 

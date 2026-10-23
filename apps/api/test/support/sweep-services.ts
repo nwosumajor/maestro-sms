@@ -152,7 +152,15 @@ export function sweptMethods(): Array<{ processor: string; method: string; file:
 
 /** A method's body by brace matching — enough for "what does this method read". */
 export function methodBody(src: string, name: string): string | null {
-  const m = new RegExp(`\\b(?:async\\s+)?${name}\\s*\\(`).exec(src);
+  // A DECLARATION, never a call. `\bname\s*\(` also matched CALL SITES, and the
+  // first `name(` in a file is often a call inside some other method — the
+  // stale-game sweep's `this.events.emitChanged(id)` sent the one-hop walk into
+  // game.service.ts, whose first `emitChanged(` is a call, and the body taken
+  // from there was `listOpenGames`'s: a hub read, judged as a capped sweep. A
+  // method declaration starts its line (after modifiers); a function says so.
+  const m =
+    new RegExp(`^[ \\t]*(?:(?:private|public|protected|static|async|override|readonly)\\s+)*${name}\\s*(?:<[^>]*>)?\\(`, "m").exec(src) ??
+    new RegExp(`\\b(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\s*(?:<[^>]*>)?\\(`).exec(src);
   if (!m) return null;
   // Skip the PARAMETER LIST, then the return type, before looking for the body.
   // Taking the first `{` after the name lands inside `): Promise<{ reminded:

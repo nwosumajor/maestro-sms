@@ -7,6 +7,7 @@ import { SETTLEMENT_CSV_TEMPLATE, SETTLEMENT_PROVIDERS, parseSettlementCsv, type
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
+import { saveBlob } from "@/lib/save-blob";
 
 /**
  * Import a settlement file in the platform's template (stage 7c). The file is
@@ -38,12 +39,7 @@ export function SettlementImportForm() {
   };
 
   const template = () => {
-    const url = URL.createObjectURL(new Blob([SETTLEMENT_CSV_TEMPLATE], { type: "text/csv" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "settlement-template.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(new Blob([SETTLEMENT_CSV_TEMPLATE], { type: "text/csv" }), "settlement-template.csv");
   };
 
   const submit = async (e: React.FormEvent) => {

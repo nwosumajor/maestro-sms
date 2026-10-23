@@ -29,6 +29,7 @@
 
 import { SettlementReleaseService } from "../../src/operator/settlement-release.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+import { heldPaymentsQueryRaw } from "../support/held-payments-double";
 
 const owner: Principal = {
   schoolId: "PLATFORM", userId: "owner", roles: ["super_admin"],
@@ -89,7 +90,7 @@ function makeService(rows = RELEASES) {
       }),
     },
     // Nothing currently held: this test is about what was PAID.
-    payment: { findMany: jest.fn(async () => []) },
+    $queryRaw: heldPaymentsQueryRaw(() => []).fn,
   } as unknown as TenantTx;
 
   const svc = Object.create(SettlementReleaseService.prototype) as SettlementReleaseService;

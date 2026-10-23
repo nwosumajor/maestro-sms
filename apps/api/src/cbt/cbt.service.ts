@@ -64,6 +64,7 @@ import { TermResultService } from "../gradebook/term-result.service";
 import { NotificationService } from "../notifications/notification.service";
 import { BrandingService } from "../branding/branding.service";
 import { renderPaperPdf } from "./paper-pdf";
+import { likeLiteral } from "../common/like-literal";
 
 /** Grace after the duration elapses before a late save/submit is refused. */
 const SUBMIT_GRACE_MS = 30_000;
@@ -1113,7 +1114,7 @@ export class CbtService {
           ...(status ? { status } : {}),
           scholarshipProgramId: null,
           ...bankScope,
-          ...(q ? { title: { contains: q, mode: "insensitive" as const } } : {}),
+          ...(q ? { title: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
         };
         [exams, total] = await Promise.all([
           tx.cbtExam.findMany({
