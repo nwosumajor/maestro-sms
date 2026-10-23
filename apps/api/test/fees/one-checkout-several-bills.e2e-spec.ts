@@ -140,9 +140,12 @@ d("one checkout, several bills (real Postgres)", () => {
     expect(row).toEqual({ invoiceId: books, spreadInvoiceIds: [books, tuition] });
     const again = await gateway.initAcrossPayment(mum as never, ADA, [books, tuition]);
     expect(again).toMatchObject({ reference: r.reference, reused: true });
-    // A checkout for ONE of them is not this one — never handed back for it.
-    const single = await gateway.initInvoicePayment(mum as never, books);
-    expect(single.reference).not.toBe(r.reference);
+    // A checkout for ONE of them is not this one — never handed back for it —
+    // and it is not opened beside it either: a provider's link cannot be
+    // withdrawn, so two live links over one bill are two ways to pay it twice.
+    await expect(gateway.initInvoicePayment(mum as never, books)).rejects.toMatchObject({ status: 409, message: expect.stringMatching(/already have a card payment open that covers this bill/) });
+    // Nor one over a different set that includes it, in either order.
+    await expect(gateway.initAcrossPayment(mum as never, ADA, [tuition, books])).rejects.toMatchObject({ status: 409 });
     first = { reference: r.reference, chargedMinor: r.chargedMinor };
   });
 

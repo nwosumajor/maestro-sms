@@ -100,7 +100,8 @@ describe("a lesson video a teacher uploads", () => {
     const { svc, storage, update, pending } = makeService();
     const dto = await svc.confirmUpload(teacher as never, "c-1");
     expect(storage.download).not.toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: MP4.length } }));
+    // A video is too big to seal by rewriting it: it stays where it was uploaded.
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileSizeBytes: MP4.length, fileKey: "lms/S/c-1/123_lesson.mp4" } }));
     expect(pending.deleteMany).toHaveBeenCalledWith({ where: { fileKey: "lms/S/c-1/123_lesson.mp4" } });
     expect(dto.fileReady).toBe(true);
   });

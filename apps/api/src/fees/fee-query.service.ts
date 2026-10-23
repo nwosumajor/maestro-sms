@@ -118,9 +118,13 @@ export class FeeQueryService {
       let studentId = input.studentId ?? null;
       let invoiceId = input.invoiceId ?? null;
       const paymentId = input.paymentId ?? null;
+      const family = await this.familyOf(tx, p);
       if (paymentId) {
         const pay = await tx.payment.findFirst({ where: { id: paymentId }, select: { invoiceId: true, invoice: { select: { studentId: true } } } });
-        if (!pay) throw new NotFoundException("Not found");
+        // Whose it is BEFORE whether it matches the bill: answered the other way
+        // round, another family's payment got a 400 and an unknown id a 404 —
+        // which told a parent that payment exists. One refusal for both.
+        if (!pay || !family.includes(pay.invoice.studentId)) throw new NotFoundException("Not found");
         if (invoiceId && invoiceId !== pay.invoiceId) throw new BadRequestException("That payment is not on that bill.");
         invoiceId = pay.invoiceId;
         studentId = pay.invoice.studentId;
@@ -132,7 +136,7 @@ export class FeeQueryService {
       if (!studentId) throw new BadRequestException("Say which child, bill or payment this is about.");
       // A family member about their OWN child's money. The office answers
       // questions; it does not raise them on a family's behalf.
-      if (!(await this.familyOf(tx, p)).includes(studentId)) throw new NotFoundException("Not found");
+      if (!family.includes(studentId)) throw new NotFoundException("Not found");
       const open = await tx.feeQuery.count({ where: { raisedById: p.userId, status: { in: OPEN } } });
       if (open >= MAX_OPEN_FEE_QUERIES) {
         throw new ConflictException(`You have ${open} questions still open — add to one of those, or close one the school has answered.`);
@@ -218,8 +222,17 @@ export class FeeQueryService {
   }
 
   async detail(p: Principal, id: string): Promise<FeeQueryDetailDto> {
-    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const { row, isFamily } = await this.readable(tx, p, id);
+      // A family's question about a minor's money, read by somebody other than
+      // that family — the office, the auditor, the board — leaves a trace, as
+      // the statement beside it does. The family reading their own does not.
+      if (!isFamily) {
+        await this.audit.record(
+          { actorId: p.userId, action: "fee.query.read", entity: "fee_query", entityId: id, schoolId: p.schoolId, metadata: { number: row.number, studentId: row.studentId } },
+          tx,
+        );
+      }
       // The most recent THREAD_MAX, shown oldest first.
       const recent = await tx.feeQueryMessage.findMany({ where: { queryId: id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: THREAD_MAX });
       const messages = recent.reverse();

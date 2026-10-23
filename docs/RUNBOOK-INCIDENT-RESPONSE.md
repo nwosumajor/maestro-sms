@@ -757,7 +757,11 @@ so the first check is read-only against a live account).
   ledger now explains.
 - A case is owned only by someone still on staff holding `fee.reconcile.manage`,
   closed by a person saying what it was, and **written off** only by a DIFFERENT
-  fee approver (`RECON_WRITE_OFF`). **A write-off moves no money** — it records
+  fee approver (`RECON_WRITE_OFF`). A case about money the school has NOT
+  received (UNSETTLED, or an AMOUNT MISMATCH settled short —
+  `reconCaseIsShortfall`) is not closed by one person either: it goes through
+  the same request carrying the resolution, because closing it says the missing
+  money is accounted for. **A write-off moves no money** — it records
   the decision; the books are corrected on the payment itself.
 - The dashboard ages open cases per currency, and its figures are never
   narrowed by the list's filter. "Card payments not yet settled" lists money

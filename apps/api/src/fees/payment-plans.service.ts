@@ -47,6 +47,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
+import { refundReservedByInvoice } from "./refund-reservations";
 import { allocatePayment, netPaidMinor } from "./net-paid";
 import { NotificationService } from "../notifications/notification.service";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
@@ -524,8 +525,17 @@ export class PaymentPlansService {
       });
       if (!inv) throw new NotFoundException("Invoice not found");
       const paid = await this.paidMinor(tx, invoiceId);
-      const excess = paid - inv.totalMinor;
-      if (excess <= 0) throw new BadRequestException("Invoice is not overpaid");
+      // Money held for a refund that has not gone is not excess to move: it is
+      // already promised back, and moving it too pays it out twice.
+      const reserved = (await refundReservedByInvoice(tx, [invoiceId])).get(invoiceId) ?? 0;
+      const excess = paid - reserved - inv.totalMinor;
+      if (excess <= 0) {
+        throw new BadRequestException(
+          reserved > 0 && paid > inv.totalMinor
+            ? "The money paid over the total is held for a refund that has not gone yet — finish or cancel the refund first."
+            : "Invoice is not overpaid",
+        );
+      }
       await moveInvoiceMoneyToCredit(tx, {
         schoolId: p.schoolId,
         invoice: inv,

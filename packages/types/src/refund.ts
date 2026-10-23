@@ -31,7 +31,9 @@ export interface RefundableInput {
   invoicePaidMinor: number;
   /** Σ of the invoice's lines marked non-refundable (positive amounts only). */
   nonRefundableLinesMinor: number;
-  /** Open refund requests of THIS payment on this invoice. */
+  /** Refunds of THIS payment on this invoice — open AND processed. A processed
+   *  refund is booked under the refund's own payment, so `paymentOnInvoiceMinor`
+   *  never falls when one goes; leaving processed ones out reset this bound. */
   openForPaymentMinor: number;
   /** Open refund requests of ANY payment on this invoice (includes the above),
    *  plus refunds of the invoice still awaiting approval from before stage 7. */
@@ -78,7 +80,7 @@ export function refundableAmount(x: RefundableInput): Refundable {
 export function refundLimitReason(limit: RefundLimit): string {
   switch (limit) {
     case "PAYMENT":
-      return "that is what this payment still has on the invoice, less refunds of it already requested";
+      return "that is what this payment still has on the invoice, less what has already been refunded or requested from it";
     case "INVOICE":
       return "that is what the invoice still holds, less refunds of it already requested";
     case "NON_REFUNDABLE":

@@ -430,8 +430,8 @@ export class SettlementImportService {
   private async toDtos(
     tx: TenantTx,
     rows: Array<{
-      id: string; provider: string; providerSettlementId: string; settledOn: Date; currency: string; grossMinor: number; feeMinor: number;
-      netMinor: number; source: string; createdAt: Date; import: { importedById: string } | null; reportedTotalMinor: number | null;
+      id: string; provider: string; providerSettlementId: string; settledOn: Date; currency: string; grossMinor: bigint; feeMinor: bigint;
+      netMinor: bigint; source: string; createdAt: Date; import: { importedById: string } | null; reportedTotalMinor: bigint | null;
     }>,
   ): Promise<SettlementDto[]> {
     if (rows.length === 0) return [];
@@ -441,7 +441,16 @@ export class SettlementImportService {
       tx.user.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.import?.importedById).filter((x): x is string => Boolean(x)))] } }, select: { id: true, name: true } }),
     ]);
     const nameOf = new Map(people.map((u) => [u.id, u.name]));
-    return rows.map((r) => {
+    return rows.map((raw) => {
+      // bigint in the database (a day's total can pass int4); a number on the
+      // wire, exact to 2^53 — far past any settlement.
+      const r = {
+        ...raw,
+        grossMinor: Number(raw.grossMinor),
+        feeMinor: Number(raw.feeMinor),
+        netMinor: Number(raw.netMinor),
+        reportedTotalMinor: raw.reportedTotalMinor === null ? null : Number(raw.reportedTotalMinor),
+      };
       const counts: Record<string, number> = {};
       for (const g of grouped) if (g.settlementId === r.id) counts[g.matchStatus] = g._count._all;
       return {

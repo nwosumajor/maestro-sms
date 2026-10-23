@@ -91,8 +91,14 @@ the `sms/metrics-token` secret. `PUBLIC_WEB_URL` is derived from
 
 Remaining optional envs are deliberate runtime tuners, settable per-task-def
 if ever needed: `SENTRY_TRACES_SAMPLE_RATE`, `APP_RELEASE`,
-`TENANT_RATE_LIMIT_PER_MIN`, cron overrides (`BILLING_DUNNING_CRON`,
-`HR_REMINDER_CRON`, `INTEGRITY_RETENTION_CRON`, `AUDIT_PARTITION_CRON`).
+`TENANT_RATE_LIMIT_PER_MIN`, and a cron override for EVERY scheduled job.
+Each `*.scheduler.ts` reads `process.env.<NAME>_CRON` and falls back to a
+`DEFAULT_<NAME>_CRON` constant beside the job — `grep -rn "_CRON ??"
+apps/api/src` lists them all with their defaults, which is the list (a list
+typed here named four of thirty). The finance ones: `FEE_RECONCILE_CRON`,
+`FEE_LATE_FEE_CRON`, `FEE_REMINDER_SWEEP_CRON`, `FEE_DUE_SOON_CRON`,
+`REFUND_RECOVERY_CRON`, `SETTLEMENT_SYNC_CRON` (the last does nothing while
+`PAYSTACK_SETTLEMENT_SYNC` is unset).
 
 Note the two-step Stripe dance: the webhook signing secret only exists after
 you register the endpoint in the Stripe dashboard (Step 7) — first apply with

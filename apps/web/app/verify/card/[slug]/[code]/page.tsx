@@ -31,7 +31,7 @@ export default async function VerifyCardPage({
 }) {
   let data: Serialized<ReportCardAttestationDto> | null = null;
   try {
-    const res = await fetch(`${apiBaseUrl()}/public/report-card/verify/${params.slug}/${params.code}`, {
+    const res = await fetch(`${apiBaseUrl()}/public/report-card/verify/${encodeURIComponent(params.slug)}/${encodeURIComponent(params.code)}`, {
       cache: "no-store",
     });
     if (res.ok) data = await res.json();

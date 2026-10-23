@@ -15,7 +15,7 @@ import { teacherIdsOfClasses } from "../common/teaches";
 import type { DisciplineComplaintDto, DisciplineEvidencePresignDto, IdNameDto, PageDto, FileTargetsDto } from "@sms/types";
 import { decodeCursor, pageLimit, seekWhere, toPage } from "../common/keyset-cursor";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
-import { assertClaimedUpload, safeFileSegment, verifyUploadedFile } from "../documents/verify-upload";
+import { assertClaimedUpload, safeFileSegment, verifyAndSealUpload } from "../documents/verify-upload";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { NotificationService } from "../notifications/notification.service";
 import {
@@ -539,7 +539,7 @@ export class DisciplineService {
    *
    * This wrote the row on the caller's word: a PUT that failed, a file of any
    * type, any size — all recorded as evidence on a child's case, and listed to
-   * everyone who could see it. It now goes through `verifyUploadedFile`, the
+   * everyone who could see it. It now goes through `verifyAndSealUpload`, the
    * same check as an approval-request attachment: arrived, within 10 MB, and
    * actually a PDF / JPEG / PNG by its bytes. A refusal records nothing.
    */
@@ -552,11 +552,11 @@ export class DisciplineService {
     await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.requireVisible(tx, p, complaintId));
     // Read OUTSIDE a transaction: up to 10 MB from storage must not hold a
     // pooled connection.
-    const verified = await verifyUploadedFile(this.storage, input.key);
+    const verified = await verifyAndSealUpload(this.storage, input.key);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.requireVisible(tx, p, complaintId);
       await tx.disciplineEvidence.create({
-        data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: input.key, fileName: input.fileName, sizeBytes: verified.sizeBytes },
+        data: { schoolId: p.schoolId, complaintId, uploadedById: p.userId, fileKey: verified.key, fileName: input.fileName, sizeBytes: verified.sizeBytes },
       });
       await clearPendingUpload(tx, input.key);
       await this.log(tx, p, "discipline.evidence", complaintId, {

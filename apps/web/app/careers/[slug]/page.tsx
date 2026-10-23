@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function CareersPage({ params }: { params: { slug: string } }) {
   let data: { school: string; jobs: { id: string; title: string; department: string | null; description: string | null; openings: number }[] } | null = null;
   try {
-    const res = await fetch(`${apiBaseUrl()}/public/careers/${params.slug}`, { cache: "no-store" });
+    const res = await fetch(`${apiBaseUrl()}/public/careers/${encodeURIComponent(params.slug)}`, { cache: "no-store" });
     if (res.ok) data = await res.json();
   } catch {
     /* API unreachable — render the not-found state */

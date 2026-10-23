@@ -57,7 +57,23 @@ import { apiBaseUrl } from "@/lib/env";
  * is logged server-side with the path. That surfaces in the API/Sentry logs
  * without telling a parent their invoices do not exist.
  */
+/**
+ * A route segment reaches here DECODED: Next turns `..%2F..%2Fx` in a URL into
+ * `../../x` before a page sees `params.id`. Interpolated into `/students/${id}`,
+ * that walks the server-side GET to a DIFFERENT API route — carrying the
+ * viewer's own token. It cannot raise anyone's authority, but a page must ask
+ * for the record it names and nothing else, so a dot segment is refused here,
+ * once, for every page rather than at each of the forty that interpolate one.
+ */
+export function assertNoDotSegment(path: string): void {
+  const pathname = path.split(/[?#]/, 1)[0];
+  if (pathname.split("/").some((seg) => seg === ".." || seg === ".")) {
+    throw new Error(`Refused API path with a dot segment: ${pathname}`);
+  }
+}
+
 export async function apiGet<T>(path: string): Promise<T | null> {
+  assertNoDotSegment(path);
   const token = await bearerForSession();
   if (!token) return null;
   let res: Response;

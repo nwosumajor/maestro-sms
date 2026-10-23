@@ -30,6 +30,35 @@ export async function verifyUploadedFile(
   key: string,
   opts: { maxBytes?: number; accept?: readonly AcceptedUploadType[] } = {},
 ): Promise<{ contentType: AcceptedUploadType; sizeBytes: number; sha256: string }> {
+  const { bytes: _bytes, ...verified } = await inspectUpload(storage, key, opts);
+  return verified;
+}
+
+/**
+ * THE CONFIRM OF A PRESIGNED UPLOAD: check the bytes, then SEAL them (F73) and
+ * return the key to record — never the uploader's own key, which their presign
+ * can still overwrite for fifteen minutes after this check. F73 was applied to
+ * supplied documents only, and the four confirms that used `verifyUploadedFile`
+ * (approval attachments, discipline evidence, task hand-ins, proof of payment)
+ * kept recording the uploader's key: a fee approver opening the teller slip
+ * before the second signature could be handed different bytes from the ones the
+ * server sniffed and fingerprinted. `verifyUploadedFile` alone is now only for a
+ * file this request did not upload (the gate `every-confirm-seals` pins it).
+ */
+export async function verifyAndSealUpload(
+  storage: StorageProvider,
+  key: string,
+  opts: { maxBytes?: number; accept?: readonly AcceptedUploadType[] } = {},
+): Promise<{ key: string; contentType: AcceptedUploadType; sizeBytes: number; sha256: string }> {
+  const { bytes, ...verified } = await inspectUpload(storage, key, opts);
+  return { key: await sealUpload(storage, key, bytes, verified.contentType), ...verified };
+}
+
+async function inspectUpload(
+  storage: StorageProvider,
+  key: string,
+  opts: { maxBytes?: number; accept?: readonly AcceptedUploadType[] },
+): Promise<{ bytes: Buffer; contentType: AcceptedUploadType; sizeBytes: number; sha256: string }> {
   const maxBytes = opts.maxBytes ?? MAX_UPLOAD_BYTES;
   const accept = opts.accept ?? ACCEPTED_UPLOAD_TYPES;
   // AT MOST maxBytes + 1 are read (F13): the presign checked only the size the
@@ -51,6 +80,7 @@ export async function verifyUploadedFile(
     throw new BadRequestException(`That file is not a ${describe(accept)}. Please choose a ${describe(accept)}.`);
   }
   return {
+    bytes,
     contentType: sniffed as AcceptedUploadType,
     sizeBytes: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),

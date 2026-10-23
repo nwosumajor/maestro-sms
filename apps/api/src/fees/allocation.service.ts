@@ -54,6 +54,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
+import { openRefundNumbers, refundReservedByInvoice } from "./refund-reservations";
 import { OPEN_INVOICE_STATUSES, lockInvoices, openInvoicesOf, pendingByInvoice } from "./open-invoices";
 import { formatVerificationCode } from "../common/verification-code";
 import { pendingReceiptVoidOf } from "./receipt.service";
@@ -173,8 +174,20 @@ export class AllocationService {
       // The SAME two bounds `checkMove` enforces, so the form never offers a
       // source the server must refuse (a bill cancelled into credit keeps this
       // payment's rows but has nothing left on it to move).
-      const invoiceNet = applied.size ? await netPaidByInvoice(tx, { invoiceId: { in: [...applied.keys()] } }) : new Map<string, number>();
-      for (const a of applied.values()) a.movableMinor = Math.max(0, Math.min(a.netMinor, invoiceNet.get(a.invoiceId) ?? 0));
+      const appliedIds = [...applied.keys()];
+      const [invoiceNet, reservedAll, reservedMine] = appliedIds.length
+        ? await Promise.all([
+            netPaidByInvoice(tx, { invoiceId: { in: appliedIds } }),
+            refundReservedByInvoice(tx, appliedIds),
+            refundReservedByInvoice(tx, appliedIds, { paymentId }),
+          ])
+        : [new Map<string, number>(), new Map<string, number>(), new Map<string, number>()];
+      for (const a of applied.values()) {
+        a.movableMinor = Math.max(
+          0,
+          Math.min(a.netMinor - (reservedMine.get(a.invoiceId) ?? 0), (invoiceNet.get(a.invoiceId) ?? 0) - (reservedAll.get(a.invoiceId) ?? 0)),
+        );
+      }
       const pendingReq = await tx.workflowRequest.findFirst({
         where: { type: "PAYMENT_REALLOCATION", state: "PENDING_REVIEW", payload: { path: ["paymentId"], equals: paymentId } },
         orderBy: { createdAt: "desc" },
@@ -291,6 +304,21 @@ export class AllocationService {
     const fromPaid = await netPaidMinor(tx, from.id);
     if (input.amountMinor > fromPaid) {
       throw new BadRequestException(`${from.reference} has ${formatMoney(fromPaid, from.currency)} paid net of refunds — no more than that can be moved off it.`);
+    }
+    // Nor may it take money an open refund has promised. The ledger moves only
+    // when the refund goes — and a card refund at the provider posts without a
+    // re-check, since the money has left — so moving it first spends it twice.
+    const [reservedOnFrom, reservedOfPayment] = await Promise.all([
+      refundReservedByInvoice(tx, [from.id]).then((m) => m.get(from.id) ?? 0),
+      refundReservedByInvoice(tx, [from.id], { paymentId }).then((m) => m.get(from.id) ?? 0),
+    ]);
+    const movable = Math.min(payOnFrom - reservedOfPayment, fromPaid - reservedOnFrom);
+    if (reservedOnFrom > 0 && input.amountMinor > movable) {
+      throw new BadRequestException(
+        `${formatMoney(reservedOnFrom, from.currency)} on ${from.reference} is held for a refund that has not gone yet ` +
+          `(${(await openRefundNumbers(tx, from.id)).join(", ")}), so at most ${formatMoney(Math.max(0, movable), from.currency)} can be moved off it. ` +
+          `Finish or cancel the refund first.`,
+      );
     }
     const toPaid = await netPaidMinor(tx, to.id);
     const toPending = (await pendingByInvoice(tx, [to.id])).get(to.id) ?? 0;
@@ -499,6 +527,16 @@ export class AllocationService {
     const waiting = await tx.payment.count({ where: { invoiceId, status: "PENDING_APPROVAL" } });
     if (waiting > 0 || pending !== 0) {
       throw new BadRequestException("A payment on this invoice is waiting for approval. Approve or reject it first — what it holds must be settled before it can be cancelled.");
+    }
+    // Every penny paid moves to credit, so an open refund — whose money has not
+    // left the ledger yet — would be paid twice: once as credit, once when it
+    // goes (a card refund at the provider posts without asking). Refused, like
+    // a payment awaiting approval, rather than shared out.
+    const refunds = await openRefundNumbers(tx, invoiceId);
+    if (refunds.length > 0) {
+      throw new BadRequestException(
+        `A refund of money on this invoice has not gone yet (${refunds.join(", ")}). Finish or cancel it first — what it holds must be settled before the invoice can be cancelled.`,
+      );
     }
     const paid = await netPaidMinor(tx, invoiceId);
     if (paid <= 0) throw new BadRequestException("Nothing is paid on this invoice, so there is nothing to move into credit — cancel it directly.");

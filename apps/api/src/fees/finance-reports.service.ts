@@ -297,9 +297,18 @@ export class FinanceReportsService {
 
   async page(p: Principal, key: string, q: { from?: string; to?: string; termId?: string; page?: number }): Promise<FinanceReportPageDto> {
     const page = Math.max(1, Math.floor(q.page ?? 1));
-    return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+    // Read-WRITE when the report names pupils: a page of children's money is a
+    // read of minors' records (Golden Rule #5), and was the one door to it that
+    // left no trace — the export of the very same rows was audited.
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const { def, c, period } = await this.prepare(tx, p, key, q);
       const { sql, order } = sourceOf(def.key, c);
+      if (def.columns.some((col) => col.key === "pupil")) {
+        await this.audit.record(
+          { actorId: p.userId, action: "fee.report.read", entity: "finance_report", entityId: def.key, schoolId: p.schoolId, metadata: { ...q, page } },
+          tx,
+        );
+      }
       const head = { key: def.key, title: def.title, from: period?.from ?? null, to: period?.to ?? null, asAt: new Date(), page, pageSize: PAGE_SIZE };
       if (GROUPED.has(def.key)) {
         const all = (await tx.$queryRaw<Array<Record<string, unknown>>>`SELECT * FROM (${sql}) r ORDER BY ${order} LIMIT ${GROUP_CAP + 1}`).map((r) => this.shape(def, r));

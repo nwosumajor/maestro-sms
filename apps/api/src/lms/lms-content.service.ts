@@ -76,7 +76,7 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { isRecordingUploadType, sniffUploadType } from "../documents/sniff-upload";
-import { verifyLargeUpload } from "../documents/verify-upload";
+import { sealUpload, verifyLargeUpload } from "../documents/verify-upload";
 import { purgeFromCdn, type CdnPurgeOutcome } from "../documents/cdn-purge";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { classIdsTaughtBy } from "../common/teaches";
@@ -451,7 +451,9 @@ export class LmsContentService {
         wrongType: "That file is not an MP4. Pupils can only play an MP4 in the browser.",
         missing: "No video has arrived yet. Please choose the file again.",
       });
-      return this.markFileReady(p, contentId, key, v.sizeBytes);
+      // A video is NOT sealed: up to 1.5 GB cannot be read into memory to be
+      // rewritten. Its served type is pinned to video/mp4 (see playVideo).
+      return this.markFileReady(p, contentId, key, v.sizeBytes, key);
     }
 
     // Bounded read (F13's sibling): never more than the ceiling plus one byte.
@@ -467,13 +469,25 @@ export class LmsContentService {
       throw new BadRequestException("That file is not a PDF. Pupils can only open a PDF in the browser.");
     }
 
-    return this.markFileReady(p, contentId, key, bytes.length);
+    // The bytes just checked, out of the upload link's reach (F73): the PDF a
+    // pupil opens — inline — is the one that was looked at.
+    const sealed = await sealUpload(this.storage, key, bytes, "application/pdf");
+    return this.markFileReady(p, contentId, key, bytes.length, sealed);
   }
 
   /** The file is checked: mark it ready, record its size, cross the upload off
    *  the pending list — in one transaction. The key must still be the item's
    *  (a second upload started meanwhile replaces it). */
-  private markFileReady(p: Principal, contentId: string, key: string, sizeBytes: number): Promise<LmsContentDto> {
+  private markFileReady(
+    p: Principal,
+    contentId: string,
+    key: string,
+    sizeBytes: number,
+    // Where the checked bytes now live — the sealed copy, or `key` itself for a
+    // video. Asked for, not defaulted: the pending row and the item's own claim
+    // are both on `key`, and only the stored file moves.
+    storedKey: string,
+  ): Promise<LmsContentDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       await this.assertTeacherOfClass(tx, p, row.classId);
@@ -487,7 +501,7 @@ export class LmsContentService {
       }
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
-        data: { fileUploaded: true, fileSizeBytes: sizeBytes },
+        data: { fileUploaded: true, fileSizeBytes: sizeBytes, fileKey: storedKey },
       })) as ContentRow;
       await clearPendingUpload(tx, key);
       await this.log(tx, p, "lms.content.upload.confirm", contentId, { sizeBytes });

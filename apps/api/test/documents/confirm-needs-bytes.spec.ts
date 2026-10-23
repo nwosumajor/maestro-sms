@@ -25,6 +25,7 @@
 // =============================================================================
 
 import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { MAX_UPLOAD_BYTES } from "@sms/types";
 import { DocumentsService } from "../../src/documents/documents.service";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
 
@@ -62,10 +63,14 @@ function makeService(opts: { exists?: boolean; doc?: Record<string, unknown> | n
     user: { findFirst: jest.fn(async () => ({ name: "A Pupil" })), findMany: jest.fn(async () => []) },
   } as unknown as TenantTx;
 
-  // The confirm now reads the stored SIZE (a ranged head), which also answers
-  // "did it arrive" — an absent object is null, an empty one size 0.
+  // The confirm reads the bytes, bounded by the ceiling — which also answers
+  // "did it arrive" (absent is null) — and SEALS them to a key no upload link
+  // names (F73), so it needs upload and delete like every real provider.
   const storage = {
     head: jest.fn(async () => ((opts.exists ?? true) ? { size: 1_000, first: Buffer.alloc(1) } : null)),
+    download: jest.fn(async () => ((opts.exists ?? true) ? Buffer.alloc(1_000, 1) : null)),
+    upload: jest.fn(async () => undefined),
+    delete: jest.fn(async () => undefined),
   };
   const notified: string[] = [];
   const notifications = {
@@ -75,7 +80,10 @@ function makeService(opts: { exists?: boolean; doc?: Record<string, unknown> | n
     }),
     enqueue: jest.fn(async () => undefined),
   };
-  const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
+  const db = {
+    runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
+    runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
+  };
   const audit = { record: jest.fn(async () => undefined) };
 
   const svc = new DocumentsService(
@@ -85,10 +93,12 @@ function makeService(opts: { exists?: boolean; doc?: Record<string, unknown> | n
 }
 
 describe("confirming a presigned upload", () => {
-  it("HEADs the object before believing the client", async () => {
-    const { svc, storage } = makeService({ exists: true });
+  it("reads the object, bounded by the ceiling, before believing the client — and files the SEALED copy", async () => {
+    const { svc, storage, updates } = makeService({ exists: true });
     await svc.confirmUpload(staff, "d1");
-    expect(storage.head).toHaveBeenCalledWith(DOC.storageKey, 1);
+    expect(storage.download).toHaveBeenCalledWith(DOC.storageKey, MAX_UPLOAD_BYTES);
+    expect(updates[0]).toMatchObject({ status: "UPLOADED", sizeBytes: 1_000, storageKey: `${DOC.storageKey}.sealed` });
+    expect(storage.delete).toHaveBeenCalledWith(DOC.storageKey);
   });
 
   it("marks the document available when the bytes really arrived", async () => {

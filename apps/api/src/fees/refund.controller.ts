@@ -8,6 +8,7 @@
 // either of the two.
 // =============================================================================
 
+import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import { z } from "zod";
 import {
@@ -78,6 +79,9 @@ export class RefundController {
   /** The school has paid it out by hand: how, and the reference that proves it. */
   @Post("fees/refunds/:id/payout")
   @RequirePermission(FEES_PERMISSIONS.FEE_REFUND_PROCESS)
+  // Cash leaves: a fresh re-authentication, as every other money mutation asks —
+  // a stolen session alone must not be enough to pay a refund out.
+  @RequireStepUp()
   payout(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,
@@ -89,6 +93,7 @@ export class RefundController {
   /** Send an approved card refund back through the provider that took it. */
   @Post("fees/refunds/:id/send")
   @RequirePermission(FEES_PERMISSIONS.FEE_REFUND_PROCESS)
+  @RequireStepUp()
   send(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<RefundRequestDto> {
     return this.refunds.send(p, id);
   }

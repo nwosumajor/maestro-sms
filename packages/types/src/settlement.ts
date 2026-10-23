@@ -119,6 +119,10 @@ export interface SettlementCsvResult {
 
 /** A money cell in MAJOR units, read EXACTLY: never more decimals than the
  *  currency has, never a rounding that changes the figure. */
+/** One charge's ceiling — the int4 a settlement LINE is stored in. A day's
+ *  TOTAL is bigint; a single charge past NGN 21.4m is a file error. */
+export const SETTLEMENT_LINE_MAX_MINOR = 2_147_483_647;
+
 export function majorCellToMinor(cell: string, currency: string): number | null {
   const t = cell.trim().replace(/,/g, "");
   const m = /^(\d+)(?:\.(\d+))?$/.exec(t);
@@ -165,6 +169,7 @@ export function parseSettlementCsv(text: string): SettlementCsvResult {
     const amount = majorCellToMinor(get("amount"), currency);
     const fee = majorCellToMinor(get("fee") || "0", currency);
     if (amount === null || amount <= 0) { errors.push({ line, message: `amount "${get("amount")}" is not a positive ${currency} figure with at most ${currencyDecimals(currency)} decimals.` }); continue; }
+    if (amount > SETTLEMENT_LINE_MAX_MINOR) { errors.push({ line, message: `amount "${get("amount")}" is larger than one charge can be — check the column is the charge, not a total.` }); continue; }
     if (fee === null || fee > amount) { errors.push({ line, message: `fee "${get("fee")}" is not a ${currency} figure no larger than the amount.` }); continue; }
     if (seen.has(`${id}|${reference}`)) { errors.push({ line, message: `${reference} appears twice in settlement ${id}.` }); continue; }
     seen.add(`${id}|${reference}`);

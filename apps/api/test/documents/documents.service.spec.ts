@@ -49,7 +49,10 @@ function makeService(f: Fakes) {
     },
   } as unknown as TenantTx;
 
-  const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
+  const db = {
+    runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
+    runAsTenantReadOnly: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx),
+  };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const storage = {
     presignUpload: jest.fn().mockResolvedValue({ url: "https://up", expiresInSeconds: 900 }),
@@ -60,6 +63,9 @@ function makeService(f: Fakes) {
     // alone. These fixtures are the happy path, so the bytes are there.
     exists: jest.fn().mockResolvedValue(true),
     head: jest.fn().mockResolvedValue({ size: 1_000, first: Buffer.alloc(1) }),
+    // The confirm reads the bytes (bounded) and SEALS them (F73).
+    download: jest.fn().mockResolvedValue(Buffer.alloc(1_000, 1)),
+    upload: jest.fn().mockResolvedValue(undefined),
   };
   const notifications = { enqueue: jest.fn().mockResolvedValue({ id: "n-1" }) };
   const service = new DocumentsService(db as never, audit as never, storage as never, notifications as never);

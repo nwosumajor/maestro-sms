@@ -1055,9 +1055,9 @@ model Settlement {
   /// The day the provider paid — a calendar day.
   settledOn            DateTime @db.Date
   currency             String
-  grossMinor           Int
-  feeMinor             Int
-  netMinor             Int
+  grossMinor           BigInt
+  feeMinor             BigInt
+  netMinor             BigInt
   /// API | CSV.
   source               String
   /// What the provider called it when pulled (API only) — only FINISHED
@@ -1066,7 +1066,7 @@ model Settlement {
   /// The total the PROVIDER reported (API only), kept beside the totals of the
   /// lines: when it agrees with neither the gross nor the net, the screen says
   /// so rather than choosing.
-  reportedTotalMinor   Int?
+  reportedTotalMinor   BigInt?
   /// How many lines it was written with — they are written once, with it, and
   /// never added to. Summed for the school-wide total rather than counting every
   /// line the school ever settled.

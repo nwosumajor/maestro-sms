@@ -234,7 +234,8 @@ export interface PaymentDetailDto {
     netMinor: number;
     /** What a move could take off this invoice: the payment's share, but never
      *  more than the invoice's own net paid (a refund or a move to credit
-     *  already taken off it). 0 means nothing can move from here. */
+     *  already taken off it), less what open refunds hold. 0 means nothing can
+     *  move from here. */
     movableMinor: number;
   }>;
   /** The one move of this payment awaiting a fee approver, if any. */
@@ -1250,6 +1251,9 @@ export interface ReconCaseDto {
   resolvedAt: Date | null;
   /** A write-off is awaiting a second fee approver. */
   writeOffPending: boolean;
+  /** The school is short of money on it (`reconCaseIsShortfall`): closing it,
+   *  however it ended, is decided by a different fee approver. */
+  closeNeedsApprover: boolean;
   writeOffRequestId: string | null;
   /** Whole days since it was opened (or until it was closed). */
   ageDays: number;

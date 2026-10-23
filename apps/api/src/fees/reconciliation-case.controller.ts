@@ -33,7 +33,8 @@ import { ReconciliationCaseService } from "./reconciliation-case.service";
 const openSchema = z.object({ paymentId: z.string().uuid() });
 const assignSchema = z.object({ assigneeId: z.string().uuid().nullable() });
 const resolveSchema = z.object({ resolution: z.enum(RECON_RESOLUTIONS), note: z.string().trim().min(5).max(1000) });
-const writeOffSchema = z.object({ note: z.string().trim().min(5).max(500) });
+// `resolution` present: close a SHORTFALL case that way, decided by a second fee approver.
+const writeOffSchema = z.object({ note: z.string().trim().min(5).max(500), resolution: z.enum(RECON_RESOLUTIONS).optional() });
 
 @RequireModule(MODULES.FEES)
 @Controller("fees/reconciliation")
@@ -104,6 +105,6 @@ export class ReconciliationCaseController {
   @Post("cases/:id/write-off")
   @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_MANAGE)
   writeOff(@CurrentPrincipal() p: Principal, @Param("id") id: string, @Body(new ZodValidationPipe(writeOffSchema)) body: z.infer<typeof writeOffSchema>) {
-    return this.cases.requestWriteOff(p, id, body.note);
+    return this.cases.requestWriteOff(p, id, body.note, body.resolution ?? null);
   }
 }

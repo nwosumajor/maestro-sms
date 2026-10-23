@@ -65,7 +65,10 @@ d("proof of payment (real Postgres)", () => {
     presignUpload: jest.fn(async ({ key }: { key: string }) => ({ url: `put:${key}` })),
     presignDownload: jest.fn(async ({ key }: { key: string }) => ({ url: `get:${key}` })),
     download: jest.fn(async (key: string) => bucket.get(key) ?? null),
-    delete: jest.fn(async () => undefined),
+    // A bucket: what the server writes is there, what it deletes is gone — the
+    // seal (F73) moves the checked bytes to a key no upload link can reach.
+    upload: jest.fn(async ({ key, body }: { key: string; body: Buffer }) => void bucket.set(key, body)),
+    delete: jest.fn(async (key: string) => void bucket.delete(key)),
   };
   let paymentId = "";
 
@@ -109,7 +112,8 @@ d("proof of payment (real Postgres)", () => {
     bucket.set(key, PNG);
     const list = await evidence.confirm(cashier as never, paymentId, { key, fileName: "slip.png" });
     expect(list).toEqual([expect.objectContaining({ fileName: "slip.png", contentType: "image/png", sizeBytes: PNG.length, uploadedByName: "Cashier" })]);
-    const row = (await admin.query(`SELECT sha256 FROM payment_evidence WHERE "fileKey" = $1`, [key])).rows[0];
+    // The row names the SEALED copy (F73), never the key the upload link can still write.
+    const row = (await admin.query(`SELECT sha256 FROM payment_evidence WHERE "fileKey" = $1`, [`${key}.sealed`])).rows[0];
     expect(row.sha256).toBe(createHash("sha256").update(PNG).digest("hex"));
     expect((await admin.query(`SELECT count(*)::int AS n FROM pending_upload WHERE "fileKey" = $1`, [key])).rows[0].n).toBe(0);
     const a = await admin.query(`SELECT metadata FROM audit_log WHERE "schoolId" = $1 AND action = 'fee.payment.evidence'`, [S]);

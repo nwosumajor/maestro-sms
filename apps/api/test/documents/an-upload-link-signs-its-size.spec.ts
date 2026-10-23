@@ -171,7 +171,7 @@ describe("task attachments: claimed, then checked", () => {
     const log = jest.fn();
     const tx = { taskAssignment: { findFirst: async () => ({ id: "a1" }), update }, task: { findFirst: async () => ({ status: "OPEN" }) } };
     const pdf = Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(100, 32)]);
-    const s = Object.assign(svc(tx, { download: async () => pdf }), { log, taskDto: async () => ({}) }) as TaskService;
+    const s = Object.assign(svc(tx, { download: async () => pdf, upload: async () => undefined, delete: async () => undefined }), { log, taskDto: async () => ({}) }) as TaskService;
     await s.confirmAttachment(P("u1") as never, "t1", { key: `tasks/${SCHOOL}/t1/u1/1_w.pdf`, fileName: "w.pdf.exe" });
     expect(update).toHaveBeenCalled();
     expect((log.mock.calls[0] as unknown[])[4]).toMatchObject({ contentType: "application/pdf", sizeBytes: pdf.length });
@@ -194,7 +194,18 @@ describe("a pupil's file answer: confirm asks the bucket, not the pupil", () => 
     const tx = { submission: { update } };
     const s = Object.assign(Object.create(IntegrityService.prototype), {
       db: run(tx),
-      storage: { head: async () => head },
+      // A bucket holding an object of `head.size` bytes: a ranged read returns at
+      // most the cap plus one, as the real provider does; the seal (F73) writes
+      // the checked bytes to a new key and drops the pupil's.
+      storage: {
+        head: async () => head,
+        download: async (_k: string, max: number) => {
+          const h = head as { size: number } | null;
+          return h ? Buffer.alloc(Math.min(h.size, max + 1), 1) : null;
+        },
+        upload: async () => undefined,
+        delete: async () => undefined,
+      },
       audit: { record: jest.fn() },
       loadOwnSubmission: async () => ({ id: "sub", fileKey: "submissions/s/sub/1_a.pdf" }),
     }) as IntegrityService;
@@ -217,7 +228,8 @@ describe("a pupil's file answer: confirm asks the bucket, not the pupil", () => 
   it("there and within the ceiling: marked uploaded", async () => {
     const { s, update } = svc({ size: 2_000, first: Buffer.alloc(1) });
     await s.confirmSubmissionFile(ctx as never, "sub");
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true } }));
+    // ...pointing at the copy that was looked at, which no upload link can overwrite.
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { fileUploaded: true, fileKey: "submissions/s/sub/1_a.pdf.sealed" } }));
   });
 });
 

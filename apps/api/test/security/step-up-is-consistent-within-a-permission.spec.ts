@@ -44,6 +44,10 @@ import { apiRoutes } from "../support/api-routes";
  * stop reading.
  */
 const ALLOWED: Record<string, string> = {
+  "POST /fees/refunds/:id/check":
+    "Asks the card provider what became of a refund already sent; moves no money. The payout and the send beside it are gated because those are where cash leaves.",
+  "POST /fees/refunds/:id/cancel":
+    "Withdraws a refund that has not gone (approved or failed) and releases its hold — the restrictive direction; re-authenticating to NOT pay money out would make undoing harder than doing.",
   "POST /scholarships/programs/:id/publish-results":
     "Moves no money and grants no authority. It makes a table of school, position and score visible — and is REVERSIBLE by the withdraw beside it, which is not itself gated for the reason this list already gives about undoing being no harder than doing.",
   "POST /scholarships/programs/:id/unpublish-results":

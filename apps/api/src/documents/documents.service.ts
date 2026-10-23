@@ -12,6 +12,7 @@
 // Downloads of a student's document are audit-logged. Not-visible -> 404.
 // =============================================================================
 
+import { sealUpload } from "./verify-upload";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { studentIdsTaughtBy, teachesStudent } from "../common/teaches";
 import { randomUUID } from "node:crypto";
@@ -234,8 +235,21 @@ export class DocumentsService {
   /** Confirm the client finished uploading; flips PENDING -> UPLOADED and (for
    *  shareable student docs) notifies the guardians. */
   async confirmUpload(p: Principal, id: string, _claimedSizeBytes?: number) {
+    // Read and SEAL the bytes before the write (F73), outside a transaction —
+    // up to 10 MB from storage must not hold a pooled connection. The upload
+    // link can still overwrite the uploader's key for fifteen minutes; the
+    // document then points at a copy only the server wrote.
+    const pre = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.requireWritable(tx, p, id));
+    // Confirmed already (a retried request): the file is filed and the family
+    // was told. Answer with it, rather than sealing the sealed copy again and
+    // telling the guardians a second time.
+    if (pre.status === "UPLOADED") return pre;
+    const sealedKey = await this.sealArrived(pre.storageKey, pre.contentType);
     const doc = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const existing = await this.requireWritable(tx, p, id);
+      if (existing.storageKey !== pre.storageKey) {
+        throw new ConflictException("This document's file changed while it was being confirmed — confirm it again.");
+      }
 
       // THE BYTES MUST ACTUALLY BE THERE.
       //
@@ -253,20 +267,9 @@ export class DocumentsService {
       // `sizeBytes` the client sends is a claim; the object's real size comes
       // from storage, is checked against the ceiling, and is what is recorded
       // (the sibling of F12/F13 — this confirm checked nothing but existence).
-      const h = await this.storage.head(existing.storageKey, 1);
-      if (!h || h.size === 0) {
-        throw new BadRequestException(
-          "The file has not arrived in storage — the upload did not complete. Try uploading it again.",
-        );
-      }
-      if (h.size > MAX_UPLOAD_BYTES) {
-        throw new BadRequestException(
-          `That file is ${(h.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — upload a smaller copy.`,
-        );
-      }
       const updated = await tx.document.update({
         where: { id },
-        data: { status: "UPLOADED", sizeBytes: h.size },
+        data: { status: "UPLOADED", sizeBytes: sealedKey.sizeBytes, storageKey: sealedKey.key },
       });
       await this.log(tx, p, "document.confirm", "document", id);
       return updated;
@@ -276,6 +279,24 @@ export class DocumentsService {
       await this.notifyGuardians(p, doc.studentId, doc.title);
     }
     return doc;
+  }
+
+  /** The arrived bytes, within the ceiling, copied to a key no upload link
+   *  names. The vault takes any declared type (it serves every file as an
+   *  attachment under a safe type), so the TYPE is not sniffed here — only that
+   *  the bytes arrived, fit, and are the ones recorded. */
+  private async sealArrived(key: string, contentType: string): Promise<{ key: string; sizeBytes: number }> {
+    const bytes = await this.storage.download(key, MAX_UPLOAD_BYTES);
+    if (!bytes || bytes.length === 0) {
+      throw new BadRequestException("The file has not arrived in storage — the upload did not complete. Try uploading it again.");
+    }
+    if (bytes.length > MAX_UPLOAD_BYTES) {
+      const size = (await this.storage.head(key, 1))?.size ?? bytes.length;
+      throw new BadRequestException(
+        `That file is ${(size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_UPLOAD_BYTES / 1024 / 1024} MB — upload a smaller copy.`,
+      );
+    }
+    return { key: await sealUpload(this.storage, key, bytes, contentType), sizeBytes: bytes.length };
   }
 
   /** Store the actual file bytes through the API (works with the local stub AND

@@ -116,6 +116,10 @@ d("a family asks about a bill (real Postgres)", () => {
   it("nobody raises one about somebody else's child — another family, or the office on a family's behalf", async () => {
     await expect(svc.raise(stranger as never, { invoiceId: tuition, category: "OTHER", message: "Asking about a child that is not mine." })).rejects.toMatchObject({ status: 404 });
     await expect(svc.raise(stranger as never, { paymentId: payment, category: "OTHER", message: "Asking about a payment that is not mine." })).rejects.toMatchObject({ status: 404 });
+    // With a bill it is not on, too: whose it is is asked FIRST, so another
+    // family's payment and an unknown one get the same answer — a 400 here told
+    // a parent that payment exists.
+    await expect(svc.raise(stranger as never, { paymentId: payment, invoiceId: randomUUID(), category: "OTHER", message: "Probing for a payment id." })).rejects.toMatchObject({ status: 404 });
     await expect(svc.raise(bursar as never, { invoiceId: tuition, category: "OTHER", message: "The office does not raise these." })).rejects.toMatchObject({ status: 404 });
     await expect(svc.detail(stranger as never, qid)).rejects.toMatchObject({ status: 404 });
   });
@@ -145,8 +149,13 @@ d("a family asks about a bill (real Postgres)", () => {
     expect((await svc.list(stranger as never, {})).items).toEqual([]);
   });
 
-  it("an auditor reads, and cannot answer or close", async () => {
+  it("an auditor reads, and cannot answer or close — and the read leaves a trace the family's own does not", async () => {
+    const reads = async () =>
+      ((await admin.query(`SELECT "actorId" FROM audit_log WHERE "schoolId" = $1 AND action = 'fee.query.read' AND "entityId" = $2`, [S, qid])).rows as Array<{ actorId: string }>).map((r) => r.actorId);
+    const before = await reads();
     expect((await svc.detail(auditor as never, qid)).canAnswer).toBe(false);
+    await svc.detail(mum as never, qid);
+    expect((await reads()).slice(before.length)).toEqual([AUDITOR]);
     await expect(svc.reply(auditor as never, qid, "Not mine to answer.")).rejects.toMatchObject({ status: 404 });
     await expect(svc.close(auditor as never, qid)).rejects.toMatchObject({ status: 404 });
   });

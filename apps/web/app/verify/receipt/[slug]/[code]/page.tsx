@@ -28,7 +28,7 @@ const titleCase = (s: string) => s.toLowerCase().replace(/_/g, " ").replace(/^\w
 export default async function VerifyReceiptPage({ params }: { params: { slug: string; code: string } }) {
   let data: Serialized<ReceiptVerificationDto> | null = null;
   try {
-    const res = await fetch(`${apiBaseUrl()}/public/receipt/verify/${params.slug}/${params.code}`, { cache: "no-store" });
+    const res = await fetch(`${apiBaseUrl()}/public/receipt/verify/${encodeURIComponent(params.slug)}/${encodeURIComponent(params.code)}`, { cache: "no-store" });
     if (res.ok) data = await res.json();
   } catch {
     /* API unreachable — render the not-found state, which says the same thing */
