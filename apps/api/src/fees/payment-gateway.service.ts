@@ -405,9 +405,14 @@ export class PaymentGatewayService {
       reused,
     });
     const decided = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      // One opener at a time per (invoice, payer): two clicks queue here, and
-      // the second finds the first's attempt instead of racing it.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"pay-attempt:" + a.invoiceId + ":" + p.userId}))`;
+      // One opener at a time per (bill, payer): two clicks queue here, and the
+      // second finds the first's attempt instead of racing it. EVERY bill the
+      // checkout covers is locked, in a fixed order — locking the first alone
+      // let a checkout over [A, B] and one over [B] open side by side.
+      const bills = [...new Set([a.invoiceId, ...(a.spread ?? [])])].sort();
+      for (const bill of bills) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"pay-attempt:" + bill + ":" + p.userId}))`;
+      }
       const now = new Date();
       if (a.idempotencyKey) {
         const same = await tx.paymentAttempt.findFirst({ where: { idempotencyKey: a.idempotencyKey } });
@@ -460,6 +465,27 @@ export class PaymentGatewayService {
         orderBy: { createdAt: "desc" },
       });
       if (open) return { kind: "reuse" as const, dto: dto({ ...open, authorizationUrl: open.authorizationUrl! }, true) };
+      // A DIFFERENT live checkout of this payer's that covers any of these bills
+      // — the same bill for another amount, or another set that includes it. A
+      // provider's link cannot be withdrawn once issued, so opening this one as
+      // well is two live ways to pay one bill; refused until the other expires.
+      const overlapping = await tx.paymentAttempt.findFirst({
+        where: {
+          payerId: p.userId,
+          status: "PENDING",
+          expiresAt: { gt: now },
+          authorizationUrl: { not: null },
+          OR: [{ invoiceId: { in: bills } }, { spreadInvoiceIds: { hasSome: bills } }],
+        },
+        orderBy: { expiresAt: "desc" },
+        select: { expiresAt: true },
+      });
+      if (overlapping?.expiresAt) {
+        const minutes = Math.max(1, Math.ceil((overlapping.expiresAt.getTime() - now.getTime()) / 60_000));
+        throw new ConflictException(
+          `You already have a card payment open that covers ${bills.length > 1 ? "one of these bills" : "this bill"}. Finish it in the tab where it opened, or start this one in ${minutes} minute${minutes === 1 ? "" : "s"}, when that one expires — paying both would charge you twice.`,
+        );
+      }
       const created = await tx.paymentAttempt
         .create({
         data: {
