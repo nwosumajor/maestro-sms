@@ -455,7 +455,7 @@ Into Secrets Manager (Step 4), then redeploy the api service:
 | `PAYSTACK_DEDICATED_BANK` | per-pupil virtual accounts | optional |
 | `MPESA_*` / `MTN_MOMO_*` / `AIRTEL_*` | mobile money | per rail; see CLAUDE.md — no provider sandbox has ever been exercised |
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | SMS / WhatsApp message credits | the auth token also **verifies the status callback** — without it every callback is refused, which is the safe direction but disables credit refunds |
-| `PLATFORM_FEES_COMMISSION_PERCENT` | platform take-rate on splits | defaults to 0 |
+| ~~`PLATFORM_FEES_COMMISSION_PERCENT`~~ | **removed** — the platform's cut is the operator's take-rate on each charge (`platform_fee_config`), the only source; a subaccount is always created at 0% | — |
 
 #### 7.3 Switch the rails on (operator console)
 

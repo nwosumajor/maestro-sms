@@ -407,8 +407,8 @@ export class PaystackService {
    * `resolveAccount`. No `currency` is sent: probed with and without for Ghana,
    * the response is identical, so it buys nothing and an unproven parameter on
    * a money path is worse than none.
-   * `percentageCharge` is the PLATFORM's share of each split transaction
-   * (PLATFORM_FEES_COMMISSION_PERCENT env, default 0). Returns the subaccount
+   * The subaccount's own percentage is always ZERO: the platform's cut is the
+   * per-charge `transaction_charge` alone (see the body). Returns the subaccount
    * code to stamp on future fee charges.
    */
   async createSubaccount(input: {
@@ -417,7 +417,6 @@ export class PaystackService {
     accountNumber: string;
   }): Promise<{ subaccountCode: string; bankName: string }> {
     const secret = this.secret();
-    const percentageCharge = Number(process.env.PLATFORM_FEES_COMMISSION_PERCENT ?? 0);
     const res = await fetchWithTimeout(`${PAYSTACK}/subaccount`, {
       method: "POST",
       headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
@@ -425,7 +424,13 @@ export class PaystackService {
         business_name: input.businessName,
         settlement_bank: input.bankCode,
         account_number: input.accountNumber,
-        percentage_charge: Number.isFinite(percentageCharge) ? percentageCharge : 0,
+        // ZERO, always. The platform's cut is ONE number: the per-charge
+        // `transaction_charge` from the operator's take-rate (platform_fee_config).
+        // A subaccount percentage was a SECOND source, read from an env var —
+        // and Paystack applies it exactly when a charge sends no
+        // transaction_charge, i.e. when the operator set the take to zero, so
+        // setting the variable would have charged schools a cut nobody chose.
+        percentage_charge: 0,
       }),
     });
     if (!res.ok) {

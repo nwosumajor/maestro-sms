@@ -718,7 +718,7 @@ export class PaymentGatewayService {
   /**
    * Set the school's SETTLEMENT bank: creates a Paystack subaccount and stamps
    * its code on the school. From then on, every parent fee charge splits to the
-   * school's own bank (platform keeps only PLATFORM_FEES_COMMISSION_PERCENT).
+   * school's own bank (the platform keeps only the per-charge take-rate).
    * Money-critical: fee.manage + step-up at the controller; audited. The school
    * registry is global (app role SELECT-only), so the write uses the PRIVILEGED
    * client. Full account numbers are NEVER stored — only the last 4 digits.
