@@ -222,6 +222,22 @@ d("each school sees only its own settlements (real Postgres)", () => {
     expect((await sync.listHolds({ open: false })).items.some((x) => x.providerSettlementId === `S-MIX-${tag}`)).toBe(true);
   });
 
+  it("does not let another school's row mark a settlement 'already recorded' — it is recorded for the school it was paid to", async () => {
+    // B's office imports a file naming a PAYSTACK settlement id that A will
+    // later be paid under: ids are per school, and guessable.
+    await admin.query(
+      `INSERT INTO settlement (id,"schoolId",provider,"providerSettlementId","settledOn",currency,"grossMinor","feeMinor","netMinor",source)
+       VALUES (gen_random_uuid(),$1,'PAYSTACK',$2,'2026-10-01','NGN',1,0,1,'CSV')`,
+      [B, `S-PRE-${tag}`],
+    );
+    await gatewayPayment(A, PUPIL_A, STAFF_A, `PSK-PRE-${tag}`, 400_000, 10);
+    settle(`S-PRE-${tag}`, SUB_A, [line(`PSK-PRE-${tag}`, 400_000)], { totalMinor: 400_000 });
+    const r = await sync.sync("MANUAL");
+    expect(r.failed).toBe(0);
+    const a = await reads.list(finance(A, STAFF_A) as never, {});
+    expect(a.items.find((x) => x.providerSettlementId === `S-PRE-${tag}`)).toMatchObject({ source: "API", lineCount: 1 });
+  });
+
   it("lists card payments not seen in any settlement — only once settlements are pulled, only past the grace days", async () => {
     // B has had no settlement pulled: nothing is claimed about B's payments.
     await gatewayPayment(B, PUPIL_B, STAFF_B, `PSK-B-OLD-${tag}`, 70_000, 9);

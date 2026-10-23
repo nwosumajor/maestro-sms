@@ -86,6 +86,8 @@ export interface SettlementSyncResult {
 
 type HoldReason = "FOREIGN_LINES" | "UNKNOWN_SUBACCOUNT" | "MIXED_CURRENCY";
 
+const recordedKey = (schoolId: string, providerSettlementId: string) => `${schoolId}:${providerSettlementId}`;
+
 @Injectable()
 export class SettlementSyncService {
   private readonly logger = new Logger("SettlementSync");
@@ -128,10 +130,15 @@ export class SettlementSyncService {
     for (let i = 0; i < ids.length; i += CHUNK) {
       const part = ids.slice(i, i + CHUNK);
       const [r, h] = await Promise.all([
-        client.settlement.findMany({ where: { provider: "PAYSTACK", providerSettlementId: { in: part } }, select: { providerSettlementId: true } }),
+        client.settlement.findMany({ where: { provider: "PAYSTACK", providerSettlementId: { in: part } }, select: { schoolId: true, providerSettlementId: true } }),
         client.settlementHold.findMany({ where: { provider: "PAYSTACK", providerSettlementId: { in: part }, resolvedAt: null }, select: { providerSettlementId: true } }),
       ]);
-      for (const x of r) recorded.add(x.providerSettlementId);
+      // Keyed by SCHOOL as well: a settlement id is unique per school, not across
+      // the fleet, and any school's finance office can import a CSV naming a
+      // PAYSTACK settlement id of its choosing. Keyed by the id alone, one school
+      // could mark another's real settlement "already recorded" in advance, and
+      // the pull would skip it for ever with nothing failed and nothing held.
+      for (const x of r) recorded.add(recordedKey(x.schoolId, x.providerSettlementId));
       for (const x of h) held.add(x.providerSettlementId);
     }
 
@@ -167,10 +174,6 @@ export class SettlementSyncService {
       result.notFinal++;
       return;
     }
-    if (recorded.has(st.id)) {
-      result.alreadyRecorded++;
-      return;
-    }
     if (held.has(st.id)) {
       result.stillHeld++;
       return;
@@ -182,6 +185,11 @@ export class SettlementSyncService {
     const schoolId = schoolOf.get(st.subaccountCode) ?? null;
     if (!schoolId) {
       await this.hold(client, st, null, "UNKNOWN_SUBACCOUNT", { subaccountCode: st.subaccountCode }, result);
+      return;
+    }
+    // Recorded for the school it was PAID TO — never "by somebody".
+    if (recorded.has(recordedKey(schoolId, st.id))) {
+      result.alreadyRecorded++;
       return;
     }
     if (!st.settledOn) {
