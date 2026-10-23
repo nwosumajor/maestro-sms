@@ -1,6 +1,6 @@
 import { isoDay } from "../common/calendar-day";
 import { RequireModule } from "../auth/require-module.decorator";
-import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from "@nestjs/common";
 import { EXEAT_STATUSES, HOSTEL_PERMISSIONS, MODULES } from "@sms/types";
 import { narrowStatus } from "../common/status-filter";
 import type {

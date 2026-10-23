@@ -10,7 +10,6 @@
 // =============================================================================
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import PDFDocument from "pdfkit";
 import { schoolToday } from "@sms/types";
 import { BrandingService } from "../branding/branding.service";
 import { SchoolRegionService } from "../foundation/school-region.service";

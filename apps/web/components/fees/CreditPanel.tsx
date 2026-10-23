@@ -76,7 +76,7 @@ export function CreditPanel({
           Credit balance <span className="tnum font-mono">{money(credit, currency)}</span>
         </CardTitle>
         <CardDescription>
-          Advance payments and overpayments held on the student's account, applied to invoices when due.
+          Advance payments and overpayments held on the student&rsquo;s account, applied to invoices when due.
           {elsewhere.length > 0 && (
             <>
               {" "}

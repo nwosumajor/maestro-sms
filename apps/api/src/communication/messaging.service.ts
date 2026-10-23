@@ -15,7 +15,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { type AuditLogService } from "../foundation/audit-log.service";
 import { Prisma } from "@sms/db";
 import { EVER_ENROLLED_STUDENT } from "../common/student-scope";
-import { decodeCursor, pageLimit, seekWhere, seekWhereOn, toPage, toPageOn } from "../common/keyset-cursor";
+import { decodeCursor, pageLimit, seekWhereOn, toPageOn } from "../common/keyset-cursor";
 
 // =============================================================================
 // Who may START a conversation with whom

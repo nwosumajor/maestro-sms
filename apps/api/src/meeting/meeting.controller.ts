@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Query } from "@nestjs/commo
 import { z } from "zod";
 import { MEETING_PERMISSIONS , MEETING_REQUEST_TOPICS} from "@sms/types";
 import { MEETING_PROVIDERS } from "@sms/types";
-import type { MeetingBookingDto, MeetingBookingPageDto, MeetingRequestDto,
+import type { MeetingBookingDto, MeetingBookingPageDto,
   MeetingRequestPageDto, MeetingSlotDto, MeetingSlotPageDto, MeetingWhen } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { narrowStatus, pageNumber } from "../common/status-filter";

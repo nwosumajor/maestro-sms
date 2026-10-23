@@ -9,8 +9,9 @@
 //
 // A 200 GET with no freshness information is HEURISTICALLY CACHEABLE by a
 // shared cache (RFC 9111 §4.2.2). Nothing in this deployment does so —
-// CloudFront runs `Managed-CachingDisabled` and the shipped nginx has no
-// `proxy_cache`, both checked — so this is LATENT rather than live at the edge.
+// CloudFront runs `Managed-CachingDisabled` for everything but hashed build
+// output (`/_next/static/*`, `/_img/*`, which forward no cookies) and the
+// shipped nginx has no `proxy_cache`, both checked — so this is LATENT rather than live at the edge.
 // What it is NOT latent for is everything past the edge, which this platform
 // does not own:
 //

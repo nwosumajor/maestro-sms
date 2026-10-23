@@ -449,6 +449,18 @@ Three migration traps specific to this repo:
 - **A new RLS file must be registered** in `apps/api/docker-entrypoint.sh` via `apply_rls <file> <last-policy-name>`. Miss it and the table ships **with no tenant isolation** — a SEV-1 waiting to happen. The RLS coverage meta-test catches this in CI; do not merge past it.
 - **New permissions need the seed to re-run.** Otherwise the new endpoint 403s for everyone, including super_admin, and looks like a broken deploy.
 
+**The edge caches two paths, and only those:** `/_next/static/*` and `/_img/*`
+(CloudFront, `Managed-CachingOptimized`, up to a year). Both are named by a hash
+of their content, so a deploy or a rollback is a NEW url and needs **no
+invalidation** — an old page keeps getting its old chunks, which is what lets a
+rolling deploy finish without broken pages. Every page and API call is still
+uncached. Invalidate only if a file was replaced under the SAME name, which the
+build never does:
+
+```bash
+aws cloudfront create-invalidation --distribution-id <id> --paths '/_img/*' '/_next/static/*'
+```
+
 ### 5.6 Payments not landing
 
 Money problems are SEV-2 and parents notice within minutes.

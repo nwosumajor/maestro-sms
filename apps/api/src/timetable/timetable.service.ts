@@ -1324,7 +1324,6 @@ export class TimetableService {
     }>;
     entries: TimetableEntryDto[];
   }): Promise<Buffer> {
-    const { default: PDFDocument } = await import("pdfkit");
     return new Promise<Buffer>((resolve, reject) => {
       // LANDSCAPE: five weekday columns beside a period column do not fit portrait
       // without shrinking the text past the point of being readable on a wall.

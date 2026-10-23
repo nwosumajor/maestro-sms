@@ -20,7 +20,6 @@ import type {
   SubscriptionStatus,
 } from "@sms/types";
 import {
-  CURRENCIES,
   DEFAULT_PLAN,
   MODULE_CATALOG,
   PLATFORM_HOME_CURRENCY,

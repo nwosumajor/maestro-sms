@@ -21651,3 +21651,175 @@ wrong bill, and leave a cancelled bill without stranding its money (F-1).
 // thing (the queue's invoice include, the invoice page's pending-cancellation
 // lookup). That breakage is the signal the read landed; the doubles were taught
 // the contract, not loosened.
+
+### Lint that had never run, a calendar meeting link that was never stored, and a smoke that asked about `[id]`
+
+**Lint had never run anywhere in this repo.** `@sms/api`'s script called
+`eslint`, which was not installed (`sh: eslint: not found`); `@sms/web`'s
+`next lint` stopped at its interactive "How would you like to configure
+ESLint?" prompt because no config existed; and CI had no lint step, so neither
+was noticed. Turbo even reported the web task as passing in one run, because it
+stopped at the API failure first. Now: ESLint 8.57.1 (the version Next 14's
+`eslint-config-next` supports) in both apps, `typescript-eslint` recommended
+for the API, `next/core-web-vitals` for the web, and a **Lint** step in CI.
+A leading `_` marks a deliberately unused name (`argsIgnorePattern` and
+friends), which is how this codebase already spelled it.
+
+First run: API 61 errors in 521 files, web 19 errors and 14 warnings. Nearly
+all were dead imports left by refactors (eleven `import PDFDocument` from the
+move to `createPdfDocument`). Each one that could hide a check was traced
+before deletion: `hasLiveDelegation` is called by the guard, `breachTarget`'s
+job is done by `breachDeadlineBasis`, and the report card's `xs` positions are
+computed again inside `row()`.
+
+**One finding was a live defect.** `EventsService.createEvent` validated a
+calendar meeting's provider and join link (https, per-provider host allowlist)
+into `link`, then left both out of the insert, from the commit that added the
+field. The form sent them and got a 201, and every calendar meeting lost its
+link. Nothing showed it: the calendar page had no Join control to look for, and
+`JoinMeetingLink` claimed in a comment to be "shared by … calendar (staff)
+meetings" without being used there. The link is stored now. Reading it back
+follows the meetings module's rule per OCCURRENCE (`isMeetingJoinOpen`): the URL
+is sent only inside the join window, or to the event's creator. Before this
+fix, a stored link would have gone to every reader days ahead, because
+`listEvents` spread the whole row into its response. The calendar renders
+`JoinMeetingLink`. Spec: `a-meeting-link-the-calendar-dropped`. Mutation-
+validated twice: dropping the stored link and sending the URL unconditionally
+each turn the matching case red. Driven live as the creator, a teacher and a
+parent: the live meeting shows Join for all three, and the future one's URL
+appears in the creator's HTML only.
+
+The web fixes: 17 bare `'`/`"` in JSX text became typographic entities. A
+`children` prop on `MeetingsClient` that was really the parent's pupils is now
+`pupils`. `OPEN` was rebuilt on every render, which defeated the `useMemo`
+over `audiences`, and is now a module constant. `CbtExamRoom`'s `flush` named
+`basePath` without listing it as a dependency. TakeRegister's deliberate
+exception sat on the `useEffect(` line, while ESLint reports at the dependency
+array, so the comment had never applied.
+NOT done: 11 `<img>` warnings on the public pages. All are static files, and
+the 2000×1333 background JPEGs go to phones at full size, which is exactly
+what the rule is for. But `next/image` in Next 14's standalone output needs
+`sharp`, and the web image is `node:20-alpine`, so that change belongs to the
+deployment, not to a lint fix. The warnings stay visible on purpose.
+
+**The route smoke asked about six pages by a literal `[id]`.** `fill()` had no
+rule for `/cbt/sitting/[id]`, six game pages, `/group/[schoolId]`,
+`/operator/schools/[id]` or `/scholarships/sitting/[id]`, so their URLs held the
+bracket itself and "ok" meant nothing. Before 5b it had also read `/invoices`
+as an array when it is a page, so the invoice page was only ever smoked with
+a dummy id. Every route now has a rule, and **a route left half-filled stops the
+run before any login, naming itself**. Mutation-validated by deleting one rule.
+// GOTCHA: a source-text test pinned `o.result.ok ? sent++ : failed++`
+// VERBATIM, and went red when lint rewrote that line as an if/else with the
+// same order. It now asserts the property (both increments come after the
+// commit), and was checked by moving the counting before the write.
+
+### Static images, encoded once: 3.3 MB to 0.9 MB on a phone, and a sign-in page that downloaded photos it never showed
+
+The 11 `<img>` lint warnings were real. Every public page sent the original
+JPEGs, up to 2000×1333 and 365 KB, to a 390 px phone. The 434 px, 147 KB
+`platform-mark.png` was drawn at 32 px in the header of every signed-in page
+whose school had no logo of its own, and it is the only image on the login page
+before a school uploads one.
+
+**Not Next's runtime optimiser.** It needs `sharp` in the Alpine production
+image and re-encodes on every web task, into a cache on that task's own disk.
+CloudFront caches nothing from this tier (CachingDisabled), so every task would
+encode cold after every deploy. These are 25 fixed files. They are encoded ONCE
+instead:
+- `pnpm --filter @sms/web build:images` (`scripts/build-images.mjs`, `sharp` as
+  a dev dependency) writes WebP variants into `public/_img`, with content-hashed
+  names so they can be cached immutably, plus `lib/images/manifest.ts`.
+- One width list (`lib/images/widths.mjs`) is read by the script, by
+  `next.config` (the srcset widths) and by the custom loader, so a width can never
+  be asked for that does not exist on disk.
+- `<StaticImage>` takes `src: PrebuiltSrc`, a union generated from the
+  manifest, so naming an image that was never built does not compile. It also
+  reads the intrinsic size from the manifest.
+- `@next/next/no-img-element` is an ERROR. Remote tenant logos keep a written
+  exception: they are signed URLs, unknowable at build time.
+- `images-are-prebuilt.test.ts` fails on a source changed since it was built, a
+  missing or unnamed variant, or an upscale. Each failure names the command, the
+  same pattern as `build:manual`. Mutation-validated three ways.
+
+Measured on the rendered HTML, each file counted once and chosen by the
+browser's own srcset rule: homepage 3,348 KB → 880 KB on a 2× phone (−74%),
+→ 1,453 KB at 1280–1920 px (−57%). Login 1,588 KB → ~170 KB (−89%). The mark is
+3 KB (64 px) or 6 KB (128 px).
+// GOTCHA: **a source narrower than the next target width got no variant at its
+// own width**, so a 1600 px hero topped out at 1080, and a desktop would have
+// been sent a BLURRIER picture than before. The script also emits the source's
+// own width when it falls between targets. A 1:1 crop of a product screenshot
+// (UI text) at 1800 px WebP (38 KB, was 117 KB) is indistinguishable from the
+// JPEG.
+// GOTCHA: **an eager image in a `display:none` panel is still downloaded, and
+// React's server renderer PRELOADS a non-lazy `<img>`.** The login showcase is
+// `hidden` below `lg`; the old markup loaded all five slides (1.7 MB) on every
+// phone sign-in, and my first version's "eager slide 1" still emitted a preload.
+// Every slide is lazy now: a lazy image in a hidden panel is never fetched, and
+// on desktop it loads straight after layout. Only the homepage hero sets
+// `priority`.
+// GOTCHA: the first measurement said phone and desktop downloaded the same
+// bytes. React serialises the attribute as `srcSet`, and the probe read
+// `srcset`, so it fell back to `src`, which Next sets to the LARGEST variant. A
+// probe that guesses an attribute name reports a fact about itself.
+
+### The edge caches hashed build output, and the gate that forbade any cache now says why that one is safe
+
+CloudFront ran `Managed-CachingDisabled` for everything, so every visitor's every
+JS chunk and image was served by a web task. Two `ordered_cache_behavior`s now
+cache `/_next/static/*` and `/_img/*` (`Managed-CachingOptimized`): build output
+whose NAME is a hash of its bytes. A deploy or a rollback is a new URL, so
+nothing goes stale and nothing needs invalidating. Every page and API call
+stays uncached.
+
+**Why this cannot cache a tenant's data.** CachingOptimized forwards no cookies,
+no query string and no viewer headers, and no origin request policy is
+attached. A request on those paths reaches the origin ANONYMOUSLY, even a
+mistyped one, so the origin cannot render anything personal into a cached
+response. GET/HEAD only.
+
+`a-tenants-data-is-not-a-cache-entry` used to assert there was NO
+`ordered_cache_behavior` at all. Its comment said the claim should "stop being
+true loudly, not silently", and it did. It now pins the narrower rule: the
+default is CachingDisabled; every cached path is on an allowlist, GET/HEAD,
+CachingOptimized, with no origin request policy; the web middleware skips the
+cached prefixes; and the origin marks `/_img` immutable. Mutation-validated
+four ways, each failing the matching case.
+// GOTCHA: **the middleware ran on `/_img` and stamped Auth.js's CSRF cookie
+// on the response.** `/_next/static` was excluded, but the new prefix was not.
+// A cached response carrying `Set-Cookie` hands one visitor's token to every
+// visitor. `_img/` is now in the matcher's exclusion, beside `images/`.
+// GOTCHA: **Next serves `/public` with `max-age=0`**, which the cache would
+// honour by caching nothing. `next.config` sets `immutable` on `/_img/:path*`.
+// `/_next/static` already had it.
+// GOTCHA: `stripComments` is a JAVASCRIPT stripper. Run over HCL, it read an
+// apostrophe in a `#` comment ("auth'd") as an opening quote and swallowed the
+// rest of the file. The gate's own "a walk that finds nothing must not pass"
+// assertion is what caught it. HCL comments are stripped as `#` line tails.
+NOT verified at the edge itself. The go-live rehearsal has never run in AWS,
+so this rests on `terraform validate`, the pinned properties above, and the
+origin's headers measured locally (`/_img` 200 immutable with no Set-Cookie;
+a missing file 404 no-store). The runbook's deploy section says what is cached
+and when an invalidation would ever be needed.
+
+### A web test that failed once in 44 runs, and the two defaults nobody chose
+
+One run of the web suite reported `1 failed, 584 passed`, directly after a route
+smoke and beside a Docker web build. Its log was not kept. Twenty quiet runs
+and eight contended runs (a second full suite in parallel) never repeated it,
+so the test that failed is NOT KNOWN. What the saved per-test timings DO show
+is that two kinds of test sit on a default limit while doing real work:
+- three files SPAWN A NODE PROCESS (the runbook and manual builds, the image
+  push script). `runbook-freshness` measured 0.4 s alone and 2.5 s under
+  contention, against Jest's 5 s default;
+- `waitFor`/`findBy` give up after 1 s, and a render test measured 1.14 s under
+  contention.
+Both now carry a stated budget: `jest.setTimeout(60_000)` in each spawning file,
+`asyncUtilTimeout: 5_000` once in `jest.setup.ts`, and `testTimeout: 15_000` so a
+slow wait is reported as the wait it was. A component that never renders still
+fails. A throwaway probe whose element arrives at 2 s passed with the setting
+and failed at 1,022 ms without it, which proves the configuration loads.
+// GOTCHA: **a flaky test whose log you did not keep cannot be named after the
+// fact.** Run a suspected-flaky suite with `--json --outputFile` from the start,
+// so a rare failure names itself, and so the timings exist to rank afterwards.

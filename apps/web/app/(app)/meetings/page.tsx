@@ -81,7 +81,7 @@ export default async function MeetingsPage({
           mySlots={mySlots ?? EMPTY_SLOT_PAGE}
           openSlots={openSlots ?? []}
           myBookings={myBookings ?? EMPTY_BOOKING_PAGE}
-          children={children}
+          pupils={children}
           audiences={audiences ?? []}
         />
       </div>

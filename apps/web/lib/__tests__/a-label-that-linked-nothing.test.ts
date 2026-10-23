@@ -30,6 +30,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// THIS FILE SPAWNS A NODE PROCESS (a real build), so its speed is the
+// machine's load, not the code's: measured 0.4 s alone and 2.5 s beside a
+// parallel run, against Jest's 5 s default — a run beside a Docker web build
+// crossed it once and failed a test that had nothing wrong with it. The budget
+// is stated, not inherited.
+jest.setTimeout(60_000);
+
 const PATH_TO_SCRIPT = join(__dirname, "../../../../scripts/push-images.sh");
 const SCRIPT = readFileSync(PATH_TO_SCRIPT, "utf8");
 

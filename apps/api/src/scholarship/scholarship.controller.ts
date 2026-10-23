@@ -14,7 +14,6 @@ import { DISBURSABLE_AWARD_KINDS, SCHOLARSHIP_APPLICATION_STATUSES, SCHOLARSHIP_
 import type {
   CbtSittingViewDto,
   PublishedScholarshipResultsDto,
-  ScholarshipApplicationDto,
   ScholarshipBankDetailDto,
   ScholarshipBankPageDto,
   ScholarshipExamPaperDto,
@@ -25,7 +24,6 @@ import type {
   ScholarshipSchoolSpreadDto,
   ScholarshipSubjectOption,
   ScholarshipSchoolPageDto,
-  ScholarshipApplicationStatus,
 } from "@sms/types";
 import type { Response } from "express";
 import { safeFilename } from "../documents/safe-content-type";

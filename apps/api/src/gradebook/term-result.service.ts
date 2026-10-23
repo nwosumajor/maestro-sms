@@ -28,7 +28,6 @@ import {
 } from "@nestjs/common";
 import { teachesAnyOf, teachesClass, teachesSubjectInClass } from "../common/teaches";
 import { Prisma } from "@sms/db";
-import PDFDocument from "pdfkit";
 import {
   computeTermSubjectGrade,
   reportedTermGrade,

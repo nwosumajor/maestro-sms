@@ -15,7 +15,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { STILL_HERE } from "../common/still-here";
 import type { MeetingSlotDto, MeetingBookingDto, MeetingSlotPageDto, MeetingBookingPageDto, MeetingWhen } from "@sms/types";
-import { CLASS_STREAM_LABELS, MEETING_PERMISSIONS, MEETING_PROVIDERS, NON_STAFF_ROLE_NAMES, SUBJECT_STAGES, describeAudience, isAppointment, isMeetingJoinOpen, meetingAudienceProblem, meetingJoinOpensAt, normalizeMeetingUrl, parseStreamRef, resolveRegion, schoolToday, schoolTimeString, streamAudienceRef, type MeetingAudience, type MeetingAudienceKind } from "@sms/types";
+import { CLASS_STREAM_LABELS, MEETING_PERMISSIONS, MEETING_PROVIDERS, NON_STAFF_ROLE_NAMES, SUBJECT_STAGES, describeAudience, isAppointment, isMeetingJoinOpen, meetingAudienceProblem, meetingJoinOpensAt, normalizeMeetingUrl, parseStreamRef, schoolToday, schoolTimeString, streamAudienceRef, type MeetingAudience, type MeetingAudienceKind } from "@sms/types";
 import type { MeetingProvider } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,

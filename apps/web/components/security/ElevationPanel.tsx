@@ -83,7 +83,7 @@ export function ElevationPanel({
         <CardHeader>
           <CardTitle className="text-base">Request elevation</CardTitle>
           <CardDescription>
-            Temporarily grant yourself a permission you don't normally hold. A
+            Temporarily grant yourself a permission you don&rsquo;t normally hold. A
             different person must approve — unless you break glass (emergency,
             flagged + alerted).
           </CardDescription>

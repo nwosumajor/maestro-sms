@@ -15,7 +15,6 @@ import { BadRequestException, ConflictException, ForbiddenException, HttpExcepti
 import { classIdsTaughtBy, studentIdsTaughtBy, teachesClass } from "../common/teaches";
 import { SchoolRegionService } from "../foundation/school-region.service";
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
-import { Prisma } from "@sms/db";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 import { DEFAULT_CURRICULUM, MAX_GUARDIANS_PER_STUDENT, MEETING_PERMISSIONS, NON_STAFF_ROLE_NAMES, ROSTER_CAP, SEARCH_CAP, isStaffRoles, normaliseEntityCode, subjectCatalogueFor, type ClassOverviewDto, type SubjectStage, type UserKind, uniqueEntityCode } from "@sms/types";
 import { LMS_PERMISSIONS, composeClassName } from "@sms/types";

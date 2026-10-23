@@ -58,12 +58,13 @@ import {
   type PlanPriceDto,
 } from "@sms/types";
 import { Button } from "@/components/ui/button";
-import { HeroCarousel } from "@/components/public/HeroCarousel";
+import { HeroCarousel, type HeroSlide } from "@/components/public/HeroCarousel";
+import { StaticImage } from "@/components/ui/static-image";
 import { SiteHeader } from "@/components/marketing/SiteHeader";
 import { apiBaseUrl } from "@/lib/env";
 
 // Auto-sliding hero photos — polished, international education imagery.
-const HERO_IMAGES = [
+const HERO_IMAGES: HeroSlide[] = [
   { src: "/images/hero-1.jpg", alt: "A diverse group of pupils working together in a bright, modern classroom" },
   { src: "/images/hero-2.jpg", alt: "A landmark university campus building under a clear sky" },
   { src: "/images/hero-3.jpg", alt: "A pupil raising their hand to answer in class" },
@@ -71,7 +72,7 @@ const HERO_IMAGES = [
 ];
 
 // Sliding background for the onboarding CTA — celebratory, aspirational imagery.
-const ONBOARD_IMAGES = [
+const ONBOARD_IMAGES: HeroSlide[] = [
   { src: "/images/onboard-1.jpg", alt: "" },
   { src: "/images/onboard-2.jpg", alt: "" },
   { src: "/images/onboard-3.jpg", alt: "" },
@@ -79,7 +80,7 @@ const ONBOARD_IMAGES = [
 
 // "See it in action" carousel — multiple app surfaces (dashboard, LMS, analytics,
 // gradebook), rendered from the app's own design tokens at a shared 1800x1184.
-const PRODUCT_IMAGES = [
+const PRODUCT_IMAGES: HeroSlide[] = [
   { src: "/images/product-dashboard.jpg", alt: "The term dashboard — attendance, fees, approvals and recent activity" },
   { src: "/images/product-lms.jpg", alt: "The Student LMS — course lessons, a video lesson, quizzes and assignments" },
   { src: "/images/product-analytics.jpg", alt: "School analytics — attendance trend, enrolment and fee-collection charts" },
@@ -89,7 +90,7 @@ const PRODUCT_IMAGES = [
 // Scholarship band — a full-bleed sliding carousel of international students.
 // Uses only the high-resolution (1600–2000px) landscape photography; the small
 // 480px "marquee" tiles were upscaled and looked soft at full-bleed size.
-const SCHOLARSHIP_IMAGES = [
+const SCHOLARSHIP_IMAGES: HeroSlide[] = [
   { src: "/images/hero-1.jpg", alt: "A diverse group of pupils working together in a bright, modern classroom" },
   { src: "/images/band-community.jpg", alt: "Students collaborating on a community project" },
   { src: "/images/onboard-1.jpg", alt: "Students learning together at an international school" },
@@ -101,7 +102,7 @@ const SCHOLARSHIP_IMAGES = [
 ];
 
 // Auto-scrolling "life on the platform" strip — arch-framed portrait tiles.
-const MARQUEE_IMAGES = [
+const MARQUEE_IMAGES: HeroSlide[] = [
   { src: "/images/marquee-1.jpg", alt: "A pupil exploring with a magnifying glass" },
   { src: "/images/marquee-2.jpg", alt: "A student in a science lab wearing safety goggles" },
   { src: "/images/marquee-3.jpg", alt: "Children smiling at their easels in an art class" },
@@ -219,7 +220,7 @@ const AUDIENCES = [
   {
     eyebrow: "For school leaders",
     title: "The whole school on one screen",
-    img: "/images/audience-leaders.jpg",
+    img: "/images/audience-leaders.jpg" as const,
     alt: "A smiling teacher standing at the whiteboard in a classroom",
     points: [
       "Attendance, fees, results and approvals in real time",
@@ -232,7 +233,7 @@ const AUDIENCES = [
   {
     eyebrow: "For teachers",
     title: "Less paperwork, more teaching",
-    img: "/images/audience-teachers.jpg",
+    img: "/images/audience-teachers.jpg" as const,
     alt: "A teacher taking a lesson as a pupil raises their hand to answer",
     points: [
       "Take the register and grade in a few taps",
@@ -244,7 +245,7 @@ const AUDIENCES = [
   {
     eyebrow: "For parents",
     title: "Stay close to your child's day",
-    img: "/images/audience-parents.jpg",
+    img: "/images/audience-parents.jpg" as const,
     alt: "A parent holding their child's hands, seated together outdoors",
     points: [
       "Follow attendance, results, fees and messages",
@@ -404,7 +405,7 @@ function Hero() {
     <section className="relative flex min-h-[34rem] items-center overflow-hidden border-b border-border/60 lg:min-h-[42rem]">
       {/* wide sliding background */}
       <div aria-hidden className="absolute inset-0">
-        <HeroCarousel images={HERO_IMAGES} className="h-full w-full" />
+        <HeroCarousel images={HERO_IMAGES} priority className="h-full w-full" />
       </div>
       {/* legibility overlays — left-heavy for the text, plus top/bottom darkening */}
       <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/55 to-black/20" />
@@ -491,7 +492,7 @@ function Security() {
   return (
     <section id="security" className="relative scroll-mt-20 overflow-hidden border-b border-border/60 bg-neutral-950 text-white">
       {/* Photographic depth under the vault — campus imagery, heavily veiled. */}
-      <img src="/images/hero-2.jpg" alt="" aria-hidden width={2000} height={1333} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+      <StaticImage src="/images/hero-2.jpg" alt="" aria-hidden fill sizes="100vw" className="object-cover opacity-25" />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-neutral-950/80 via-neutral-950/85 to-neutral-950/95" />
       <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.06]" style={RULE_GRID} />
       <div aria-hidden className="pointer-events-none absolute -right-40 -top-32 h-[30rem] w-[30rem] rounded-full bg-[hsl(203_70%_45%)]/20 blur-3xl" />
@@ -663,7 +664,7 @@ function Testimonials() {
   return (
     <section className="relative overflow-hidden border-b border-border/60">
       {/* Full-bleed photography — voices over the community they serve. */}
-      <img src="/images/audience-parents.jpg" alt="" aria-hidden width={2000} height={1333} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+      <StaticImage src="/images/audience-parents.jpg" alt="" aria-hidden fill sizes="100vw" className="object-cover" />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-neutral-950/85 via-neutral-950/75 to-neutral-950/85" />
       <div className="relative mx-auto max-w-6xl px-5 py-20 text-white sm:px-8">
         <div className="max-w-2xl">
@@ -727,14 +728,13 @@ function PhotoMarquee() {
               key={i}
               className="relative h-60 w-44 shrink-0 overflow-hidden rounded-b-lg rounded-t-[3.5rem] border border-border/60 shadow-card"
             >
-              <img
+              <StaticImage
                 src={t.src}
                 alt={i < MARQUEE_IMAGES.length ? t.alt : ""}
                 aria-hidden={i >= MARQUEE_IMAGES.length || undefined}
-                width={480}
-                height={600}
-                loading="lazy"
-                className="h-full w-full object-cover"
+                fill
+                sizes="176px"
+                className="object-cover"
               />
             </div>
           ))}
@@ -752,13 +752,12 @@ function Audiences() {
           {AUDIENCES.map((a) => (
             <div key={a.eyebrow} className="group flex flex-col overflow-hidden rounded-xl border border-border/70 bg-card shadow-card">
               <div className="relative aspect-[3/2] w-full overflow-hidden">
-                <img
+                <StaticImage
                   src={a.img}
                   alt={a.alt}
-                  width={900}
-                  height={600}
-                  loading="lazy"
-                  className="h-full w-full object-cover grayscale-[0.45] contrast-[1.03] transition-all duration-500 group-hover:grayscale-0"
+                  fill
+                  sizes="(min-width: 1024px) 370px, 100vw"
+                  className="object-cover grayscale-[0.45] contrast-[1.03] transition-all duration-500 group-hover:grayscale-0"
                 />
                 {/* subtle brand duotone — unifies the imagery; reveals full colour on hover */}
                 <div aria-hidden className="pointer-events-none absolute inset-0 bg-primary/20 mix-blend-multiply transition-opacity duration-500 group-hover:opacity-0" />
@@ -817,7 +816,7 @@ function RevenueBand() {
   return (
     <section className="relative overflow-hidden border-b border-border/60">
       {/* Full-bleed photography — the money story told over real school life. */}
-      <img src="/images/audience-leaders.jpg" alt="" aria-hidden width={2000} height={1333} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+      <StaticImage src="/images/audience-leaders.jpg" alt="" aria-hidden fill sizes="100vw" className="object-cover" />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-neutral-950/90 via-neutral-950/75 to-neutral-950/55" />
       <div className="relative mx-auto max-w-6xl px-5 py-20 text-white sm:px-8">
         <div className="max-w-2xl">
@@ -1249,14 +1248,13 @@ function Onboard() {
 function ParentBand() {
   return (
     <section className="relative overflow-hidden border-b border-border/60">
-      <img
+      <StaticImage
         src="/images/band-community.jpg"
         alt=""
         aria-hidden
-        width={2000}
-        height={1333}
-        loading="lazy"
-        className="absolute inset-0 h-full w-full object-cover object-center"
+        fill
+        sizes="100vw"
+        className="object-cover object-center"
       />
       <div aria-hidden className="absolute inset-0 bg-gradient-to-r from-neutral-950/85 via-neutral-950/70 to-neutral-950/40" />
       <div className="relative mx-auto flex max-w-6xl flex-col items-start justify-between gap-5 px-5 py-16 text-white sm:px-8 md:flex-row md:items-center">
@@ -1324,7 +1322,7 @@ function Footer() {
       <div className="relative mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:px-8 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1fr]">
         <div>
           <div className="flex items-center gap-2.5">
-            <img src="/images/platform-mark.png" alt="MajorGBN" width={128} height={128} className="h-9 w-9 object-contain" />
+            <StaticImage src="/images/platform-mark.png" alt="MajorGBN" sizes="36px" className="h-9 w-9 object-contain" />
             <div className="leading-tight">
               <span className="block text-sm font-semibold tracking-tight">MAESTRO-SMS</span>
               <span className="block text-xs text-muted-foreground">School Management System</span>

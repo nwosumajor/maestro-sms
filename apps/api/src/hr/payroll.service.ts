@@ -10,7 +10,6 @@
 
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { csvCell } from "../common/csv";
-import PDFDocument from "pdfkit";
 import {
   computeBonusPayslip,
   computeFullPayslip,

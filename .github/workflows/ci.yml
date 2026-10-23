@@ -103,6 +103,12 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      # Lint never ran here, and both lint scripts had been broken for as long
+      # as they existed (no ESLint installed; `next lint` stuck at its setup
+      # prompt) — so nothing noticed. Errors fail the build; warnings report.
+      - name: Lint
+        run: pnpm lint
+
       - name: Test (incl. RLS e2e against Postgres)
         run: pnpm test
         env:

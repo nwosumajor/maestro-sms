@@ -27,7 +27,6 @@ import { inFinanceReadScope } from "@sms/types";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, Optional, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { csvCell } from "../common/csv";
-import PDFDocument from "pdfkit";
 import {
   FEES_PERMISSIONS,
   PLATFORM_HOME_CURRENCY,

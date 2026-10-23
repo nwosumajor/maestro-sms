@@ -48,17 +48,6 @@ interface AgeBandRow {
   b5: number;
 }
 
-/** One row of the grade-band aggregate — computed entirely in Postgres. */
-interface GradeBandRow {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  f: number;
-  graded: number;
-  avgPct: number | null;
-}
-
 // School-wide analytics viewers. junior_admin is the day-to-day operational admin
 // and already holds the underlying read grants (attendance/grade/fee.read) — it
 // belongs here so it sees the school aggregate instead of an empty "family" view

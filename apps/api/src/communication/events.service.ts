@@ -135,7 +135,16 @@ export class EventsService {
       const truncated = fetched.length > CANDIDATE_CAP;
       const rows = truncated ? fetched.slice(0, CANDIDATE_CAP) : fetched;
 
-      const out: Array<EventRow & { occurrenceStartsAt: Date; occurrenceEndsAt: Date | null }> = [];
+      const out: Array<
+        Omit<EventRow, "joinUrl"> & {
+          occurrenceStartsAt: Date;
+          occurrenceEndsAt: Date | null;
+          joinUrl: string | null;
+          joinOpen: boolean;
+          joinOpensAt: Date | null;
+        }
+      > = [];
+      const clock = new Date();
       for (const e of rows) {
         const occurrences = expandOccurrences(
           {
@@ -148,7 +157,21 @@ export class EventsService {
           from,
           to,
         );
-        for (const o of occurrences) out.push({ ...e, occurrenceStartsAt: o.startsAt, occurrenceEndsAt: o.endsAt });
+        for (const o of occurrences) {
+          // THE LINK IS SENT ONLY WHILE IT IS LIVE — the meetings module's rule
+          // (`isMeetingJoinOpen`), per OCCURRENCE so a weekly staff meeting opens
+          // each week rather than for ever after the first. Outside the window the
+          // browser is never told it; the creator always is, so they can check it.
+          const open = !!e.joinUrl && isMeetingJoinOpen(o.startsAt, o.endsAt, clock);
+          out.push({
+            ...e,
+            occurrenceStartsAt: o.startsAt,
+            occurrenceEndsAt: o.endsAt,
+            joinUrl: e.joinUrl && (open || e.createdById === p.userId) ? e.joinUrl : null,
+            joinOpen: open,
+            joinOpensAt: e.joinUrl ? meetingJoinOpensAt(o.startsAt) : null,
+          });
+        }
         if (out.length >= MAX_EXPANDED) break; // bounded response
       }
       out.sort((x, y) => x.occurrenceStartsAt.getTime() - y.occurrenceStartsAt.getTime());
@@ -197,6 +220,11 @@ export class EventsService {
           recurrence: input.recurrence ?? "NONE",
           recurrenceUntil: input.recurrenceUntil ? new Date(input.recurrenceUntil) : null,
           recurrenceDays: (input.recurrenceDays ?? []) as unknown as Prisma.InputJsonValue,
+          // The VALIDATED link. It was validated and then left out of this
+          // insert from the day the field was added, so every calendar meeting
+          // created with a video link silently lost it.
+          provider: link.provider,
+          joinUrl: link.joinUrl,
         },
       });
       await this.audit.record(

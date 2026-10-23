@@ -1,5 +1,5 @@
 import { RequireModule } from "../auth/require-module.decorator";
-import { BadRequestException, Delete, Body, Controller, Get, Param, Post, Put, Query, Res, StreamableFile } from "@nestjs/common";
+import { Delete, Body, Controller, Get, Param, Post, Put, Query, Res, StreamableFile } from "@nestjs/common";
 import type { Response } from "express";
 import { BOOK_LOAN_STATUSES, LIBRARY_PERMISSIONS, MODULES, PAYMENT_METHODS } from "@sms/types";
 import { narrowStatus, pageNumber } from "../common/status-filter";

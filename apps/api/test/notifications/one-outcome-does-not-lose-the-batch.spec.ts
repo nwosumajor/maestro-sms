@@ -61,8 +61,13 @@ describe("recording what the gateways said", () => {
 
   it("counts an outcome only once it is actually recorded", () => {
     // Incrementing before the write would report sends the ledger never got.
+    // Anchored on the INCREMENTS, not on how the branch is spelled: this pinned
+    // `o.result.ok ? sent++ : failed++` verbatim and went red when lint rewrote
+    // the same order as an if/else.
     const commit = RECORDING.indexOf("});");
-    expect(RECORDING.indexOf("o.result.ok ? sent++ : failed++")).toBeGreaterThan(commit);
+    expect(commit).toBeGreaterThan(-1);
+    expect(RECORDING.indexOf("sent++")).toBeGreaterThan(commit);
+    expect(RECORDING.indexOf("failed++")).toBeGreaterThan(commit);
   });
 
   it("is LOUD about a send it could not write down", () => {

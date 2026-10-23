@@ -1,5 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MARK_WIDTHS, PHOTO_WIDTHS } from "./lib/images/widths.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -19,6 +20,20 @@ const nextConfig = {
   },
   // Internal workspace packages ship raw TS; Next compiles them.
   transpilePackages: ["@sms/types", "@sms/tokens"],
+
+  /**
+   * Static images are PRE-BUILT (`pnpm build:images`), never resized at request
+   * time: the loader maps each srcset width to a variant already on disk, so the
+   * production image needs no `sharp` and the web tier does no encoding. The
+   * srcset widths are the same list the build script writes — one definition in
+   * `lib/images/widths.mjs`, so a width can never be asked for that does not exist.
+   */
+  images: {
+    loader: "custom",
+    loaderFile: "./lib/images/loader.ts",
+    deviceSizes: [...PHOTO_WIDTHS],
+    imageSizes: [...MARK_WIDTHS],
+  },
 
   /**
    * The floor, for responses the page policy does not reach.
@@ -44,6 +59,15 @@ const nextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
         ],
+      },
+      {
+        // Pre-built images (`build:images`) carry a hash of their bytes in the
+        // name, so a changed photo is a NEW url and an old one never changes:
+        // cache for a year, like /_next/static. Next serves /public with
+        // `max-age=0`, which CloudFront's cache behaviour for /_img/* would
+        // honour — caching nothing.
+        source: "/_img/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
     ];
   },

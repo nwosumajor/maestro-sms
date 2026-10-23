@@ -24,6 +24,9 @@ type Booking = Serialized<MeetingBookingDto>;
  *  dropdown can never offer a scope the server would refuse. */
 export type AudienceChoice = { kind: string; ref: string | null; label: string };
 
+/** "Open — any parent can book": the ABSENCE of an audience, prepended by the host form (see `options`). */
+const OPEN_AUDIENCE: AudienceChoice = { kind: "OPEN", ref: null, label: "Open — any parent can book" };
+
 type SlotPage = { items: Slot[]; total: number; shown: number; when: "upcoming" | "past"; otherTotal: number };
 type BookingPage = { items: Booking[]; total: number; shown: number; when: "upcoming" | "past"; otherTotal: number };
 
@@ -57,7 +60,7 @@ export function MeetingsClient({
   mySlots,
   openSlots,
   myBookings,
-  children,
+  pupils,
   audiences = [],
 }: {
   canHost: boolean;
@@ -68,7 +71,7 @@ export function MeetingsClient({
   mySlots: SlotPage;
   openSlots: Slot[];
   myBookings: BookingPage;
-  children: { studentId: string; studentName: string }[];
+  pupils: { studentId: string; studentName: string }[];
   /** Audience options for the host form, from the server. Empty = whole-school
    *  only, which is what every slot was before this existed. */
   audiences?: AudienceChoice[];
@@ -105,10 +108,9 @@ export function MeetingsClient({
    * page at all. Open is also the only choice that notifies nobody, which is
    * what a default should be.
    */
-  const OPEN: AudienceChoice = { kind: "OPEN", ref: null, label: "Open — any parent can book" };
-  const options = React.useMemo(() => [OPEN, ...audiences], [audiences]);
+  const options = React.useMemo(() => [OPEN_AUDIENCE, ...audiences], [audiences]);
   const [audienceIdx, setAudienceIdx] = React.useState(0);
-  const chosen = options[audienceIdx] ?? OPEN;
+  const chosen = options[audienceIdx] ?? OPEN_AUDIENCE;
   // OPEN means "send no audience at all"; every other choice declares one.
   const picked = chosen.kind === "OPEN" ? null : chosen;
   // A STUDENT audience needs the pupil it is about — the server's option
@@ -361,10 +363,10 @@ export function MeetingsClient({
                       </td>
                       <td className="px-4 py-2 text-right">
                         <span className="inline-flex items-center gap-1.5">
-                          <select aria-label="Student" className="rounded-md border bg-background p-1 text-xs" value={childBy[s.id] ?? children[0]?.studentId ?? ""} onChange={(e) => setChildBy({ ...childBy, [s.id]: e.target.value })}>
-                            {children.map((c) => <option key={c.studentId} value={c.studentId}>{c.studentName}</option>)}
+                          <select aria-label="Student" className="rounded-md border bg-background p-1 text-xs" value={childBy[s.id] ?? pupils[0]?.studentId ?? ""} onChange={(e) => setChildBy({ ...childBy, [s.id]: e.target.value })}>
+                            {pupils.map((c) => <option key={c.studentId} value={c.studentId}>{c.studentName}</option>)}
                           </select>
-                          <Button size="sm" disabled={busy || children.length === 0} onClick={() => run(() => postSms("meetings/bookings", { slotId: s.id, studentId: childBy[s.id] ?? children[0]?.studentId }), "Booked.")}>Book</Button>
+                          <Button size="sm" disabled={busy || pupils.length === 0} onClick={() => run(() => postSms("meetings/bookings", { slotId: s.id, studentId: childBy[s.id] ?? pupils[0]?.studentId }), "Booked.")}>Book</Button>
                         </span>
                       </td>
                     </tr>

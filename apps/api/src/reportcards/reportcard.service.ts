@@ -17,7 +17,6 @@ import { unrecordedCount } from "../attendance/roll";
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { classIdsTaughtBy } from "../common/teaches";
 import { assertDocumentsReleasable } from "../lms/leaver-documents";
-import PDFDocument from "pdfkit";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -199,7 +198,7 @@ export class ReportCardService {
     let annualTermNames: string[] = [];
     let sessionName: string | null = null;
     let annualTermIds: string[] = [];
-    let annualBySubject = new Map<string, Array<number | null>>();
+    const annualBySubject = new Map<string, Array<number | null>>();
     if (term) {
       const report = await this.termResults.getStudentSessionReport(p, { studentId, sessionId: term.sessionId });
       const tr = report.terms.find((t) => t.termId === term.id);
@@ -1077,7 +1076,6 @@ export class ReportCardService {
       // than being clipped mid-word.
       const sum = widths.reduce((a, b) => a + b, 0);
       if (sum > W) widths = widths.map((w) => (w * W) / sum);
-      const xs = widths.map((_, i) => L + widths.slice(0, i).reduce((a, b) => a + b, 0));
 
       // Column-group banner, so a reader knows which half of the row is the term
       // and which is the year.

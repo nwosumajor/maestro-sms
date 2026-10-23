@@ -1,7 +1,7 @@
 import { RequireModule } from "../auth/require-module.decorator";
 import { Body, Controller, Delete, Get, Param, Post, Query } from "@nestjs/common";
 import { DISCIPLINE_PERMISSIONS, MODULES } from "@sms/types";
-import type { DisciplineComplaintDto, DisciplineEvidencePresignDto, FileTargetsDto, IdNameDto, PageDto } from "@sms/types";
+import type { DisciplineComplaintDto, DisciplineEvidencePresignDto, FileTargetsDto, PageDto } from "@sms/types";
 import { z } from "zod";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";

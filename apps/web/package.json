@@ -18,7 +18,8 @@
     "seed:modules": "node scripts/seed-modules.mjs",
     "probe:no-500": "node scripts/no-request-is-a-500.mjs",
     "probe:no-secrets": "node scripts/no-response-carries-a-secret.mjs",
-    "probe:page-timings": "node scripts/page-timings.mjs"
+    "probe:page-timings": "node scripts/page-timings.mjs",
+    "build:images": "node scripts/build-images.mjs"
   },
   "dependencies": {
     "@sms/tokens": "workspace:*",
@@ -45,10 +46,13 @@
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.20",
+    "eslint": "8.57.1",
+    "eslint-config-next": "14.2.35",
     "jest": "^29.7.0",
     "jest-environment-jsdom": "^29.7.0",
     "pdfkit": "^0.19.1",
     "postcss": "^8.4.47",
+    "sharp": "0.33.5",
     "tailwindcss": "^3.4.13",
     "typescript": "^5.6.2"
   }

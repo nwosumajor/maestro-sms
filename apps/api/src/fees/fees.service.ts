@@ -21,7 +21,6 @@ import {
   PLATFORM_HOME_CURRENCY,
   paymentNeedsApproval,
   type FeeCurrencyReportDto,
-  type FeeReportDto,
   type InvoiceSummaryDto,
   type InvoiceStatusValue,
   type PaymentMethodValue, formatMoney, FEE_SOURCES, FEE_SOURCE_LABELS } from "@sms/types";

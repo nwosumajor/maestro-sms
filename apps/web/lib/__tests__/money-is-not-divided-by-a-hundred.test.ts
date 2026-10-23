@@ -116,7 +116,6 @@ describe("the helper that was missing", () => {
 
   it("treats an empty or unparseable box as nothing, never as NaN", () => {
     // A NaN reaching the API is a 500 or, worse, a null amount on an invoice.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { minorFrom } = require("../format") as typeof import("../format");
     expect(minorFrom("", "NGN")).toBe(0);
     expect(minorFrom("abc", "NGN")).toBe(0);

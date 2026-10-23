@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
+import { StaticImage } from "@/components/ui/static-image";
 
 // Shared PUBLIC marketing header. Extracted from the homepage once /for-owners
 // needed the same bar — section anchors are ROOT-RELATIVE (`/#modules`) so they
@@ -12,13 +13,7 @@ export function SiteHeader() {
         <Link href="/" className="flex shrink-0 items-center gap-2.5">
           {/* Platform default mark (MajorGBN) — a school's own logo appears
               only inside THEIR portal, never here. */}
-          <img
-            src="/images/platform-mark.png"
-            alt="MajorGBN"
-            width={128}
-            height={128}
-            className="h-9 w-9 object-contain"
-          />
+          <StaticImage src="/images/platform-mark.png" alt="MajorGBN" sizes="36px" className="h-9 w-9 object-contain" />
           <span className="whitespace-nowrap text-sm font-semibold tracking-tight">MAESTRO-SMS</span>
         </Link>
         <nav className="hidden items-center gap-6 whitespace-nowrap text-sm font-medium text-muted-foreground md:flex">

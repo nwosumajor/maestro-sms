@@ -9,6 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dateTime, regionOf, shortDate } from "@/lib/format";
 import { EventForm } from "@/components/calendar/EventForm";
+import { JoinMeetingLink } from "@/components/meeting/JoinMeetingLink";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
 import { MODULES } from "@sms/types";
@@ -16,7 +17,11 @@ import { MODULES } from "@sms/types";
 export const dynamic = "force-dynamic";
 
 type Ev = Serialized<CalendarEventDto>;
-type Entry = { key: string; at: number; title: string; when: string; kind: "event" | "term" | "holiday"; staffOnly?: boolean };
+type Entry = {
+  key: string; at: number; title: string; when: string; kind: "event" | "term" | "holiday"; staffOnly?: boolean;
+  /** The event's video meeting, as the server chose to reveal it for this occurrence. */
+  meeting?: Pick<Ev, "provider" | "joinUrl" | "joinOpen" | "joinOpensAt">;
+};
 
 export default async function CalendarPage() {
   const session = await auth();
@@ -62,6 +67,7 @@ export default async function CalendarPage() {
         : dateTime(at.toISOString(), region),
       kind: "event",
       staffOnly: e.audience === "STAFF",
+      meeting: e.provider ? { provider: e.provider, joinUrl: e.joinUrl, joinOpen: e.joinOpen, joinOpensAt: e.joinOpensAt } : undefined,
     });
   }
   for (const s of sessions ?? []) {
@@ -110,7 +116,8 @@ export default async function CalendarPage() {
                     <div className="font-medium">{x.title}</div>
                     <div className="text-sm text-muted-foreground">{x.when}</div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {x.meeting && <JoinMeetingLink {...x.meeting} />}
                     {badge(x.kind)}
                     {x.staffOnly && <Badge variant="outline">Staff only</Badge>}
                   </div>

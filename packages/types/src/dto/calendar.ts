@@ -25,6 +25,16 @@ export interface CalendarEventDto {
   /** A whole day (or several), not a time — render it as a date. */
   allDay: boolean;
   audience: string;
+  /** Optional video meeting platform (`MEETING_PROVIDERS`), or null. */
+  provider: string | null;
+  /**
+   * The join link — ONLY while this occurrence's join window is open, or to the
+   * event's creator. Otherwise null even when a link exists: the server decides,
+   * so there is no client-side timer to get round.
+   */
+  joinUrl: string | null;
+  joinOpen: boolean;
+  joinOpensAt: Date | null;
 }
 
 /**

@@ -25,7 +25,6 @@ import {
   isModuleKey,
   BILLING_CYCLES,
   CURRENCIES,
-  CYCLE_MONTHS,
   DEFAULT_PLAN,
   MAX_CHARGE_MINOR,
   MIN_CHARGE_MINOR,
@@ -75,10 +74,9 @@ import { AddonPricingService, sellableAlone } from "./addon-pricing.service";
 import { countOnRollStudents } from "../common/student-scope";
 import { ReferralService, type ReferralGrant } from "./referral.service";
 import { encryptField } from "../foundation/field-crypto";
-import PDFDocument from "pdfkit";
 import { GrowthService } from "./growth.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
-import { toMinor, toMinorOrNull } from "../common/money";
+import { toMinor } from "../common/money";
 import { publicWebUrl } from "../common/public-url";
 import { createPdfDocument } from "../common/pdf-document";
 

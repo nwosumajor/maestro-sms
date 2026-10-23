@@ -18,6 +18,13 @@ import { readFileSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import { join } from "node:path";
 
+// THIS FILE SPAWNS A NODE PROCESS (a real build), so its speed is the
+// machine's load, not the code's: measured 0.4 s alone and 2.5 s beside a
+// parallel run, against Jest's 5 s default — a run beside a Docker web build
+// crossed it once and failed a test that had nothing wrong with it. The budget
+// is stated, not inherited.
+jest.setTimeout(60_000);
+
 const webRoot = join(__dirname, "..", "..");
 const generatedPath = join(webRoot, "app", "runbooks", "runbook-html.ts");
 const manualPath = join(webRoot, "app", "manual", "manual-html.ts");

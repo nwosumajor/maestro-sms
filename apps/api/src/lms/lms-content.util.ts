@@ -142,6 +142,8 @@ export function scaleToComponent(percent: number | null, max: number): number | 
 const BLOCK_LIMITS = { text: 5000, code: 20000, tex: 2000, item: 1000, lang: 20, items: 200, blocks: 500 };
 
 // Strip C0/C1 control chars but keep tab (09) and newline (0A).
+// reason: matching control characters is this regex's whole purpose.
+// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F]/g;
 
 /** Trim trailing space, cap length, and strip control characters. */

@@ -122,7 +122,7 @@ export function RemarksEditor({
         {canWrite && mayWriteCt && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium">
-              Class teacher's remark
+              Class teacher&rsquo;s remark
               {by.ct && <span className="ml-2 font-normal text-xs text-muted-foreground">last written by {by.ct}</span>}
             </label>
             <textarea aria-label="Class teacher remark"
@@ -133,7 +133,7 @@ export function RemarksEditor({
               placeholder="e.g. A diligent student who participates well in class."
             />
             <Button size="sm" disabled={busy || !ct.trim()} onClick={() => save("class-teacher")}>
-              Save class teacher's remark
+              Save class teacher&rsquo;s remark
             </Button>
           </div>
         )}
@@ -141,7 +141,7 @@ export function RemarksEditor({
         {canHead && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium">
-              Head's remark
+              Head&rsquo;s remark
               {by.head && <span className="ml-2 font-normal text-xs text-muted-foreground">last written by {by.head}</span>}
             </label>
             <textarea aria-label="Head teacher remark"
@@ -152,7 +152,7 @@ export function RemarksEditor({
               placeholder="e.g. A commendable result — keep it up."
             />
             <Button size="sm" disabled={busy || !head.trim()} onClick={() => save("head")}>
-              Save head's remark
+              Save head&rsquo;s remark
             </Button>
           </div>
         )}
