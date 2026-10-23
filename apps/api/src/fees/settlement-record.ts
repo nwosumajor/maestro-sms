@@ -107,7 +107,7 @@ export async function recordSettlementInTx(
     reportedTotalMinor: number | null;
     lines: Array<{ reference: string; amountMinor: number; feeMinor: number }>;
   },
-): Promise<{ settlementId: string; lines: number; counts: Record<string, number>; casesOpened: number; unsettledClosed: number }> {
+): Promise<{ settlementId: string; lines: number; counts: Record<string, number>; casesOpened: number; unsettledClosed: number; unsettledAwaiting: string[] }> {
   const gross = s.lines.reduce((n, l) => n + l.amountMinor, 0);
   const fee = s.lines.reduce((n, l) => n + l.feeMinor, 0);
   const row = await tx.settlement.create({
@@ -155,11 +155,12 @@ export async function recordSettlementInTx(
     data.map((l) => ({ id: l.id, matchStatus: l.matchStatus, providerReference: l.providerReference, currency: l.currency, amountMinor: l.amountMinor, expectedMinor: l.expectedMinor, matchedPaymentId: l.matchedPaymentId })),
     null,
   );
-  const unsettledClosed = await closeUnsettledCasesInTx(
+  const unsettled = await closeUnsettledCasesInTx(
     tx,
     data.filter((l) => l.matchStatus === "MATCHED" && l.matchedPaymentId).map((l) => l.matchedPaymentId as string),
     actorId,
     `Settled by the provider in ${s.providerSettlementId}.`,
+    s.source,
   );
-  return { settlementId: row.id, lines: data.length, counts, casesOpened, unsettledClosed };
+  return { settlementId: row.id, lines: data.length, counts, casesOpened, unsettledClosed: unsettled.closed, unsettledAwaiting: unsettled.awaitingConfirmation };
 }

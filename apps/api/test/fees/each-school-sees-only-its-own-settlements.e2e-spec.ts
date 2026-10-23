@@ -118,7 +118,8 @@ d("each school sees only its own settlements (real Postgres)", () => {
     const tenant = new PrismaTenantService();
     const audit = new AuditLogService();
     sync = new SettlementSyncService(tenant as never, audit, { client: privileged } as never, paystack as never, notifications as never);
-    reads = new SettlementImportService(tenant as never, audit);
+    // Reads only here; the provider's own pull closes cases with no confirmation.
+    reads = new SettlementImportService(tenant as never, audit, { requestSettlementConfirmation: jest.fn(async () => ({ awaiting: 0, requestId: null, reason: null })) } as never);
   });
 
   afterAll(async () => {

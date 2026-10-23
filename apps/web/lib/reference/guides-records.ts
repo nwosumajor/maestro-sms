@@ -18,7 +18,7 @@ export const RECORDS_GUIDES: ModuleGuide[] = [
     ],
     summary:
       "The pupil's file: profile, contacts, guardians and the encrypted medical record; bulk import of pupils and parents (maker-checker, idempotent on the admission number); the completion figure and the submit → check → approve review chain.",
-    paths: ["/students/:studentId/profile", "/students/:studentId/contacts", "/students/:studentId/guardians", "/students/:studentId/medical", "/students/profile-reviews", "/admin/students/import", "/admin/import", "/admin/parents", "/family", "/admin/sis", "/admin/export"],
+    paths: ["/students/:studentId/profile", "/students/:studentId/contacts", "/students/:studentId/guardians", "/students/:studentId/medical", "/students/profile-reviews", "/students/my-profiles", "/admin/students/import", "/admin/import", "/admin/parents", "/family", "/admin/sis", "/admin/export"],
     flows: [
       {
         title: "Put pupils and parents on the system",

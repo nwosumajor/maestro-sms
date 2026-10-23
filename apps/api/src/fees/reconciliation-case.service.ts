@@ -114,6 +114,7 @@ export class ReconciliationCaseService {
     // refuses the approval, and the approver is told why.
     hooks.onFinalized(async (tx, req) => {
       if (req.type === "RECON_WRITE_OFF") await this.applyWriteOff(tx, req);
+      if (req.type === "RECON_SETTLEMENT_CONFIRM") await this.applySettlementConfirmation(tx, req);
     });
   }
 
@@ -442,6 +443,100 @@ export class ReconciliationCaseService {
     );
     if (claimed.count === 0) this.logger.warn(`write-off request ${req.id} for ${payload.number} was not recorded on the case (another was, or it closed) — its approval will be refused`);
     return { pendingApproval: true, requestId: req.id };
+  }
+
+  /**
+   * A SETTLEMENT FILE covers card payments whose "not yet settled" cases are open.
+   * One person imported it, so it does not close them: they wait, linked to ONE
+   * request, for a DIFFERENT fee approver to confirm the file — or reject it, and
+   * the cases go back to work. A forged line would otherwise hide money that
+   * never arrived behind a closed case and a matched settlement. Called after the
+   * import commits; returns what it did, so the importer is TOLD rather than left
+   * to find the cases still open.
+   */
+  async requestSettlementConfirmation(
+    p: Principal,
+    input: { settlementId: string; caseIds: string[]; source: string },
+  ): Promise<{ awaiting: number; requestId: string | null; reason: string | null }> {
+    const ids = [...new Set(input.caseIds)];
+    if (ids.length === 0) return { awaiting: 0, requestId: null, reason: null };
+    const prepared = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      if (!(await hasSecondApprover(tx, FEES_PERMISSIONS.FEE_APPROVE, [p.userId]))) return null;
+      const rows = await tx.reconciliationCase.findMany({
+        where: { id: { in: ids }, status: { in: OPEN }, writeOffRequestId: null },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, number: true, differenceMinor: true, currency: true },
+      });
+      if (rows.length === 0) return { rows };
+      // Per currency: never one figure across currencies.
+      const byCur = new Map<string, number>();
+      for (const r of rows) byCur.set(r.currency, (byCur.get(r.currency) ?? 0) + r.differenceMinor);
+      const money = [...byCur].map(([c, n]) => formatMoney(n, c)).join(" + ");
+      const named = rows.slice(0, 8).map((r) => r.number).join(", ") + (rows.length > 8 ? `, +${rows.length - 8} more` : "");
+      return { rows, money, named };
+    });
+    if (prepared === null) {
+      return {
+        awaiting: 0,
+        requestId: null,
+        reason: noSecondApproverMessage("Closing not-yet-settled cases from a settlement file", FEES_PERMISSIONS.FEE_APPROVE),
+      };
+    }
+    if (prepared.rows.length === 0) return { awaiting: 0, requestId: null, reason: null };
+    const summary =
+      `A settlement file (${input.source}) says ${prepared.rows.length} card payment(s) the provider had not been seen to settle were settled — ` +
+      `${prepared.money} in all (${prepared.named}). Confirm the file is genuine and their cases close as matched; reject it and they stay open.`;
+    const req = (await this.workflow.createRequest(p, {
+      type: "RECON_SETTLEMENT_CONFIRM",
+      title: `Confirm a settlement file — ${prepared.rows.length} payment(s), ${prepared.money}`,
+      payload: { settlementId: input.settlementId, caseIds: prepared.rows.map((r) => r.id), summary },
+      stages: [...RECON_WRITE_OFF_CHAIN],
+    })) as { id: string };
+    await this.workflow.submit(p, req.id);
+    // Linked only while still unclaimed: a write-off raised meanwhile keeps its own.
+    const linked = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const r = await tx.reconciliationCase.updateMany({
+        where: { id: { in: prepared.rows.map((x) => x.id) }, status: { in: OPEN }, writeOffRequestId: null },
+        data: { writeOffRequestId: req.id },
+      });
+      await this.audit.record(
+        { actorId: p.userId, action: "fee.reconcile.settlement_confirm_requested", entity: "settlement", entityId: input.settlementId, schoolId: p.schoolId, metadata: { workflowRequestId: req.id, cases: r.count } },
+        tx,
+      );
+      return r.count;
+    });
+    return { awaiting: linked, requestId: req.id, reason: null };
+  }
+
+  /** The second fee approver's word on a settlement file, in the approval's transaction. */
+  private async applySettlementConfirmation(tx: TenantTx, req: FinalizedRequest): Promise<void> {
+    const pl = req.payload as { caseIds?: string[] };
+    const ids = (pl.caseIds ?? []).filter((x) => typeof x === "string");
+    if (ids.length === 0) return;
+    const deciderId = (await this.lastDecider(tx, req.id)) ?? req.initiatorId;
+    if (req.state === "APPROVED") {
+      // Closed only where the file STILL covers the payment: a line re-matched
+      // away since, or a case closed another way, is not closed by this.
+      const closed = await tx.$executeRaw`
+        UPDATE reconciliation_case c
+           SET status = 'RESOLVED', resolution = 'MATCHED', "resolvedById" = ${deciderId}::uuid, "resolvedAt" = now(),
+               "resolutionNote" = 'A settlement file covers this payment — confirmed by a second fee approver.', "writeOffRequestId" = NULL
+         WHERE c.id = ANY(${ids}::uuid[]) AND c."writeOffRequestId" = ${req.id}::uuid AND c.status IN ('OPEN','ASSIGNED')
+           AND EXISTS (SELECT 1 FROM settlement_transaction t WHERE t."matchedPaymentId" = c."paymentId" AND t."matchStatus" = 'MATCHED')`;
+      await tx.reconciliationCase.updateMany({ where: { id: { in: ids }, writeOffRequestId: req.id }, data: { writeOffRequestId: null } });
+      await this.audit.record(
+        { actorId: deciderId, action: "fee.reconcile.settlement_confirmed", entity: "workflow_request", entityId: req.id, schoolId: req.schoolId, metadata: { requestedById: req.initiatorId, closed, of: ids.length } },
+        tx,
+      );
+      return;
+    }
+    if (req.state === "REJECTED") {
+      await tx.reconciliationCase.updateMany({ where: { id: { in: ids }, writeOffRequestId: req.id }, data: { writeOffRequestId: null } });
+      await this.audit.record(
+        { actorId: deciderId, action: "fee.reconcile.settlement_rejected", entity: "workflow_request", entityId: req.id, schoolId: req.schoolId, metadata: { requestedById: req.initiatorId, cases: ids.length } },
+        tx,
+      );
+    }
   }
 
   /** The write-off decision, in the approval's own transaction. */

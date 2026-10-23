@@ -761,7 +761,12 @@ so the first check is read-only against a live account).
   received (UNSETTLED, or an AMOUNT MISMATCH settled short —
   `reconCaseIsShortfall`) is not closed by one person either: it goes through
   the same request carrying the resolution, because closing it says the missing
-  money is accounted for. **A write-off moves no money** — it records
+  money is accounted for. Likewise a settlement FILE (CSV) that covers such a
+  payment does not close its UNSETTLED case: the import raises ONE
+  `RECON_SETTLEMENT_CONFIRM` request for its cases (linked via
+  `writeOffRequestId`) for a different fee approver; only a settlement the
+  PROVIDER reports (the pull) closes them by itself. A forged file is the risk
+  this closes. **A write-off moves no money** — it records
   the decision; the books are corrected on the payment itself.
 - The dashboard ages open cases per currency, and its figures are never
   narrowed by the list's filter. "Card payments not yet settled" lists money
