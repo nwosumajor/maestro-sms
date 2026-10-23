@@ -900,8 +900,37 @@ aws scheduler get-schedule --name "$NAME-retention" --query '{state:State,expr:S
 aws ecs list-tasks --cluster "$CLUSTER" --family "$NAME-retention" --desired-status STOPPED
 ```
 
-**The most common cause is a missing privileged URL.** Retention, dunning, the
-fee sweeps and HR reminders all need `DATABASE_RETENTION_URL` (falling back to
+**Every scheduled job runs on the WORKER, not the API.** Since the privileged
+worker (`apps/api/src/worker.ts`, `infrastructure/terraform/worker.tf`, compose
+service `worker`), the API runs NO queue at all and holds NO privileged URL — so
+"a sweep did not run" means first: is the worker up?
+
+```bash
+docker compose ps worker && docker compose logs --tail 50 worker      # local
+aws ecs describe-services --cluster "$CLUSTER" --services "$NAME-worker" \
+  --query 'services[0].{running:runningCount,desired:desiredCount,events:events[:3]}'
+```
+
+The worker REFUSES TO START without `DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL`,
+and refuses when an operation the API may send has no provider — a crash loop
+with `[worker] FATAL:` names which. A healthy one logs `Privileged worker up:
+every queue, and N privileged operations.`
+
+**With the worker down, the API does not do the work itself.** Every privileged
+operation an operator presses (provisioning, payouts, the operator console's
+reads, a manual "Run now") answers **503 "The platform's back office did not
+answer in time. It may still finish — refresh before trying again."** after 30 s
+(10 min for a sweep). That message is honest: a job already picked up may still
+complete, so CHECK before pressing again. Failures the worker could not answer
+are logged as `privileged op <name> failed: …`; a 4xx refusal is an answer and
+is not logged.
+
+**Deploying:** the worker is rolled out FIRST and waited for (deploy.yml). A new
+API sends operations by NAME; an old worker answers an unknown name with a 503,
+so never roll the API ahead of the worker by hand.
+
+**Then a missing privileged URL** on the worker: retention, dunning, the fee
+sweeps and HR reminders all need `DATABASE_RETENTION_URL` (falling back to
 `DATABASE_MIGRATE_URL`) because the app role deliberately has no DELETE on
 telemetry tables and cannot read across tenants.
 
@@ -910,7 +939,7 @@ line naming the reason, so an unconfigured environment is distinguishable from a
 quiet night:
 
 ```bash
-docker compose logs backend | grep -iE "SKIPPED|no privileged DB"
+docker compose logs worker | grep -iE "SKIPPED|no privileged DB"
 # e.g. "Late-fee sweep SKIPPED (no privileged DB) — this is not a sweep that
 #       found nothing overdue."
 ```

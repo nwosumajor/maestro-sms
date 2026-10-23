@@ -18,6 +18,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { API_SRC, privilegedMethods } from "../support/privileged-paths";
+import { stripComments } from "../support/strip-comments";
 
 describe("every privileged path runs on the worker", () => {
   const all = privilegedMethods();
@@ -61,7 +62,7 @@ describe("every privileged path runs on the worker", () => {
     let scanned = 0;
     for (const f of files) {
       // Comments stripped: a file that only MENTIONS the decorator uses nothing.
-      const src = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const src = stripComments(readFileSync(f, "utf8"));
       const use = src.indexOf("@RunsPrivileged(");
       if (use < 0) continue;
       scanned++;

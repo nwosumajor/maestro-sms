@@ -32,7 +32,10 @@ Internet
   ├── public:  ALB, 1× NAT Gateway
   ├── private-app: ECS Fargate services
   │      ├── web (Next.js + Auth.js, BFF)   × N tasks
-  │      ├── api (NestJS, REST + /ws)       × N tasks
+  │      ├── api (NestJS, REST + /ws)       × N tasks   — NO privileged DB credential
+  │      ├── worker (same image, no inbound) × worker_desired_count — every queue
+  │      │       and sweep + the API's privileged operations; the ONLY long-lived
+  │      │       holder of db-migrate-url (worker.tf)
   │      ├── one-off migrate task (RUN_MODE, run by CI each deploy)
   │      └── EventBridge-scheduled retention/dunning task (daily)
   └── private-data (no internet route):
@@ -43,8 +46,10 @@ S3 (Document Vault, KMS-encrypted) · ECR (images) · Secrets Manager (all creds
 CloudWatch (logs/metrics/alarms) · GitHub Actions OIDC role (no long-lived keys)
 ```
 
-Security posture that must survive every cost decision: three-layer tenant
-isolation (JWT → guard → Postgres RLS), least-privilege DB roles
+Security posture that must survive every cost decision: the internet-facing API
+holds no RLS-bypassing credential (privileged work is sent to the worker BY NAME
+and the worker runs only registered operations — `apps/api/src/common/privileged-ops`),
+three-layer tenant isolation (JWT → guard → Postgres RLS), least-privilege DB roles
 (`major_user` app role cannot DDL; `sms_migrator` runs migrations), private
 data subnets with no internet route, KMS everywhere, no secrets in code.
 

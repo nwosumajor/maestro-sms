@@ -23537,3 +23537,45 @@ adding nothing.
 // Measured: the held read over 200,000 released receipts, as the app role on a
 // generic plan — 0.23 ms, Index Scan on the partial index; it tracks what is
 // owed now, not how long the school has been here.
+
+### The internet-facing API held the keys to every tenant — and in the cloud, nothing privileged ran at all
+
+Two facts that together meant neither the secure posture nor the product worked.
+Terraform gave the API task NO privileged database URL — deliberately, so a
+compromise of the process that parses the internet could not read every
+tenant. But ~200 methods in 57 files reached `PrivilegedDatabaseService`: the
+whole operator console, onboarding, payouts, the settlement-account apply, the
+settlement pull, dunning, retention and every other sweep — all running INSIDE
+the API. So in the cloud each one answered "not configured" or, for the
+best-effort ones (promo usage, alerts), skipped its work in silence. Locally
+compose handed the API the credential, so it never showed.
+
+Option chosen: a separate WORKER (same image, no inbound, private subnet) holds
+the credential and runs every queue; `@RunsPrivileged()` on each privileged
+method sends it there BY NAME over BullMQ when the calling process lacks the
+credential, and runs it in place where it has it. The worker refuses any
+unregistered name. The API installs a dormant BullMQ worker class before the
+module graph is built, so it never takes a job, not even at boot.
+
+Verified live on a stack split exactly as the cloud is: the API process holds
+zero privileged variables (read from /proc/1/environ), operator reads answered
+by the worker, a 404 stayed a 404 across the hop, the threshold control applied
+and audited, and with the worker STOPPED the API answered 503 after 30 s rather
+than doing the work — the property the whole change exists for. All-roles route
+smoke passed.
+// GOTCHA: the first gate draft parsed methods by "the first `{` after the
+// parameters" and read `): Promise<{ … }> {` as the body — the return type —
+// missing a third of the methods. It uses the TypeScript compiler now.
+// GOTCHA: a hook registered in a CONSTRUCTOR is a door no method scan sees:
+// the money-control approval hook wrote the school's threshold through the
+// privileged client from INSIDE the approval transaction (commits on its own —
+// the settlement account's flaw again). Now a scoped SECURITY DEFINER setter in
+// the approval's own transaction; mutation-validated on real Postgres.
+// GOTCHA: an import placed below a class that uses the decorator typechecks and
+// passes every unit test, and throws "Cannot access before initialization" at
+// BOOT in compiled CommonJS. Gated.
+// GOTCHA found by the worker's own logs: `audit.record` WITHOUT a transaction
+// logs and DROPS the row, and four sites did it — the public receipt and
+// report-card verifications under comments saying "AUDITED" (minors' data,
+// Golden Rule #5), an operator's webhook replay, and the attention queue.
+// Fixed and gated (`an-audit-row-written-outside-a-transaction`).
