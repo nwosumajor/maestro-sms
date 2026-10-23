@@ -489,7 +489,9 @@ export class ReconciliationCaseService {
     const req = (await this.workflow.createRequest(p, {
       type: "RECON_SETTLEMENT_CONFIRM",
       title: `Confirm a settlement file — ${prepared.rows.length} payment(s), ${prepared.money}`,
-      payload: { settlementId: input.settlementId, caseIds: prepared.rows.map((r) => r.id), summary },
+      // The cases are found by their LINK to this request, not listed here: a
+      // large file's thousands of ids would ride in a row every inbox reads.
+      payload: { settlementId: input.settlementId, cases: prepared.rows.length, summary },
       stages: [...RECON_WRITE_OFF_CHAIN],
     })) as { id: string };
     await this.workflow.submit(p, req.id);
@@ -510,8 +512,9 @@ export class ReconciliationCaseService {
 
   /** The second fee approver's word on a settlement file, in the approval's transaction. */
   private async applySettlementConfirmation(tx: TenantTx, req: FinalizedRequest): Promise<void> {
-    const pl = req.payload as { caseIds?: string[] };
-    const ids = (pl.caseIds ?? []).filter((x) => typeof x === "string");
+    // Every case linked to this request when it was raised (and still linked):
+    // a case closed or written off another way meanwhile has lost the link.
+    const ids = (await tx.reconciliationCase.findMany({ where: { writeOffRequestId: req.id }, select: { id: true } })).map((r) => r.id);
     if (ids.length === 0) return;
     const deciderId = (await this.lastDecider(tx, req.id)) ?? req.initiatorId;
     if (req.state === "APPROVED") {

@@ -1012,6 +1012,8 @@ model ReconciliationCase {
   @@unique([schoolId, number])
   @@index([settlementTransactionId])
   @@index([paymentId])
+  /// NOTE: partial index on writeOffRequestId (WHERE NOT NULL) in migration
+  /// 20270629000000 — the cases awaiting a decision, found by their request.
   /// NOTE: partial indexes in migration 20270620000000 — the open queue
   /// (oldest first), the closed record (newest first), one OPEN case per line
   /// and per unsettled payment (UNIQUE), and each person column.
