@@ -35,7 +35,8 @@ import { WorkflowService } from "../../src/workflow/workflow.service";
 import { WorkflowHooksService } from "../../src/workflow/workflow-hooks.service";
 import { FeesService } from "../../src/fees/fees.service";
 import { AllocationService } from "../../src/fees/allocation.service";
-import { RefundService } from "../../src/fees/refund.service";
+import { RefundService, refundAttemptNote } from "../../src/fees/refund.service";
+import { PaymentPlansService } from "../../src/fees/payment-plans.service";
 
 jest.setTimeout(180_000);
 
@@ -49,6 +50,8 @@ d("refund requests (real Postgres)", () => {
   let fees: FeesService;
   let refunds: RefundService;
   let workflow: WorkflowService;
+  let allocation: AllocationService;
+  let plans: PaymentPlansService;
   const S = randomUUID();
   const BURSAR = randomUUID();
   const APPROVER = randomUUID();
@@ -162,11 +165,12 @@ d("refund requests (real Postgres)", () => {
     const audit = new AuditLogService();
     const hooks = new WorkflowHooksService();
     workflow = new WorkflowService(tenant as never, hooks, notifications as never, {} as never, audit);
-    const allocation = new AllocationService(tenant as never, audit, workflow, hooks, notifications as never);
+    allocation = new AllocationService(tenant as never, audit, workflow, hooks, notifications as never);
     privileged = new PrismaClient({ datasourceUrl: ADMIN_URL });
     const region = { forSchool: async () => ({ currency: "NGN", timezone: "Africa/Lagos", locale: "en-NG" }) } as never;
     fees = new FeesService(tenant as never, audit, notifications as never, { isConfigured: () => false } as never, region, allocation);
     refunds = new RefundService(tenant as never, audit, workflow, hooks, notifications as never, paystack as never, { client: privileged } as never);
+    plans = new PaymentPlansService(tenant as never, audit, notifications as never, paystack as never, region);
   });
 
   afterAll(async () => {
@@ -198,7 +202,7 @@ d("refund requests (real Postgres)", () => {
     expect(again.id).toBe(a.id);
     expect((await refunds.paymentRefunds(bursar as never, p1.id)).totalRefundableMinor).toBe(50_000);
     await expect(refunds.request(bursar as never, p1.id, { amountMinor: 100_000, reason: "second", idempotencyKey: k() })).rejects.toThrow(
-      /At most NGN\s?500\.00 .* already requested/,
+      /At most NGN\s?500\.00 .* already been refunded or requested/,
     );
     // Nothing has moved: a request is only a request.
     expect(await paidOn(INV)).toBe(200_000);
@@ -368,7 +372,7 @@ d("refund requests (real Postgres)", () => {
     script = "PENDING";
     const sent = await refunds.send(bursar as never, r.id);
     expect(sent.status).toBe("PROCESSING");
-    expect(paystack.createRefund).toHaveBeenLastCalledWith(expect.objectContaining({ transactionReference: "PSK-OK", amountMinor: 20_000, merchantNote: r.number }));
+    expect(paystack.createRefund).toHaveBeenLastCalledWith(expect.objectContaining({ transactionReference: "PSK-OK", amountMinor: 20_000, merchantNote: refundAttemptNote(r.number, r.id, 1) }));
     expect(await paidOn(invoice)).toBe(50_000); // nothing has left yet
     await expect(refunds.send(bursar as never, r.id)).rejects.toThrow(/already been sent .* Do not pay it by hand/);
     // Days later the provider settles it; the check posts it.
@@ -389,7 +393,7 @@ d("refund requests (real Postgres)", () => {
     const sent = await refunds.send(bursar as never, r.id);
     expect(sent).toMatchObject({ status: "PROCESSING", failureReason: null });
     // The provider settles the refund it DID receive.
-    for (const v of providerRefunds.values()) if (v.note === r.number) v.status = "processed";
+    for (const v of providerRefunds.values()) if (v.note === refundAttemptNote(r.number, r.id, 1)) v.status = "processed";
     await backdate(r.id, 5);
     const run = await refunds.recoverProcessing("MANUAL");
     expect(run).toMatchObject({ processed: 1, failed: 0 });
@@ -423,6 +427,106 @@ d("refund requests (real Postgres)", () => {
     expect((await refunds.paymentRefunds(bursar as never, paymentId)).totalRefundableMinor).toBe(20_000);
     await refunds.cancel(bursar as never, r.id, { reason: "provider will not take it" });
     expect((await refunds.paymentRefunds(bursar as never, paymentId)).totalRefundableMinor).toBe(50_000);
+  });
+
+  // --- the security review (DoD #20) -----------------------------------------
+
+  it("adopts only THIS attempt's refund — never another school's with the same number, nor our own earlier attempt", async () => {
+    const { invoice, paymentId } = await cardPaid("PSK-SAMENUM");
+    const r = await approvedCardRefund(paymentId, 20_000);
+    // Every school numbers from its own sequence and all of them share the one
+    // platform account, so another school's refund can carry our number — and
+    // theirs went through.
+    providerRefunds.set("elsewhere-1", { status: "processed", amountMinor: 20_000, note: r.number });
+    // Our first attempt is refused outright; the provider keeps a FAILED record of it.
+    script = "REJECTED";
+    await expect(refunds.send(bursar as never, r.id)).resolves.toMatchObject({ status: "FAILED" });
+    providerRefunds.set("ours-attempt-1", { status: "failed", amountMinor: 20_000, note: refundAttemptNote(r.number, r.id, 1) });
+    // The second attempt is taken, but its answer is lost.
+    script = "LOST_BUT_TAKEN";
+    await refunds.send(bursar as never, r.id);
+    expect(paystack.createRefund).toHaveBeenLastCalledWith(expect.objectContaining({ merchantNote: refundAttemptNote(r.number, r.id, 2) }));
+    await backdate(r.id, 5);
+    await refunds.recoverProcessing("MANUAL");
+    // Neither the other school's processed refund (would post ours as paid back)
+    // nor our failed first attempt (would fail the live one, to be sent a third time).
+    expect(await status(r.id)).toBe("PROCESSING");
+    expect(await paidOn(invoice)).toBe(50_000);
+    for (const v of providerRefunds.values()) if (v.note === refundAttemptNote(r.number, r.id, 2)) v.status = "processed";
+    await refunds.recoverProcessing("MANUAL");
+    expect(await status(r.id)).toBe("PROCESSED");
+    expect(await paidOn(invoice)).toBe(30_000);
+  });
+
+  it("does not adopt a refund carrying our note for a different amount — it stays PROCESSING, never FAILED", async () => {
+    const { invoice, paymentId } = await cardPaid("PSK-AMOUNT");
+    const r = await approvedCardRefund(paymentId, 10_000);
+    script = "LOST_NEVER_ARRIVED";
+    await refunds.send(bursar as never, r.id);
+    providerRefunds.set("odd-amount-1", { status: "processed", amountMinor: 49_000, note: refundAttemptNote(r.number, r.id, 1) });
+    await backdate(r.id, 45);
+    await refunds.recoverProcessing("MANUAL");
+    expect(await status(r.id)).toBe("PROCESSING");
+    expect(await paidOn(invoice)).toBe(50_000);
+  });
+
+  it("will not move, cancel into credit, or move as overpayment money an open refund already holds", async () => {
+    const { invoice, paymentId } = await cardPaid("PSK-HELD");
+    const r = await approvedCardRefund(paymentId, 50_000);
+    script = "PENDING";
+    await expect(refunds.send(bursar as never, r.id)).resolves.toMatchObject({ status: "PROCESSING" }); // at the provider
+    const other = randomUUID();
+    await admin.query(
+      `INSERT INTO invoice (id,"schoolId","studentId",reference,status,currency,"totalMinor","dueDate","createdById","issuedAt","updatedAt")
+       VALUES ($1,$2,$3,'RF-HELD-TO','ISSUED','NGN',50000,'2027-01-10'::date,$4,now(),now())`,
+      [other, S, ADA, BURSAR],
+    );
+    await expect(
+      allocation.requestReallocation(bursar as never, paymentId, { fromInvoiceId: invoice, toInvoiceId: other, amountMinor: 10_000, reason: "wrong bill" }),
+    ).rejects.toThrow(new RegExp(`held for a refund that has not gone yet \\(${r.number}\\)`));
+    expect((await allocation.paymentDetail(bursar as never, paymentId)).applied).toEqual([expect.objectContaining({ invoiceId: invoice, movableMinor: 0 })]);
+    await expect(allocation.requestCancelToCredit(bursar as never, invoice, "Pupil left")).rejects.toThrow(
+      new RegExp(`refund of money on this invoice has not gone yet \\(${r.number}\\)`),
+    );
+    // Overpaid by a reduced total, with the excess already promised back.
+    const over = randomUUID();
+    await admin.query(
+      `INSERT INTO invoice (id,"schoolId","studentId",reference,status,currency,"totalMinor","dueDate","createdById","issuedAt","updatedAt")
+       VALUES ($1,$2,$3,'RF-OVER','ISSUED','NGN',50000,'2027-01-10'::date,$4,now(),now())`,
+      [over, S, ADA, BURSAR],
+    );
+    const cash = await pay(over, 50_000, "RF-OVER-CASH");
+    await admin.query(`UPDATE invoice SET "totalMinor" = 20000 WHERE id = $1`, [over]);
+    const back = await refunds.request(bursar as never, cash.id, { amountMinor: 30_000, reason: "Fee reduced", idempotencyKey: k() });
+    await approve(back.requestId!);
+    await expect(plans.moveOverpaymentToCredit(bursar as never, over)).rejects.toThrow(/held for a refund that has not gone yet/);
+    // The refund goes; the provider's settlement posts once and nothing else moved.
+    const row = (await admin.query(`SELECT "providerRefundId" FROM refund_request WHERE id = $1`, [r.id])).rows[0] as { providerRefundId: string };
+    providerRefunds.get(row.providerRefundId)!.status = "processed";
+    await refunds.check(bursar as never, r.id);
+    expect(await paidOn(invoice)).toBe(0);
+    expect(await paidOn(other)).toBe(0);
+  });
+
+  it("does not let one payment be refunded twice out of other money on the same bill", async () => {
+    const bill = randomUUID();
+    await admin.query(
+      `INSERT INTO invoice (id,"schoolId","studentId",reference,status,currency,"totalMinor","dueDate","createdById","issuedAt","updatedAt")
+       VALUES ($1,$2,$3,'RF-TWICE','ISSUED','NGN',200000,'2027-01-10'::date,$4,now(),now())`,
+      [bill, S, ADA, BURSAR],
+    );
+    const a = await pay(bill, 100_000, "RF-TWICE-A");
+    await pay(bill, 100_000, "RF-TWICE-B");
+    const first = await refunds.request(bursar as never, a.id, { amountMinor: 100_000, reason: "Left mid-term", idempotencyKey: k() });
+    await approve(first.requestId!);
+    await refunds.recordPayout(bursar as never, first.id, { method: "BANK_TRANSFER", reference: "RF-TWICE-OUT" });
+    // Its refund is booked under the refund's own payment, so A's allocations
+    // never fell; the bound must still remember A has been paid back.
+    expect((await refunds.paymentRefunds(bursar as never, a.id)).totalRefundableMinor).toBe(0);
+    await expect(refunds.request(bursar as never, a.id, { amountMinor: 100_000, reason: "Again", idempotencyKey: k() })).rejects.toThrow(
+      /At most .*0\.00 of this payment can be refunded off RF-TWICE — that is what this payment still has on the invoice, less what has already been refunded or requested from it/,
+    );
+    expect(await paidOn(bill)).toBe(100_000);
   });
 
   it("refuses, at the database, an edit of the money, a reopened refund, and a delete", async () => {

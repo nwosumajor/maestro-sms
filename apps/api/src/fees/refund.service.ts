@@ -68,6 +68,7 @@ import { WorkflowHooksService, type FinalizedRequest } from "../workflow/workflo
 import { NotificationService } from "../notifications/notification.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
+import { refundReservedByInvoice } from "./refund-reservations";
 import { reserveDocumentNumbers } from "./invoice-number";
 import { wasChargedBack } from "./chargeback";
 
@@ -132,6 +133,22 @@ export interface RefundPayoutInput {
 
 const OPEN = [...OPEN_REFUND_STATUSES] as string[];
 
+/**
+ * The note a card refund ATTEMPT carries to Paystack — the only key an attempt
+ * whose answer never arrived can be found again by. It was the refund NUMBER
+ * alone, and that is not unique: every school numbers from its own sequence
+ * (each has an RFD-2026-000001), every school's refunds sit on the ONE platform
+ * account, and a resend reused the note. So the sweep could adopt ANOTHER
+ * school's refund — posting ours as paid back when nothing was — or an EARLIER
+ * failed attempt of our own, failing the live one so the office sent it a third
+ * time and the card was refunded twice. The request id makes it this school's
+ * and this refund's; the attempt number makes it this send's. The number stays
+ * first so a person reading the dashboard still recognises it.
+ */
+export function refundAttemptNote(number: string, requestId: string, attempt: number): string {
+  return `${number} ${requestId}#${attempt}`;
+}
+
 /** Paystack's refund states, read as ours: `processed` is money gone, `failed`
  *  is none; anything else (`pending`, `processing`, a state it adds later) is
  *  still on its way — never read as an outcome it does not say. */
@@ -195,7 +212,7 @@ export class RefundService {
     if (onInvoices.length === 0) return [];
     const ids = onInvoices.map((m) => m.invoiceId);
     const notThis = excludeRequestId ? { id: { not: excludeRequestId } } : {};
-    const [invoices, paid, nonRefundable, openAll, openMine, legacyPending] = await Promise.all([
+    const [invoices, paid, nonRefundable, openAllBy, mineBy, legacyPending] = await Promise.all([
       tx.invoice.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true } }),
       netPaidByInvoice(tx, { invoiceId: { in: ids } }),
       tx.$queryRaw<Array<{ invoiceId: string; minor: number }>>`
@@ -203,8 +220,14 @@ export class RefundService {
           FROM invoice_line_item
          WHERE "invoiceId" = ANY(${ids}::uuid[]) AND refundable = false AND "amountMinor" > 0
          GROUP BY "invoiceId"`,
-      tx.refundRequest.groupBy({ by: ["invoiceId"], where: { invoiceId: { in: ids }, status: { in: OPEN }, ...notThis }, _sum: { amountMinor: true } }),
-      tx.refundRequest.groupBy({ by: ["invoiceId"], where: { paymentId, status: { in: OPEN }, ...notThis }, _sum: { amountMinor: true } }),
+      refundReservedByInvoice(tx, ids, { excludeRequestId }),
+      // What THIS payment has given back or promised: open requests AND processed
+      // ones. A processed refund is booked under the refund's OWN payment, so this
+      // payment's allocations never go down — counting OPEN alone let the bound
+      // reset the moment a refund went, and the same payment be refunded again
+      // (out of a scholarship's or credit's money on the bill). The invoice-wide
+      // bound needs no such term: net paid already fell when the refund posted.
+      tx.refundRequest.groupBy({ by: ["invoiceId"], where: { paymentId, status: { in: [...OPEN, "PROCESSED"] }, ...notThis }, _sum: { amountMinor: true } }),
       // Refunds of an invoice recorded before stage 7 and still awaiting approval.
       tx.payment.groupBy({ by: ["invoiceId"], where: { invoiceId: { in: ids }, kind: "REFUND", status: "PENDING_APPROVAL" }, _sum: { amountMinor: true } }),
     ]);
@@ -212,8 +235,7 @@ export class RefundService {
       new Map(rows.map((r) => [r.invoiceId, Number(pick(r) ?? 0)]));
     const paidBy = paid;
     const nonRefBy = of(nonRefundable, (r) => r.minor);
-    const openAllBy = of(openAll, (r) => r._sum.amountMinor);
-    const openMineBy = of(openMine, (r) => r._sum.amountMinor);
+    const openMineBy = of(mineBy, (r) => r._sum.amountMinor);
     const legacyBy = of(legacyPending, (r) => r._sum.amountMinor);
     const refOf = new Map(invoices.map((i) => [i.id, i.reference]));
     return onInvoices
@@ -764,7 +786,7 @@ export class RefundService {
       transactionReference: card.reference,
       amountMinor: claimed.amountMinor,
       currency: card.currency,
-      merchantNote: claimed.number,
+      merchantNote: refundAttemptNote(claimed.number, id, claimed.attempts + 1),
     });
     if (answer.outcome === "ACCEPTED") {
       await this.db.runAsTenant(this.ctx(p), (tx) =>
@@ -807,7 +829,7 @@ export class RefundService {
    * sweep, so the two cannot disagree. Returns what it concluded.
    */
   private async resolveWithProvider(row: {
-    id: string; schoolId: string; number: string; providerRefundId: string | null; processingStartedAt: Date | null; processedById: string | null; requestedById: string;
+    id: string; schoolId: string; number: string; amountMinor: number; attempts: number; providerRefundId: string | null; processingStartedAt: Date | null; processedById: string | null; requestedById: string;
   }): Promise<"PROCESSED" | "FAILED" | "PROCESSING"> {
     let refundId = row.providerRefundId;
     let status: string | null = null;
@@ -819,13 +841,22 @@ export class RefundService {
       // The answer to the send never arrived: look for it by OUR number, from a
       // little before the attempt (clocks differ).
       const since = new Date((row.processingStartedAt ?? new Date()).getTime() - 60 * 60 * 1000);
-      const found = await this.paystack.findRefundByNote({ merchantNote: row.number, since });
+      const found = await this.paystack.findRefundByNote({ merchantNote: refundAttemptNote(row.number, row.id, row.attempts), since });
       if (found === null) return "PROCESSING";
       if (found === "NONE") {
         const age = Date.now() - (row.processingStartedAt?.getTime() ?? 0);
         if (age < NO_RECORD_AFTER_MS) return "PROCESSING";
         await this.markFailed(row, "The card provider has no record of this refund — nothing was refunded. Send it again, or cancel it.");
         return "FAILED";
+      }
+      if (found.amountMinor !== row.amountMinor) {
+        // Our note on a refund of a different amount is not ours to adopt. Left
+        // PROCESSING, never FAILED — a wrongly failed refund is sent again, and a
+        // card refunded twice is the one outcome this path exists to prevent.
+        this.logger.error(
+          `refund ${row.number} (school ${row.schoolId}): Paystack refund ${found.refundId} carries our note but is for ${found.amountMinor}, not ${row.amountMinor} — not adopted; check it by hand`,
+        );
+        return "PROCESSING";
       }
       refundId = found.refundId;
       status = found.status;
@@ -905,7 +936,7 @@ export class RefundService {
       where: due,
       orderBy: [{ processingStartedAt: "asc" }, { id: "asc" }],
       take: REFUND_SWEEP_LIMIT,
-      select: { id: true, schoolId: true, number: true, providerRefundId: true, processingStartedAt: true, processedById: true, requestedById: true },
+      select: { id: true, schoolId: true, number: true, amountMinor: true, attempts: true, providerRefundId: true, processingStartedAt: true, processedById: true, requestedById: true },
     });
     result.scanned = rows.length;
     if (rows.length === REFUND_SWEEP_LIMIT) {

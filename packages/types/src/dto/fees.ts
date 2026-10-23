@@ -234,7 +234,8 @@ export interface PaymentDetailDto {
     netMinor: number;
     /** What a move could take off this invoice: the payment's share, but never
      *  more than the invoice's own net paid (a refund or a move to credit
-     *  already taken off it). 0 means nothing can move from here. */
+     *  already taken off it), less what open refunds hold. 0 means nothing can
+     *  move from here. */
     movableMinor: number;
   }>;
   /** The one move of this payment awaiting a fee approver, if any. */
