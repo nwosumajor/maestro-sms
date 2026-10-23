@@ -84,6 +84,9 @@ function makeService(f: Fakes) {
     // decision in front of it, so an empty result set is the right stub.
     // The invoice-number sequence is modelled; any other raw query answers [].
     $queryRaw: invoiceSequenceQueryRaw(),
+    // A finance reader of an invoice is shown any cancellation into credit
+    // awaiting approval (stage 5b); none is pending in these cases.
+    workflowRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     parentChild: {
       findFirst: jest.fn().mockResolvedValue(f.parentLink ?? null),
       findMany: jest.fn().mockResolvedValue(f.parentChildMany ?? []),

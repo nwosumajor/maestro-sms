@@ -54,11 +54,18 @@ export function PendingPayments({ page }: {
       </CardHeader>
       <CardContent className="space-y-2">
         {payments.map((p) => (
-          <div key={p.id} className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
-            <div className="flex items-center gap-2 text-sm">
+          <div key={p.id} className="flex flex-col gap-2 rounded-md border border-border px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            {/* Stacks on a phone: the decision buttons must never sit off-screen. */}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
               <Badge variant={p.kind === "REFUND" ? "destructive" : "default"}>{titleCase(p.kind)}</Badge>
-              <span className="font-medium">{money(p.amountMinor)}</span>
+              {/* In the INVOICE's currency: a USD payment is not naira. */}
+              <span className="font-medium">{money(p.amountMinor, p.currency)}</span>
               <span className="text-muted-foreground">{titleCase(p.method)}</span>
+              {/* What the second signature is given on: the payment, and every
+                  invoice its money would reach. */}
+              <a className="underline hover:text-foreground" href={`/fees/payments/${p.id}`}>
+                {p.across ? "across several invoices" : p.invoiceReference}
+              </a>
               {/* HOW LONG IT HAS WAITED. The queue is worked oldest-first, and
                   that is only actionable if the approver can see the wait:
                   "recorded 14 months ago" and "recorded today" are different
@@ -68,7 +75,7 @@ export function PendingPayments({ page }: {
                 waiting since {shortDate(p.createdAt)}
               </span>
             </div>
-            <div className="flex gap-2">
+            <div className="flex shrink-0 gap-2">
               <Button size="sm" disabled={busy === p.id} onClick={() => act(p.id, "approve")}>Approve</Button>
               <Button size="sm" variant="ghost" disabled={busy === p.id} onClick={() => act(p.id, "reject")}>Reject</Button>
             </div>

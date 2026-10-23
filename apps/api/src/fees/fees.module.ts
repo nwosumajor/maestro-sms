@@ -1,3 +1,5 @@
+import { AllocationController } from "./allocation.controller";
+import { AllocationService } from "./allocation.service";
 import { WorkflowModule } from "../workflow/workflow.module";
 import { MoneyControlService } from "./money-control.service";
 import { Module } from "@nestjs/common";
@@ -53,7 +55,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -67,6 +69,9 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     FeeDiscountService,
     // The webhook inbox's operator view + replay (stage 4).
     GatewayInboxService,
+    // Moving applied money + cancel-into-credit (stage 5b): PAYMENT_REALLOCATION
+    // and INVOICE_CANCEL_TO_CREDIT requests finalised by its hooks.
+    AllocationService,
     FeeOpsScheduler,
     FeeOpsProcessor,
     PaymentReconciliationService,

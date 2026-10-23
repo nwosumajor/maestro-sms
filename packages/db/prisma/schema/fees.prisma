@@ -229,6 +229,13 @@ model Payment {
   paidAt           DateTime      @default(now())
   /// Staff who recorded it (DB FK to user; audit field, no Prisma relation).
   recordedById     String        @db.Uuid
+  /// A payment recorded ACROSS a pupil's invoices (stage 5b) that is waiting
+  /// for approval: `{ studentId, invoiceIds | null, excessToCredit }`. Where its
+  /// money goes is decided when it is APPROVED — the balances may have moved —
+  /// by the same rule the recording form previewed. Null for an ordinary
+  /// one-invoice payment, and irrelevant once posted (the allocations are the
+  /// record of where the money went).
+  allocationRequest Json?
 
   createdAt DateTime @default(now())
 

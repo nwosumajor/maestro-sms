@@ -103,7 +103,7 @@ export async function allocatePayment(
   tx: TenantTx,
   payment: { id: string; schoolId: string; invoiceId: string; amountMinor: number; kind: string },
   allocatedById: string,
-  opts: { lines?: Array<{ invoiceId: string; amountMinor: number }>; reason?: string } = {},
+  opts: { lines?: Array<{ invoiceId: string; amountMinor: number; reversesId?: string }>; reason?: string } = {},
 ): Promise<void> {
   const signed = payment.kind === "REFUND" ? -payment.amountMinor : payment.amountMinor;
   const lines = (opts.lines ?? [{ invoiceId: payment.invoiceId, amountMinor: signed }]).filter((l) => l.amountMinor !== 0);
@@ -114,6 +114,7 @@ export async function allocatePayment(
       paymentId: payment.id,
       invoiceId: l.invoiceId,
       amountMinor: l.amountMinor,
+      reversesId: l.reversesId ?? null,
       allocatedById,
       reason: opts.reason ?? null,
     })),

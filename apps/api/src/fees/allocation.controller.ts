@@ -1,0 +1,90 @@
+// =============================================================================
+// Allocations — routes (finance stage 5b)
+// =============================================================================
+// Recording ONE payment across a pupil's invoices, reading a payment and where
+// its money went, and asking for money to be MOVED between invoices. Reads and
+// recording are the finance office (the service narrows to the finance read
+// scope, 404 otherwise); a move is `fee.manage` and is decided in the workflow
+// inbox by a DIFFERENT fee approver — never here. Cancelling an invoice that
+// holds money stays on `POST /invoices/:id/cancel`, which raises the approval.
+// =============================================================================
+
+import { Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { z } from "zod";
+import {
+  FEES_PERMISSIONS,
+  MODULES,
+  PAYMENT_METHODS,
+  type PaymentDetailDto,
+  type RecordAcrossResultDto,
+  type StudentOpenInvoicesDto,
+} from "@sms/types";
+import { RequireModule } from "../auth/require-module.decorator";
+import { RequirePermission } from "../auth/require-permission.decorator";
+import { CurrentPrincipal } from "../auth/current-principal.decorator";
+import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import type { Principal } from "../integrity/integrity.foundation";
+import { FeesService } from "./fees.service";
+import { AllocationService } from "./allocation.service";
+
+const uuid = z.string().uuid();
+const acrossSchema = z.object({
+  amountMinor: z.number().int().min(1).max(10_000_000_000),
+  currency: z.string().regex(/^[A-Z]{3}$/),
+  method: z.enum(PAYMENT_METHODS),
+  reference: z.string().max(128).nullish(),
+  note: z.string().max(500).nullish(),
+  paidAt: z.string().datetime().optional(),
+  /** Chosen invoices, in the order chosen; omitted = oldest due first. */
+  invoiceIds: z.array(uuid).max(50).nullish(),
+  /** The recorder's explicit yes to keeping any excess as the pupil's credit. */
+  excessToCredit: z.boolean().optional(),
+});
+const reallocateSchema = z.object({
+  fromInvoiceId: uuid,
+  toInvoiceId: uuid,
+  amountMinor: z.number().int().min(1).max(10_000_000_000),
+  reason: z.string().trim().min(3).max(500),
+});
+
+@RequireModule(MODULES.FEES)
+@Controller()
+export class AllocationController {
+  constructor(
+    private readonly fees: FeesService,
+    private readonly allocation: AllocationService,
+  ) {}
+
+  @Get("students/:id/open-invoices")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)
+  openInvoices(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<StudentOpenInvoicesDto> {
+    return this.fees.openInvoicesFor(p, id);
+  }
+
+  /** Either opens the route; a record-only holder's payment always waits. */
+  @Post("students/:id/payments")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE, FEES_PERMISSIONS.FEE_PAYMENT_RECORD)
+  recordAcross(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(acrossSchema)) body: z.infer<typeof acrossSchema>,
+  ): Promise<RecordAcrossResultDto> {
+    return this.fees.recordPaymentAcross(p, id, body);
+  }
+
+  @Get("payments/:id")
+  @RequirePermission(FEES_PERMISSIONS.FEE_READ)
+  payment(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<PaymentDetailDto> {
+    return this.allocation.paymentDetail(p, id);
+  }
+
+  @Post("payments/:id/reallocate")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  reallocate(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(reallocateSchema)) body: z.infer<typeof reallocateSchema>,
+  ): Promise<{ pendingApproval: true; requestId: string }> {
+    return this.allocation.requestReallocation(p, id, body);
+  }
+}

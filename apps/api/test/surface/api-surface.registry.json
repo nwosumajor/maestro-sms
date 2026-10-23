@@ -3928,6 +3928,22 @@
     "POST /operator/gateway-events/:p/replay": {
       "kind": "ui",
       "note": "reviewed: components/operator/ReplayEventButton.tsx"
+    },
+    "GET /students/:p/open-invoices": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/students/[studentId]/pay/page.tsx \u2014 the pupil's open invoices the form spreads a payment over"
+    },
+    "POST /students/:p/payments": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/RecordAcrossForm.tsx \u2014 Record (one payment across invoices)"
+    },
+    "GET /payments/:p": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/payments/[id]/page.tsx \u2014 the payment page, linked from the invoice page and the approval queue"
+    },
+    "POST /payments/:p/reallocate": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/ReallocateForm.tsx \u2014 Ask to move"
     }
   }
 }

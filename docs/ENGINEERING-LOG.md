@@ -21583,3 +21583,71 @@ indistinguishable from a bug.
 // and the NO_DELETE privilege list — three different meanings of one token.
 // Read every hit of a mechanical edit; the privilege gate and the type checker
 // caught two of the three.
+
+### Money that has been applied can move — by a second person, by reversal, and re-checked when it lands
+Finance stage 5b (`docs/plans/INVOICE-PAYMENT-EXTENSION.md` §4.1). The ledger
+from 5a exists so a payment can do three things a "payment names one invoice"
+model could not: settle several of a pupil's bills at once, be moved off the
+wrong bill, and leave a cancelled bill without stranding its money (F-1).
+- **One rule for where money goes, called three times.** `planAllocation`
+  (pure, in `@sms/types`) decides the split — chosen invoices in the order
+  chosen, else oldest due, then older, then id (a TOTAL order). The recording
+  form previews with it, the service posts with it, and a payment that WAITED
+  is placed with it at approval against the balances as they are then. "What a
+  bill can still take" is one definition too (`open-invoices.ts`): total −
+  allocations − money awaiting approval, because two payments each for the full
+  balance both passed when neither counted the other.
+- **An excess is a refusal unless the recorder says otherwise.** A payment
+  bigger than the bills owe becomes the pupil's credit only on an explicit
+  `excessToCredit` — an extra zero typed into the amount must be caught, not
+  quietly banked. At APPROVAL the rule flips on purpose: the money has been
+  received and approved, and credit is where received money with nowhere to go
+  belongs; refusing would leave a family's payment in limbo.
+- **A move is a REVERSAL, never an update.** Every live allocation of the
+  payment on the source is cancelled by a negative row naming it (`reversesId`,
+  unique), and the money is allocated afresh — what stays, what moves. The
+  payment's history reads top to bottom and its total never changes, so the
+  deferred trigger from 5a holds through every move without knowing moves exist.
+- **Re-checked inside the approval; refused if it no longer holds.** Both moves
+  and cancel-into-credit re-run the request-time checks under the invoices'
+  locks. A cancel whose money CHANGED is refused rather than crediting the new
+  figure: the approver approved an amount, and crediting a different one is a
+  decision nobody made.
+- Found on the way, fixed in the same change (sweep the siblings):
+  - `moveOverpaymentToCredit` read the excess and moved it with NO lock — the
+    only invoice-money writer without one. Proven by interleaving rather than
+    by firing requests: a second connection holds the invoice lock and moves the
+    excess itself; the service now WAITS and then finds nothing to move.
+  - The approval queue printed every pending amount in the SCHOOL's currency —
+    a USD payment read as naira to the person asked to countersign it — and
+    linked to nothing, so the approver could not see what the decision turned
+    on. It carries the invoice's currency and reference and links to the
+    payment.
+  - The manual said "Overpayments become credit automatically". They do not:
+    finance is told and moves them in one click. Corrected.
+  - Found by DRIVING the screens at phone width, not by any test: a CANCELLED
+    invoice still showed its full balance as if owed and offered "Apply credit
+    to this invoice" — a button the API always refuses (credit applies only to
+    an open bill). 5b makes cancelled-with-money invoices routine, so this
+    would have become the commonest page a bursar saw wrong. The balance now
+    says "not owed", and credit is offered only on an open bill. The approval
+    queue's Approve/Reject sat OFF-SCREEN on a phone; the move form widened
+    past the screen on its option text; a system refund (money moved to
+    credit) listed as "₦1,000 Other" with nothing saying it was a refund.
+  - The payment page first offered every invoice the payment had money on as a
+    move SOURCE — including one cancelled into credit, which still carries the
+    payment's rows but nets to zero, so the server could only refuse. The DTO
+    now carries `movableMinor` computed from the same two bounds `checkMove`
+    enforces: an option the server refuses is a form that fails on Save.
+// GOTCHA: **a mutation that changes nothing proves nothing — twice in one
+// change.** Removing the target-room check left the "approval no longer holds"
+// test GREEN: the test filled the target completely, so the PAID-status check
+// refused first and the room check never ran. The test now leaves the target
+// part-paid, and removing the room check turns it red. And a mutation written
+// as `if (false && …)` did not COMPILE — "Tests: 0 total" — and was redone.
+// GOTCHA: `@sms/types` is consumed from `dist` — a mutation of a pure rule in
+// `packages/types/src` changes nothing until the package is rebuilt.
+// GOTCHA: two existing doubles broke the moment the services read one more
+// thing (the queue's invoice include, the invoice page's pending-cancellation
+// lookup). That breakage is the signal the read landed; the doubles were taught
+// the contract, not loosened.

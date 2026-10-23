@@ -73,7 +73,13 @@ function makeService(rows = [...PENDING, ...POSTED]) {
             : a.createdAt.getTime() - b.createdAt.getTime(),
         );
         const from = (skip as number) ?? 0;
-        return out.slice(from, from + ((take as number) ?? out.length));
+        // The queue reads each payment's INVOICE for its currency and reference
+        // (a payment has no currency of its own) — modelled as the include asks.
+        return out.slice(from, from + ((take as number) ?? out.length)).map((r) => ({
+          ...r,
+          invoice: { currency: "NGN", reference: `INV-${r.invoiceId}` },
+          allocationRequest: null,
+        }));
       }),
       count: jest.fn(async ({ where }: Record<string, never>) => match(where).length),
     },

@@ -37,6 +37,10 @@ const NOT_A_BALANCE: Record<string, string> = {
     "the maker-checker WINDOW total — how much has been recorded in the last N " +
     "hours, so splitting a payment cannot slip under the threshold. A refund does " +
     "not create headroom, and letting it subtract would reopen that hole.",
+  "src/fees/open-invoices.ts":
+    "money AWAITING APPROVAL per invoice — not what it has been paid. Grouped BY " +
+    "kind, so a pending refund carries its minus sign; paid is read from " +
+    "allocations by netPaidByInvoice in the same function.",
 };
 
 // NOTE the scope: only aggregates over `payment` itself. The operator revenue
