@@ -204,7 +204,7 @@ describe("sibling: the admission form fee", () => {
     const updateMany = jest.fn();
     Object.assign(svc, {
       logger: quiet(),
-      db: { runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) => fn({ admissionApplication: { updateMany } })) },
+      db: { runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) => fn({ admissionApplication: { updateMany }, paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) } })) },
     });
     return { svc, updateMany };
   }
