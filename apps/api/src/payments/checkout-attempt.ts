@@ -142,9 +142,16 @@ export async function failCheckout(db: TenantDatabase, ctx: TenantContext, attem
   await db.runAsTenant(ctx, (tx) =>
     tx.paymentAttempt.updateMany({
       where: { id: attemptId, status: "CREATED" },
-      data: { status: "FAILED", failureReason: String((err as Error)?.message ?? err).slice(0, 500) },
+      // The message, and the technical cause behind a friendly one ("fetch failed").
+      data: { status: "FAILED", failureReason: failureText(err).slice(0, 500) },
     }),
   );
+}
+
+function failureText(err: unknown): string {
+  const e = err as Error & { cause?: unknown };
+  const cause = e?.cause instanceof Error ? ` (${e.cause.message})` : "";
+  return `${String(e?.message ?? err)}${cause}`;
 }
 
 /**

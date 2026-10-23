@@ -9,6 +9,7 @@
 // initialize and `verify` returns null (disabled), never a crash.
 // =============================================================================
 
+import { providerUnreachable } from "./provider-unreachable";
 import { PAYSTACK_CURRENCIES, isIsoDay, paystackCanSettle } from "@sms/types";
 import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import crypto from "node:crypto";
@@ -184,26 +185,36 @@ export class PaystackService {
     callbackUrl?: string;
   }): Promise<{ authorizationUrl: string }> {
     const secret = this.secret();
-    const res = await fetchWithTimeout(`${PAYSTACK}/transaction/initialize`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: input.email,
-        amount: assertMinorInteger(input.amountMinor, "Paystack"),
-        // NAMED, ALWAYS. Omitting it charges in the ACCOUNT's currency, so a GHS
-        // 5,000 invoice became an NGN 5,000 charge — the school underpaid by ~90%
-        // with the ledger recording it settled. The caller has already refused a
-        // currency this rail cannot settle; this makes sure the rail is told.
-        currency: assertPaystackCurrency(input.currency),
-        reference: input.reference,
-        metadata: input.metadata,
-        ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
-        ...(input.subaccount ? { subaccount: input.subaccount, bearer: input.bearer ?? "subaccount" } : {}),
-        ...(input.subaccount && input.transactionChargeMinor && input.transactionChargeMinor > 0
-          ? { transaction_charge: input.transactionChargeMinor }
-          : {}),
-      }),
+    // Built FIRST: the currency and amount checks inside it are refusals of
+    // their own, and must never be mistaken for a provider that did not answer.
+    const body = JSON.stringify({
+      email: input.email,
+      amount: assertMinorInteger(input.amountMinor, "Paystack"),
+      // NAMED, ALWAYS. Omitting it charges in the ACCOUNT's currency, so a GHS
+      // 5,000 invoice became an NGN 5,000 charge — the school underpaid by ~90%
+      // with the ledger recording it settled. The caller has already refused a
+      // currency this rail cannot settle; this makes sure the rail is told.
+      currency: assertPaystackCurrency(input.currency),
+      reference: input.reference,
+      metadata: input.metadata,
+      ...(input.callbackUrl ? { callback_url: input.callbackUrl } : {}),
+      ...(input.subaccount ? { subaccount: input.subaccount, bearer: input.bearer ?? "subaccount" } : {}),
+      ...(input.subaccount && input.transactionChargeMinor && input.transactionChargeMinor > 0
+        ? { transaction_charge: input.transactionChargeMinor }
+        : {}),
     });
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(`${PAYSTACK}/transaction/initialize`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+        body,
+      });
+    } catch (err) {
+      // No answer: nothing exists at Paystack, so nothing was charged.
+      this.logger.warn(`Paystack initialize ${input.reference}: no answer — ${(err as Error).message}`);
+      throw providerUnreachable("Paystack", err);
+    }
     if (!res.ok) {
       // NAME THE REASON WHEN THE RAIL GIVES ONE. "Payment provider error" sends
       // a parent to the school and the school to support, for a condition

@@ -10,6 +10,7 @@
 // same way the Paystack one does.
 // =============================================================================
 
+import { providerUnreachable } from "./provider-unreachable";
 import { Injectable, Logger, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import crypto from "node:crypto";
 import { fetchWithTimeout } from "../common/http";
@@ -125,11 +126,18 @@ export class StripeService {
     }
     params.set(`payment_intent_data[metadata][reference]`, input.reference);
 
-    const res = await fetchWithTimeout(`${STRIPE}/v1/checkout/sessions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    });
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(`${STRIPE}/v1/checkout/sessions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/x-www-form-urlencoded" },
+        body: params.toString(),
+      });
+    } catch (err) {
+      // No answer: no session exists at Stripe, so nothing was charged.
+      this.logger.warn(`Stripe session ${input.reference}: no answer — ${(err as Error).message}`);
+      throw providerUnreachable("Stripe", err);
+    }
     if (!res.ok) {
       this.logger.error(`Stripe session create failed: ${res.status}`);
       throw new ServiceUnavailableException("Payment provider error");
