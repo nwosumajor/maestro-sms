@@ -1,6 +1,6 @@
 # Invoice & Payment Process Flow — Extension Plan
 
-**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); stages 1–4 merged (#237–#240), stage 5a merged (#241), stage 5b built and verified (branch `feat/finance-stage-5b`), stage 6 built (branch `feat/finance-stage-6`), stage 7a–7d built (branch `feat/finance-stage-7`) · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
+**Status:** APPROVED — decisions D1–D9 accepted as recommended (2026-10-16); ALL EIGHT STAGES MERGED — 1–4 (#237–#240), 5a (#241), 5b–8 (#242–#246, 2026-10-23); the security review (definition of done #20) and its fixes on `fix/finance-security-review` · **Prepared:** 2026-10-16 · **Source:** `Personal_Invoice_Sys.docx` (Downloads)
 **Scope:** extend the existing Fees / Payments modules of MAESTRO-SMS to the process flow the source document specifies. Nothing here is built yet. Decisions marked **[DECIDE]** need your answer before work starts.
 
 ---
@@ -617,6 +617,18 @@ Deviations: **no cashier "session" (open/close a till)** — the day is the unit
 
 **Stage 8e — the teacher's chip and the missing notices (branch `feat/finance-stage-8`).** D4 as decided: the class's NAMED form teacher sees, on the roster, which pupils have fees overdue — a yes/no from the family summary's own rule, never an amount (`GET /fees/class/:classId/status`, `fee.status.read`, audited, anyone else 404). Notices: `PAYMENT_PENDING` (a payment held for a second signature), `PAYMENT_FAILED` (a held payment rejected; a mobile-money prompt that did not complete, told once on the claim), `PAYMENT_REVERSED` (ESSENTIAL — the chargeback notice had been typed as platform `BILLING`), `INVOICE_DUE_SOON` (daily, three days ahead on the school's calendar, once per bill, mutable). `REFUND_UPDATE` and `FINANCE_EXCEPTION` already existed; cancelled and credited-to-zero bills already dropped out of reminders. Deviations: **the chip is the form teacher's only** (not every teacher of the class), and **"overdue" alone** — "not yet due" is not shown at all.
 
+
+**Security review — definition of done #20 (2026-10-23, branch `fix/finance-security-review`).** Four independent reviews of everything since #241 (family surfaces; refunds, chargebacks and allocations; settlements, reconciliation and reports; receipts, the cash desk and evidence), each finding traced in the code and then re-verified by hand before any fix. Fixed, each driven through the real service and mutation-validated:
+- **HIGH — the refund sweep could adopt another school's refund.** Paystack's note was the refund number alone; every school has an `RFD-2026-000001` on the one platform account, and a resend reused the note. The note is now per attempt (`refundAttemptNote`), and a found refund of another amount is left PROCESSING, never failed.
+- **HIGH — money an open refund held could be moved first** (reallocation, cancel-into-credit, overpayment-to-credit), and a card refund at the provider posts without a re-check — the family kept both. One reservation (`refundReservedByInvoice`) binds every writer and the move preview.
+- **MEDIUM — one payment could be refunded twice**: the per-payment bound counted OPEN refunds only, and a processed refund never lowers the payment's own allocations. It counts processed ones now.
+- **Production blocker, found beside the review — no user could be created on RDS.** The name-search trigger writes a FORCE-RLS table with no write policy; locally the migration role is a superuser and bypasses it. rls/129 grants the trigger's owner alone; the test rebuilds the RDS condition.
+- **MEDIUM — F73 reached one confirm of five**: proof of payment, approval attachments, discipline evidence and task hand-ins recorded the uploader's own key, which the presign can overwrite for 15 minutes. `verifyAndSealUpload`; a gate computes the callers.
+- **MEDIUM (latent until `PAYSTACK_SETTLEMENT_SYNC=on`) — one school's CSV row could stop another school's settlement being pulled**; "already recorded" is keyed by school now.
+- **A day's settlement over NGN 21.4m could not be recorded** (int4 totals); bigint since migration `20270628000000`.
+- **LOW**: a fee-question refusal that confirmed another family's payment exists; unaudited office reads of fee questions and of pupil-naming report pages; no step-up on refund payout/send; decoded `../` route params walking a server-side GET to another route.
+Rejected on re-verification: "a leaver may be told of a reconciliation case" — `holdersOf` already filters to ACTIVE.
+**Left for a decision, not fixed** (each changes a documented flow): one `fee.reconcile.manage` holder can RESOLVE an UNSETTLED case (money that should have arrived) without the second approver a write-off needs; a multi-bill checkout whose bill is cancelled mid-checkout lands that share on the named bill as an overpayment where the one-bill path refuses; one payer can hold two live checkouts covering the same bill. Outside this module and not fixed: the Document Vault and LMS material confirms do not seal either (F73's remaining siblings), and the vault-held sick note a leave request attaches is checked in place.
 
 ---
 
