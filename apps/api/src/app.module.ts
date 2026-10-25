@@ -1,6 +1,7 @@
 import { Module, type MiddlewareConsumer, type NestModule, type OnModuleInit } from "@nestjs/common";
-import { envOr } from "./common/env";
 import { BullModule } from "@nestjs/bullmq";
+import { redisConnection } from "./common/redis-connection";
+import { PrivilegedOpsModule } from "./common/privileged-ops/privileged-ops.module";
 import { FoundationModule } from "./foundation/foundation.module";
 import { PrivilegedDatabaseModule } from "./common/privileged-database.module";
 import { ObservabilityModule } from "./observability/observability.module";
@@ -63,21 +64,12 @@ import { HealthController } from "./health.controller";
 @Module({
   imports: [
     // Redis connection for BullMQ (notifications, reports, integrity jobs).
-    BullModule.forRoot({
-      connection: {
-        host: envOr("REDIS_HOST", "127.0.0.1"),
-        port: Number(envOr("REDIS_PORT", "6379")),
-        // Set only when ElastiCache transit encryption + auth are enabled. An
-        // empty REDIS_TLS leaves both off for the local/dev Redis.
-        ...(process.env.REDIS_PASSWORD
-          ? { password: process.env.REDIS_PASSWORD }
-          : {}),
-        ...(process.env.REDIS_TLS === "true" ? { tls: {} } : {}),
-      },
-    }),
+    BullModule.forRoot({ connection: redisConnection() }),
     ObservabilityModule,
     FoundationModule,
     PrivilegedDatabaseModule,
+    // Privileged work runs on the worker; the API sends it there by name.
+    PrivilegedOpsModule,
     IntegrityModule,
     LmsModule,
     GradebookModule,

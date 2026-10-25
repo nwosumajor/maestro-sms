@@ -90,6 +90,7 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
 
   afterAll(async () => {
     for (const t of [
+      "platform_held_receipt",
       "student_credit_entry",
       "invoice_installment",
       "receipt", "document_sequence", "payment_allocation", "payment",

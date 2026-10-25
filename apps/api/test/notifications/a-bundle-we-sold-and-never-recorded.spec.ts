@@ -29,7 +29,7 @@ function makeService() {
     logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
     db: {
       runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) =>
-        fn({ messageCreditEntry: { findFirst: jest.fn().mockResolvedValue(null), create } }),
+        fn({ paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })) }, messageCreditEntry: { findFirst: jest.fn().mockResolvedValue(null), create } }),
       ),
     },
   });

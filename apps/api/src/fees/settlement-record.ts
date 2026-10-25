@@ -49,9 +49,12 @@ export async function settlementFacts(tx: TenantTx, refs: string[], excludeSettl
     ]);
     const attempts = await tx.paymentAttempt.findMany({
       where: { reference: { in: part } },
-      select: { reference: true, chargedMinor: true },
+      select: { reference: true, chargedMinor: true, purpose: true },
     });
     const charged = new Map(attempts.map((a) => [a.reference, a.chargedMinor]));
+    // A checkout for something other than a bill (a prepayment, a form fee, a
+    // credit bundle) is OURS without being a bill: OTHER, never "not ours".
+    for (const a of attempts) if (a.purpose !== "INVOICE") other.add(a.reference);
     // A reference can name a refund or a reversal too (CB-…, RFD-…); what a
     // provider SETTLED is money received, so prefer the payment received.
     for (const p of pays.sort((a, b) => (a.kind === "PAYMENT" ? -1 : 1) - (b.kind === "PAYMENT" ? -1 : 1))) {

@@ -18,11 +18,75 @@
 //
 // A payment carries no currency of its own — its INVOICE does, per row, so an
 // NGN invoice stays NGN whatever the school later charges in.
+//
+// AND NOT ONLY PAYMENTS. A prepayment, a dedicated-account transfer that became
+// credit and an admission form fee are the school's money too, and land in the
+// platform's account the same way — but none is a `payment`, so the held figure
+// could not see them and the platform owed them to nobody on any screen. Each
+// is a `platform_held_receipt` row (written with the money, by
+// `recordHeldReceiptInTx`), read here BESIDE the payments and discharged by the
+// same release.
 // =============================================================================
 
 import { Prisma } from "@sms/db";
-import type { SettlementHeldDto } from "@sms/types";
+import type { HeldMoneySource, SettlementHeldDto } from "@sms/types";
 import type { TenantTx } from "../integrity/integrity.foundation";
+
+/**
+ * Did this charge's money land in the PLATFORM's gateway account rather than
+ * the school's own bank? THE rule, for every rail that records school money.
+ *
+ * WHERE A CHARGE'S MONEY WENT is a fact about the charge — recorded when it was
+ * opened (its checkout's `splitTo`), or by the rail it came through (a
+ * dedicated account's own `splitTo`, passed as `declared`). Decided from the
+ * school's CURRENT subaccount, a transfer into an account made with no split
+ * read "not held" once the school had registered a bank: the platform kept the
+ * cash and nothing said it was owed. Only a charge with neither record (from
+ * before routes were recorded) falls back to the school's state, as it always
+ * was decided — `payment_attempt.reference` is unique, so this is one probe.
+ */
+export async function routedToPlatform(tx: TenantTx, schoolId: string, reference: string, declared: string | null | undefined): Promise<boolean> {
+  const attempt = await tx.paymentAttempt.findFirst({ where: { reference }, select: { splitTo: true } });
+  const route = attempt?.splitTo ?? declared ?? null;
+  if (route) return route === "PLATFORM";
+  const school = await tx.school.findFirst({ where: { id: schoolId }, select: { paystackSubaccountCode: true } });
+  return !school?.paystackSubaccountCode;
+}
+
+/**
+ * Record school money the platform holds that is not a bill payment — in the
+ * SAME transaction that records the money, so the credit (or the paid form
+ * fee) and the debt to the school cannot exist one without the other.
+ * Idempotent on (school, reference): a retried webhook writes nothing more.
+ */
+export async function recordHeldReceiptInTx(
+  tx: TenantTx,
+  r: {
+    schoolId: string;
+    source: Exclude<HeldMoneySource, "INVOICE_PAYMENT">;
+    reference: string;
+    currency: string;
+    amountMinor: number;
+    studentId?: string | null;
+    applicationId?: string | null;
+  },
+): Promise<void> {
+  if (r.amountMinor <= 0) return;
+  await tx.platformHeldReceipt.createMany({
+    data: [
+      {
+        schoolId: r.schoolId,
+        source: r.source,
+        reference: r.reference,
+        currency: r.currency.toUpperCase(),
+        amountMinor: r.amountMinor,
+        studentId: r.studentId ?? null,
+        applicationId: r.applicationId ?? null,
+      },
+    ],
+    skipDuplicates: true,
+  });
+}
 
 function heldWhere(schoolId: string): Prisma.Sql {
   return Prisma.sql`
@@ -37,9 +101,25 @@ function heldWhere(schoolId: string): Prisma.Sql {
       AND p."platformReleaseId" IS NULL`;
 }
 
+/** The unreleased held receipts — the literal predicate the partial index states. */
+function heldReceiptWhere(schoolId: string): Prisma.Sql {
+  return Prisma.sql`
+     FROM platform_held_receipt r
+    WHERE r."schoolId" = ${schoolId}::uuid
+      AND r."platformReleaseId" IS NULL`;
+}
+
+/** One thing a release discharges: a held payment, or a held receipt. */
+export interface HeldItem {
+  kind: "PAYMENT" | "RECEIPT";
+  id: string;
+  amountMinor: number;
+  currency: string;
+}
+
 /**
- * Every unreleased held payment, with its invoice's currency, ROW-LOCKED — for
- * a release, and only inside the transaction that stamps them.
+ * Every unreleased held payment AND receipt, with its currency, ROW-LOCKED —
+ * for a release, and only inside the transaction that stamps them.
  *
  * `FOR UPDATE OF p`: a release reads these, records their total, then stamps
  * them, and at READ COMMITTED nothing held them in between — two overlapping
@@ -47,25 +127,43 @@ function heldWhere(schoolId: string): Prisma.Sql {
  * transfer. Locked, the second WAITS; when the first commits, Postgres
  * re-checks the predicate on the rows it waited for, the stamped ones no longer
  * match `"platformReleaseId" IS NULL`, and the second finds nothing — the same
- * answer a later press gets. `OF p`: the invoices are only read.
+ * answer a later press gets. `OF p`: the invoices are only read. The receipts
+ * are locked the same way, in a fixed order after the payments.
  */
-export function heldPaymentsForReleaseInTx(
-  tx: TenantTx,
-  schoolId: string,
-): Promise<Array<{ id: string; amountMinor: number; currency: string }>> {
-  return tx.$queryRaw`SELECT p.id, p."amountMinor", i.currency ${heldWhere(schoolId)} FOR UPDATE OF p`;
+export async function heldItemsForReleaseInTx(tx: TenantTx, schoolId: string): Promise<HeldItem[]> {
+  const payments = await tx.$queryRaw<Array<{ id: string; amountMinor: number; currency: string }>>`
+    SELECT p.id, p."amountMinor", i.currency ${heldWhere(schoolId)} FOR UPDATE OF p`;
+  const receipts = await tx.$queryRaw<Array<{ id: string; amountMinor: number; currency: string }>>`
+    SELECT r.id, r."amountMinor", r.currency ${heldReceiptWhere(schoolId)} FOR UPDATE OF r`;
+  return [
+    ...payments.map((x) => ({ kind: "PAYMENT" as const, id: x.id, amountMinor: Number(x.amountMinor), currency: x.currency })),
+    ...receipts.map((x) => ({ kind: "RECEIPT" as const, id: x.id, amountMinor: Number(x.amountMinor), currency: x.currency })),
+  ];
 }
 
 /**
- * The balance owed, PER CURRENCY — never one figure across currencies. Summed
- * in SQL (`::float8`: an int4 sum can overflow a lifetime total, and an int8
- * arrives as a BigInt that JSON cannot carry).
+ * The balance owed, PER CURRENCY — never one figure across currencies — and,
+ * within each, what it is made of. Summed in SQL (`::float8`: an int4 sum can
+ * overflow a lifetime total, and an int8 arrives as a BigInt that JSON cannot
+ * carry). Both halves read only UNRELEASED rows through partial indexes, so the
+ * cost tracks what is owed now, not how long the school has been here.
  */
 export async function heldByCurrencyInTx(tx: TenantTx, schoolId: string): Promise<SettlementHeldDto[]> {
-  const rows = await tx.$queryRaw<Array<{ currency: string; amountMinor: number; paymentCount: number }>>`
-    SELECT i.currency, sum(p."amountMinor")::float8 AS "amountMinor", count(*)::int AS "paymentCount"
-    ${heldWhere(schoolId)}
-    GROUP BY i.currency
-    ORDER BY i.currency`;
-  return rows.map((r) => ({ currency: r.currency, amountMinor: Number(r.amountMinor), paymentCount: Number(r.paymentCount) }));
+  const rows = await tx.$queryRaw<Array<{ currency: string; source: HeldMoneySource; amountMinor: number; n: number }>>`
+    SELECT currency, source, sum("amountMinor")::float8 AS "amountMinor", count(*)::int AS n FROM (
+      SELECT i.currency, 'INVOICE_PAYMENT' AS source, p."amountMinor" ${heldWhere(schoolId)}
+      UNION ALL
+      SELECT r.currency, r.source, r."amountMinor" ${heldReceiptWhere(schoolId)}
+    ) held
+    GROUP BY currency, source
+    ORDER BY currency, source`;
+  const byCurrency = new Map<string, SettlementHeldDto>();
+  for (const r of rows) {
+    const c = byCurrency.get(r.currency) ?? { currency: r.currency, amountMinor: 0, paymentCount: 0, sources: [] };
+    c.amountMinor += Number(r.amountMinor);
+    c.paymentCount += Number(r.n);
+    c.sources.push({ source: r.source, count: Number(r.n), amountMinor: Number(r.amountMinor) });
+    byCurrency.set(r.currency, c);
+  }
+  return [...byCurrency.values()];
 }

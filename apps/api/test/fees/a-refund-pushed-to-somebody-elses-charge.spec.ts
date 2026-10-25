@@ -73,7 +73,7 @@ describe("F29 — one bundle, credited once", () => {
   it("a racing second purchase insert is the duplicate the check is for, not an error", async () => {
     const svc = Object.assign(Object.create(MessageCreditsService.prototype), {
       logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
-      db: { runAsTenant: async (_c: unknown, fn: (t: unknown) => unknown) => fn({ messageCreditEntry: { findFirst: async () => null, create: async () => { throw p2002; } } }) },
+      db: { runAsTenant: async (_c: unknown, fn: (t: unknown) => unknown) => fn({ paymentAttempt: { updateMany: async () => ({ count: 0 }) }, messageCreditEntry: { findFirst: async () => null, create: async () => { throw p2002; } } }) },
     }) as MessageCreditsService;
     const { MESSAGE_CREDIT_BUNDLES } = await import("@sms/types");
     const b = MESSAGE_CREDIT_BUNDLES[0];

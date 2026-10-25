@@ -14,6 +14,7 @@
 // schoolId (mirrors the Fees online-payment webhook). Mutations are audit-logged.
 // =============================================================================
 
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded, type CheckoutRequest } from "../payments/checkout-attempt";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException, Optional} from "@nestjs/common";
 import {
   PLATFORM_PAYMENTS_PAGE_SIZE,
@@ -229,6 +230,23 @@ export class BillingService {
 
   private ctx(p: Principal): TenantContext {
     return { schoolId: p.schoolId, userId: p.userId };
+  }
+
+  /** The checkout record for a subscription charge (payments/checkout-attempt). */
+  private checkoutFor(p: Principal, subjectKey: string, rail: string, currency: string, amountMinor: number): CheckoutRequest {
+    return {
+      purpose: "SUBSCRIPTION",
+      subjectKey,
+      schoolId: p.schoolId,
+      payerId: p.userId,
+      actorId: p.userId,
+      provider: rail === PAYMENT_CHANNELS.STRIPE ? "STRIPE" : "PAYSTACK",
+      currency,
+      amountMinor,
+      reference: `SUB-${p.schoolId.slice(0, 8)}-${Date.now()}`,
+      // Subscription revenue is the platform's own: it is never split to a school.
+      splitTo: "PLATFORM",
+    };
   }
 
   /**
@@ -619,8 +637,12 @@ export class BillingService {
       return { authorizationUrl: "", reference: "" };
     }
 
-    const reference = `SUB-${p.schoolId.slice(0, 8)}-${Date.now()}`;
-    const paymentId = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const decision = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // Recorded BEFORE the provider is asked; a live checkout for the same
+      // thing is handed back rather than a second, payable one opened.
+      const begun = await beginCheckoutInTx(tx, this.audit, this.checkoutFor(p, `ADDON:${moduleKey}`, rail, currency, amountMinor));
+      if (begun.kind === "reuse") return { begun, paymentId: null };
+      const reference = begun.reference;
       const payment = await tx.platformSubscriptionPayment.create({
         data: {
           schoolId: p.schoolId,
@@ -647,8 +669,11 @@ export class BillingService {
         },
         tx,
       );
-      return payment.id;
+      return { begun, paymentId: payment.id };
     });
+    if (decision.begun.kind === "reuse") return { authorizationUrl: decision.begun.authorizationUrl, reference: decision.begun.reference };
+    const reference = decision.begun.reference;
+    const paymentId = decision.paymentId as string;
 
     let authorizationUrl: string;
     try {
@@ -670,9 +695,11 @@ export class BillingService {
               callbackUrl: `${publicWebUrl()}/billing?verify=${encodeURIComponent(reference)}`,
             }));
     } catch (err) {
+      await failCheckout(this.db, this.ctx(p), decision.begun.attemptId, err);
       await this.voidIntent(p.schoolId, paymentId, `Gateway refused: ${(err as Error).message}`);
       throw err;
     }
+    await completeCheckout(this.db, this.ctx(p), decision.begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -787,8 +814,12 @@ export class BillingService {
     const amountMinor = (quote?.amountMinor ?? 0) + arrearsMinor;
     if (amountMinor < MIN_CHARGE_MINOR) throw new BadRequestException("No seat top-up is due right now");
 
-    const reference = `SUB-${p.schoolId.slice(0, 8)}-${Date.now()}`;
-    const paymentId = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const decision = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // Recorded BEFORE the provider is asked; a live checkout for the same
+      // thing is handed back rather than a second, payable one opened.
+      const begun = await beginCheckoutInTx(tx, this.audit, this.checkoutFor(p, "TRUEUP", rail, currency, amountMinor));
+      if (begun.kind === "reuse") return { begun, paymentId: null };
+      const reference = begun.reference;
       const payment = await tx.platformSubscriptionPayment.create({
         data: {
           schoolId: p.schoolId,
@@ -822,8 +853,11 @@ export class BillingService {
         },
         tx,
       );
-      return payment.id;
+      return { begun, paymentId: payment.id };
     });
+    if (decision.begun.kind === "reuse") return { authorizationUrl: decision.begun.authorizationUrl, reference: decision.begun.reference };
+    const reference = decision.begun.reference;
+    const paymentId = decision.paymentId as string;
 
     // A gateway refusal must not leave a PENDING row claiming money is in flight.
     let authorizationUrl: string;
@@ -848,9 +882,11 @@ export class BillingService {
             callbackUrl: `${publicWebUrl()}/billing?verify=${encodeURIComponent(reference)}`,
           }));
     } catch (err) {
+      await failCheckout(this.db, this.ctx(p), decision.begun.attemptId, err);
       await this.voidIntent(p.schoolId, paymentId, `Gateway refused: ${(err as Error).message}`);
       throw err;
     }
+    await completeCheckout(this.db, this.ctx(p), decision.begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -936,7 +972,7 @@ export class BillingService {
     // Promo codes discount the FIRST paid charge only — validated up front so a
     // bad code fails loudly before any payment row exists.
     const promo = input.promoCode ? await this.growth.validatePromo(input.promoCode) : null;
-    const { email, amountMinor, seats, reference, paymentId } = await this.db.runAsTenant(
+    const { email, amountMinor, seats, reference, paymentId: paidFor, decision } = await this.db.runAsTenant(
       this.ctx(p),
       async (tx) => {
         if (promo) {
@@ -994,8 +1030,18 @@ export class BillingService {
         }
         const kind = isPlanChange ? SUBSCRIPTION_PAYMENT_KINDS.UPGRADE : SUBSCRIPTION_PAYMENT_KINDS.RENEWAL;
 
-        const reference = `SUB-${p.schoolId.slice(0, 8)}-${Date.now()}`;
         const user = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
+        // Recorded BEFORE the provider is asked; a live checkout for the same plan,
+        // cycle, periods and amount is handed back rather than a second one opened.
+        const begun = await beginCheckoutInTx(
+          tx,
+          this.audit,
+          this.checkoutFor(p, `CHECKOUT:${plan}:${billingCycle}:${periods}`, rail, currency, amountMinor),
+        );
+        if (begun.kind === "reuse") {
+          return { email: user?.email ?? "billing@school", amountMinor, seats, reference: begun.reference, paymentId: null, decision: { begun } };
+        }
+        const reference = begun.reference;
         const payment = await tx.platformSubscriptionPayment.create({
           data: {
             schoolId: p.schoolId,
@@ -1038,10 +1084,12 @@ export class BillingService {
           },
           tx,
         );
-        return { email: user?.email ?? "billing@school", amountMinor, seats, reference, paymentId: payment.id };
+        return { email: user?.email ?? "billing@school", amountMinor, seats, reference, paymentId: payment.id, decision: { begun } };
       },
     );
 
+    if (decision.begun.kind === "reuse") return { authorizationUrl: decision.begun.authorizationUrl, reference: decision.begun.reference };
+    const paymentId = paidFor as string;
     const metadata = { kind: "subscription", schoolId: p.schoolId, paymentId, plan, billingCycle, seats };
     // A gateway refusal must not leave a PENDING row claiming money is in flight.
     let authorizationUrl: string;
@@ -1062,9 +1110,11 @@ export class BillingService {
             callbackUrl: `${publicWebUrl()}/billing?verify=${encodeURIComponent(reference)}`,
           }));
     } catch (err) {
+      await failCheckout(this.db, this.ctx(p), decision.begun.attemptId, err);
       await this.voidIntent(p.schoolId, paymentId, `Gateway refused: ${(err as Error).message}`);
       throw err;
     }
+    await completeCheckout(this.db, this.ctx(p), decision.begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -1360,6 +1410,8 @@ export class BillingService {
           periodEnd,
         },
       });
+      // The checkout this money came through, in the same transaction.
+      await markCheckoutSucceeded(tx, reference);
 
       const data = {
         status: SUBSCRIPTION_STATUS.ACTIVE,

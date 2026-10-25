@@ -122,6 +122,7 @@ describe("the catalogue matches the cron the code actually uses", () => {
     ["DEFAULT_PAYMENT_HEALTH_CRON", "payments/payment-health.constants.ts", "payments.health"],
     ["DEFAULT_MM_RECOVERY_CRON", "payments/mobile-money.service.ts", "payments.mobileMoneyRecovery"],
     ["DEFAULT_REFUND_RECOVERY_CRON", "fees/refund.service.ts", "fees.refundRecovery"],
+    ["DEFAULT_SETTLEMENT_APPLY_CRON", "fees/settlement-apply.scheduler.ts", "fees.settlementAccountApply"],
     ["DEFAULT_SETTLEMENT_SYNC_CRON", "fees/settlement-sync.service.ts", "fees.settlementSync"],
     ["DEFAULT_EXEAT_OVERDUE_CRON", "hostel/hostel.constants.ts", "hostel.exeatOverdue"],
     ["DEFAULT_REGISTER_REMINDER_CRON", "attendance/attendance.constants.ts", "attendance.registerReminder"],

@@ -61,7 +61,8 @@ function makeService(opts: { probesThrow?: boolean } = {}) {
     }),
   };
   const svc = new OperatorAttentionService(
-    {} as never,
+    // The view is audited in the operator's own tenant transaction.
+    { runAsTenant: async (_c: unknown, fn: (tx: unknown) => unknown) => fn({}) } as never,
     { record: jest.fn() } as never,
     { client } as never,
     // The SHIPPED price lists, so MRR is asserted against real figures

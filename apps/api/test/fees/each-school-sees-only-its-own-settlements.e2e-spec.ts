@@ -126,7 +126,7 @@ d("each school sees only its own settlements (real Postgres)", () => {
     delete process.env.PAYSTACK_SETTLEMENT_SYNC;
     await admin.query(`DELETE FROM settlement_hold WHERE "providerSettlementId" LIKE $1`, [`%${tag}%`]);
     for (const sch of [A, B]) {
-      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "document_sequence", "user_role"]) {
+      for (const t of ["audit_log", "reconciliation_case", "settlement_transaction", "settlement", "payment_attempt", "payment_allocation", "receipt", "payment", "invoice", "document_sequence", "user_role", "school_settlement_account"]) {
         await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [sch]);
       }
     }
@@ -248,6 +248,23 @@ d("each school sees only its own settlements (real Postgres)", () => {
     expect(big).toMatchObject({ grossMinor: 3_000_000_000, reportedTotalMinor: 3_000_000_000, totalsAgree: true });
   });
 
+  it("a settlement under a school's OLD subaccount code is still that school's — not held as unknown", async () => {
+    // A charge taken before the school changed its account settles under the
+    // code it had then; the history maps it back.
+    const OLD = `ACCT_OLD_${tag}`;
+    await admin.query(
+      `INSERT INTO school_settlement_account (id,"schoolId",status,"bankCode","accountLast4","subaccountCode","appliedAt","updatedAt")
+       VALUES (gen_random_uuid(),$1,'SUPERSEDED','058','1234',$2,now() - interval '30 days',now())`,
+      [A, OLD],
+    );
+    await gatewayPayment(A, PUPIL_A, STAFF_A, `PSK-OLD-${tag}`, 250_000, 10);
+    settle(`S-OLD-${tag}`, OLD, [line(`PSK-OLD-${tag}`, 250_000, { subaccountCode: OLD })], { totalMinor: 250_000 });
+    const r = await sync.sync("MANUAL");
+    expect(r.failed).toBe(0);
+    expect(await holdOf(`S-OLD-${tag}`)).toEqual([]);
+    expect((await reads.list(finance(A, STAFF_A) as never, {})).items.find((x) => x.providerSettlementId === `S-OLD-${tag}`)).toMatchObject({ source: "API", lineCount: 1 });
+  });
+
   it("lists card payments not seen in any settlement — only once settlements are pulled, only past the grace days", async () => {
     // B has had no settlement pulled: nothing is claimed about B's payments.
     await gatewayPayment(B, PUPIL_B, STAFF_B, `PSK-B-OLD-${tag}`, 70_000, 9);
@@ -262,6 +279,47 @@ d("each school sees only its own settlements (real Postgres)", () => {
     expect(u.active).toBe(true);
     expect(u.items.map((x) => x.paymentId)).toEqual([missing]);
     expect(u.total).toBe(1);
+  });
+
+  it("a DRY RUN reports what it would record and hold — gross or net — and writes nothing and tells nobody", async () => {
+    process.env.PAYSTACK_SETTLEMENT_SYNC = "dry-run";
+    try {
+      settlements.length = 0; // this run's listing only
+      await gatewayPayment(A, PUPIL_A, STAFF_A, `PSK-DRY-A-${tag}`, 300_000, 3);
+      await gatewayPayment(B, PUPIL_B, STAFF_B, `PSK-DRY-B-${tag}`, 70_000, 3);
+      const ok = line(`PSK-DRY-A-${tag}`, 300_000);
+      settle(`S-DRY-OK-${tag}`, SUB_A, [ok], { totalMinor: ok.amountMinor - ok.feeMinor }); // reported NET of fees
+      settle(`S-DRY-MIX-${tag}`, SUB_A, [line(`PSK-DRY-B-${tag}`, 70_000)]);
+      settle(`S-DRY-NOBODY-${tag}`, `ACCT_DRY_${tag}`, [line(`PSK-DRY-Z-${tag}`, 1_000)]);
+      notifications.enqueue.mockClear();
+      const audits = async () => Number(((await admin.query(`SELECT count(*) AS n FROM audit_log WHERE action = 'fee.settlement.pulled' AND "schoolId" = ANY($1)`, [[A, B]])).rows[0] as { n: string }).n);
+      const auditsBefore = await audits();
+
+      const r = await sync.sync("MANUAL");
+
+      expect(r).toMatchObject({ dryRun: true, scanned: 3, recorded: 1, held: 2, failed: 0, previewOmitted: 0 });
+      expect(r.preview).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ providerSettlementId: `S-DRY-OK-${tag}`, outcome: "RECORD", schoolId: A, lines: 1, matchCounts: { MATCHED: 1 }, totalIs: "NET" }),
+          expect.objectContaining({ providerSettlementId: `S-DRY-MIX-${tag}`, outcome: "HOLD", holdReason: "FOREIGN_LINES", schoolId: A }),
+          expect.objectContaining({ providerSettlementId: `S-DRY-NOBODY-${tag}`, outcome: "HOLD", holdReason: "UNKNOWN_SUBACCOUNT", schoolId: null }),
+        ]),
+      );
+      // Nothing written, nobody told.
+      const ids = [`S-DRY-OK-${tag}`, `S-DRY-MIX-${tag}`, `S-DRY-NOBODY-${tag}`];
+      expect((await admin.query(`SELECT 1 FROM settlement WHERE "providerSettlementId" = ANY($1)`, [ids])).rowCount).toBe(0);
+      expect((await admin.query(`SELECT 1 FROM settlement_hold WHERE "providerSettlementId" = ANY($1)`, [ids])).rowCount).toBe(0);
+      expect(notifications.enqueue).not.toHaveBeenCalled();
+      expect(await audits()).toBe(auditsBefore);
+
+      // Switched on, the same listing is recorded and held for real.
+      process.env.PAYSTACK_SETTLEMENT_SYNC = "on";
+      const live = await sync.sync("MANUAL");
+      expect(live).toMatchObject({ recorded: 1, held: 2 });
+      expect(live.dryRun).toBeUndefined();
+    } finally {
+      process.env.PAYSTACK_SETTLEMENT_SYNC = "on";
+    }
   });
 
   it("lets no school read a hold — at the database", async () => {

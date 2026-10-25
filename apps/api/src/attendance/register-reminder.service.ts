@@ -38,6 +38,7 @@ import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { isSchoolDay, resolveRegion, schoolTimeString } from "@sms/types";
 import { outsideTermDates, reminderOffReason } from "./register-window";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /**
  * The school's own local hour at which a missing register is worth a nudge.
  *
@@ -113,6 +114,7 @@ export class RegisterReminderService {
    * from "leave it alone" and both have to be expressible, or a school can set
    * an hour and never unset it.
    */
+  @RunsPrivileged()
   async getHour(p: Principal): Promise<{ hour: number | null; effectiveHour: number }> {
     const client = this.db.client;
     if (!client) return { hour: null, effectiveHour: REGISTER_REMINDER_LOCAL_HOUR };
@@ -123,6 +125,7 @@ export class RegisterReminderService {
     return { hour: row?.registerReminderHour ?? null, effectiveHour: reminderHourFor(row ?? {}) };
   }
 
+  @RunsPrivileged()
   async setHour(p: Principal, hour: number | null): Promise<{ hour: number | null; effectiveHour: number }> {
     const client = this.db.client;
     if (!client) {
@@ -157,6 +160,7 @@ export class RegisterReminderService {
    * registrar pressing "run now" must not reach across the fleet, the defect
    * `a-fleet-sweep-one-school-could-fire` exists for.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async run(opts: { onlySchoolId?: string; force?: boolean } = {}): Promise<RegisterReminderResult> {
     const client = this.db.client;
     const out: RegisterReminderResult = {

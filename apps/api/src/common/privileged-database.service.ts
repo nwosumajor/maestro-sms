@@ -39,10 +39,9 @@ export class PrivilegedDatabaseService implements OnModuleInit, OnModuleDestroy 
     // billing dunning and operator provisioning.
     const url = envOrNull("DATABASE_MIGRATE_URL") ?? envOrNull("DATABASE_RETENTION_URL");
     if (!url) {
-      this.logger.warn(
-        "No DATABASE_MIGRATE_URL / DATABASE_RETENTION_URL set — privileged " +
-          "operations (operator/directory/provisioning + scheduled sweeps) are DISABLED.",
-      );
+      // The API's normal state: privileged work is sent to the worker
+      // (common/privileged-ops), which is the process that holds this URL.
+      this.logger.log("No privileged database URL in this process — privileged operations run on the worker.");
       return;
     }
     this._client = new PrismaClient({ datasourceUrl: url, log: ["error"] });

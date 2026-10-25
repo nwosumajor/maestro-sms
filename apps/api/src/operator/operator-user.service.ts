@@ -41,6 +41,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const SUPER_ADMIN = "super_admin";
 
 @Injectable()
@@ -95,6 +96,7 @@ export class OperatorUserService {
    * leave no trace. The audit helper was already here — the read just never
    * called it.
    */
+  @RunsPrivileged()
   async listUsers(p: Principal, schoolId: string): Promise<OperatorUserDto[]> {
     const db = this.client();
     // Never the platform org's own staff list through a school support tool.
@@ -157,6 +159,7 @@ export class OperatorUserService {
   }
 
   // --- mutations (all audited in the operator's own tenant) ------------------
+  @RunsPrivileged()
   async setStatus(p: Principal, schoolId: string, userId: string, status: "ACTIVE" | "DISABLED") {
     await this.loadGovernable(schoolId, userId);
     await this.client().user.update({ where: { id: userId }, data: { status } });
@@ -164,6 +167,7 @@ export class OperatorUserService {
     return { id: userId, status };
   }
 
+  @RunsPrivileged()
   async unlock(p: Principal, schoolId: string, userId: string) {
     await this.loadGovernable(schoolId, userId);
     await this.client().user.update({
@@ -175,6 +179,7 @@ export class OperatorUserService {
   }
 
   /** Issue a fresh one-time password (forces a re-login). Returns it ONCE. */
+  @RunsPrivileged()
   async resetPassword(p: Principal, schoolId: string, userId: string) {
     await this.loadGovernable(schoolId, userId);
     const tempPassword = this.genPassword();
@@ -202,6 +207,7 @@ export class OperatorUserService {
   }
 
   /** Clear a user's TOTP enrolment (e.g. lost authenticator). They re-enrol next login. */
+  @RunsPrivileged()
   async resetMfa(p: Principal, schoolId: string, userId: string) {
     await this.loadGovernable(schoolId, userId);
     await this.client().user.update({
@@ -213,6 +219,7 @@ export class OperatorUserService {
   }
 
   /** Mandate (or release) MFA for a single user. */
+  @RunsPrivileged()
   async setMfaRequired(p: Principal, schoolId: string, userId: string, required: boolean) {
     await this.loadGovernable(schoolId, userId);
     await this.client().user.update({ where: { id: userId }, data: { mfaRequired: required } });
@@ -224,6 +231,7 @@ export class OperatorUserService {
   }
 
   /** Mandate (or release) MFA for every (non-super_admin) user holding a role. */
+  @RunsPrivileged()
   async setRoleMfaRequired(p: Principal, schoolId: string, roleName: string, required: boolean) {
     if (roleName === SUPER_ADMIN) throw new ConflictException("Cannot govern the super_admin role");
     const db = this.client();

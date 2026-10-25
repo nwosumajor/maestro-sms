@@ -24,6 +24,7 @@ import { RetentionDatabaseService } from "../integrity/retention/retention-datab
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { RECORDING_RETENTION_BATCH } from "./recording-retention.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type RecordingRetentionResult = {
   /** Recordings whose bytes were removed. */
   removed: number;
@@ -59,6 +60,7 @@ export class RecordingRetentionService {
    * another school's recordings — the fleet-sweep-one-school-could-fire defect
    * this repo records five times over.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async purgeExpired(
     trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED",
     onlySchoolId?: string,

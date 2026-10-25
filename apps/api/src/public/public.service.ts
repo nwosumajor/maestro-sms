@@ -35,6 +35,7 @@ import { inviteStillLive, mintPasswordResetToken, verifyInviteToken, verifyPassw
 import { publicWebUrl } from "../common/public-url";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
 export interface OnboardingRequestInput {
@@ -165,6 +166,7 @@ export class PublicService {
   /** PUBLIC: a prospective principal asks to onboard their school. Records the
    *  requested plan/modules as a WISH (operator decides at provisioning) and
    *  alerts every platform owner in-app — a request must never sit unseen. */
+  @RunsPrivileged()
   async submitOnboardingRequest(input: OnboardingRequestInput) {
     const desiredSlug = input.desiredSlug?.trim().toLowerCase() || null;
     // Sanitise the wish: only a real tier / real module keys survive (the values

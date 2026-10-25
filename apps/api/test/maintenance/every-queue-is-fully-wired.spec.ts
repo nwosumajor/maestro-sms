@@ -66,7 +66,8 @@ describe("the queues this platform runs", () => {
   it.each(queues.map((q) => [q.constant] as const))("%s has a processor to CONSUME it", (constant) => {
     // The silent one: without this, jobs accumulate in Redis and the sweep
     // simply never happens.
-    expect(all).toMatch(new RegExp(`@Processor\\(${constant}\\)`));
+    // Worker options may follow (`@Processor(Q, { concurrency })`); the queue is what counts.
+    expect(all).toMatch(new RegExp(`@Processor\\(${constant}\\s*[,)]`));
   });
 
   it.each(queues.map((q) => [q.constant] as const))("%s is REGISTERED by a module", (constant) => {

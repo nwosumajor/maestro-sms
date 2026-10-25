@@ -6,7 +6,15 @@
 // excluding released payments, or stopped reading the currency off the
 // invoice, gets the wrong rows back and its test fails.
 
-export type HeldRow = { id: string; amountMinor: number; currency: string; released?: boolean };
+export type HeldRow = {
+  id: string;
+  amountMinor: number;
+  currency: string;
+  released?: boolean;
+  /** A held RECEIPT (prepayment, transfer to credit, form fee) rather than a
+   *  bill payment — read from `platform_held_receipt`, not `payment`. */
+  receipt?: "PREPAYMENT" | "TRANSFER_TO_CREDIT" | "ADMISSION_FORM_FEE";
+};
 
 /** Flatten a tagged-template call (with nested Prisma.Sql fragments) to its text. */
 export function sqlText(strings: readonly string[], values: unknown[]): string {
@@ -29,25 +37,33 @@ export function heldPaymentsQueryRaw(rows: () => HeldRow[]) {
   const fn = jest.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = sqlText(strings, values);
     seen.push(text);
-    if (!/FROM payment p/.test(text)) throw new Error(`held-payments double: unexpected SQL\n${text}`);
-    const unreleasedOnly = /"platformReleaseId" IS NULL/.test(text);
-    // Without the invoice join there is no currency to report — the column the
-    // whole per-currency answer depends on.
-    const currencyOf = (r: HeldRow) => (/JOIN invoice i ON i\.id = p\."invoiceId"/.test(text) ? r.currency : null);
-    const live = rows().filter((r) => !unreleasedOnly || !r.released);
-    if (/GROUP BY i\.currency/.test(text)) {
-      const by = new Map<string, { currency: string; amountMinor: number; paymentCount: number }>();
-      for (const r of live) {
-        const c = currencyOf(r);
-        if (!c) continue;
-        const e = by.get(c) ?? { currency: c, amountMinor: 0, paymentCount: 0 };
-        e.amountMinor += r.amountMinor;
-        e.paymentCount += 1;
-        by.set(c, e);
-      }
-      return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+    const readsPayments = /FROM payment p/.test(text);
+    const readsReceipts = /FROM platform_held_receipt r/.test(text);
+    if (!readsPayments && !readsReceipts) throw new Error(`held-payments double: unexpected SQL\n${text}`);
+    // Each half must state its own unreleased predicate — p.… and r.….
+    const paymentsUnreleased = /p\."platformReleaseId" IS NULL/.test(text);
+    const receiptsUnreleased = /r\."platformReleaseId" IS NULL/.test(text);
+    // Without the invoice join a payment has no currency to report — the column
+    // the whole per-currency answer depends on. A receipt carries its own.
+    const invoiceJoined = /JOIN invoice i ON i\.id = p\."invoiceId"/.test(text);
+    const payments = readsPayments ? rows().filter((r) => !r.receipt && (!paymentsUnreleased || !r.released)) : [];
+    const receipts = readsReceipts ? rows().filter((r) => r.receipt && (!receiptsUnreleased || !r.released)) : [];
+    if (/GROUP BY currency, source/.test(text)) {
+      const by = new Map<string, { currency: string; source: string; amountMinor: number; n: number }>();
+      const add = (currency: string | null, source: string, amountMinor: number) => {
+        if (!currency) return;
+        const k = `${currency}|${source}`;
+        const e = by.get(k) ?? { currency, source, amountMinor: 0, n: 0 };
+        e.amountMinor += amountMinor;
+        e.n += 1;
+        by.set(k, e);
+      };
+      for (const r of payments) add(invoiceJoined ? r.currency : null, "INVOICE_PAYMENT", r.amountMinor);
+      for (const r of receipts) add(r.currency, r.receipt!, r.amountMinor);
+      return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency) || a.source.localeCompare(b.source));
     }
-    return live.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: currencyOf(r) }));
+    if (readsPayments) return payments.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: invoiceJoined ? r.currency : null }));
+    return receipts.map((r) => ({ id: r.id, amountMinor: r.amountMinor, currency: r.currency }));
   });
   return { fn, seen };
 }

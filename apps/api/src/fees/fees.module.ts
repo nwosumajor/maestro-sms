@@ -10,6 +10,8 @@ import { StatementService } from "./statement.service";
 import { REFUND_RECOVERY_QUEUE, RefundService } from "./refund.service";
 import { RefundRecoveryProcessor } from "./refund-recovery.processor";
 import { RefundRecoveryScheduler } from "./refund-recovery.scheduler";
+import { SETTLEMENT_APPLY_QUEUE, SettlementApplyScheduler } from "./settlement-apply.scheduler";
+import { SettlementApplyProcessor } from "./settlement-apply.processor";
 import { SETTLEMENT_FILE_MAX_BYTES, SettlementImportService } from "./settlement-import.service";
 import { SettlementController } from "./settlement.controller";
 import { SettlementHoldController } from "./settlement-hold.controller";
@@ -83,6 +85,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: FEE_RECONCILE_QUEUE }),
     BullModule.registerQueue({ name: FEE_OPS_QUEUE }),
     BullModule.registerQueue({ name: REFUND_RECOVERY_QUEUE }),
+    BullModule.registerQueue({ name: SETTLEMENT_APPLY_QUEUE }),
     BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
   controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController, FeeQueryController, FinanceReportsController],
@@ -117,6 +120,8 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     RefundService,
     RefundRecoveryProcessor,
     RefundRecoveryScheduler,
+    SettlementApplyProcessor,
+    SettlementApplyScheduler,
     // Settlements: import and matching (stage 7c).
     SettlementImportService,
     // The daily Paystack settlement pull (stage 7c part 2) — off unless switched on.

@@ -190,6 +190,7 @@ model School {
   reportCardAttestations  ReportCardAttestation[]
   studentTraitRatings     StudentTraitRating[]
   platformSettlementReleases PlatformSettlementRelease[]
+  platformHeldReceipts       PlatformHeldReceipt[]
   subjectResults          SubjectResult[]
   subjectSelections       SubjectSelection[]
   scholarshipApplications ScholarshipApplication[]
@@ -252,6 +253,7 @@ model School {
   settlementLines      SettlementTransaction[]
   studentDiscounts     StudentDiscount[]
   paymentAttempts      PaymentAttempt[]
+  settlementAccounts   SchoolSettlementAccount[]
   paymentAllocations   PaymentAllocation[]
 
   // Document Vault relations

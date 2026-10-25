@@ -14,6 +14,7 @@
 // to the applicant by email (best-effort, via the pluggable channel provider).
 // =============================================================================
 
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import {
   ConflictException,
   ForbiddenException,
@@ -49,6 +50,7 @@ import {
 } from "../notifications/notification.constants";
 import { BadRequestException, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { computePlatformFeeMinor, UPLOAD_TOKEN_TTL_DAYS } from "@sms/types";
+import { recordHeldReceiptInTx, routedToPlatform } from "../fees/held-settlement";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
 import { PlatformFeeService } from "../billing/platform-fee.service";
 import { assertClassCapacity } from "../common/class-capacity";
@@ -64,6 +66,7 @@ import { SuppliedDocumentsService } from "../documents/supplied-documents.servic
 import { mintDocumentUploadToken } from "../documents/document-upload-token";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
 export interface AdmissionInput {
@@ -229,7 +232,6 @@ export class AdmissionsService {
     feeMinor: number,
     subaccount: string | null,
   ): Promise<{ authorizationUrl: string; reference: string; amountMinor: number }> {
-    const reference = `ADM-${applicationId.slice(0, 8)}-${Date.now()}`;
     // The SCHOOL's currency — the admission fee is the school's money, and
     // `school.admissionFormFeeMinor` is denominated in it.
     const { currency } = await this.region.forSchool(schoolId);
@@ -239,7 +241,30 @@ export class AdmissionsService {
     const cfg = await this.platformFees.effective(currency);
     const platformTake = subaccount ? computePlatformFeeMinor(feeMinor, cfg) : 0;
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
-    const { authorizationUrl } = await this.paystack.initialize({
+    // Recorded BEFORE the provider is asked. The applicant has no account, so
+    // the payer is unknown (never invented) and the audit names the SYSTEM actor;
+    // a live checkout for this application is handed back, not doubled.
+    const ctx = { schoolId, userId: ZERO };
+    const begun = await this.db.runAsTenant(ctx, (tx) =>
+      beginCheckoutInTx(tx, this.audit, {
+        purpose: "ADMISSION_FORM",
+        subjectKey: applicationId,
+        schoolId,
+        payerId: null,
+        actorId: ZERO,
+        provider: "PAYSTACK",
+        currency,
+        amountMinor: feeMinor,
+        reference: `ADM-${applicationId.slice(0, 8)}-${Date.now()}`,
+        // The form fee is the school's: split to its subaccount when it has one.
+        splitTo: subaccount ?? "PLATFORM",
+      }),
+    );
+    if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference, amountMinor: feeMinor };
+    const reference = begun.reference;
+    let authorizationUrl: string;
+    try {
+    ({ authorizationUrl } = await this.paystack.initialize({
       email,
       amountMinor: feeMinor,
       currency,
@@ -255,7 +280,12 @@ export class AdmissionsService {
       subaccount: subaccount ?? undefined,
       bearer: "subaccount",
       transactionChargeMinor: platformTake,
-    });
+    }));
+    } catch (err) {
+      await failCheckout(this.db, ctx, begun.attemptId, err);
+      throw err;
+    }
+    await completeCheckout(this.db, ctx, begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference, amountMinor: feeMinor };
   }
 
@@ -288,12 +318,31 @@ export class AdmissionsService {
       this.logger.error(`admission form-fee charge ${event.data.reference ?? "?"} has NO VALID SEAL — fee NOT marked paid`);
       return { ok: true };
     }
+    const { currency: schoolCurrency } = await this.region.forSchool(schoolId);
     await this.db.runAsTenant({ schoolId, userId: ZERO }, async (tx) => {
       // Idempotent: only the FIRST successful charge stamps the fee.
       await tx.admissionApplication.updateMany({
         where: { id: applicationId, formFeePaidAt: null },
         data: { formFeePaidAt: new Date(), formFeeRef: event.data.reference },
       });
+      if (event.data.reference) {
+        await markCheckoutSucceeded(tx, event.data.reference);
+        // A form fee is the SCHOOL's money. Taken while the school had no
+        // subaccount it sits in the platform's account — owed to the school,
+        // recorded here with the payment and paid over by a release. Every
+        // charge that landed, not only the first: a second payment is money
+        // the platform holds too (idempotent on the reference).
+        if (await routedToPlatform(tx, schoolId, event.data.reference, null)) {
+          await recordHeldReceiptInTx(tx, {
+            schoolId,
+            source: "ADMISSION_FORM_FEE",
+            reference: event.data.reference,
+            currency: (event.data.currency ?? "").toUpperCase() || schoolCurrency,
+            amountMinor: event.data.amount,
+            applicationId,
+          });
+        }
+      }
     });
     return { ok: true };
   }
@@ -308,6 +357,7 @@ export class AdmissionsService {
 
   /** Finance staff set the school's admission-form fee (kobo; 0 = free).
    *  Global-registry write → PRIVILEGED client (same posture as settlement). */
+  @RunsPrivileged()
   async setFormFee(p: Principal, feeMinor: number): Promise<{ formFeeMinor: number }> {
     if (!Number.isInteger(feeMinor) || feeMinor < 0 || feeMinor > 100_000_000) {
       throw new BadRequestException("feeMinor must be an integer 0–100,000,000 (kobo)");

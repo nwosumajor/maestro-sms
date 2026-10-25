@@ -32,7 +32,10 @@ Internet
   ├── public:  ALB, 1× NAT Gateway
   ├── private-app: ECS Fargate services
   │      ├── web (Next.js + Auth.js, BFF)   × N tasks
-  │      ├── api (NestJS, REST + /ws)       × N tasks
+  │      ├── api (NestJS, REST + /ws)       × N tasks   — NO privileged DB credential
+  │      ├── worker (same image, no inbound) × worker_desired_count — every queue
+  │      │       and sweep + the API's privileged operations; the ONLY long-lived
+  │      │       holder of db-migrate-url (worker.tf)
   │      ├── one-off migrate task (RUN_MODE, run by CI each deploy)
   │      └── EventBridge-scheduled retention/dunning task (daily)
   └── private-data (no internet route):
@@ -43,8 +46,10 @@ S3 (Document Vault, KMS-encrypted) · ECR (images) · Secrets Manager (all creds
 CloudWatch (logs/metrics/alarms) · GitHub Actions OIDC role (no long-lived keys)
 ```
 
-Security posture that must survive every cost decision: three-layer tenant
-isolation (JWT → guard → Postgres RLS), least-privilege DB roles
+Security posture that must survive every cost decision: the internet-facing API
+holds no RLS-bypassing credential (privileged work is sent to the worker BY NAME
+and the worker runs only registered operations — `apps/api/src/common/privileged-ops`),
+three-layer tenant isolation (JWT → guard → Postgres RLS), least-privilege DB roles
 (`major_user` app role cannot DDL; `sms_migrator` runs migrations), private
 data subnets with no internet route, KMS everywhere, no secrets in code.
 
@@ -97,8 +102,9 @@ Each `*.scheduler.ts` reads `process.env.<NAME>_CRON` and falls back to a
 apps/api/src` lists them all with their defaults, which is the list (a list
 typed here named four of thirty). The finance ones: `FEE_RECONCILE_CRON`,
 `FEE_LATE_FEE_CRON`, `FEE_REMINDER_SWEEP_CRON`, `FEE_DUE_SOON_CRON`,
-`REFUND_RECOVERY_CRON`, `SETTLEMENT_SYNC_CRON` (the last does nothing while
-`PAYSTACK_SETTLEMENT_SYNC` is unset).
+`REFUND_RECOVERY_CRON`, `SETTLEMENT_APPLY_CRON`, `SETTLEMENT_SYNC_CRON` (the last
+does nothing while `PAYSTACK_SETTLEMENT_SYNC` is unset, and writes nothing while it
+is `dry-run` — rehearse with that first, per the incident runbook).
 
 Note the two-step Stripe dance: the webhook signing secret only exists after
 you register the endpoint in the Stripe dashboard (Step 7) — first apply with
@@ -455,7 +461,7 @@ Into Secrets Manager (Step 4), then redeploy the api service:
 | `PAYSTACK_DEDICATED_BANK` | per-pupil virtual accounts | optional |
 | `MPESA_*` / `MTN_MOMO_*` / `AIRTEL_*` | mobile money | per rail; see CLAUDE.md — no provider sandbox has ever been exercised |
 | `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN` + `TWILIO_FROM` | SMS / WhatsApp message credits | the auth token also **verifies the status callback** — without it every callback is refused, which is the safe direction but disables credit refunds |
-| `PLATFORM_FEES_COMMISSION_PERCENT` | platform take-rate on splits | defaults to 0 |
+| ~~`PLATFORM_FEES_COMMISSION_PERCENT`~~ | **removed** — the platform's cut is the operator's take-rate on each charge (`platform_fee_config`), the only source; a subaccount is always created at 0% | — |
 
 #### 7.3 Switch the rails on (operator console)
 

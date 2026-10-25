@@ -59,7 +59,11 @@ services:
       context: ..
       dockerfile: apps/api/Dockerfile
       network: host # build-time egress to the npm registry
-    environment:
+    # The backend container is GIVEN the privileged URLs below, to run
+    # migrations at start; the entrypoint REMOVES them before starting the API,
+    # which never holds them (as in the cloud). The `worker` service is the one
+    # process that keeps them.
+    environment: &backend-env
       NODE_ENV: production
       API_PORT: "3001"
       WEB_ORIGIN: http://localhost
@@ -85,6 +89,8 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
       PAYSTACK_DEDICATED_BANK: ${PAYSTACK_DEDICATED_BANK:-}
+      # The daily settlement pull: unset (off), "dry-run" (reports, writes nothing) or "on".
+      PAYSTACK_SETTLEMENT_SYNC: ${PAYSTACK_SETTLEMENT_SYNC:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       # App connects as the least-privilege role (RLS enforced). Defaults to a
@@ -128,6 +134,24 @@ services:
       - local_storage:/var/lib/sms-storage
     networks: [appnet]
     # No `ports:` — reached only by the frontend/nginx over appnet.
+
+  # The privileged WORKER: every queue and sweep, and the API's privileged
+  # operations (common/privileged-ops). Same image, no HTTP port, and the only
+  # long-lived process holding DATABASE_MIGRATE_URL / DATABASE_RETENTION_URL.
+  # Restarts until the backend has migrated a fresh database.
+  worker:
+    image: ${COMPOSE_PROJECT_NAME:-sms}-backend
+    command: ["worker"]
+    environment: *backend-env
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    volumes:
+      - local_storage:/var/lib/sms-storage
+    networks: [appnet]
 
   frontend:
     build:

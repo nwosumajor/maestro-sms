@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { readApiError } from "@/lib/api-error";
 import { money } from "@/lib/format";
+import { heldBreakdown } from "@/lib/held-money";
 
 type Holding = Serialized<SettlementHoldingDto>;
 
@@ -98,7 +99,7 @@ export function SettlementHolding({ schoolId, canRelease }: { schoolId: string; 
                 Holding {money(h.amountMinor, h.currency)} for this school
                 <span className="font-normal text-muted-foreground">
                   {" "}
-                  — {h.paymentCount} payment{h.paymentCount === 1 ? "" : "s"} taken before they registered a bank.
+                  — {heldBreakdown(h)} that landed in the platform&apos;s account instead of the school&apos;s.
                 </span>
               </p>
               {canRelease && (

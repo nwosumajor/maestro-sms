@@ -204,7 +204,18 @@ describe("sibling: the admission form fee", () => {
     const updateMany = jest.fn();
     Object.assign(svc, {
       logger: quiet(),
-      db: { runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) => fn({ admissionApplication: { updateMany } })) },
+      region: { forSchool: async () => ({ currency: "NGN" }) },
+      // A school with its own bank: a form fee it takes is its own, nothing is held.
+      db: {
+        runAsTenant: jest.fn(async (_c: unknown, fn: (t: unknown) => unknown) =>
+          fn({
+            admissionApplication: { updateMany },
+            paymentAttempt: { updateMany: jest.fn(async () => ({ count: 0 })), findFirst: jest.fn(async () => ({ splitTo: "ACCT_school" })) },
+            school: { findFirst: jest.fn(async () => ({ paystackSubaccountCode: "ACCT_school" })) },
+            platformHeldReceipt: { createMany: jest.fn(async () => ({ count: 0 })) },
+          }),
+        ),
+      },
     });
     return { svc, updateMany };
   }

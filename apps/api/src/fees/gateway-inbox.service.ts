@@ -18,7 +18,7 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import type { GatewayEventPageDto, GatewayEventRowDto, GatewayEventStatusValue } from "@sms/types";
-import { AUDIT_LOG_SERVICE, type AuditLogService, type Principal } from "../integrity/integrity.foundation";
+import { AUDIT_LOG_SERVICE, type AuditLogService, type Principal, type TenantTx } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { GatewayEventService } from "../payments/gateway-event.service";
 import type { PaystackEvent } from "../payments/paystack.service";
@@ -26,6 +26,7 @@ import type { StripeEvent } from "../payments/stripe.service";
 import { StripeWebhookService } from "../billing/stripe-webhook.service";
 import { PaymentGatewayService } from "./payment-gateway.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const PAGE_SIZE = 50;
 const STUCK_MS = 10 * 60_000;
 /** The PROCESSED tab looks back this far. Processed deliveries are the whole
@@ -55,6 +56,7 @@ export class GatewayInboxService {
    * oldest first, like any queue of money in limbo. `status` defaults to the
    * work: FAILED and stuck.
    */
+  @RunsPrivileged()
   async list(opts: { status?: GatewayEventStatusValue | "ATTENTION"; gateway?: string; page?: number }): Promise<GatewayEventPageDto> {
     const db = this.db();
     const page = Math.max(1, opts.page ?? 1);
@@ -95,6 +97,7 @@ export class GatewayInboxService {
   }
 
   /** Re-dispatch one FAILED (or stuck) event through the webhook's own dispatcher. */
+  @RunsPrivileged()
   async replay(p: Principal, id: string): Promise<GatewayEventRowDto> {
     const db = this.db();
     const ev = await db.gatewayEvent.findFirst({ where: { id }, select: { id: true, gateway: true, eventType: true, payload: true, status: true } });
@@ -114,14 +117,22 @@ export class GatewayInboxService {
       reason = String((err as Error)?.message ?? err);
     }
     await this.events.finish(id, ok, reason);
-    await this.audit.record({
-      actorId: p.userId,
-      action: "fee.gateway_event.replay",
-      entity: "gateway_event",
-      entityId: id,
-      schoolId: p.schoolId,
-      metadata: { gateway: ev.gateway, eventType: ev.eventType, outcome: ok ? "PROCESSED" : "FAILED", reason },
-    });
+    // IN a transaction (the operator's audit trail, written through the same
+    // privileged client this replay reads with): `record` without one logs and
+    // DROPS the row, so an operator replaying a payment left no trace.
+    await db.$transaction((tx) =>
+      this.audit.record(
+        {
+          actorId: p.userId,
+          action: "fee.gateway_event.replay",
+          entity: "gateway_event",
+          entityId: id,
+          schoolId: p.schoolId,
+          metadata: { gateway: ev.gateway, eventType: ev.eventType, outcome: ok ? "PROCESSED" : "FAILED", reason },
+        },
+        tx as unknown as TenantTx,
+      ),
+    );
     // This row's state after the replay — what the screen redraws.
     const row = await db.gatewayEvent.findFirstOrThrow({
       where: { id },

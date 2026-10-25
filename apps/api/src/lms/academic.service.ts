@@ -35,6 +35,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 interface SessionRow {
   id: string;
   name: string;
@@ -194,6 +195,7 @@ export class AcademicService {
    * invalid scale that fell back silently would leave a school believing they
    * had changed their grading while every report card ignored it.
    */
+  @RunsPrivileged()
   async setGradingPolicy(
     p: Principal,
     input: { scale?: string; bands?: Array<{ min: number; grade: string }>; weights?: Record<string, number> },

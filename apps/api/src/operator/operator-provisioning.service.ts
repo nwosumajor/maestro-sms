@@ -61,6 +61,7 @@ function staffLock(u: LockFields): { locked: boolean; lockReleasesAt: Date | nul
 }
 import { publicWebUrl } from "../common/public-url";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 // Roles a super_admin may seed into a school via provisioning (the admin tier).
 const ADMIN_ROLES = new Set(["school_admin", "principal", "head_admin", "hr_manager"]);
 
@@ -99,6 +100,7 @@ export class OperatorProvisioningService {
    * rest of the school themselves (POST /admin/users). Returns one-time creds per
    * admin. Accepts a single `admin` (legacy) or an `admins[]`.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async provisionSchool(
     p: Principal,
     input: {
@@ -526,6 +528,7 @@ export class OperatorProvisioningService {
   }
 
   /** Add another admin user to an EXISTING school. Returns one-time creds. */
+  @RunsPrivileged()
   async createAdmin(p: Principal, schoolId: string, input: AdminInput) {
     const db = this.client();
     const role = input.role ?? "school_admin";
@@ -593,6 +596,7 @@ export class OperatorProvisioningService {
 
   // --- public onboarding-request review (global table; privileged client) -----
   /** List prospective-school onboarding requests (super_admin review queue). */
+  @RunsPrivileged()
   async listOnboardingRequests(_p: Principal): Promise<OnboardingRequestDto[]> {
     const db = this.client();
     // The owner's own funnel, and it grows for ever. A request stays NEW or
@@ -621,6 +625,7 @@ export class OperatorProvisioningService {
   }
 
   /** Mark an onboarding request REVIEWING / APPROVED / REJECTED (audited). */
+  @RunsPrivileged()
   async setOnboardingRequestStatus(
     p: Principal,
     id: string,
@@ -696,6 +701,7 @@ export class OperatorProvisioningService {
   }
 
   /** Current platform staff (manager_admin members of the platform org). */
+  @RunsPrivileged()
   async listPlatformStaff(_p: Principal): Promise<PlatformStaffDto[]> {
     const db = this.client();
     const org = await this.platformOrg(db);
@@ -766,6 +772,7 @@ export class OperatorProvisioningService {
    * This report makes them findable instead of invisible (the staff console
    * scopes to the platform org, so these accounts never appear there).
    */
+  @RunsPrivileged()
   async listMisplacedPlatformRoles(_p: Principal): Promise<MisplacedPlatformRoleDto[]> {
     const db = this.client();
     const rows = await db.user.findMany({
@@ -800,6 +807,7 @@ export class OperatorProvisioningService {
 
   /** Strip a misplaced platform-tier role. Owner-only, step-up, audited. The
    *  ACCOUNT is untouched — only the cross-tenant grant is removed. */
+  @RunsPrivileged()
   async revokeMisplacedPlatformRole(p: Principal, userId: string, roleName: string): Promise<{ revoked: boolean }> {
     if (!(PLATFORM_TIER_ROLES as readonly string[]).includes(roleName)) {
       throw new BadRequestException("Not a platform-tier role");
@@ -832,6 +840,7 @@ export class OperatorProvisioningService {
    * path to recover. The owner is step-up authenticated and is the person meant
    * to hand this over; withholding it from them protected nothing.
    */
+  @RunsPrivileged()
   async createPlatformStaff(p: Principal, input: { email: string; name: string }): Promise<PlatformStaffInviteDto> {
     const db = this.client();
     const org = await this.platformOrg(db);
@@ -917,6 +926,7 @@ export class OperatorProvisioningService {
    * revived them all (finding F43). A non-ACTIVE account is still refused, so a
    * disabled manager cannot be revived through here.
    */
+  @RunsPrivileged()
   async reissuePlatformStaffInvite(p: Principal, userId: string): Promise<PlatformStaffInviteDto> {
     const db = this.client();
     const org = await this.platformOrg(db);
@@ -1006,6 +1016,7 @@ export class OperatorProvisioningService {
    * back to the standing floor without being locked out, and can be locked out
    * without anyone remembering to revoke. Both, in either order, are one click.
    */
+  @RunsPrivileged()
   async revokeAllDuties(p: Principal, userId: string): Promise<{ revoked: number }> {
     const db = this.client();
     const org = await this.platformOrg(db);
@@ -1028,6 +1039,7 @@ export class OperatorProvisioningService {
   }
 
   /** Revoke (DISABLED blocks every login) or reinstate a platform manager. */
+  @RunsPrivileged()
   async setPlatformStaffStatus(p: Principal, userId: string, status: "ACTIVE" | "DISABLED"): Promise<PlatformStaffDto> {
     const db = this.client();
     const org = await this.platformOrg(db);

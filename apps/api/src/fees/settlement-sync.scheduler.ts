@@ -6,7 +6,8 @@ import { pruneStaleRepeatables } from "../common/repeatable";
 
 /** Registers the daily settlement pull (idempotent by stable job id; overridable
  *  via SETTLEMENT_SYNC_CRON). The job itself does nothing unless
- *  PAYSTACK_SETTLEMENT_SYNC=on — scheduled either way, so switching it on needs
+ *  PAYSTACK_SETTLEMENT_SYNC=on (or rehearses, writing nothing, under =dry-run)
+ *  — scheduled either way, so switching it on needs
  *  no redeploy of the schedule. */
 @Injectable()
 export class SettlementSyncScheduler implements OnModuleInit {

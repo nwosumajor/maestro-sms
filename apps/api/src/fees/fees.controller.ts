@@ -410,6 +410,22 @@ export class FeesController {
     return this.gateway.setSettlement(p, body);
   }
 
+  /** Apply the school's APPROVED settlement change now, rather than waiting for
+   *  the sweep. Changes nothing new — what was approved is what is applied — so
+   *  no step-up; a definite refusal is reported, never retried. */
+  @Post("fees/settlement/retry")
+  @RequirePermission(FEES_PERMISSIONS.FEE_MANAGE)
+  retrySettlement(@CurrentPrincipal() p: Principal) {
+    return this.gateway.retrySettlementChange(p);
+  }
+
+  /** The fleet's approved settlement changes still not applied, retried now. */
+  @Post("fees/settlement/apply/run")
+  @RequirePermission(FEES_PERMISSIONS.FEE_RECONCILE_RUN)
+  runSettlementApply() {
+    return this.jobRuns.record("fees.settlementAccountApply", "MANUAL", () => this.gateway.recoverSettlementChanges("MANUAL"));
+  }
+
   /** Choose who bears the platform's online-payment convenience fee for this
    *  school: PARENT (payer pays invoice + fee) or SCHOOL (fee comes out of
    *  settlement). Step-up: it changes what parents are charged. */

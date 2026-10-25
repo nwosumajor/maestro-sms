@@ -16,6 +16,9 @@ import { GameSocketGateway } from "./game-socket/game-socket.gateway";
 import { MalformedIdFilter } from "./common/malformed-id.filter";
 import { ExpressAdapter } from "@nestjs/platform-express";
 import { flatQuery } from "./common/flat-query";
+import { BullModule } from "@nestjs/bullmq";
+import { holdsPrivilegedCredential } from "./common/privileged-ops/runs-privileged";
+import { DormantWorker } from "./common/privileged-ops/dormant-worker";
 
 async function bootstrap() {
   // Error tracking: only active when a DSN is configured (no-op otherwise). The
@@ -56,6 +59,13 @@ async function bootstrap() {
   // handler could pass to Prisma as a filter (see common/flat-query.ts, F35).
   // Set on the adapter BEFORE create, so no middleware is mounted under the
   // default parser first.
+  // THE API DOES NOT RUN QUEUE WORKERS when it does not hold the privileged
+  // credential — the worker process does (src/worker.ts). Set BEFORE the module
+  // graph is built, so no worker ever starts polling, not even for a moment at
+  // boot: a sweep picked up here would meet a null privileged client. A process
+  // that DOES hold it (a single-process dev run) keeps the old behaviour.
+  if (!holdsPrivilegedCredential()) BullModule.workerClass = DormantWorker;
+
   const adapter = new ExpressAdapter();
   adapter.set("query parser", flatQuery);
   const app = await NestFactory.create(AppModule, adapter, { rawBody: true, bufferLogs: true });

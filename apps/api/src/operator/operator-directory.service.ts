@@ -38,6 +38,7 @@ import { ModuleEntitlementService } from "../foundation/module-entitlement.servi
 import { toMinor, toMinorOrNull } from "../common/money";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 type SchoolRow = {
   id: string;
   name: string;
@@ -82,6 +83,7 @@ export class OperatorDirectoryService {
   /** Search/filter/paged school directory. `q` matches name, slug, owner name
    *  and owner phone; `plan`/`billing` filter the subscription (privileged);
    *  `status` filters the school itself (ACTIVE | DISABLED). */
+  @RunsPrivileged()
   async listDirectory(
     p: Principal,
     f: { q?: string; plan?: string; billing?: string; status?: string; sort?: string; page?: number } = {},
@@ -132,6 +134,7 @@ export class OperatorDirectoryService {
   }
 
   /** The complete operator-facing profile of one school. */
+  @RunsPrivileged()
   async schoolProfile(p: Principal, schoolId: string): Promise<SchoolProfileDto> {
     const query = {
       where: { id: schoolId, isPlatform: false },

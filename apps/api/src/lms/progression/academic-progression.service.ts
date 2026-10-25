@@ -25,6 +25,7 @@ import {
 import { PrivilegedDatabaseService } from "../../common/privileged-database.service";
 import { advanceTermInTx, type AdvanceTermResult } from "../academic.service";
 
+import { RunsPrivileged } from "../../common/privileged-ops/runs-privileged";
 export type ProgressionTrigger = "SCHEDULED" | "MANUAL";
 
 export interface SchoolProgressionResult extends AdvanceTermResult {
@@ -43,6 +44,7 @@ export class AcademicProgressionService {
 
   /** Advance every school whose current term has ended. Returns the schools
    *  that actually rolled over (skips/blocked schools are omitted). */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async runSweep(trigger: ProgressionTrigger = "SCHEDULED"): Promise<{
     schools: number;
     advanced: number;

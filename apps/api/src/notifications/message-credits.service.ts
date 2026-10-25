@@ -8,6 +8,7 @@
 // with no credits fails those deliveries soft ("no message credits") — email +
 // in-app are never affected.
 
+import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import { BadRequestException, forwardRef, Inject, Injectable, Logger, ServiceUnavailableException, Optional} from "@nestjs/common";
 import { MESSAGE_CREDIT_BUNDLES, CURRENCIES,
   PAYMENT_CHANNELS, MESSAGE_CREDIT_LOW_THRESHOLD, PLATFORM_HOME_CURRENCY, type MessageCreditLedgerPageDto } from "@sms/types";
@@ -27,6 +28,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { publicWebUrl } from "../common/public-url";
 import { creditBalanceInTx } from "./credit-balance";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 @Injectable()
 export class MessageCreditsService {
   private readonly logger = new Logger("MessageCredits");
@@ -100,9 +102,30 @@ export class MessageCreditsService {
       );
       return user?.email ?? "billing@school";
     });
-    const reference = `CRD-${p.schoolId.slice(0, 8)}-${Date.now()}`;
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
-    const { authorizationUrl } = await this.paystack.initialize({
+    // Recorded BEFORE the provider is asked; a live checkout for the same bundle
+    // is handed back rather than a second, payable one opened.
+    const ctx = { schoolId: p.schoolId, userId: p.userId };
+    const begun = await this.db.runAsTenant(ctx, (tx) =>
+      beginCheckoutInTx(tx, this.audit, {
+        purpose: "MESSAGE_CREDITS",
+        subjectKey: bundle.id,
+        schoolId: p.schoolId,
+        payerId: p.userId,
+        actorId: p.userId,
+        provider: "PAYSTACK",
+        currency: CURRENCIES.NGN,
+        amountMinor: bundle.priceMinor,
+        reference: `CRD-${p.schoolId.slice(0, 8)}-${Date.now()}`,
+        // A credit bundle is the platform's own sale.
+        splitTo: "PLATFORM",
+      }),
+    );
+    if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference };
+    const reference = begun.reference;
+    let authorizationUrl: string;
+    try {
+    ({ authorizationUrl } = await this.paystack.initialize({
       email,
       amountMinor: bundle.priceMinor,
       // MESSAGE_CREDIT_BUNDLES are priced in NGN, so the charge is too.
@@ -115,7 +138,12 @@ export class MessageCreditsService {
       // never became credits: no balance, no ledger row, nothing to explain
       // where the money went. Fees and subscriptions both learned this already.
       callbackUrl: `${publicWebUrl()}/billing?verifyCredits=${encodeURIComponent(reference)}`,
-    });
+    }));
+    } catch (err) {
+      await failCheckout(this.db, ctx, begun.attemptId, err);
+      throw err;
+    }
+    await completeCheckout(this.db, ctx, begun.attemptId, authorizationUrl);
     return { authorizationUrl, reference };
   }
 
@@ -129,6 +157,7 @@ export class MessageCreditsService {
    * through the SAME idempotent applyPurchase the webhook uses, so a late
    * webhook cannot credit the bundle twice.
    */
+  @RunsPrivileged()
   async verifyPurchase(p: Principal, reference: string): Promise<{ credited: boolean; balance: number }> {
     if (!(await this.hasEntryForReference(reference))) {
       const verified = await this.paystack.verifyTransaction(reference);
@@ -162,6 +191,7 @@ export class MessageCreditsService {
    * reads as "not credited yet" — the exact false negative that would credit a
    * bundle twice.
    */
+  @RunsPrivileged()
   async hasEntryForReference(reference: string): Promise<boolean> {
     const client = this.privileged?.client;
     if (!client) return false;
@@ -188,6 +218,8 @@ export class MessageCreditsService {
           select: { id: true },
         });
         if (already) return; // gateway retry — idempotent
+        // The checkout this money came through, in the same transaction.
+        await markCheckoutSucceeded(tx, event.data.reference);
         await tx.messageCreditEntry.create({
           data: {
             schoolId,
@@ -282,6 +314,7 @@ export class MessageCreditsService {
    * callback more than once, and a second refund would hand back a credit that
    * was never spent.
    */
+  @RunsPrivileged()
   async refundFailedSend(providerRef: string, status: string): Promise<{ refunded: boolean }> {
     // PRIVILEGED: a delivery-status callback carries only the provider's id —
     // no session and no tenant — so the school has to be found across tenants.

@@ -501,6 +501,13 @@ No attempt at all means the payer never got a checkout from us.
 #    payment and the receipt (one id end to end).
 #    SELECT reference, status, "failureReason", "createdAt" FROM payment_attempt
 #     WHERE "invoiceId" = '<invoice-id>' ORDER BY "createdAt" DESC;
+#    Not a bill? A subscription, prepayment, credit bundle or admission-form
+#    fee has its checkout here too, by what it paid for (`purpose`,
+#    `subjectKey`: "ADDON:<module>", a pupil id, a bundle id, an application id):
+#    SELECT reference, purpose, "subjectKey", status, "failureReason", "createdAt"
+#      FROM payment_attempt WHERE reference = '<gateway-ref>';
+#    SUCCEEDED means the money arrived and was applied; PENDING past its
+#    expiresAt was abandoned; FAILED says what the provider answered.
 
 # 0b. Where the money WENT. An invoice's "paid" is the sum of its allocations
 #     (stage 5), not of the payments that name it — one payment can be spread
@@ -610,13 +617,40 @@ A refund the sweep cannot settle shows in the jobs console as `errors` or
 #### Held settlements, and switching the settlement pull on (finance stage 7c)
 
 The daily `fees.settlementSync` pull is OFF until `PAYSTACK_SETTLEMENT_SYNC=on`.
-Paystack's settlement API has never been exercised here, so before switching it
-on, run ONE pull against the sandbox (`POST /api/fees/settlements/sync/run` as a
-`fee.reconcile.run` holder) and check the result against the Paystack
-dashboard:
-- which settlements were recorded, held or counted as the platform's own;
-- whether `reportedTotalMinor` equals the lines' gross or their net;
-- whether each charge carries the subaccount it was split to.
+Paystack's settlement API has never been exercised here, and a sandbox never
+settles, so the rehearsal runs against the LIVE account in **dry-run**: it reads,
+attributes and matches everything, and writes nothing and tells nobody.
+
+**Switching it on — the procedure:**
+1. **Before anything:** every live school's settlement account is applied, not
+   waiting — `SELECT "schoolId", status FROM school_settlement_account WHERE
+   status IN ('PENDING','FAILED');` returns nothing (or each row is explained);
+   the API runs the LIVE key; the API has a privileged URL
+   (`DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL`) — the pull reads across
+   schools. **In the cloud Terraform today the API task carries NO privileged
+   URL** (by design: those credentials live only on the isolated retention
+   task), so the pull answers "No privileged database client" there until that
+   decision is revisited. Check the run's `disabled` reason before anything else.
+2. **Dry run:** set `PAYSTACK_SETTLEMENT_SYNC=dry-run` (cloud: the Terraform
+   variable `paystack_settlement_sync`; local: `infrastructure/.env`) and roll the API tasks.
+   On /operator/jobs press **Run now** on "Paystack settlements pulled" (3 days),
+   or `POST /api/fees/settlements/sync/run?days=14` for a longer look. The result
+   reads `DRY RUN — nothing written, nobody told. Would have: …` and lists each
+   settlement as RECORD or HOLD, with the school, its charges, how they would
+   match, and whether the reported total is GROSS or NET of fees.
+3. **Compare with the Paystack dashboard → Settlements**, settlement by
+   settlement: the same ids; each recorded for the school whose subaccount it
+   was paid to; `total is` the SAME answer every time (write down which); nearly
+   every charge MATCHED; every HOLD explained. A `total is NEITHER`, or a school
+   you cannot account for, is a stop — report it to engineering, do not switch on.
+4. **Leave it in dry-run for two or three days.** The scheduled 05:40 run
+   rehearses too, and its line on /operator/jobs says DRY RUN.
+5. **Switch on:** `PAYSTACK_SETTLEMENT_SYNC=on` (`paystack_settlement_sync = "on"`), roll the tasks, press Run now
+   once (the default 3-day window). Backfill further with `?days=` (up to 90) —
+   idempotent, so an overlap records nothing twice. Watch /fees/reconciliation
+   for the cases it opens, and Operator → Held settlements.
+6. **Switching off** (unset it) stops the pull and undoes nothing: what was
+   recorded is the record, and its cases stay the schools' to work.
 
 A settlement is HELD — recorded for no school — when a charge in it belongs to a
 different school than the one it was paid to (`FOREIGN_LINES`), when it was paid
@@ -733,13 +767,73 @@ harmless (settlement is idempotent on the reference). Three reasons to know:
 A transfer that DOES map to a pupil but finds no open bill is not unplaced: it
 lands on the pupil's **credit** and finance is told (the table above).
 
+#### A school's settlement account: approved, but not applied
+
+A change of settlement bank is two-person (`MONEY_CONTROL_CHANGE`). The
+approval only RECORDS it (`school_settlement_account`, status PENDING); it is
+applied to Paystack after the approval commits — the school's existing
+subaccount is UPDATED in place (same code), or a first one is CREATED carrying
+the change id in its metadata. Until it lands, payments keep settling to the
+previous account, and the school's settlement card says so.
+- **FAILED** = the provider did not answer (or the earlier attempt's answer was
+  lost). Retried hourly by `fees.settlementAccountApply`; the school's card has
+  **Retry now**; the operator jobs console has Run now. A retry after a lost
+  answer LOOKS for the subaccount by change id first, so it never makes a second.
+- **REJECTED** = Paystack's definite no (`lastError` says why). Terminal, the
+  number is cleared, nothing changed: the school asks again with the right details.
+- Every code a school has had stays in the table, so the settlement pull maps a
+  late settlement under an OLD code back to the school instead of holding it.
+```sql
+SELECT status, "accountLast4", "subaccountCode", "applyAttempts", "lastError", "createdAt"
+  FROM school_settlement_account WHERE "schoolId" = '<school>' ORDER BY "createdAt" DESC;
+```
+
+#### Money the platform is holding for a school, and paying it over
+
+A school's money lands in the PLATFORM's account whenever it could not be split
+to the school's own: a bill paid before the school registered a bank, any USD
+card payment (Stripe never splits), a transfer into a pupil's dedicated account
+made with no split, an old prepayment (opened with no split before the routing
+rule), or an admission form fee taken while the school had no bank. Every one
+is owed to the school, per currency, and shows:
+- to the school, as an amber notice on its settlement card (/fees/reports),
+  broken down by kind ("2 bill payments and 1 admission form fee");
+- to the operator, on /operator/tenants in the school's row, with
+  **Record a payout** per currency.
+
+**To pay it over:** make the bank transfer FIRST, then Record a payout with the
+bank's reference. It moves no money — it records that you did, discharges every
+held bill payment AND receipt in that currency in one transaction, and the
+school's balance falls to zero. A second press finds nothing. A debt already
+settled by hand before this existed is discharged the same way: record a payout
+naming the transfer that settled it.
+
+```sql
+-- What is owed, by kind (bill payments are `payment`, everything else a receipt).
+SELECT i.currency, 'INVOICE_PAYMENT' AS kind, count(*), sum(p."amountMinor")
+  FROM payment p JOIN invoice i ON i.id = p."invoiceId"
+ WHERE p."schoolId" = '<school>' AND p."settledToPlatform" AND p.status = 'POSTED' AND p.kind = 'PAYMENT' AND p."platformReleaseId" IS NULL
+ GROUP BY 1
+UNION ALL
+SELECT currency, source, count(*), sum("amountMinor")
+  FROM platform_held_receipt WHERE "schoolId" = '<school>' AND "platformReleaseId" IS NULL
+ GROUP BY 1, 2;
+```
+
+The receipts were BACKFILLED only where the code makes them certain (every old
+prepayment and dedicated-account transfer had no split; a form fee where the
+checkout says so, or the school has never had a bank). A form fee paid at a
+school that HAS a bank, with no checkout record, was not guessed at — check it
+against the Paystack dashboard if a school asks.
+
 #### Reconciliation: when the settlements do not agree with the books
 
 A **settlement** is what the provider actually paid the school's bank, less its
 fees — imported from a file on `/fees/settlements` (the platform's template), or
 pulled from Paystack each morning by `fees.settlementSync` when
 `PAYSTACK_SETTLEMENT_SYNC=on` (it is OFF by default; the sandbox never settles,
-so the first check is read-only against a live account).
+so the first check is `=dry-run` against the live account — see "switching the
+settlement pull on" above).
 
 - **An import refused** names every bad line and imports nothing; importing the
   same file again does nothing (SHA-256), and a settlement already held is
@@ -806,8 +900,37 @@ aws scheduler get-schedule --name "$NAME-retention" --query '{state:State,expr:S
 aws ecs list-tasks --cluster "$CLUSTER" --family "$NAME-retention" --desired-status STOPPED
 ```
 
-**The most common cause is a missing privileged URL.** Retention, dunning, the
-fee sweeps and HR reminders all need `DATABASE_RETENTION_URL` (falling back to
+**Every scheduled job runs on the WORKER, not the API.** Since the privileged
+worker (`apps/api/src/worker.ts`, `infrastructure/terraform/worker.tf`, compose
+service `worker`), the API runs NO queue at all and holds NO privileged URL — so
+"a sweep did not run" means first: is the worker up?
+
+```bash
+docker compose ps worker && docker compose logs --tail 50 worker      # local
+aws ecs describe-services --cluster "$CLUSTER" --services "$NAME-worker" \
+  --query 'services[0].{running:runningCount,desired:desiredCount,events:events[:3]}'
+```
+
+The worker REFUSES TO START without `DATABASE_MIGRATE_URL`/`DATABASE_RETENTION_URL`,
+and refuses when an operation the API may send has no provider — a crash loop
+with `[worker] FATAL:` names which. A healthy one logs `Privileged worker up:
+every queue, and N privileged operations.`
+
+**With the worker down, the API does not do the work itself.** Every privileged
+operation an operator presses (provisioning, payouts, the operator console's
+reads, a manual "Run now") answers **503 "The platform's back office did not
+answer in time. It may still finish — refresh before trying again."** after 30 s
+(10 min for a sweep). That message is honest: a job already picked up may still
+complete, so CHECK before pressing again. Failures the worker could not answer
+are logged as `privileged op <name> failed: …`; a 4xx refusal is an answer and
+is not logged.
+
+**Deploying:** the worker is rolled out FIRST and waited for (deploy.yml). A new
+API sends operations by NAME; an old worker answers an unknown name with a 503,
+so never roll the API ahead of the worker by hand.
+
+**Then a missing privileged URL** on the worker: retention, dunning, the fee
+sweeps and HR reminders all need `DATABASE_RETENTION_URL` (falling back to
 `DATABASE_MIGRATE_URL`) because the app role deliberately has no DELETE on
 telemetry tables and cannot read across tenants.
 
@@ -816,7 +939,7 @@ line naming the reason, so an unconfigured environment is distinguishable from a
 quiet night:
 
 ```bash
-docker compose logs backend | grep -iE "SKIPPED|no privileged DB"
+docker compose logs worker | grep -iE "SKIPPED|no privileged DB"
 # e.g. "Late-fee sweep SKIPPED (no privileged DB) — this is not a sweep that
 #       found nothing overdue."
 ```

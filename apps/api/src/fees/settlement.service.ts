@@ -29,37 +29,14 @@ import { SchoolStatusService } from "../foundation/school-status.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { allocatePayment, invoiceStatusForNet, netPaidByInvoice, netPaidMinor } from "./net-paid";
 import { lockInvoices } from "./open-invoices";
+import { routedToPlatform } from "./held-settlement";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Who is told when money reached a gateway and we declined to post it. Same
  *  set the dispute alerts use — whoever reconciles the bank. */
 // The finance office — the ONE shared definition (@sms/types).
 const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
 
-
-/**
- * Did this charge land in the PLATFORM's gateway account rather than the
- * school's own bank?
- *
- * True exactly when the school has no settlement subaccount: with nothing to
- * split to, Paystack keeps the whole charge in the main account. The invoice is
- * still correctly PAID — the parent did pay — but the cash is the platform's to
- * release, and until this column existed nothing anywhere recorded that.
- *
- * Read inside the settlement transaction. There is a small window in which a
- * school registers its bank between a charge being initiated and its webhook
- * arriving, and such a payment is recorded as NOT held when it actually was.
- * That is minutes wide, self-correcting (the next charge splits properly), and
- * the alternative — trusting gateway metadata a rail may not echo — fails on
- * the rails that carry no metadata at all, which are the ones most likely to
- * land unsplit.
- */
-async function settledToPlatform(tx: TenantTx, schoolId: string): Promise<boolean> {
-  const school = await tx.school.findFirst({
-    where: { id: schoolId },
-    select: { paystackSubaccountCode: true },
-  });
-  return !school?.paystackSubaccountCode;
-}
 
 export interface OnlinePaymentInput {
   schoolId: string;
@@ -88,6 +65,10 @@ export interface OnlinePaymentInput {
   /** Ledger method — CARD for checkout charges (default), BANK_TRANSFER for
    *  dedicated-account (virtual NUBAN) credits. */
   method?: "CARD" | "BANK_TRANSFER";
+  /** Where the money landed, when the CALLER knows (a dedicated account's own
+   *  record): a subaccount code or "PLATFORM". A checkout's is read from its
+   *  record by reference; this is for a rail with no checkout. */
+  splitTo?: string | null;
 }
 
 export type SettlementOutcome =
@@ -168,7 +149,10 @@ export class InvoiceSettlementService {
    * because nothing else revisits this. It names the reference, so whoever
    * picks it up can find the charge on the gateway without guessing.
    */
-  private async alertOwnersOfMoneyForADisabledSchool(input: OnlinePaymentInput): Promise<void> {
+  /** Privileged (it finds the platform's owners across tenants) — the ONLY
+   *  privileged step of posting, so posting itself never waits on the worker. */
+  @RunsPrivileged()
+  async alertOwnersOfMoneyForADisabledSchool(input: OnlinePaymentInput): Promise<void> {
     try {
       const client = this.privileged?.client;
       if (!client) return;
@@ -365,7 +349,7 @@ export class InvoiceSettlementService {
           // nothing recorded before this column existed. Read here rather than
           // derived later, because derived from current state it would silently
           // stop being owed the day the school registers a bank.
-          settledToPlatform: await settledToPlatform(tx, schoolId),
+          settledToPlatform: await routedToPlatform(tx, schoolId, input.reference, input.splitTo),
             note: input.note,
             recordedById: inv.createdById,
           },
@@ -563,7 +547,7 @@ export class InvoiceSettlementService {
           status: "POSTED",
           reference: input.reference,
           platformFeeMinor: input.platformFeeMinor ?? 0,
-          settledToPlatform: await settledToPlatform(tx, schoolId),
+          settledToPlatform: await routedToPlatform(tx, schoolId, input.reference, input.splitTo),
           note: input.note,
           recordedById: named.createdById,
         },

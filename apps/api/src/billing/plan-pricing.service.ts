@@ -49,6 +49,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { RedisPubSubService } from "../common/redis-pubsub.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Pricing changes are rare; a short TTL keeps quotes fresh without a query per quote. */
 const CACHE_TTL_MS = 60_000;
 /** Sanity ceiling: ₦1,000,000 per seat per month (in kobo). */
@@ -114,6 +115,7 @@ export class PlanPricingService implements OnModuleInit {
    * super_admin: set per-tier prices (partial — only the tiers provided change).
    * Privileged-client write (503 when no privileged URL); audited; cache dropped.
    */
+  @RunsPrivileged()
   async update(p: Principal, input: PlanPriceUpdateDto): Promise<PlanPriceDto[]> {
     const client = this.privileged.client;
     if (!client) {

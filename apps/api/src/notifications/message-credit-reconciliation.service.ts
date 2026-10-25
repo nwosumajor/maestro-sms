@@ -30,6 +30,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { NotificationService } from "./notification.service";
 import { NOTIFICATION_CHANNEL_PROVIDER, type NotificationChannelProvider } from "./notification.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface CreditReconcileResult {
   /** Schools whose checkpoint was rewritten. */
   checkpointed: number;
@@ -68,6 +69,7 @@ export class MessageCreditReconciliationService {
     @Inject(NOTIFICATION_CHANNEL_PROVIDER) private readonly provider: NotificationChannelProvider,
   ) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<CreditReconcileResult> {
     const client = this.db.client;
     if (!client) {

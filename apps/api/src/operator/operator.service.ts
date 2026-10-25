@@ -46,6 +46,7 @@ import { ModuleEntitlementService } from "../foundation/module-entitlement.servi
 import { SchoolStatusService } from "../foundation/school-status.service";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const IMPERSONATION_TTL = 900; // 15 min
 
 @Injectable()
@@ -201,6 +202,7 @@ export class OperatorService {
   }
 
   /** Every tenant + a user count each. School registry is global/RLS-exempt. */
+  @RunsPrivileged()
   async listTenants(
     p: Principal,
     f: { q?: string; plan?: string; billing?: string; page?: number; pageSize?: number } = {},
@@ -296,6 +298,7 @@ export class OperatorService {
    * The registry is GLOBAL and the app role is SELECT-only on it, so this writes
    * through the privileged client (503 when unconfigured, like provisioning).
    */
+  @RunsPrivileged()
   async setSchoolRegion(
     p: Principal,
     schoolId: string,
@@ -412,6 +415,7 @@ export class OperatorService {
    *  re-enabling restores everything instantly. The school registry is global —
    *  the app role is SELECT-only on it, so the write uses the PRIVILEGED client
    *  (503 when unconfigured, like provisioning). Audited. */
+  @RunsPrivileged()
   async setSchoolStatus(p: Principal, schoolId: string, status: "ACTIVE" | "DISABLED") {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("School administration requires the privileged database configuration");
@@ -445,6 +449,7 @@ export class OperatorService {
   /** Every tenant currently past its paid period — feeds the operator console's
    *  red billing banner. Subscription rows are tenant-scoped, so this runs on
    *  the PRIVILEGED client (like the registry); [] without a privileged URL. */
+  @RunsPrivileged()
   async listBillingAlerts(): Promise<OperatorBillingAlertDto[]> {
     const client = this.privileged.client;
     if (!client) return [];
@@ -489,6 +494,7 @@ export class OperatorService {
    *  tier, and whether the school's second senior has decided). Read via the
    *  PRIVILEGED client like the registry; staff names only — never student data.
    *  [] without a privileged URL (mirrors billing alerts). */
+  @RunsPrivileged()
   async listAdminAppointments(state?: string): Promise<OperatorAdminAppointmentDto[]> {
     const client = this.privileged.client;
     if (!client) return [];

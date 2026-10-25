@@ -74,7 +74,7 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
       hooks,
       notifications as never,
       { client: privileged } as never,
-      { isConfigured: () => true, createSubaccount: async () => ({ subaccountCode: "ACCT_e2e", bankName: "GTBank" }) } as never,
+      { isConfigured: () => true, createSubaccount: async () => ({ outcome: "ACCEPTED", subaccountCode: "ACCT_e2e", bankName: "GTBank" }), findSubaccountByChange: async () => "NONE" } as never,
       { forSchool: async () => ({ currency: "NGN" }) } as never,
     );
   });
@@ -89,6 +89,7 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
     await admin.query(`DELETE FROM role_permission WHERE "roleId" = $1`, [ROLE]);
     await admin.query(`DELETE FROM role WHERE id = $1`, [ROLE]);
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [SA]);
+    await admin.query(`DELETE FROM school_settlement_account WHERE "schoolId" = $1`, [SA]);
     await admin.query(`DELETE FROM school WHERE id = $1`, [SA]);
     await privileged.$disconnect();
     await admin.end();
@@ -142,5 +143,39 @@ d("money-control changes take two fee approvers (real Postgres)", () => {
       );
     await ins();
     await expect(ins()).rejects.toMatchObject({ code: "23505" });
+  });
+
+  it("the threshold setter writes only for the school the transaction is scoped to — never another", async () => {
+    const app = new Pool({ connectionString: APP_URL });
+    const c = await app.connect();
+    const OTHER = randomUUID();
+    await admin.query(`INSERT INTO school (id,name,slug,"updatedAt") VALUES ($1,'Other',$2,now())`, [OTHER, "mc-other-" + OTHER.slice(0, 8)]);
+    const asSchool = async (scope: string, target: string, minor: number | null) => {
+      await c.query("BEGIN");
+      try {
+        await c.query(`SELECT set_config('app.current_school_id', $1, true)`, [scope]);
+        await c.query(`SELECT set_school_payment_approval_threshold($1::uuid, $2::integer)`, [target, minor]);
+        await c.query("COMMIT");
+      } catch (e) {
+        await c.query("ROLLBACK");
+        throw e;
+      }
+    };
+    try {
+      // The app role holds no UPDATE on `school` at all — only this setter.
+      await c.query("BEGIN");
+      await expect(c.query(`UPDATE school SET "paymentApprovalThresholdMinor" = 1 WHERE id = $1`, [SA])).rejects.toMatchObject({ code: "42501" });
+      await c.query("ROLLBACK");
+      await expect(asSchool(SA, OTHER, 1)).rejects.toMatchObject({ code: "42501" });
+      await expect(asSchool(SA, SA, -1)).rejects.toMatchObject({ code: "22023" });
+      await asSchool(SA, SA, 7_000_000);
+      expect((await admin.query(`SELECT "paymentApprovalThresholdMinor" AS t FROM school WHERE id = $1`, [SA])).rows[0]).toEqual({ t: 7_000_000 });
+      await asSchool(SA, SA, null); // back to the default
+      expect((await admin.query(`SELECT "paymentApprovalThresholdMinor" AS t FROM school WHERE id = ANY($1) ORDER BY t NULLS FIRST`, [[SA, OTHER]])).rows).toEqual([{ t: null }, { t: null }]);
+    } finally {
+      c.release();
+      await app.end();
+      await admin.query(`DELETE FROM school WHERE id = $1`, [OTHER]);
+    }
   });
 });

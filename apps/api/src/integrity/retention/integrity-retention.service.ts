@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import { RETENTION_DATABASE } from "../integrity.constants";
 import { RetentionDatabaseService } from "./retention-database.service";
 
+import { RunsPrivileged } from "../../common/privileged-ops/runs-privileged";
 export type RetentionTrigger = "SCHEDULED" | "MANUAL";
 
 /**
@@ -143,6 +144,7 @@ export class IntegrityRetentionService {
    * that the total was RE-DERIVED per caller rather than computed once. It now
    * is not derivable anywhere else.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async purgeAllSchools(trigger: RetentionTrigger = "SCHEDULED"): Promise<RetentionSweepResult> {
     const client = this.db.client;
     if (!client) {
@@ -219,6 +221,7 @@ export class IntegrityRetentionService {
    * privacy-conservative choice) silently stopped purging its staff scans too,
    * and the largest table on the platform grew for ever with nothing said.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async purgeSchool(
     schoolId: string,
     retentionDays: number,

@@ -102,7 +102,7 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
         studentVirtualAccount: {
           findFirst: jest.fn(async (args: { where: { customerCode: string } }) => {
             const r = await admin.query(
-              `SELECT "schoolId","studentId",active FROM student_virtual_account WHERE "customerCode" = $1`,
+              `SELECT "schoolId","studentId",active,"splitTo" FROM student_virtual_account WHERE "customerCode" = $1`,
               [args.where.customerCode],
             );
             return r.rowCount ? r.rows[0] : null;
@@ -116,6 +116,7 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
 
   afterAll(async () => {
     for (const t of [
+      "platform_held_receipt",
       "student_credit_entry",
       "student_virtual_account",
       "receipt", "document_sequence", "payment_allocation", "payment",
@@ -171,6 +172,23 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
     expect(newPay.rowCount).toBe(0);
   });
 
+  it("an account made with no split stays the PLATFORM's after the school registers a bank — its transfers are still held", async () => {
+    expect((await admin.query(`SELECT "splitTo" FROM student_virtual_account WHERE "studentId" = $1`, [STUDENT])).rows[0]).toEqual({ splitTo: "PLATFORM" });
+    // The school registers a bank AFTER the account was made: the account still
+    // has no split, so the transfer lands in the platform's account.
+    await admin.query(`UPDATE school SET "paystackSubaccountCode" = 'ACCT_later' WHERE id = $1`, [SA]);
+    try {
+      await svc.applyDedicatedCredit({
+        event: "charge.success",
+        data: { amount: 20_000, currency: "NGN", reference: "VA-TRF-HELD", channel: "dedicated_nuban", customer: { customer_code: CUS } },
+      } as never);
+      const pay = (await admin.query(`SELECT "settledToPlatform" FROM payment WHERE reference = 'VA-TRF-HELD'`)).rows[0] as { settledToPlatform: boolean };
+      expect(pay.settledToPlatform).toBe(true);
+    } finally {
+      await admin.query(`UPDATE school SET "paystackSubaccountCode" = NULL WHERE id = $1`, [SA]);
+    }
+  });
+
   it("a transfer to a customer code no pupil holds is REFUSED, not dropped as a success", async () => {
     // It used to answer { ok: true } after a log line: the webhook inbox said
     // PROCESSED, the provider stopped retrying, and the money had no row
@@ -205,5 +223,9 @@ d("VirtualAccountsService dedicated NUBAN (real Postgres)", () => {
     // And no payment row was invented.
     const pays = await admin.query(`SELECT id FROM payment WHERE reference = 'VA-TRF-2'`);
     expect(pays.rowCount).toBe(0);
+    // The account was made with no split, so the platform holds this money —
+    // and owes it to the school, once however often the webhook came.
+    const owed = await admin.query(`SELECT source, "amountMinor" FROM platform_held_receipt WHERE "schoolId" = $1 AND reference = 'VA-TRF-2'`, [SA]);
+    expect(owed.rows).toEqual([{ source: "TRANSFER_TO_CREDIT", amountMinor: 10_000 }]);
   });
 });

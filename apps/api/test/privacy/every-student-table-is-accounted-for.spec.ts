@@ -92,6 +92,7 @@ const ACCOUNTED: Record<string, string> = {
   ScholarshipApplication: "scholarshipApplications",
   AttendanceTermRollup: "derivedSummaries",
   ErasureRequest: "erasureRequests",
+  PlatformHeldReceipt: "platformHeldMoney",
   UltimateConsent: "crossSchoolCompetition",
 };
 

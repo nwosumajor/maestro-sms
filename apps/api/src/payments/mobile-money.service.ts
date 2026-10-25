@@ -50,6 +50,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { netPaidMinor } from "../fees/net-paid";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 type IntentRow = {
   id: string;
   schoolId: string;
@@ -287,6 +288,7 @@ export class MobileMoneyService {
    * fact. Everything that matters — school, invoice, amount — comes from the intent
    * we wrote when the charge began.
    */
+  @RunsPrivileged()
   async handleCallback(providerKey: string, body: unknown): Promise<{ ok: true }> {
     const provider = this.providers.get(providerKey.toUpperCase() as MobileMoneyProviderKey);
     // Always 200 to the rail: an error response makes it retry forever, and there
@@ -476,6 +478,7 @@ export class MobileMoneyService {
    * but every WRITE goes back through the tenant-scoped path under that intent's
    * own school, so RLS still governs the ledger.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async recoverPending(trigger: "SCHEDULED" | "MANUAL"): Promise<MobileMoneyRecoveryResult> {
     const result: MobileMoneyRecoveryResult = { scanned: 0, settled: 0, failed: 0, stillPending: 0, expired: 0 };
     const client = this.privileged.client;

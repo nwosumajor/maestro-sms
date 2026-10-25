@@ -3604,6 +3604,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Set the school's settlement bank (creates the Paystack subaccount; every fee charge then splits to the school's own account)."
  },
  {
+  "method": "POST",
+  "path": "/fees/settlement/apply/run",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.reconcile.run"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The fleet's approved settlement changes still not applied, retried now."
+ },
+ {
   "method": "GET",
   "path": "/fees/settlement/banks",
   "dir": "fees",
@@ -3641,6 +3654,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Read back whose account a bank + NUBAN actually is, BEFORE saving it."
+ },
+ {
+  "method": "POST",
+  "path": "/fees/settlement/retry",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [
+   "fee.manage"
+  ],
+  "module": "fees",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Apply the school's APPROVED settlement change now, rather than waiting for the sweep."
  },
  {
   "method": "GET",

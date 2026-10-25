@@ -103,13 +103,18 @@ jobs:
         env:
           TAG: ${{ github.sha }}
         run: |
-          for svc in api web; do
+          # service:image. The WORKER goes FIRST and is waited for: a new API
+          # sends privileged operations by NAME, and an old worker answers an
+          # unknown name with a refusal — so the worker must know every new
+          # name before any API can send one. It runs the API image.
+          for pair in worker:api api:api web:web; do
+            svc="${pair%%:*}"; img="${pair##*:}"
             # Pull the live task def, swap only the image, re-register, update.
             DEF=$(aws ecs describe-task-definition \
               --task-definition "${PROJECT}-prod-$svc" --query 'taskDefinition')
             REGISTRY="${{ steps.ecr.outputs.registry }}"
             NEW=$(echo "$DEF" | jq \
-              --arg img "$REGISTRY/$PROJECT/$svc:$TAG" '
+              --arg img "$REGISTRY/$PROJECT/$img:$TAG" '
               .containerDefinitions[0].image = $img
               | del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy)')
             ARN=$(aws ecs register-task-definition \
@@ -117,6 +122,9 @@ jobs:
               --query 'taskDefinition.taskDefinitionArn' --output text)
             aws ecs update-service --cluster "$CLUSTER" \
               --service "${PROJECT}-prod-$svc" --task-definition "$ARN"
+            if [ "$svc" = "worker" ]; then
+              aws ecs wait services-stable --cluster "$CLUSTER" --services "${PROJECT}-prod-worker"
+            fi
           done
           aws ecs wait services-stable --cluster "$CLUSTER" \
             --services "${PROJECT}-prod-api" "${PROJECT}-prod-web"

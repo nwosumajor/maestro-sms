@@ -39,6 +39,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { NotificationService } from "../notifications/notification.service";
 import { decodeCursor, encodeCursor, pageLimit } from "../common/keyset-cursor";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 interface FeedbackRow {
   id: string;
   userId: string;
@@ -113,6 +114,7 @@ export class FeedbackService {
   }
 
   /** Platform owner: the cross-tenant inbox (keyset-paged). Privileged read. */
+  @RunsPrivileged()
   async listAll(
     p: Principal,
     opts: { cursor?: string; limit?: number; status?: string; kind?: string } = {},
@@ -169,6 +171,7 @@ export class FeedbackService {
   }
 
   /** Platform owner: set a status + optional note. Privileged (cross-tenant). */
+  @RunsPrivileged()
   async review(p: Principal, id: string, input: { status: string; note?: string | null }): Promise<{ ok: true }> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Feedback review requires the privileged database configuration");
@@ -226,6 +229,7 @@ export class FeedbackService {
    *  REOPENS a closed item to OPEN via the privileged client so it resurfaces in
    *  the owner's inbox. No per-message reviewer email — the hourly digest reports
    *  new replies (storm-safe). */
+  @RunsPrivileged()
   async postSenderMessage(p: Principal, feedbackId: string, body: string): Promise<{ id: string }> {
     const text = body?.trim();
     if (!text) throw new BadRequestException("Message cannot be empty");
@@ -270,6 +274,7 @@ export class FeedbackService {
 
   /** Platform owner reads the full thread (cross-tenant, privileged). Shows the
    *  sender + school and the real author name for each side. */
+  @RunsPrivileged()
   async getPlatformThread(p: Principal, feedbackId: string): Promise<FeedbackThreadDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Feedback review requires the privileged database configuration");
@@ -304,6 +309,7 @@ export class FeedbackService {
   /** Platform owner posts a reply (privileged, cross-tenant). Bumps activity and
    *  notifies the SENDER directly (in-app + email) — owner replies are low-volume,
    *  so a direct alert is fine (no digest needed for this direction). */
+  @RunsPrivileged()
   async postPlatformMessage(p: Principal, feedbackId: string, body: string): Promise<{ id: string }> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Feedback review requires the privileged database configuration");
@@ -344,6 +350,7 @@ export class FeedbackService {
    * updateMany. Essential at volume: 5000/day is untriageable one row at a time,
    * so the owner can select many and dismiss/resolve in a single cheap query.
    */
+  @RunsPrivileged()
   async bulkReview(p: Principal, ids: string[], input: { status: string; note?: string | null }): Promise<{ updated: number }> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Feedback review requires the privileged database configuration");
@@ -368,6 +375,7 @@ export class FeedbackService {
    * Aggregate triage counts — ONE grouped query, so the inbox header is O(groups)
    * not O(rows). Lets the owner see the shape of the backlog at a glance.
    */
+  @RunsPrivileged()
   async stats(): Promise<FeedbackStatsDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Feedback review requires the privileged database configuration");
@@ -424,6 +432,7 @@ export class FeedbackService {
    * A quiet window notifies no-one, so 5000/day becomes ~24 emails, never 5000 —
    * and sender follow-ups ride the same digest rather than blasting per-message.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async digestSweep(): Promise<{ notified: number; newOpen: number; newReplies: number }> {
     const client = this.privileged.client;
     if (!client) return { notified: 0, newOpen: 0, newReplies: 0 };

@@ -52,6 +52,7 @@ import {
   type TenantDatabase,
 } from "../integrity/integrity.foundation";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** No audited activity in this many days ⇒ nobody is using the product. */
 const DORMANT_DAYS = 14;
@@ -71,6 +72,7 @@ export class OperatorAttentionService {
     private readonly planPricing: PlanPricingService,
   ) {}
 
+  @RunsPrivileged()
   async queue(p: Principal): Promise<AttentionQueueDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("The attention queue is not configured");
@@ -238,14 +240,20 @@ export class OperatorAttentionService {
     rows.sort((a, b) => b.severity - a.severity || b.mrrMinor - a.mrrMinor || a.schoolName.localeCompare(b.schoolName));
     const shown = rows.slice(0, QUEUE_LIMIT);
 
-    await this.audit.record({
-      actorId: p.userId,
-      action: "operator.attention.view",
-      entity: "platform",
-      entityId: "attention",
-      schoolId: p.schoolId,
-      metadata: { flagged: rows.length, scanned: schools.length },
-    });
+    // IN the operator's own tenant transaction — without one the row is dropped.
+    await this.db.runAsTenant({ schoolId: p.schoolId, userId: p.userId }, (tx) =>
+      this.audit.record(
+        {
+          actorId: p.userId,
+          action: "operator.attention.view",
+          entity: "platform",
+          entityId: "attention",
+          schoolId: p.schoolId,
+          metadata: { flagged: rows.length, scanned: schools.length },
+        },
+        tx,
+      ),
+    );
 
     return {
       rows: shown,
