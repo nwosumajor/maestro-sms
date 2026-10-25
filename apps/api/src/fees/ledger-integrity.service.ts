@@ -39,6 +39,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { invoiceStatusForNet, netPaidByInvoiceSql } from "./net-paid";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const LEDGER_INTEGRITY_QUEUE = "ledger-integrity";
 export const LEDGER_INTEGRITY_JOB = "ledger-integrity-sweep";
 export const LEDGER_INTEGRITY_SCHEDULER_ID = "ledger-integrity-daily";
@@ -115,6 +116,7 @@ export class LedgerIntegrityService {
    * Alerts the platform owners when anything does — every run while it lasts,
    * because a label that is wrong today is wrong tomorrow and is owed money.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL"): Promise<LedgerIntegrityResult> {
     const client = this.client();
     const [counts, scanned] = await Promise.all([
@@ -145,6 +147,7 @@ export class LedgerIntegrityService {
   }
 
   /** The manual run, audited to the operator who pressed it. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async runManual(p: Principal): Promise<LedgerIntegrityResult> {
     const result = await this.sweep("MANUAL");
     await this.db.runAsTenant({ schoolId: p.schoolId, userId: p.userId }, (tx) =>
@@ -178,6 +181,7 @@ export class LedgerIntegrityService {
    * The mismatches, a page at a time, with the TOTAL — worst kind first, then
    * by school and oldest change, so the list is worked in a stable order.
    */
+  @RunsPrivileged()
   async list(page = 1): Promise<LedgerMismatchPageDto> {
     const client = this.client();
     const p = Math.max(1, Math.floor(page) || 1);
@@ -239,6 +243,7 @@ export class LedgerIntegrityService {
    * the school's finance staff are told by name. A label that already agrees is
    * a 409, not a silent no-op, so a double press is visible.
    */
+  @RunsPrivileged()
   async rederive(p: Principal, invoiceId: string): Promise<LedgerRederiveResultDto> {
     const client = this.client();
     const invoice = await client.invoice.findFirst({

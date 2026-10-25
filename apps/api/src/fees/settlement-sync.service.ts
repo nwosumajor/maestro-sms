@@ -48,6 +48,7 @@ import { PaystackService, type PaystackSettlement } from "../payments/paystack.s
 import { alertPlatformOwners } from "../common/operator-alert";
 import { matchLine, recordSettlementInTx, settlementFacts } from "./settlement-record";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const SETTLEMENT_SYNC_QUEUE = "settlement-sync";
 export const SETTLEMENT_SYNC_JOB = "settlement-sync";
 export const SETTLEMENT_SYNC_SCHEDULER_ID = "settlement-sync-scheduler";
@@ -133,6 +134,7 @@ export class SettlementSyncService {
     private readonly notifications: NotificationService,
   ) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sync(trigger: "SCHEDULED" | "MANUAL", opts: { fromDays?: number } = {}): Promise<SettlementSyncResult> {
     const result: SettlementSyncResult = { scanned: 0, recorded: 0, alreadyRecorded: 0, notFinal: 0, platformAccount: 0, held: 0, stillHeld: 0, failed: 0 };
     const mode = process.env.PAYSTACK_SETTLEMENT_SYNC;
@@ -475,6 +477,7 @@ export class SettlementSyncService {
   // The operator's view (platform permission; privileged reads)
   // ---------------------------------------------------------------------------
 
+  @RunsPrivileged()
   async listHolds(opts: { open: boolean; page?: number }): Promise<SettlementHoldPageDto> {
     const page = opts.page ?? 1;
     const client = this.privileged.client;
@@ -509,6 +512,7 @@ export class SettlementSyncService {
 
   /** The cause is fixed (a subaccount re-mapped, a mis-filed charge explained):
    *  release the hold so the next pull tries the settlement again. */
+  @RunsPrivileged()
   async resolveHold(p: Principal, id: string, note: string): Promise<{ resolved: true }> {
     const client = this.privileged.client;
     if (!client) throw new NotFoundException("Hold not found");

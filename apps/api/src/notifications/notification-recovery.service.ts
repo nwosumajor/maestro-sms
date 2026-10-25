@@ -47,6 +47,7 @@ import {
   type DeliverNotificationJob,
 } from "./notification.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const NOTIFICATION_RECOVERY_QUEUE = "notification-recovery";
 export const NOTIFICATION_RECOVERY_JOB = "recover-notification-deliveries";
 export const NOTIFICATION_RECOVERY_SCHEDULER_ID = "notification-recovery-schedule";
@@ -125,6 +126,7 @@ export class NotificationRecoveryService {
    * school on the platform, spending their send allowance and their message
    * credits. The hourly scheduler is what covers everyone.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async recoverStranded(
     trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED",
     onlySchoolId?: string,

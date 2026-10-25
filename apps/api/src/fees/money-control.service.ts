@@ -47,6 +47,7 @@ import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers"
 import { randomUUID } from "node:crypto";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 type ThresholdPayload = {
   change: "THRESHOLD";
   fromMinor: number | null;
@@ -67,6 +68,12 @@ type SettlementPayload = {
 type MoneyControlPayload = ThresholdPayload | SettlementPayload;
 
 export type MoneyControlOutcome = { applied: true } | { pendingApproval: true; requestId: string };
+
+/** The one write the app role may make to a school's money control — scoped
+ *  by the database to the school the transaction is for. */
+async function setSchoolPaymentApprovalThresholdInTx(tx: TenantTx, schoolId: string, toMinor: number | null): Promise<void> {
+  await tx.$executeRaw`SELECT set_school_payment_approval_threshold(${schoolId}::uuid, ${toMinor}::integer)`;
+}
 
 @Injectable()
 export class MoneyControlService {
@@ -132,10 +139,11 @@ export class MoneyControlService {
         "Only a fee approver (principal or school admin) can change the payment-approval threshold — it decides which payments need their signature",
       );
     }
-    const school = await this.client().school.findFirst({
-      where: { id: p.schoolId },
-      select: { paymentApprovalThresholdMinor: true },
-    });
+    // The app role may READ the registry; it writes this one column only
+    // through `set_school_payment_approval_threshold` (migration 20270704000000).
+    const school = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) =>
+      tx.school.findFirst({ where: { id: p.schoolId }, select: { paymentApprovalThresholdMinor: true } }),
+    );
     const { currency } = await this.region.forSchool(p.schoolId);
     const fromMinor = school?.paymentApprovalThresholdMinor ?? null;
     const before = effectivePaymentApprovalThresholdMinor({ configuredMinor: fromMinor, currency });
@@ -144,13 +152,14 @@ export class MoneyControlService {
     const summary = `Payment-approval threshold: ${describe(fromMinor)} → ${describe(toMinor)} (payments at or above it need a second signature)`;
 
     if (after <= before) {
-      await this.client().school.update({ where: { id: p.schoolId }, data: { paymentApprovalThresholdMinor: toMinor } });
-      await this.db.runAsTenant(this.ctx(p), (tx) =>
-        this.audit.record(
+      // The change and its audit row commit together, or neither does.
+      await this.db.runAsTenant(this.ctx(p), async (tx) => {
+        await setSchoolPaymentApprovalThresholdInTx(tx, p.schoolId, toMinor);
+        await this.audit.record(
           { actorId: p.userId, action: "fee.money_control.threshold.lowered", entity: "school", entityId: p.schoolId, schoolId: p.schoolId, metadata: { fromMinor, toMinor, currency } },
           tx,
-        ),
-      );
+        );
+      });
       await this.announce(this.ctx(p), `Changed: ${summary}`, null, [p.userId]);
       return { applied: true };
     }
@@ -263,9 +272,11 @@ export class MoneyControlService {
   /** The finalized hook's work, in the approval's transaction. */
   private async apply(tx: TenantTx, req: FinalizedRequest): Promise<void> {
     const pl = req.payload as MoneyControlPayload;
-    const client = this.client();
     if (pl.change === "THRESHOLD") {
-      await client.school.update({ where: { id: req.schoolId }, data: { paymentApprovalThresholdMinor: pl.toMinor } });
+      // IN the approval's transaction: the approval and the new figure commit
+      // together. It went through the privileged client, which commits on its
+      // own — an approval that rolled back still moved the control.
+      await setSchoolPaymentApprovalThresholdInTx(tx, req.schoolId, pl.toMinor);
     } else {
       // RECORDED here, APPLIED after the approval commits. This used to call
       // Paystack inside the approval's transaction and write the school's new
@@ -320,6 +331,7 @@ export class MoneyControlService {
    *   - A definite NO is REJECTED (terminal, the school asks again); no answer is
    *     FAILED and retried. Neither ever undoes the approval.
    */
+  @RunsPrivileged()
   async applySettlementChange(schoolId: string, changeId: string): Promise<"APPLIED" | "FAILED" | "REJECTED" | "SKIPPED"> {
     const ctx = { schoolId, userId: SYSTEM_ACTOR_ID };
     const now = new Date();
@@ -417,6 +429,7 @@ export class MoneyControlService {
   }
 
   /** The school's own Retry button: its change still being applied, now. */
+  @RunsPrivileged()
   async retrySettlementChange(p: Principal): Promise<{ outcome: string }> {
     const row = await this.db.runAsTenant(this.ctx(p), (tx) =>
       tx.schoolSettlementAccount.findFirst({ where: { status: { in: ["PENDING", "FAILED"] } }, select: { id: true } }),
@@ -431,6 +444,7 @@ export class MoneyControlService {
    * the ones whose provider call did not land. One school's failure does not end
    * the run — it is counted and named.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async recoverSettlementChanges(trigger: "SCHEDULED" | "MANUAL"): Promise<{ scanned: number; applied: number; rejected: number; stillFailing: number; failed: number; backlog?: number }> {
     const result: { scanned: number; applied: number; rejected: number; stillFailing: number; failed: number; backlog?: number } = { scanned: 0, applied: 0, rejected: 0, stillFailing: 0, failed: 0 };
     const client = this.privileged.client;

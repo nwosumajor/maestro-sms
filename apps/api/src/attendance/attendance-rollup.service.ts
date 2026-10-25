@@ -31,6 +31,7 @@ import {
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { attendanceRatePct } from "@sms/types";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Totals for one window, whatever produced them. */
 export interface AttendanceTotals {
   present: number;
@@ -77,6 +78,7 @@ export class AttendanceRollupService {
    * stops the rest — the worst case is that its figures stay live, which is
    * what they were before this existed.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async runSweep(): Promise<{ schools: number; terms: number; skipped: number; failed: number }> {
     const client = this.privileged.client;
     if (!client) {

@@ -24,6 +24,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface PromoValidation {
   code: string;
   percentOff: number;
@@ -91,7 +92,8 @@ export class GrowthService {
    * database URL is unset would be a self-inflicted outage over a giveaway
    * budget, and the log says which happened.
    */
-  private async inFlightRedemptions(code: string): Promise<number> {
+  @RunsPrivileged()
+  async inFlightRedemptions(code: string): Promise<number> {
     const client = this.privileged.client;
     if (!client) {
       this.logger.warn(`promo ${code}: no privileged DB — in-flight checkouts not counted against maxUses`);
@@ -109,6 +111,7 @@ export class GrowthService {
 
   /** Settle-time redemption: count the use. Best-effort (a missed increment
    *  can only UNDER-count usage — it never blocks a paid subscription). */
+  @RunsPrivileged()
   async redeemPromoOnSettle(code: string): Promise<void> {
     const client = this.privileged.client;
     if (!client) {
@@ -125,6 +128,7 @@ export class GrowthService {
   /** Accrue the agent's commission on a school's first paid subscription.
    *  Idempotent at the DB (unique schoolId); best-effort like notifications —
    *  a ledger hiccup must never fail the school's payment. */
+  @RunsPrivileged()
   async accrueCommission(input: {
     schoolId: string;
     agentId: string;
@@ -175,10 +179,12 @@ export class GrowthService {
     );
   }
 
+  @RunsPrivileged()
   async listPromos() {
     return this.client().promoCode.findMany({ orderBy: { createdAt: "desc" } });
   }
 
+  @RunsPrivileged()
   async createPromo(p: Principal, input: { code: string; percentOff: number; maxUses?: number | null; expiresAt?: string | null }) {
     const code = input.code.trim().toUpperCase();
     if (!/^[A-Z0-9-]{3,30}$/.test(code)) throw new BadRequestException("code must be 3–30 chars, A–Z 0–9 -");
@@ -197,6 +203,7 @@ export class GrowthService {
     return promo;
   }
 
+  @RunsPrivileged()
   async setPromoActive(p: Principal, id: string, active: boolean) {
     const res = await this.client().promoCode.updateMany({ where: { id }, data: { active } });
     if (res.count === 0) throw new NotFoundException("Promo code not found");
@@ -219,6 +226,7 @@ export class GrowthService {
    *
    * Grouping by one more column costs nothing — same scan, same round trip.
    */
+  @RunsPrivileged()
   async listAgents() {
     const client = this.client();
     const agents = await client.agent.findMany({ orderBy: { createdAt: "desc" } });
@@ -248,6 +256,7 @@ export class GrowthService {
     });
   }
 
+  @RunsPrivileged()
   async createAgent(p: Principal, input: { name: string; email: string; code: string; commissionBp: number }) {
     const code = input.code.trim().toUpperCase();
     if (!/^[A-Z0-9-]{3,30}$/.test(code)) throw new BadRequestException("code must be 3–30 chars, A–Z 0–9 -");
@@ -261,6 +270,7 @@ export class GrowthService {
     return agent;
   }
 
+  @RunsPrivileged()
   async setAgentActive(p: Principal, id: string, active: boolean) {
     const res = await this.client().agent.updateMany({ where: { id }, data: { active } });
     if (res.count === 0) throw new NotFoundException("Agent not found");
@@ -282,6 +292,7 @@ export class GrowthService {
    * the page: "who do we still owe" must not be answered from what fits on
    * screen. Per currency, because a commission carries its own.
    */
+  @RunsPrivileged()
   async listCommissions(
     opts: { status?: string; page?: number } = {},
   ): Promise<AgentCommissionPageDto> {
@@ -331,6 +342,7 @@ export class GrowthService {
   }
 
   /** Mark a commission settled to the agent (bank transfer happens outside). */
+  @RunsPrivileged()
   async markCommissionPaid(p: Principal, id: string) {
     const res = await this.client().agentCommission.updateMany({
       where: { id, status: "ACCRUED" },

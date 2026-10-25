@@ -25,6 +25,7 @@ import { PrivilegedDatabaseService } from "../common/privileged-database.service
 import { AUDIT_LOG_SERVICE, TENANT_DATABASE, type AuditLogService, type Principal, type TenantDatabase } from "../integrity/integrity.foundation";
 import { SchoolRegionService } from "../foundation/school-region.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type SchoolDayInput = { pupilResumptionTime?: string | null; staffResumptionTime?: string | null; lateGraceMinutes?: number | null };
 
 @Injectable()
@@ -43,6 +44,7 @@ export class SchoolDayService {
     return this.dto(row ?? { pupilResumptionTime: null, staffResumptionTime: null, lateGraceMinutes: null }, (await this.region.forSchool(p.schoolId)).timezone);
   }
 
+  @RunsPrivileged()
   async set(p: Principal, input: SchoolDayInput): Promise<SchoolDaySettingsDto> {
     const client = this.db.client;
     if (!client) throw new ServiceUnavailableException("Changing the school day requires the privileged database configuration");

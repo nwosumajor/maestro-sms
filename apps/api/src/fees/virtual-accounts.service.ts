@@ -37,6 +37,7 @@ import { InvoiceSettlementService } from "./settlement.service";
 import { PaymentPlansService } from "./payment-plans.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 type VaRow = {
   id: string;
   studentId: string;
@@ -162,6 +163,21 @@ export class VirtualAccountsService {
     return inFinanceReadScope(p.roles) || p.roles.includes("teacher");
   }
 
+  /** Which pupil a dedicated account belongs to — a cross-tenant read (the
+   *  transfer carries only the customer code), so the privileged step, and the
+   *  only one: placing the money then runs in the pupil's own school. */
+  @RunsPrivileged()
+  async dedicatedAccountOf(code: string, reference: string): Promise<{ schoolId: string; studentId: string; active: boolean; splitTo: string | null } | null> {
+    const client = this.privileged.client;
+    if (!client) {
+      throw new Error(`dedicated transfer ${reference}: the privileged database is unavailable, so the account cannot be mapped to a pupil — retry`);
+    }
+    return client.studentVirtualAccount.findFirst({
+      where: { customerCode: code },
+      select: { schoolId: true, studentId: true, active: true, splitTo: true },
+    });
+  }
+
   /**
    * Webhook path: a charge.success with channel dedicated_nuban / no metadata.
    * Map customer code -> student (privileged), credit the OLDEST open invoice.
@@ -177,14 +193,7 @@ export class VirtualAccountsService {
     // FAILED with this reason in /operator/gateway-events (replayable once the
     // cause is fixed) and lets the provider retry; settlement is idempotent on
     // the reference, so a retry can never post twice.
-    const client = this.privileged.client;
-    if (!client) {
-      throw new Error(`dedicated transfer ${event.data.reference}: the privileged database is unavailable, so the account cannot be mapped to a pupil — retry`);
-    }
-    const va = await client.studentVirtualAccount.findFirst({
-      where: { customerCode: code },
-      select: { schoolId: true, studentId: true, active: true, splitTo: true },
-    });
+    const va = await this.dedicatedAccountOf(code, event.data.reference ?? "?");
     if (!va) {
       this.logger.error(`dedicated transfer ${event.data.reference}: no pupil holds customer ${code} — left FAILED for the operator`);
       throw new Error(

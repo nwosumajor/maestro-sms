@@ -27,6 +27,7 @@ import { RETENTION_DATABASE } from "../integrity/integrity.constants";
 import { RetentionDatabaseService } from "../integrity/retention/retention-database.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "./storage.provider";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type SubmissionRetentionResult = {
   /** Distinct declined applications this run took a file from. */
   applications: number;
@@ -66,6 +67,7 @@ export class SubmissionRetentionService {
    * fleet — one school's officer deleting another school's applicants' identity
    * documents, irreversibly. The nightly run is what covers everyone.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async purgeRejected(
     trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED",
     onlySchoolId?: string,

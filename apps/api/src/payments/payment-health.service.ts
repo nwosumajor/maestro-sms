@@ -24,6 +24,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { PaymentChannelService } from "./payment-channel.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const CONFIG_ID = "default";
 
 export interface ChannelHealth {
@@ -83,6 +84,7 @@ export class PaymentHealthService {
    * not an incident — it is a channel nobody can use anyway, and alerting on it
    * would train the owner to dismiss these.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async run(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<HealthSweepResult> {
     const client = this.privileged.client;
     if (!client) {

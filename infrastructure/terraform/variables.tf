@@ -322,6 +322,31 @@ variable "sentry_dsn" {
   default     = ""
 }
 
+variable "worker_desired_count" {
+  # The privileged worker (worker.tf). One is enough for every sweep; two give
+  # a privileged operation somewhere to run while one is being replaced. Jobs
+  # are claimed atomically, so two never run the same one.
+  description = "Number of privileged worker tasks."
+  type        = number
+  default     = 2
+  validation {
+    condition     = var.worker_desired_count >= 1
+    error_message = "worker_desired_count must be at least 1 — without a worker no sweep runs and every privileged operation fails."
+  }
+}
+
+variable "worker_cpu" {
+  description = "Worker task CPU units."
+  type        = number
+  default     = 512
+}
+
+variable "worker_memory" {
+  description = "Worker task memory (MiB)."
+  type        = number
+  default     = 1024
+}
+
 variable "paystack_settlement_sync" {
   # The daily Paystack settlement pull. "" = off, "dry-run" = read, attribute and
   # match the live account and REPORT, writing nothing; "on" = record. Rehearse

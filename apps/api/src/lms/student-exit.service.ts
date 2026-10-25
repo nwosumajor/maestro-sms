@@ -41,6 +41,7 @@ import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { netPaidByInvoice } from "../fees/net-paid";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type ExitKind = "WITHDRAWN" | "TRANSFERRED" | "GRADUATED";
 
 /** Who may see exit information at all — whole-school staff. Mirrors the
@@ -144,6 +145,7 @@ export class StudentExitService {
    * A POLICY setting on the global registry, so it goes through the privileged
    * client like every other `school` write — the app role is SELECT-only there.
    */
+  @RunsPrivileged()
   async setRetentionYears(p: Principal, years: number): Promise<{ leaverRetentionYears: number }> {
     this.assertWholeSchool(p);
     if (!Number.isInteger(years) || years < 0 || years > 50) {

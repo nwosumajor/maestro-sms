@@ -58,6 +58,7 @@ import { formatMoney } from "@sms/types";
 import { invoiceStatusForNet } from "../fees/net-paid";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /**
  * THE CURRENCY A SCHOLARSHIP IS DENOMINATED IN.
  *
@@ -237,6 +238,7 @@ export class ScholarshipAdminService {
   }
 
   // --- programs (global) -----------------------------------------------------
+  @RunsPrivileged()
   async listPrograms(): Promise<ScholarshipProgramDto[]> {
     const rows = await this.client().scholarshipProgram.findMany({ orderBy: { createdAt: "desc" } });
     // ONE grouped query for every programme's committed spend, not one per row.
@@ -252,6 +254,7 @@ export class ScholarshipAdminService {
     return rows.map((r) => this.programDto(r, committed.get(r.id) ?? 0));
   }
 
+  @RunsPrivileged()
   async createProgram(p: Principal, input: ProgramInput): Promise<ScholarshipProgramDto> {
     const opensAt = new Date(input.opensAt);
     const closesAt = new Date(input.closesAt);
@@ -288,6 +291,7 @@ export class ScholarshipAdminService {
     return this.programDto(row);
   }
 
+  @RunsPrivileged()
   async updateProgram(p: Principal, id: string, input: Partial<ProgramInput>): Promise<ScholarshipProgramDto> {
     const existing = await this.client().scholarshipProgram.findFirst({ where: { id } });
     if (!existing) throw new NotFoundException("Program not found");
@@ -341,6 +345,7 @@ export class ScholarshipAdminService {
    * nothing even reached here to log with. Same shape as the fix to
    * OperatorUserService.listUsers.
    */
+  @RunsPrivileged()
   async listApplications(
     p: Principal,
     filter: { status?: string; programId?: string; page?: number; pageSize?: number },
@@ -503,6 +508,7 @@ export class ScholarshipAdminService {
    *
    * TWO grouped queries and one name lookup, never one per school.
    */
+  @RunsPrivileged()
   async schoolSpread(p: Principal, programId: string): Promise<ScholarshipSchoolSpreadDto[]> {
     const db = this.client();
     const program = await db.scholarshipProgram.findFirst({
@@ -609,6 +615,7 @@ export class ScholarshipAdminService {
    * decided one pupil at a time on purpose. Bulk is for the funnel — review,
    * shortlist, qualify, reject — where the operator is sorting a cohort.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async decideBulk(
     p: Principal,
     ids: string[],
@@ -714,6 +721,7 @@ export class ScholarshipAdminService {
     return { updated: res.count, skipped };
   }
 
+  @RunsPrivileged()
   async decide(
     p: Principal,
     id: string,
@@ -1008,6 +1016,7 @@ export class ScholarshipAdminService {
    * mistake was the award, not the qualification: this candidate is still
    * eligible, and the position is freed for whoever should have had it.
    */
+  @RunsPrivileged()
   async revokeAward(p: Principal, id: string, reason: string): Promise<ScholarshipApplicationDto> {
     const db = this.client();
     const app = await db.scholarshipApplication.findFirst({ where: { id } });
@@ -1123,6 +1132,7 @@ export class ScholarshipAdminService {
     return row;
   }
 
+  @RunsPrivileged()
   async announceExam(
     p: Principal,
     programId: string,
@@ -1449,6 +1459,7 @@ export class ScholarshipAdminService {
    * the owner's decision that the marking has been reviewed, and an empty table
    * would say the exam produced nothing.
    */
+  @RunsPrivileged()
   async publishedResults(limit = PUBLISHED_RESULTS_PROGRAMS): Promise<PublishedScholarshipResultsDto[]> {
     const db = this.client();
     const programs = await db.scholarshipProgram.findMany({
@@ -1503,6 +1514,7 @@ export class ScholarshipAdminService {
    * Idempotent: publishing twice keeps the FIRST date, because when a result
    * became public is a fact about the programme and moving it would rewrite it.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async publishResults(p: Principal, programId: string): Promise<{ publishedAt: Date; rows: number }> {
     const db = this.client();
     const program = await db.scholarshipProgram.findFirst({
@@ -1530,6 +1542,7 @@ export class ScholarshipAdminService {
 
   /** Withdraw a publication. The date is CLEARED, so the table disappears from
    *  every school at once — the only way back once something is public. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async unpublishResults(p: Principal, programId: string): Promise<{ ok: true }> {
     const db = this.client();
     const res = await db.scholarshipProgram.updateMany({
@@ -1541,6 +1554,7 @@ export class ScholarshipAdminService {
     return { ok: true };
   }
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async collectExamResults(p: Principal, programId: string): Promise<{ updated: number }> {
     const db = this.client();
     const program = await db.scholarshipProgram.findFirst({ where: { id: programId } });
@@ -1652,6 +1666,7 @@ export class ScholarshipAdminService {
    * The banks, paged. One row per bank with its question COUNT — never the
    * questions, which are only wanted when a bank is opened.
    */
+  @RunsPrivileged()
   async listBanks(
     p: Principal,
     filter: { subjectCode?: string; status?: string; page?: number },
@@ -1720,6 +1735,7 @@ export class ScholarshipAdminService {
   }
 
   /** One bank WITH its questions — bounded by the bank, so never paged. */
+  @RunsPrivileged()
   async getBank(p: Principal, id: string): Promise<ScholarshipBankDetailDto> {
     const db = this.client();
     const row = await db.scholarshipQuestionBank.findFirst({
@@ -1738,6 +1754,7 @@ export class ScholarshipAdminService {
     };
   }
 
+  @RunsPrivileged()
   async createBank(
     p: Principal,
     input: { name?: string | null; subjectCode: string },
@@ -1783,6 +1800,7 @@ export class ScholarshipAdminService {
    * programme holds COPIES, which is the whole semantics of the library. That
    * is the same sentence the delete already gives, for the same reason.
    */
+  @RunsPrivileged()
   async updateBank(
     p: Principal,
     id: string,
@@ -1837,6 +1855,7 @@ export class ScholarshipAdminService {
    * 60-100 is guidance on the screen, and refusing at 59 would be inventing a
    * rule nobody set.
    */
+  @RunsPrivileged()
   async saveBank(p: Principal, id: string): Promise<ScholarshipQuestionBankDto> {
     const db = this.client();
     const row = await db.scholarshipQuestionBank.findFirst({
@@ -1856,6 +1875,7 @@ export class ScholarshipAdminService {
   }
 
   /** Back to DRAFT, so a finished bank can be corrected and finished again. */
+  @RunsPrivileged()
   async reopenBank(p: Principal, id: string): Promise<ScholarshipQuestionBankDto> {
     const db = this.client();
     const row = await db.scholarshipQuestionBank.update({
@@ -1876,6 +1896,7 @@ export class ScholarshipAdminService {
    * a copy, and it is what makes deleting a bank a safe act rather than one
    * that could empty an exam somebody has already sat.
    */
+  @RunsPrivileged()
   async deleteBank(p: Principal, id: string): Promise<{ deleted: true; questions: number }> {
     const db = this.client();
     const row = await db.scholarshipQuestionBank.findFirst({
@@ -1900,6 +1921,7 @@ export class ScholarshipAdminService {
    * rows in Node ships them through the ORM and is slower than the count it
    * replaces.
    */
+  @RunsPrivileged()
   async listLibrary(
     p: Principal,
     filter: { subject?: string; q?: string; page?: number },
@@ -1960,6 +1982,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
     };
   }
 
+  @RunsPrivileged()
   async createLibraryQuestion(
     p: Principal,
     input: { bankId: string; text: string; options: string[]; answerIndex: number; note?: string | null },
@@ -1998,6 +2021,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
     return this.libraryQuestionDto(row as unknown as Record<string, never>);
   }
 
+  @RunsPrivileged()
   async updateLibraryQuestion(
     p: Principal,
     id: string,
@@ -2032,6 +2056,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
    * question a past exam was built from cannot alter that exam — which is the
    * whole reason the copy is a copy.
    */
+  @RunsPrivileged()
   async deleteLibraryQuestion(p: Principal, id: string): Promise<{ deleted: true }> {
     const db = this.client();
     const res = await db.scholarshipQuestion.deleteMany({ where: { id } });
@@ -2052,6 +2077,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
    * for editing, and a copy that wiped the paper would be a destructive action
    * behind a button that reads "add".
    */
+  @RunsPrivileged()
   async copyLibraryToProgram(
     p: Principal,
     programId: string,
@@ -2134,6 +2160,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
    * holds — the same reason `assertNotAPlatformExam` stops a candidate's own
    * school printing the key to a competition their pupil is about to sit.
    */
+  @RunsPrivileged()
   async examPaperPdf(
     p: Principal,
     programId: string,
@@ -2227,6 +2254,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
    * codebase keeps finding. An operator who genuinely wants to override a CBT
    * mark is asking for a different feature.
    */
+  @RunsPrivileged()
   async recordPhysicalScores(
     p: Principal,
     programId: string,
@@ -2691,6 +2719,7 @@ private libraryQuestionDto(r: Record<string, never>): ScholarshipLibraryQuestion
    * `scholarship.admin` only. The count alone reaches everybody else, including
    * the candidate portal.
    */
+  @RunsPrivileged()
   async listExamQuestions(programId: string): Promise<ScholarshipExamQuestionDto[]> {
     const db = this.client();
     const program = await db.scholarshipProgram.findFirst({

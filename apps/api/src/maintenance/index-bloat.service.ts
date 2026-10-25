@@ -41,6 +41,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const INDEX_BLOAT_QUEUE = "index-bloat";
 export const INDEX_BLOAT_JOB = "index-bloat-reclaim";
 export const INDEX_BLOAT_SCHEDULER_ID = "index-bloat-weekly";
@@ -88,6 +89,7 @@ export class IndexBloatService {
 
   constructor(private readonly db: PrivilegedDatabaseService) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async reclaim(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<IndexBloatResult> {
     const client = this.db.client;
     if (!client) {

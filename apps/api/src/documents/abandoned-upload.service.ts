@@ -25,6 +25,7 @@ import { RETENTION_DATABASE } from "../integrity/integrity.constants";
 import { RetentionDatabaseService } from "../integrity/retention/retention-database.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "./storage.provider";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** How old an unconfirmed upload must be before it counts as abandoned. A day,
  *  so an upload in progress over a slow connection is never taken. */
 export const ABANDONED_UPLOAD_HOURS = 24;
@@ -54,6 +55,7 @@ export class AbandonedUploadService {
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<AbandonedUploadResult> {
     const client = this.db.client;
     if (!client) {

@@ -52,6 +52,7 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { reverseChargebackInTx, type ChargebackReversal } from "./chargeback";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Roles alerted in-school when a dispute opens/updates/resolves. */
 // The finance office — the ONE shared definition (@sms/types).
 const FINANCE_ROLES: string[] = [...FINANCE_OFFICE_ROLES];
@@ -151,6 +152,7 @@ export class DisputesService {
   // Paystack ingestion (dispatched by PaymentGatewayService.handleWebhook)
   // ---------------------------------------------------------------------------
 
+  @RunsPrivileged()
   async applyDisputeEvent(event: PaystackEvent): Promise<{ ok: boolean }> {
     const disputeId = event.data.id != null ? String(event.data.id) : null;
     const reference = event.data.transaction?.reference ?? null;
@@ -234,6 +236,7 @@ export class DisputesService {
   // Stripe ingestion (dispatched by BillingController's stripe webhook)
   // ---------------------------------------------------------------------------
 
+  @RunsPrivileged()
   async applyStripeDisputeEvent(event: StripeEvent): Promise<{ ok: boolean }> {
     const obj = event.data.object;
     const disputeId = obj.id ?? null;

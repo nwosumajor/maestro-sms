@@ -47,6 +47,7 @@ import { toMinor } from "../common/money";
 import { dateWindow } from "../common/status-filter";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** What the ledger needs to know about a school, beyond its name. */
 interface SchoolFacts {
   name: string;
@@ -271,6 +272,7 @@ export class OperatorPaymentsService {
   }
 
   /** One page of payments plus totals for the whole filter. Audited. */
+  @RunsPrivileged()
   async list(p: Principal, filters: PaymentFilters): Promise<OperatorPaymentPageDto> {
     const { where, searchTruncated } = await this.where(filters);
     const page = Math.max(1, filters.page ?? 1);
@@ -496,6 +498,7 @@ export class OperatorPaymentsService {
   }
 
   /** The same filter as a CSV for the books. Audited, formula-guarded. */
+  @RunsPrivileged({ timeoutMs: 120_000 })
   async csv(p: Principal, filters: PaymentFilters): Promise<{ csv: string; filename: string }> {
     const { where } = await this.where(filters);
     // ONE PAST THE CAP, so a truncated ledger announces itself.
