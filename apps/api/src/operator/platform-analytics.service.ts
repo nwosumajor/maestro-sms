@@ -67,6 +67,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { toMinor } from "../common/money";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type PrivilegedClient = NonNullable<PrivilegedDatabaseService["client"]>;
@@ -189,6 +190,7 @@ export class PlatformAnalyticsService {
    * The AUDIT is not here and not skipped: the controller records every view,
    * cached or not, because the log says who looked, not how it was computed.
    */
+  @RunsPrivileged()
   async overview(_p: Principal, opts: { fresh?: boolean } = {}): Promise<PlatformAnalyticsDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Platform analytics are not configured");
@@ -783,6 +785,7 @@ export class PlatformAnalyticsService {
    * client like the business overview; a couple dozen count/groupBy queries,
    * operator-only and viewed rarely — fine without caching.
    */
+  @RunsPrivileged()
   async games(p: Principal): Promise<GamesAnalyticsDto> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Platform analytics are not configured");

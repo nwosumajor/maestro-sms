@@ -23441,3 +23441,141 @@ RCT-…, refund REQUESTED, one settlement, RC-… OPEN/UNMATCHED.
 // schedule: every name derives from the schedule, a paid bill reuses its
 // payment, the refund key is fixed, and the settlement file's content is fixed so
 // its hash is recognised. A second run changes nothing.
+
+### A school's money, routed: the subaccount applied once, the platform's cut from one source, every charge's destination recorded, and a pull that rehearses before it writes
+
+Asked how a school requests a Paystack subaccount, gets linked and is paid — and
+what switching the settlement pull on involves — I traced the whole path and
+found four defects before any of it had been used for real.
+
+1. **Two sources for the platform's cut.** A subaccount was created with
+   `percentage_charge` from `PLATFORM_FEES_COMMISSION_PERCENT`, AND every charge
+   carried a `transaction_charge` from `platform_fee_config`. Paystack applies
+   the transaction charge when one is given, so the env var was inert on charges
+   and live on anything that split without one — two figures, neither the
+   whole story. A subaccount is now always created at 0%, and the env var is gone.
+2. **The approved account was applied INSIDE the approval's transaction**, with
+   the school's code written through a connection that commits on its own. A
+   failure after the provider call left the school switched to the new bank and
+   the approval "pending"; approving again made a SECOND subaccount. And every
+   change made a NEW subaccount and forgot the old code, so a settlement paid
+   under it was held as UNKNOWN_SUBACCOUNT. Now `school_settlement_account`
+   (rls/130) holds each approved change: written PENDING in the approval's
+   transaction, applied in `onCommitted`, retried by an hourly sweep under a
+   claim lease. A school that has a code is UPDATED in place (the code, and
+   everything keyed on it, stays); a retry after a lost answer FINDS the
+   subaccount by the change id in its metadata before creating. Tri-state
+   provider outcome: a definite NO is terminal and announced; no answer is
+   FAILED and retried. The settlement pull maps every code a school has had.
+3. **Where a charge's money went was re-derived from the school's CURRENT
+   account.** A dedicated account made before the school registered a bank has
+   no split, so its transfers land in the platform's account — and once a bank
+   was registered they read "not held". `payment_attempt.splitTo` and
+   `student_virtual_account.splitTo` record the destination when it is decided;
+   settlement reads that. A checkout is handed back only to the same
+   destination. A PREPAYMENT, which had no split at all (every prepayment landed
+   in the platform's account and read only as the pupil's credit), is now split
+   to the school and refused until it has one; the credit panel offers it only
+   where the server allows it.
+4. **The pull could only be off or on.** `PAYSTACK_SETTLEMENT_SYNC=dry-run` runs
+   every read, attribution and match against the live account and reports each
+   settlement as RECORD or HOLD — with the school, how its charges would match,
+   and whether the reported total is GROSS or NET of fees — writing nothing and
+   telling nobody. The jobs console prefixes such a run "DRY RUN", because its
+   counters read bare ("recorded 1, held 2") say the opposite of what happened.
+   The switch-on procedure is in the incident runbook.
+
+// GOTCHA: the overlap guard on invoice checkouts already refuses a second
+// checkout while one is live, so "not handed back after an account change" is
+// a 409 until the old one expires — and the old one, if paid, settles as HELD
+// because its own route says PLATFORM. Both are right; the test says so.
+// GOTCHA: `school` is a GLOBAL table — no RLS — so `tx.school.findFirst()`
+// without `where: { id }` returns SOME school, not this one. Written that way
+// once in this change and caught before commit.
+// Both gaps this left — form fees and old prepayments held untracked — are
+// closed in the next entry.
+
+### Held money was only ever bill payments — a prepayment, a transfer to credit and a form fee were owed to nobody
+
+What the platform owes a school was "unreleased platform-settled PAYMENTS". Three
+other kinds of the school's money land in the platform's account the same way
+— an online prepayment opened with no split (every one, before the routing
+rule), a dedicated-account transfer that became credit, an admission form fee
+taken while the school had no bank — and none is a `payment` row. So the
+school's settlement card, the operator's holding view and the release all
+missed them: the pupil's credit read right, the applicant's fee read paid, and
+the cash sat in the platform's account owed to nobody on any screen.
+
+`platform_held_receipt` (migration `20270703000000`, rls/131): one row per such
+charge, written in the SAME transaction that records the money, by the rule the
+bill payments already use (`routedToPlatform`, moved into
+`fees/held-settlement.ts` beside the readers — one rule, four writers). The
+held figure is a UNION of both halves, per currency and now BY KIND, and a
+release discharges payments and receipts together. Rows are inserted once; the
+only change ever allowed is a release stamping one, once — a column grant plus
+a trigger, because the credit ledger it sits beside is append-only and a flag on
+it would have needed an UPDATE grant there.
+
+The BACKFILL takes only what the code makes certain: every old PRE- prepayment
+and every dedicated-account transfer (neither rail ever split), unless its own
+record says it was split; a form fee where its checkout says PLATFORM or the
+school has never had a bank. Two payment corrections ride along, for the same
+reason: a dedicated-account transfer that paid a bill, and a Stripe charge, were
+marked held only if the school had no subaccount — but neither rail splits.
+Verified on seeded rows inside a rolled-back transaction: the certain rows in,
+a Ghanaian school with no currency set NOT guessed, a banked school's form fee
+with no checkout NOT guessed, a newly split prepayment excluded, a second pass
+adding nothing.
+// GOTCHA: the prior decision (20261206000000) refused to backfill
+// `settledToPlatform` by guess, and the reason holds — inventing a debt and
+// re-asserting one settled by hand are both worse than a gap. The answer was to
+// narrow to the certain, not to reopen the guess; a debt settled outside the
+// system is discharged by recording a payout naming that transfer.
+// GOTCHA: `paymentCount` on the held DTO now counts every kind; a screen that
+// said "3 payments" for an applicant's form fee described a bill the school
+// never raised. One shared `heldBreakdown` names the kinds on both screens.
+// Measured: the held read over 200,000 released receipts, as the app role on a
+// generic plan — 0.23 ms, Index Scan on the partial index; it tracks what is
+// owed now, not how long the school has been here.
+
+### The internet-facing API held the keys to every tenant — and in the cloud, nothing privileged ran at all
+
+Two facts that together meant neither the secure posture nor the product worked.
+Terraform gave the API task NO privileged database URL — deliberately, so a
+compromise of the process that parses the internet could not read every
+tenant. But ~200 methods in 57 files reached `PrivilegedDatabaseService`: the
+whole operator console, onboarding, payouts, the settlement-account apply, the
+settlement pull, dunning, retention and every other sweep — all running INSIDE
+the API. So in the cloud each one answered "not configured" or, for the
+best-effort ones (promo usage, alerts), skipped its work in silence. Locally
+compose handed the API the credential, so it never showed.
+
+Option chosen: a separate WORKER (same image, no inbound, private subnet) holds
+the credential and runs every queue; `@RunsPrivileged()` on each privileged
+method sends it there BY NAME over BullMQ when the calling process lacks the
+credential, and runs it in place where it has it. The worker refuses any
+unregistered name. The API installs a dormant BullMQ worker class before the
+module graph is built, so it never takes a job, not even at boot.
+
+Verified live on a stack split exactly as the cloud is: the API process holds
+zero privileged variables (read from /proc/1/environ), operator reads answered
+by the worker, a 404 stayed a 404 across the hop, the threshold control applied
+and audited, and with the worker STOPPED the API answered 503 after 30 s rather
+than doing the work — the property the whole change exists for. All-roles route
+smoke passed.
+// GOTCHA: the first gate draft parsed methods by "the first `{` after the
+// parameters" and read `): Promise<{ … }> {` as the body — the return type —
+// missing a third of the methods. It uses the TypeScript compiler now.
+// GOTCHA: a hook registered in a CONSTRUCTOR is a door no method scan sees:
+// the money-control approval hook wrote the school's threshold through the
+// privileged client from INSIDE the approval transaction (commits on its own —
+// the settlement account's flaw again). Now a scoped SECURITY DEFINER setter in
+// the approval's own transaction; mutation-validated on real Postgres.
+// GOTCHA: an import placed below a class that uses the decorator typechecks and
+// passes every unit test, and throws "Cannot access before initialization" at
+// BOOT in compiled CommonJS. Gated.
+// GOTCHA found by the worker's own logs: `audit.record` WITHOUT a transaction
+// logs and DROPS the row, and four sites did it — the public receipt and
+// report-card verifications under comments saying "AUDITED" (minors' data,
+// Golden Rule #5), an operator's webhook replay, and the attention queue.
+// Fixed and gated (`an-audit-row-written-outside-a-transaction`).

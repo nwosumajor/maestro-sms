@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1033 routes across 105 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 105 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -563,9 +563,11 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1033 routes across 1
 | GET | `/fees/schedules/options` | 🔑 `fee.read` · 📦 `fees` | Declared BEFORE `schedules/:id`, or Express would read "options" as an id. |
 | GET | `/fees/settlement` | 🔑 `fee.manage` · 📦 `fees` | The school's fee-settlement posture (bank display fields, never the full account number). |
 | PUT | `/fees/settlement` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Set the school's settlement bank (creates the Paystack subaccount; every fee charge then splits to the school's own account). |
+| POST | `/fees/settlement/apply/run` | 🔑 `fee.reconcile.run` · 📦 `fees` | The fleet's approved settlement changes still not applied, retried now. |
 | GET | `/fees/settlement/banks` | 🔑 `fee.manage` · 📦 `fees` | Banks the gateway can settle to, for the settlement picker. |
 | PUT | `/fees/settlement/fee-bearer` | 🔑 `fee.manage` · 📦 `fees` · ⬆️ step-up | Choose who bears the platform's online-payment convenience fee for this school: PARENT (payer pays invoice + fee) or SCHOOL (fee comes out of settlement). |
 | POST | `/fees/settlement/resolve` | 🔑 `fee.manage` · 📦 `fees` | Read back whose account a bank + NUBAN actually is, BEFORE saving it. |
+| POST | `/fees/settlement/retry` | 🔑 `fee.manage` · 📦 `fees` | Apply the school's APPROVED settlement change now, rather than waiting for the sweep. |
 | GET | `/fees/settlements` | 🔑 `fee.reconcile.read` · 📦 `fees` | List — settlements |
 | GET | `/fees/settlements/:id` | 🔑 `fee.reconcile.read` · 📦 `fees` | Detail |
 | POST | `/fees/settlements/:id/rematch` | 🔑 `fee.reconcile.manage` · 📦 `fees` | Match a settlement's unexplained lines again, after the ledger moved. |

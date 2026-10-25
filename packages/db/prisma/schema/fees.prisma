@@ -415,6 +415,9 @@ model StudentVirtualAccount {
   customerCode  String  @unique
   accountNumber String
   bankName      String
+  /// What the account was created to split to: a subaccount code, or
+  /// "PLATFORM" (every account made before migration 20270702000000).
+  splitTo       String?
   active        Boolean @default(true)
 
   createdAt DateTime @default(now())
@@ -628,6 +631,41 @@ model PlatformSettlementRelease {
   @@map("platform_settlement_release")
 }
 
+/// School money the platform holds that is NOT a bill payment — an online
+/// prepayment, a dedicated-account transfer that became credit, an admission
+/// form fee — taken while it could not be split to the school's own account.
+/// One row per charge, written with the money; discharged by the SAME release
+/// that discharges held payments. Inserted once; only `platformReleaseId` ever
+/// changes, once (a trigger and a column grant). Migration 20270703000000,
+/// rls/131.
+model PlatformHeldReceipt {
+  id       String @id @default(uuid()) @db.Uuid
+  schoolId String @db.Uuid
+
+  /// PREPAYMENT | TRANSFER_TO_CREDIT | ADMISSION_FORM_FEE
+  source      String
+  /// The gateway reference — unique per school, so a retried webhook is one row.
+  reference   String
+  currency    String
+  amountMinor Int
+
+  /// Scalar refs (DB FKs in the migration): the pupil, or the application.
+  studentId     String?  @db.Uuid
+  applicationId String?  @db.Uuid
+  receivedAt    DateTime @default(now())
+
+  /// The release that paid it over (DB FK). NULL: still owed.
+  platformReleaseId String?  @db.Uuid
+  createdAt         DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  // NOTE: partial indexes on (schoolId) WHERE platformReleaseId IS NULL, and
+  // on platformReleaseId / studentId / applicationId, live in the migration.
+  @@unique([schoolId, reference])
+  @@map("platform_held_receipt")
+}
+
 // =============================================================================
 // PaymentAttempt — what WE asked a card gateway for, BEFORE asking (stage 4)
 // =============================================================================
@@ -675,6 +713,9 @@ model PaymentAttempt {
   /// 8b); the first is the bill the attempt names. Empty = that one bill only.
   /// Fixed once the checkout opens (trigger in migration 20270621000000).
   spreadInvoiceIds   String[] @default([]) @db.Uuid
+  /// Where the charge was split: the subaccount code it was opened with, or
+  /// "PLATFORM". Null = not recorded (older rows). Migration 20270702000000.
+  splitTo            String?
 
   /// CREATED → PENDING → SUCCEEDED | FAILED. PENDING NEVER auto-fails: one past
   /// `expiresAt` is shown as abandoned, and still settles if the money arrives.
@@ -1161,4 +1202,36 @@ model SettlementHold {
   /// NOTE: partial indexes settlement_hold_open_idx / _resolved_idx (migration
   /// 20270619000000) page the operator's two lists in the order they are read.
   @@map("settlement_hold")
+}
+
+/// Every settlement account a school has had, and the state of the one being
+/// applied (migration 20270701000000, rls/130). An approval records a row; the
+/// change is applied to the provider AFTER it commits, retried until it lands.
+/// Old subaccount codes stay here so a late settlement still maps to the school.
+/// NOTE: partial indexes (one pending per school, the due rows, the code map)
+/// are in the migration.
+model SchoolSettlementAccount {
+  id                String    @id @default(uuid()) @db.Uuid
+  schoolId          String    @db.Uuid
+  provider          String    @default("PAYSTACK")
+  workflowRequestId String?   @unique @db.Uuid
+  status            String
+  bankCode          String
+  bankName          String?
+  accountLast4      String
+  accountName       String?
+  accountNumberEnc  String?
+  subaccountCode    String?
+  applyAttempts     Int       @default(0)
+  /// Who is applying it right now, until when (see migration 20270701000001).
+  claimedUntil      DateTime?
+  lastError         String?
+  appliedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId])
+  @@map("school_settlement_account")
 }

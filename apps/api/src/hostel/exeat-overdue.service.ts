@@ -31,6 +31,7 @@ import { NotificationService } from "../notifications/notification.service";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { resolveRegion, schoolTimeString } from "@sms/types";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** Who is told. The warden of that hostel is the first responder; the seniors
  *  are told too, because a late boarder is not a matter for one person. */
 // Roles that are school-wide by design and get EVERY overdue alert. The
@@ -85,6 +86,7 @@ export class ExeatOverdueService {
    * was not. Its siblings already knew: the dunning and reconciliation sweeps
    * gate their manual triggers on platform-level permissions.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(now = new Date(), onlySchoolId?: string): Promise<OverdueSweepResult> {
     const client = this.db.client;
     if (!client) return { scanned: 0, alerted: 0, failed: 0, skipped: "NO_DB" };

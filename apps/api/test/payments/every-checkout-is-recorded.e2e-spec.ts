@@ -55,7 +55,7 @@ d("every checkout is recorded (real Postgres)", () => {
   beforeAll(async () => {
     admin = new Pool({ connectionString: ADMIN_URL });
     await ensureSystemActor(admin);
-    await admin.query(`INSERT INTO school (id,name,slug,status,currency,"updatedAt") VALUES ($1,'Checkouts',$2,'ACTIVE','NGN',now())`, [S, "co-" + S.slice(0, 8)]);
+    await admin.query(`INSERT INTO school (id,name,slug,status,currency,"paystackSubaccountCode","updatedAt") VALUES ($1,'Checkouts',$2,'ACTIVE','NGN','ACCT_school',now())`, [S, "co-" + S.slice(0, 8)]);
     for (const [u, n] of [[MUM, "Mrs Obi"], [ADA, "Ada Obi"], [BURSAR, "Bursar Bisi"]]) {
       await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,$3,$4,'x',now())`, [u, S, `${u}@co.test`, n]);
     }
@@ -91,6 +91,22 @@ d("every checkout is recorded (real Postgres)", () => {
     expect(opened).toBe(2);
   });
 
+  it("a prepayment is the SCHOOL's money: split to its subaccount, and refused while it has none", async () => {
+    paystack.initialize.mockClear();
+    const { reference } = await plans.initPrepay(mum as never, ADA, 41_000);
+    expect(paystack.initialize).toHaveBeenCalledWith(expect.objectContaining({ subaccount: "ACCT_school", bearer: "subaccount" }));
+    const row = (await admin.query(`SELECT "splitTo" FROM payment_attempt WHERE reference = $1`, [reference])).rows[0] as { splitTo: string };
+    expect(row.splitTo).toBe("ACCT_school");
+    await admin.query(`UPDATE school SET "paystackSubaccountCode" = NULL WHERE id = $1`, [S]);
+    try {
+      paystack.initialize.mockClear();
+      await expect(plans.initPrepay(mum as never, ADA, 42_000)).rejects.toThrow(/registered its bank for settlement/);
+      expect(paystack.initialize).not.toHaveBeenCalled();
+    } finally {
+      await admin.query(`UPDATE school SET "paystackSubaccountCode" = 'ACCT_school' WHERE id = $1`, [S]);
+    }
+  });
+
   it("a provider failure is recorded with its reason, and the next try opens a fresh checkout", async () => {
     refuse = true;
     await expect(plans.initPrepay(mum as never, ADA, 7_000)).rejects.toThrow("provider down");
@@ -118,7 +134,7 @@ d("every checkout is recorded (real Postgres)", () => {
 
   it("a payer with no account (an admission applicant) is recorded as unknown — never invented — and still handed back", async () => {
     const APP = randomUUID();
-    const req = { purpose: "ADMISSION_FORM" as const, subjectKey: APP, schoolId: S, payerId: null, actorId: SYSTEM_ACTOR_ID, provider: "PAYSTACK" as const, currency: "NGN", amountMinor: 5_000, reference: `ADM-${APP.slice(0, 8)}-1` };
+    const req = { purpose: "ADMISSION_FORM" as const, subjectKey: APP, schoolId: S, payerId: null, actorId: SYSTEM_ACTOR_ID, provider: "PAYSTACK" as const, currency: "NGN", amountMinor: 5_000, reference: `ADM-${APP.slice(0, 8)}-1`, splitTo: "PLATFORM" };
     const first = await tenant.runAsTenant({ schoolId: S, userId: SYSTEM_ACTOR_ID }, (tx) => beginCheckoutInTx(tx, audit, req));
     expect(first.kind).toBe("new");
     await completeCheckout(tenant as never, { schoolId: S, userId: SYSTEM_ACTOR_ID }, first.attemptId, "https://checkout.test/adm");

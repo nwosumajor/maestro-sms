@@ -259,15 +259,22 @@ export class ReportCardAttestationService {
     // inventing an identity for them would make the trail say something untrue.
     // What the row records is that this code was resolved and when — which is
     // what an investigation into a leaked code actually needs.
-    await this.audit
-      .record({
-        actorId: SYSTEM_ACTOR_ID,
-        action: "reportcard.attestation.verify",
-        entity: "user",
-        entityId: found.row.studentId,
-        schoolId: school.id,
-        metadata: { termId: found.row.termId, version: found.row.version },
-      })
+    // IN a transaction: `record` without one logs and DROPS the row — which is
+    // what this did, under a comment saying it was audited.
+    await this.db
+      .runAsTenant({ schoolId: school.id, userId: SYSTEM_ACTOR_ID }, (tx) =>
+        this.audit.record(
+          {
+            actorId: SYSTEM_ACTOR_ID,
+            action: "reportcard.attestation.verify",
+            entity: "user",
+            entityId: found.row.studentId,
+            schoolId: school.id,
+            metadata: { termId: found.row.termId, version: found.row.version },
+          },
+          tx,
+        ),
+      )
       .catch((e: unknown) => this.logger.warn(`attestation verify not audited: ${String(e)}`));
 
     const region = await this.region.forSchool(school.id);

@@ -380,6 +380,13 @@ export interface SettlementAccountDto {
   /** A requested change of account, not yet approved. Null when none. */
   pendingChange?: PendingMoneyControlDto | null;
   /**
+   * An APPROVED change still being applied to the payment provider — it is
+   * applied after the approval commits and retried until it lands. FAILED is
+   * being retried (Retry now applies it at once); REJECTED is the provider's
+   * definite no: nothing changed, and the school asks again. Null when none.
+   */
+  applyingChange?: { status: "PENDING" | "FAILED" | "REJECTED"; accountLast4: string; lastError: string | null; attempts: number; approvedAt: Date } | null;
+  /**
    * Whether this school can be set up at all, and if not, why — in words a
    * school can act on.
    *
@@ -603,6 +610,9 @@ export interface CreditBalanceDto {
   balanceMinor: number;
   balances: Array<{ currency: string; balanceMinor: number }>;
   entries: CreditEntryDto[];
+  /** Whether paying ahead ONLINE is open: only once the school has a settlement
+   *  account, since a prepayment is the school's money and must be split to it. */
+  prepayOnline: boolean;
 }
 
 /** A maker-checker discount/waiver on an invoice. */
@@ -680,7 +690,7 @@ export interface SettlementReleaseDto {
   id: string;
   amountMinor: number;
   currency: string;
-  /** How many held payments this discharged. */
+  /** How many held charges (bill payments and other receipts) this discharged. */
   paymentCount: number;
   /** The bank's reference for the transfer. */
   reference: string;
@@ -688,11 +698,30 @@ export interface SettlementReleaseDto {
   releasedAt: Date;
 }
 
+/**
+ * What kind of school money the platform is holding. A bill payment is a
+ * `payment` row; the others are `platform_held_receipt` rows — the school's
+ * money that is not a bill payment, taken while it could not be split to the
+ * school's own account.
+ */
+export type HeldMoneySource = "INVOICE_PAYMENT" | "PREPAYMENT" | "TRANSFER_TO_CREDIT" | "ADMISSION_FORM_FEE";
+
+/** How each kind reads to the people owed it and the people paying it over. */
+export const HELD_MONEY_SOURCE_LABELS: Record<HeldMoneySource, { one: string; many: string }> = {
+  INVOICE_PAYMENT: { one: "bill payment", many: "bill payments" },
+  PREPAYMENT: { one: "prepayment", many: "prepayments" },
+  TRANSFER_TO_CREDIT: { one: "bank transfer to credit", many: "bank transfers to credit" },
+  ADMISSION_FORM_FEE: { one: "admission form fee", many: "admission form fees" },
+};
+
 /** What is still owed in ONE currency. */
 export interface SettlementHeldDto {
   currency: string;
   amountMinor: number;
+  /** Every charge held in this currency, of every kind. */
   paymentCount: number;
+  /** What the amount is made of, by kind — summed within this currency only. */
+  sources: Array<{ source: HeldMoneySource; count: number; amountMinor: number }>;
 }
 
 export interface SettlementHoldingDto {
@@ -739,7 +768,7 @@ export interface SettlementHoldingDto {
    * invoice's currency, this platform bills USD beside a school's local rail,
    * and adding kobo to cents is the one thing the money rules forbid.
    */
-  releasedTotals: SettlementHeldDto[];
+  releasedTotals: Array<{ currency: string; amountMinor: number; paymentCount: number }>;
 }
 
 /**

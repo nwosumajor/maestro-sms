@@ -64,14 +64,40 @@ function summarise(s: unknown): string {
     ([, v]) => typeof v === "number" || typeof v === "string",
   );
   if (entries.length === 0) return "nothing to report";
-  return entries.map(([k, v]) => `${k} ${v}`).join(", ");
+  const line = entries.map(([k, v]) => `${k} ${v}`).join(", ");
+  // A DRY RUN's counters are what it WOULD have done. Read bare, "recorded 1,
+  // held 2" says the opposite of what happened, so it is said first.
+  return (s as { dryRun?: unknown }).dryRun === true ? `DRY RUN — nothing written, nobody told. Would have: ${line}` : line;
+}
+
+/** One line per settlement a dry run previewed, to set beside the provider's dashboard. */
+function previewLines(s: unknown): string[] {
+  const preview = (s as { preview?: unknown } | null)?.preview;
+  if (!Array.isArray(preview)) return [];
+  return preview.map((raw) => {
+    const p = raw as {
+      providerSettlementId: string; outcome: string; holdReason?: string; schoolId: string | null; currency: string;
+      settledOn: string | null; reportedTotalMinor: number | null; lines?: number; matchCounts?: Record<string, number>; totalIs?: string;
+    };
+    const matched = p.matchCounts ? Object.entries(p.matchCounts).map(([k, n]) => `${k} ${n}`).join(" ") : "";
+    return [
+      `${p.providerSettlementId} (${p.settledOn ?? "no date"}, ${p.currency})`,
+      p.outcome === "HOLD" ? `HOLD: ${p.holdReason ?? "?"}` : "RECORD",
+      p.schoolId ? `school ${p.schoolId.slice(0, 8)}` : "no school",
+      p.lines != null ? `${p.lines} ${p.lines === 1 ? "charge" : "charges"}` : "",
+      matched,
+      p.totalIs ? `total is ${p.totalIs}` : p.reportedTotalMinor == null ? "no total reported" : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  });
 }
 
 export function JobsTable({ jobs, permissions }: { jobs: JobStatus[]; permissions: string[] }) {
   const { shortDate } = useFormat();
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [note, setNote] = React.useState<{ key: string; text: string; ok: boolean } | null>(null);
+  const [note, setNote] = React.useState<{ key: string; text: string; ok: boolean; detail?: string[] } | null>(null);
 
   /**
    * Run a sweep by hand.
@@ -104,6 +130,7 @@ export function JobsTable({ jobs, permissions }: { jobs: JobStatus[]; permission
       key: job.key,
       ok: res.ok,
       text: res.ok ? summarise(res.data) : (res.error ?? "It did not run."),
+      detail: res.ok ? previewLines(res.data) : undefined,
     });
     // The row's own state is what the operator came here to read, so refresh it
     // rather than leaving a stale "Late" beside a run that just succeeded.
@@ -237,6 +264,13 @@ export function JobsTable({ jobs, permissions }: { jobs: JobStatus[]; permission
                   {note?.key === j.key && (
                     <div className={note.ok ? "mt-1 text-xs text-primary" : "mt-1 text-xs text-destructive"}>
                       {note.ok ? `Ran just now — ${note.text}` : note.text}
+                      {note.detail && note.detail.length > 0 && (
+                        <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-muted-foreground">
+                          {note.detail.map((d) => (
+                            <li key={d}>{d}</li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   )}
                 </td>

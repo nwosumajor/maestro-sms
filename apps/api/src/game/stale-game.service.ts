@@ -40,6 +40,7 @@ import { RingService } from "./ring.service";
 import { GameEventsService } from "./game-events.service";
 import { STALE_GAME_BATCH, STALE_LOBBY_HOURS, STALE_RACE_HOURS, STALE_TURN_HOURS } from "./stale-game.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export type StaleGameResult = {
   /** Duels and rings that never started, now ABANDONED. */
   lobbiesClosed: number;
@@ -113,6 +114,7 @@ export class StaleGameService {
     return new Date(now.getTime() - STALE_TURN_HOURS * 3_600_000);
   }
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED"): Promise<StaleGameResult> {
     const client = this.privileged.client;
     if (!client) {

@@ -32,6 +32,7 @@ import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { BillingService } from "../billing/billing.service";
 import { MessageCreditsService } from "../notifications/message-credits.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const FEE_RECONCILE_QUEUE = "fee-reconcile";
 export const FEE_RECONCILE_JOB = "fee-reconcile-sweep";
 export const FEE_RECONCILE_SCHEDULER_ID = "fee-reconcile-daily";
@@ -93,6 +94,7 @@ export class PaymentReconciliationService {
   ) {}
 
   /** Manual trigger (fee.reconcile.run — super_admin). Audited to the caller. */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async runManual(p: Principal): Promise<ReconcileResult> {
     if (!this.paystack.isConfigured() && !this.stripe.isConfigured()) {
       throw new ServiceUnavailableException("Online payments are not configured");
@@ -117,6 +119,7 @@ export class PaymentReconciliationService {
     return result;
   }
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL"): Promise<ReconcileResult> {
     const zero: ReconcileResult = { scanned: 0, invoiceCharges: 0, subscriptionCharges: 0, subscriptionRecovered: 0, creditCharges: 0, creditRecovered: 0, missing: 0, posted: 0, failed: 0, unverified: 0 };
     const client = this.privileged.client;

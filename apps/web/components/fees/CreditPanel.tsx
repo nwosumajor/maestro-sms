@@ -104,24 +104,35 @@ export function CreditPanel({
               Move {money(overpaidMinor, currency)} overpayment to credit
             </Button>
           )}
-          <input
-            type="number"
-            min="100"
-            step="0.01"
-            placeholder={`Top up (${prepayCurrency})`}
-            className="w-36 rounded-md border bg-background p-1.5 text-sm"
-            value={prepayAmount}
-            onChange={(e) => setPrepayAmount(e.target.value)}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy || !prepayAmount || Number(prepayAmount) < 100}
-            onClick={() => run(`students/${studentId}/prepay/init`, { amountMinor: minorFrom(prepayAmount, prepayCurrency) })}
-          >
-            Prepay online
-          </Button>
+          {/* Offered only where the server allows it: a prepayment is split to
+              the school's own account, so it waits for one to be registered. */}
+          {initial?.prepayOnline !== false && (
+            <>
+              <input
+                type="number"
+                min="100"
+                step="0.01"
+                placeholder={`Top up (${prepayCurrency})`}
+                className="w-36 rounded-md border bg-background p-1.5 text-sm"
+                value={prepayAmount}
+                onChange={(e) => setPrepayAmount(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || !prepayAmount || Number(prepayAmount) < 100}
+                onClick={() => run(`students/${studentId}/prepay/init`, { amountMinor: minorFrom(prepayAmount, prepayCurrency) })}
+              >
+                Prepay online
+              </Button>
+            </>
+          )}
         </div>
+        {initial?.prepayOnline === false && (
+          <p className="text-xs text-muted-foreground">
+            Paying ahead online opens once the school has registered its bank for settlement. Each bill can still be paid online from its own page.
+          </p>
+        )}
         {msg && <p className="text-sm text-destructive">{msg}</p>}
       </CardContent>
     </Card>

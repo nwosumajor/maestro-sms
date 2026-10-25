@@ -29,6 +29,7 @@ import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { isSchoolDay, resolveRegion, schoolTimeString } from "@sms/types";
 import { STAFF_DAY_CLOSE_LOCAL_HOUR } from "./staff-day-close.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface StaffDayCloseResult {
   /** Schools whose local clock made this the closing tick. */
   schools: number;
@@ -61,6 +62,7 @@ export class StaffDayCloseService {
    * both halves, because a declared scope the handler ignores is the defect
    * `a-fleet-sweep-one-school-could-fire` exists for.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async run(opts: { onlySchoolId?: string; force?: boolean } = {}): Promise<StaffDayCloseResult> {
     const client = this.db.client;
     const out: StaffDayCloseResult = { schools: 0, absent: 0, onLeave: 0, openSpans: 0, failed: 0, skipped: 0 };

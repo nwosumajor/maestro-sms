@@ -65,6 +65,10 @@ const ALLOWED: Record<string, string> = {
   "POST /invoices/:id/apply-credit": "Moves the family's own credit onto the family's own invoice; nothing leaves.",
   "POST /invoices/:id/overpayment-to-credit": "Double-entry move of the family's own overpayment.",
   "POST /students/:id/virtual-account": "Provisions a collection account in the pupil's name; takes no money.",
+  "POST /fees/settlement/retry":
+    "Applies, again, exactly the account a DIFFERENT fee approver already approved (step-up was taken when it was raised); it can change nothing about which bank, and is idempotent.",
+  "POST /fees/settlement/apply/run":
+    "The platform's sweep that applies approved settlement accounts which did not land — the same idempotent act as the hourly job, choosing nothing.",
   "POST /fees/settlement/resolve": "Records the outcome of a settlement enquiry; it does not move money itself.",
   "POST /fees/reminders/run": "Sends overdue reminders to families; daily work that moves nothing.",
   "POST /fees/items": "Fee CATALOGUE entry; bills nobody until an invoice uses it.",

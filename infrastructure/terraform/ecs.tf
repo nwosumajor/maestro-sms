@@ -55,6 +55,63 @@ locals {
 }
 
 # --- API task definition ------------------------------------------------------
+# --- The API's environment, shared with the privileged worker ------------------
+# ONE definition: the worker runs the same code paths (email, storage, gateways,
+# field crypto) and must see exactly the same configuration. Two hand-kept lists
+# would drift, and the first sign would be a sweep that behaves differently from
+# the button that runs it.
+locals {
+  app_environment = concat([
+    { name = "NODE_ENV", value = "production" },
+    { name = "API_PORT", value = "3001" },
+    { name = "REDIS_HOST", value = aws_elasticache_replication_group.main.primary_endpoint_address },
+    { name = "REDIS_PORT", value = "6379" },
+    { name = "WEB_ORIGIN", value = "https://${var.domain_name}" },
+    { name = "PUBLIC_WEB_URL", value = "https://${var.domain_name}" },
+    { name = "DOCUMENTS_BUCKET", value = aws_s3_bucket.documents.bucket },
+    { name = "AWS_REGION", value = var.region },
+    { name = "STORAGE_PROVIDER", value = "s3" },
+    # Recordings CDN (empty = off; see cdn-recordings.tf).
+    { name = "CDN_RECORDINGS_DOMAIN", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].domain_name : "" },
+    { name = "CDN_KEY_PAIR_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_public_key.recordings[0].id : "" },
+    # What a deliberate recording removal clears the edge cache with
+    # (apps/api/src/documents/cdn-purge.ts); part of the all-or-none set.
+    { name = "CDN_DISTRIBUTION_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].id : "" },
+    { name = "LOG_LEVEL", value = var.log_level },
+    { name = "PAYSTACK_SETTLEMENT_SYNC", value = var.paystack_settlement_sync },
+    # Empty values are treated as unset by the app (feature disabled) — safe
+    # to wire unconditionally.
+    { name = "EMAIL_PROVIDER", value = var.email_provider },
+    { name = "EMAIL_FROM", value = var.email_from },
+    { name = "SMS_PROVIDER", value = var.sms_provider },
+    { name = "TWILIO_ACCOUNT_SID", value = var.twilio_account_sid },
+    { name = "TWILIO_FROM", value = var.twilio_from },
+    { name = "TWILIO_WHATSAPP_FROM", value = var.twilio_whatsapp_from },
+    { name = "SENTRY_DSN", value = var.sentry_dsn },
+    ], var.redis_transit_encryption ? [
+    { name = "REDIS_TLS", value = "true" },
+  ] : [])
+  app_secrets = concat([
+    { name = "DATABASE_URL", valueFrom = local.secret_arns["db-app-url"] },
+    { name = "AUTH_SECRET", valueFrom = local.secret_arns["auth-secret"] },
+    { name = "AUTH_SECRET_PREVIOUS", valueFrom = local.secret_arns["auth-secret-previous"] },
+    { name = "DATA_ENCRYPTION_KEY", valueFrom = local.secret_arns["data-encryption-key"] },
+    { name = "PAYSTACK_SECRET_KEY", valueFrom = local.secret_arns["paystack-secret-key"] },
+    { name = "STRIPE_SECRET_KEY", valueFrom = local.secret_arns["stripe-secret-key"] },
+    { name = "STRIPE_WEBHOOK_SECRET", valueFrom = local.secret_arns["stripe-webhook-secret"] },
+    { name = "EMAIL_API_KEY", valueFrom = local.secret_arns["email-api-key"] },
+    { name = "TWILIO_AUTH_TOKEN", valueFrom = local.secret_arns["twilio-auth-token"] },
+    { name = "METRICS_TOKEN", valueFrom = local.secret_arns["metrics-token"] },
+    ], var.redis_transit_encryption ? [
+    { name = "REDIS_PASSWORD", valueFrom = local.secret_arns["redis-auth-token"] },
+    ] : [], var.recordings_cdn_private_key_pem != "" ? [
+    { name = "CDN_PRIVATE_KEY", valueFrom = local.secret_arns["cdn-private-key"] },
+    ] : [], var.db_read_replica_count > 0 ? [
+    # ONLY with a real replica — see db_replica_url in secrets.tf.
+    { name = "DATABASE_REPLICA_URL", valueFrom = local.secret_arns["db-replica-url"] },
+  ] : [])
+}
+
 resource "aws_ecs_task_definition" "api" {
   family                   = "${local.name}-api"
   requires_compatibilities = ["FARGATE"]
@@ -79,55 +136,10 @@ resource "aws_ecs_task_definition" "api" {
       containerPort = 3001
       protocol      = "tcp"
     }]
-    environment = concat([
-      { name = "NODE_ENV", value = "production" },
-      { name = "RUN_MODE", value = "server" },
-      { name = "API_PORT", value = "3001" },
-      { name = "REDIS_HOST", value = aws_elasticache_replication_group.main.primary_endpoint_address },
-      { name = "REDIS_PORT", value = "6379" },
-      { name = "WEB_ORIGIN", value = "https://${var.domain_name}" },
-      { name = "PUBLIC_WEB_URL", value = "https://${var.domain_name}" },
-      { name = "DOCUMENTS_BUCKET", value = aws_s3_bucket.documents.bucket },
-      { name = "AWS_REGION", value = var.region },
-      { name = "STORAGE_PROVIDER", value = "s3" },
-      # Recordings CDN (empty = off; see cdn-recordings.tf).
-      { name = "CDN_RECORDINGS_DOMAIN", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].domain_name : "" },
-      { name = "CDN_KEY_PAIR_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_public_key.recordings[0].id : "" },
-      # What a deliberate recording removal clears the edge cache with
-      # (apps/api/src/documents/cdn-purge.ts); part of the all-or-none set.
-      { name = "CDN_DISTRIBUTION_ID", value = local.recordings_cdn == 1 ? aws_cloudfront_distribution.recordings[0].id : "" },
-      { name = "LOG_LEVEL", value = var.log_level },
-      # Empty values are treated as unset by the app (feature disabled) — safe
-      # to wire unconditionally.
-      { name = "EMAIL_PROVIDER", value = var.email_provider },
-      { name = "EMAIL_FROM", value = var.email_from },
-      { name = "SMS_PROVIDER", value = var.sms_provider },
-      { name = "TWILIO_ACCOUNT_SID", value = var.twilio_account_sid },
-      { name = "TWILIO_FROM", value = var.twilio_from },
-      { name = "TWILIO_WHATSAPP_FROM", value = var.twilio_whatsapp_from },
-      { name = "SENTRY_DSN", value = var.sentry_dsn },
-      ], var.redis_transit_encryption ? [
-      { name = "REDIS_TLS", value = "true" },
-    ] : [])
-    secrets = concat([
-      { name = "DATABASE_URL", valueFrom = local.secret_arns["db-app-url"] },
-      { name = "AUTH_SECRET", valueFrom = local.secret_arns["auth-secret"] },
-      { name = "AUTH_SECRET_PREVIOUS", valueFrom = local.secret_arns["auth-secret-previous"] },
-      { name = "DATA_ENCRYPTION_KEY", valueFrom = local.secret_arns["data-encryption-key"] },
-      { name = "PAYSTACK_SECRET_KEY", valueFrom = local.secret_arns["paystack-secret-key"] },
-      { name = "STRIPE_SECRET_KEY", valueFrom = local.secret_arns["stripe-secret-key"] },
-      { name = "STRIPE_WEBHOOK_SECRET", valueFrom = local.secret_arns["stripe-webhook-secret"] },
-      { name = "EMAIL_API_KEY", valueFrom = local.secret_arns["email-api-key"] },
-      { name = "TWILIO_AUTH_TOKEN", valueFrom = local.secret_arns["twilio-auth-token"] },
-      { name = "METRICS_TOKEN", valueFrom = local.secret_arns["metrics-token"] },
-      ], var.redis_transit_encryption ? [
-      { name = "REDIS_PASSWORD", valueFrom = local.secret_arns["redis-auth-token"] },
-      ] : [], var.recordings_cdn_private_key_pem != "" ? [
-      { name = "CDN_PRIVATE_KEY", valueFrom = local.secret_arns["cdn-private-key"] },
-      ] : [], var.db_read_replica_count > 0 ? [
-      # ONLY with a real replica — see db_replica_url in secrets.tf.
-      { name = "DATABASE_REPLICA_URL", valueFrom = local.secret_arns["db-replica-url"] },
-    ] : [])
+    environment = concat(local.app_environment, [{ name = "RUN_MODE", value = "server" }])
+    # SECURITY: NO privileged database URL. Privileged work is sent to the
+    # worker (apps/api/src/common/privileged-ops). Golden Rule #4.
+    secrets = local.app_secrets
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -282,8 +294,10 @@ resource "aws_ecs_service" "api" {
     # connections for EVERYONE, so this fails the plan rather than the day
     # autoscaling reaches the top.
     precondition {
-      condition     = var.enable_rds_proxy || var.api_max_count * var.db_app_connection_limit <= var.db_app_connection_budget
-      error_message = "api_max_count x db_app_connection_limit exceeds db_app_connection_budget: at full scale-out the API would hold more connections than the database is budgeted for. Lower the limit, raise the budget with a larger db_instance_class, or enable_rds_proxy."
+      # The WORKERS hold an app-role pool each too (the same db-app-url), plus a
+      # privileged pool sized by Prisma's default for their CPU (2 x vCPU + 1).
+      condition     = var.enable_rds_proxy || (var.api_max_count + var.worker_desired_count) * var.db_app_connection_limit + var.worker_desired_count * (2 * ceil(var.worker_cpu / 1024) + 1) <= var.db_app_connection_budget
+      error_message = "(api_max_count + worker_desired_count) x db_app_connection_limit, plus the workers' privileged pools, exceeds db_app_connection_budget: at full scale-out the services would hold more connections than the database is budgeted for. Lower the limit, raise the budget with a larger db_instance_class, or enable_rds_proxy."
     }
   }
 

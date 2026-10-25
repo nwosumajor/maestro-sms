@@ -31,6 +31,7 @@ import {
 } from "../integrity/integrity.foundation";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface PlatformAuditFilter {
   schoolId?: string;
   /** Case-insensitive substring match on the actor's email. */
@@ -59,6 +60,7 @@ export class PlatformAuditService {
   ) {}
 
   /** A page of audit entries + a keyset cursor for the next page. */
+  @RunsPrivileged()
   async list(p: Principal, f: PlatformAuditFilter): Promise<PlatformAuditPageDto> {
     const pageSize = Math.min(Math.max(f.limit ?? 50, 1), 200);
     const entries = await this.query(f, pageSize);
@@ -161,6 +163,7 @@ export class PlatformAuditService {
   }
 
   /** Same query, rendered as a CSV report for download. */
+  @RunsPrivileged({ timeoutMs: 120_000 })
   async exportCsv(p: Principal, f: PlatformAuditFilter): Promise<{ csv: string; filename: string }> {
     // Export is the WHOLE filtered set (up to a hard cap), not a single page.
     //

@@ -37,6 +37,7 @@ import { InvoiceSettlementService } from "./settlement.service";
 import { PaymentPlansService } from "./payment-plans.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 type VaRow = {
   id: string;
   studentId: string;
@@ -91,7 +92,8 @@ export class VirtualAccountsService {
       const student = await tx.user.findFirst({ where: { id: studentId }, select: { name: true, email: true } });
       if (!student) throw new NotFoundException("Student not found");
       const existing = await tx.studentVirtualAccount.findFirst({ where: { studentId } });
-      return { student, existing };
+      const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: { paystackSubaccountCode: true } });
+      return { student, existing, subaccount: school?.paystackSubaccountCode ?? null };
     });
     if (pre.existing) return this.toDto(pre.existing as VaRow);
 
@@ -101,11 +103,14 @@ export class VirtualAccountsService {
       firstName: firstName || "Student",
       lastName: rest.join(" ") || "Account",
     });
-    const { accountNumber, bankName } = await this.paystack.createDedicatedAccount(customerCode);
+    // Split to the SCHOOL's subaccount when it has one: a transfer into an
+    // account made without one lands in the PLATFORM's account (and is then
+    // owed to the school). What it was made with is recorded beside it.
+    const { accountNumber, bankName } = await this.paystack.createDedicatedAccount(customerCode, pre.subaccount);
 
     const created = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await tx.studentVirtualAccount.create({
-        data: { schoolId: p.schoolId, studentId, customerCode, accountNumber, bankName },
+        data: { schoolId: p.schoolId, studentId, customerCode, accountNumber, bankName, splitTo: pre.subaccount ?? "PLATFORM" },
       });
       await this.audit.record(
         {
@@ -158,6 +163,21 @@ export class VirtualAccountsService {
     return inFinanceReadScope(p.roles) || p.roles.includes("teacher");
   }
 
+  /** Which pupil a dedicated account belongs to — a cross-tenant read (the
+   *  transfer carries only the customer code), so the privileged step, and the
+   *  only one: placing the money then runs in the pupil's own school. */
+  @RunsPrivileged()
+  async dedicatedAccountOf(code: string, reference: string): Promise<{ schoolId: string; studentId: string; active: boolean; splitTo: string | null } | null> {
+    const client = this.privileged.client;
+    if (!client) {
+      throw new Error(`dedicated transfer ${reference}: the privileged database is unavailable, so the account cannot be mapped to a pupil — retry`);
+    }
+    return client.studentVirtualAccount.findFirst({
+      where: { customerCode: code },
+      select: { schoolId: true, studentId: true, active: true, splitTo: true },
+    });
+  }
+
   /**
    * Webhook path: a charge.success with channel dedicated_nuban / no metadata.
    * Map customer code -> student (privileged), credit the OLDEST open invoice.
@@ -173,14 +193,7 @@ export class VirtualAccountsService {
     // FAILED with this reason in /operator/gateway-events (replayable once the
     // cause is fixed) and lets the provider retry; settlement is idempotent on
     // the reference, so a retry can never post twice.
-    const client = this.privileged.client;
-    if (!client) {
-      throw new Error(`dedicated transfer ${event.data.reference}: the privileged database is unavailable, so the account cannot be mapped to a pupil — retry`);
-    }
-    const va = await client.studentVirtualAccount.findFirst({
-      where: { customerCode: code },
-      select: { schoolId: true, studentId: true, active: true },
-    });
+    const va = await this.dedicatedAccountOf(code, event.data.reference ?? "?");
     if (!va) {
       this.logger.error(`dedicated transfer ${event.data.reference}: no pupil holds customer ${code} — left FAILED for the operator`);
       throw new Error(
@@ -212,6 +225,8 @@ export class VirtualAccountsService {
         reference: event.data.reference,
         note: "Bank transfer (dedicated account)",
         method: "BANK_TRANSFER",
+        // Where this transfer landed, as the account was made to split it.
+        splitTo: va.splitTo,
       });
       return { ok: true };
     }
@@ -227,6 +242,9 @@ export class VirtualAccountsService {
       // A dedicated NUBAN settles in naira whatever the school's own currency
       // is, so inheriting the school's would have mislabelled every one.
       (event.data.currency ?? "").toUpperCase(),
+      // Where it landed: an account made with no split puts it in the
+      // platform's account, and the school is owed it.
+      va.splitTo,
     );
     if (!credited) return { ok: true }; // gateway retry
     // The EVENT's currency, not a hard-coded NGN: a bank transfer in another

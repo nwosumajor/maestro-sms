@@ -395,6 +395,11 @@ export class PrivacyService {
               "Attendance term rollups are recalculated from the attendance rows already included in this bundle, so they add nothing a reader cannot see.",
           },
           {
+            section: "platformHeldMoney",
+            reason:
+              "A record that the platform holds money for the SCHOOL, owed to the school until paid over. The family's side of each such charge — the prepayment or transfer and the credit it became — is already in this bundle under credits.",
+          },
+          {
             section: "erasureRequests",
             reason:
               "Requests made under this same right are governance records of the request itself, not data about the pupil. The school's data controller holds them.",

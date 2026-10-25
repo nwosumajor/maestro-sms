@@ -61,6 +61,7 @@ import { publicWebUrl } from "../common/public-url";
 import { invoiceSealFields, sealCheckout, verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { heldByCurrencyInTx } from "./held-settlement";
 import { CHECKOUT_REUSE_MS as ATTEMPT_REUSE_MS, CHECKOUT_STALE_OPENING_MS as STALE_OPENING_MS } from "../payments/checkout-attempt";
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 // ^ One definition of how long a checkout is handed back, and when a CREATED one
 //   is stale — shared with every other checkout (payments/checkout-attempt).
 
@@ -271,7 +272,8 @@ export class PaymentGatewayService {
         throw new ServiceUnavailableException("USD payments are not configured");
       }
       const base = publicWebUrl();
-      return this.withAttempt(p, { invoiceId, spread, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey }, () => this.stripe.createCheckoutSession({
+      // The USD rail has no split: a Stripe charge settles to the PLATFORM's account.
+      return this.withAttempt(p, { invoiceId, spread, provider: "STRIPE", currency, balance, chargedMinor: balance, feeMinor: 0, reference, idempotencyKey: opts.idempotencyKey, splitTo: "PLATFORM" }, () => this.stripe.createCheckoutSession({
         email,
         amountMinor: balance,
         reference,
@@ -310,7 +312,9 @@ export class PaymentGatewayService {
       feeBearerOverride && isPlatformFeeBearer(feeBearerOverride) ? feeBearerOverride : cfg.bearer;
     const chargedMinor = bearer === PLATFORM_FEE_BEARERS.PARENT ? balance + feeMinor : balance;
 
-    return this.withAttempt(p, { invoiceId, spread, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey }, () => this.paystack.initialize({
+    // Where this charge's money goes, recorded with it: the school's subaccount
+    // as it is NOW, or the platform's account when the school has none.
+    return this.withAttempt(p, { invoiceId, spread, provider: "PAYSTACK", currency, balance, chargedMinor, feeMinor, reference, idempotencyKey: opts.idempotencyKey, splitTo: splitTo ?? "PLATFORM" }, () => this.paystack.initialize({
       email,
       amountMinor: chargedMinor,
       // The INVOICE's currency. Anything Paystack cannot settle is refused by the
@@ -391,6 +395,8 @@ export class PaymentGatewayService {
       feeMinor: number;
       reference: string;
       idempotencyKey?: string;
+      /** Where the money goes: the subaccount code, or "PLATFORM". */
+      splitTo: string;
     },
     open: () => Promise<{ authorizationUrl: string }>,
   ): Promise<InvoicePayInitDto> {
@@ -457,6 +463,9 @@ export class PaymentGatewayService {
           chargedMinor: a.chargedMinor,
           // The SAME bills — a live checkout for one bill is not a checkout for three.
           spreadInvoiceIds: { equals: a.spread ?? [] },
+          // And the SAME destination: a checkout opened before the school changed
+          // its settlement account pays the OLD one, and is not handed back after.
+          splitTo: a.splitTo,
           status: "PENDING",
           expiresAt: { gt: now },
           authorizationUrl: { not: null },
@@ -499,6 +508,7 @@ export class PaymentGatewayService {
           chargedMinor: a.chargedMinor,
           platformFeeMinor: a.feeMinor,
           spreadInvoiceIds: a.spread ?? [],
+          splitTo: a.splitTo,
         },
         select: { id: true },
       })
@@ -592,9 +602,22 @@ export class PaymentGatewayService {
       // counted discharged payments would tell a school it was owed money it
       // had already received.
       const held = await heldByCurrencyInTx(tx, p.schoolId);
+      // The latest approved change still in flight — or the latest refusal, so a
+      // school is told its approved account did NOT go through (until a newer
+      // change replaces it).
+      const latest = await tx.schoolSettlementAccount.findFirst({
+        where: { workflowRequestId: { not: null } },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { status: true, accountLast4: true, lastError: true, applyAttempts: true, createdAt: true },
+      });
+      const applyingChange =
+        latest && (latest.status === "PENDING" || latest.status === "FAILED" || latest.status === "REJECTED")
+          ? { status: latest.status as "PENDING" | "FAILED" | "REJECTED", accountLast4: latest.accountLast4, lastError: latest.lastError, attempts: latest.applyAttempts, approvedAt: latest.createdAt }
+          : null;
       return {
         held,
         pendingChange,
+        applyingChange,
         configured: !!school?.paystackSubaccountCode,
         countryName: country ? region.country : null,
         accountLabel: country?.accountLabel ?? null,
@@ -692,6 +715,7 @@ export class PaymentGatewayService {
    * settlement). The school registry is global (app role SELECT-only), so the
    * write uses the PRIVILEGED client — same posture as setSettlement. Audited.
    */
+  @RunsPrivileged()
   async setFeeBearer(p: Principal, bearer: string): Promise<SettlementAccountDto> {
     if (!isPlatformFeeBearer(bearer)) throw new BadRequestException("bearer must be PARENT or SCHOOL");
     const client = this.privileged.client;
@@ -718,11 +742,12 @@ export class PaymentGatewayService {
   /**
    * Set the school's SETTLEMENT bank: creates a Paystack subaccount and stamps
    * its code on the school. From then on, every parent fee charge splits to the
-   * school's own bank (platform keeps only PLATFORM_FEES_COMMISSION_PERCENT).
+   * school's own bank (the platform keeps only the per-charge take-rate).
    * Money-critical: fee.manage + step-up at the controller; audited. The school
    * registry is global (app role SELECT-only), so the write uses the PRIVILEGED
    * client. Full account numbers are NEVER stored — only the last 4 digits.
    */
+  @RunsPrivileged()
   async setSettlement(
     p: Principal,
     input: { bankCode: string; accountNumber: string; confirmedAccountName: string },
@@ -774,6 +799,19 @@ export class PaymentGatewayService {
       bankLabel: null,
     });
     return this.getSettlement(p);
+  }
+
+  /** The school's Retry now: its approved settlement change, applied at once. */
+  async retrySettlementChange(p: Principal): Promise<SettlementAccountDto> {
+    if (!this.moneyControl) throw new ServiceUnavailableException("Settlement changes are not available");
+    await this.moneyControl.retrySettlementChange(p);
+    return this.getSettlement(p);
+  }
+
+  /** The fleet retry sweep (operator, and the scheduled job). */
+  recoverSettlementChanges(trigger: "SCHEDULED" | "MANUAL") {
+    if (!this.moneyControl) throw new ServiceUnavailableException("Settlement changes are not available");
+    return this.moneyControl.recoverSettlementChanges(trigger);
   }
 
   /**

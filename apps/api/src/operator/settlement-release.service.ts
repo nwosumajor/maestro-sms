@@ -31,7 +31,7 @@
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type { SettlementReleaseDto, SettlementHoldingDto, SettlementHeldDto } from "@sms/types";
-import { heldByCurrencyInTx, heldPaymentsForReleaseInTx } from "../fees/held-settlement";
+import { heldByCurrencyInTx, heldItemsForReleaseInTx } from "../fees/held-settlement";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -41,6 +41,7 @@ import {
   type TenantTx,
 } from "../integrity/integrity.foundation";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 
 /** One page of the release history. The COUNT and the per-currency totals are
  *  read separately, so the card never describes the money from the page. */
@@ -137,13 +138,14 @@ export class SettlementReleaseService {
   /**
    * Record that the platform has paid a school what it was holding.
    *
-   * Discharges EVERY unreleased held payment in the named currency, in one
+   * Discharges EVERY unreleased held payment and receipt in the named currency, in one
    * transaction, and stamps each with the release. Refuses when there is nothing
    * to release, so a duplicate press cannot create a second record of the same
    * transfer — the second attempt finds no unreleased payments and says so.
    * That held only for presses that did NOT overlap until the read took the
    * rows' lock; `one-transfer-one-release.e2e-spec` interleaves two.
    */
+  @RunsPrivileged()
   async release(
     p: Principal,
     schoolId: string,
@@ -160,7 +162,9 @@ export class SettlementReleaseService {
 
     await this.db.runAsTenant({ schoolId, userId: p.userId }, async (tx) => {
       // Locked: an overlapping press waits here, then finds nothing (see the helper).
-      const rows = await heldPaymentsForReleaseInTx(tx, schoolId);
+      // Payments AND the other held receipts (prepayments, transfers to credit,
+      // form fees) — one transfer discharges whatever it covers in a currency.
+      const rows = await heldItemsForReleaseInTx(tx, schoolId);
 
       const currencies = [...new Set(rows.map((r) => r.currency).filter((c): c is string => !!c))];
       const currency = input.currency?.toUpperCase() ?? (currencies.length === 1 ? currencies[0] : null);
@@ -196,11 +200,15 @@ export class SettlementReleaseService {
       // today; this is what keeps it so if a writer ever reaches these rows
       // without the lock. A shortfall throws, rolling the release back with it,
       // in the same words an overlapping press gets.
-      const stamped = await tx.payment.updateMany({
-        where: { id: { in: covered.map((r) => r.id) }, platformReleaseId: null },
-        data: { platformReleaseId: release.id },
-      });
-      if (stamped.count !== covered.length) {
+      const paymentIds = covered.filter((r) => r.kind === "PAYMENT").map((r) => r.id);
+      const receiptIds = covered.filter((r) => r.kind === "RECEIPT").map((r) => r.id);
+      const stampedPayments = paymentIds.length
+        ? (await tx.payment.updateMany({ where: { id: { in: paymentIds }, platformReleaseId: null }, data: { platformReleaseId: release.id } })).count
+        : 0;
+      const stampedReceipts = receiptIds.length
+        ? (await tx.platformHeldReceipt.updateMany({ where: { id: { in: receiptIds }, platformReleaseId: null }, data: { platformReleaseId: release.id } })).count
+        : 0;
+      if (stampedPayments + stampedReceipts !== covered.length) {
         throw new BadRequestException(`Nothing is held for this school in ${currency}.`);
       }
 
@@ -211,7 +219,7 @@ export class SettlementReleaseService {
           entity: "school",
           entityId: schoolId,
           schoolId,
-          metadata: { releaseId: release.id, amountMinor, currency, paymentCount: covered.length, reference },
+          metadata: { releaseId: release.id, amountMinor, currency, paymentCount: covered.length, payments: paymentIds.length, receipts: receiptIds.length, reference },
         },
         tx,
       );
@@ -242,6 +250,7 @@ export class CurrencyCoverageService {
     private readonly paystack: PaystackService,
   ) {}
 
+  @RunsPrivileged()
   async coverage(): Promise<CurrencyCoverageDto> {
     const merchant = await this.paystack.merchantCurrencies();
     const client = this.privileged.client;

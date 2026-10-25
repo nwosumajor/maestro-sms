@@ -15,7 +15,8 @@
 // is SELECT-only on the global `school` table, which is all this needs.
 // =============================================================================
 
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, OnModuleInit, Optional } from "@nestjs/common";
+import { RedisPubSubService } from "../common/redis-pubsub.service";
 import {
   DEFAULT_CALENDAR_TEMPLATE,
   DEFAULT_COUNTRY,
@@ -28,6 +29,9 @@ import {
 import { TENANT_DATABASE, type TenantDatabase, type TenantTx } from "../integrity/integrity.foundation";
 
 const TTL_MS = 60_000;
+/** Cross-process cache drop — the operator's region change is written by the
+ *  privileged WORKER, and every API task holds its own copy of this cache. */
+export const SCHOOL_REGION_CHANNEL = "school-region:invalidate";
 
 /** A school's academic shape — how its year is divided, and how a term mark is
  *  weighted. Both were platform constants until now. */
@@ -37,14 +41,29 @@ export interface AcademicProfile {
 }
 
 @Injectable()
-export class SchoolRegionService {
+export class SchoolRegionService implements OnModuleInit {
   private readonly cache = new Map<string, { at: number; region: RegionProfile; academic: AcademicProfile }>();
 
-  constructor(@Inject(TENANT_DATABASE) private readonly db: TenantDatabase) {}
+  constructor(
+    @Inject(TENANT_DATABASE) private readonly db: TenantDatabase,
+    @Optional() private readonly pubsub?: RedisPubSubService,
+  ) {}
 
-  /** Drop a school's cached region after its registry row is edited. */
+  onModuleInit(): void {
+    this.pubsub?.subscribe(SCHOOL_REGION_CHANNEL, (payload) => {
+      const schoolId = (payload as { schoolId?: string })?.schoolId;
+      if (schoolId) this.cache.delete(schoolId);
+      else this.cache.clear();
+    });
+  }
+
+  /** Drop a school's cached region after its registry row is edited — here AND
+   *  in every other process: the edit is made on the worker, and each API task
+   *  would otherwise serve the old region (its day boundary, its currency) for
+   *  up to a minute. The same channel shape as SchoolStatusService. */
   invalidate(schoolId: string): void {
     this.cache.delete(schoolId);
+    this.pubsub?.publish(SCHOOL_REGION_CHANNEL, { schoolId });
   }
 
   /**

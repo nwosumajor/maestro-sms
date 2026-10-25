@@ -50,6 +50,7 @@ import {
 } from "../notifications/notification.constants";
 import { BadRequestException, Logger, ServiceUnavailableException } from "@nestjs/common";
 import { computePlatformFeeMinor, UPLOAD_TOKEN_TTL_DAYS } from "@sms/types";
+import { recordHeldReceiptInTx, routedToPlatform } from "../fees/held-settlement";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
 import { PlatformFeeService } from "../billing/platform-fee.service";
 import { assertClassCapacity } from "../common/class-capacity";
@@ -65,6 +66,7 @@ import { SuppliedDocumentsService } from "../documents/supplied-documents.servic
 import { mintDocumentUploadToken } from "../documents/document-upload-token";
 import { likeLiteral } from "../common/like-literal";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const ZERO = "00000000-0000-0000-0000-000000000000";
 
 export interface AdmissionInput {
@@ -254,6 +256,8 @@ export class AdmissionsService {
         currency,
         amountMinor: feeMinor,
         reference: `ADM-${applicationId.slice(0, 8)}-${Date.now()}`,
+        // The form fee is the school's: split to its subaccount when it has one.
+        splitTo: subaccount ?? "PLATFORM",
       }),
     );
     if (begun.kind === "reuse") return { authorizationUrl: begun.authorizationUrl, reference: begun.reference, amountMinor: feeMinor };
@@ -314,13 +318,31 @@ export class AdmissionsService {
       this.logger.error(`admission form-fee charge ${event.data.reference ?? "?"} has NO VALID SEAL — fee NOT marked paid`);
       return { ok: true };
     }
+    const { currency: schoolCurrency } = await this.region.forSchool(schoolId);
     await this.db.runAsTenant({ schoolId, userId: ZERO }, async (tx) => {
       // Idempotent: only the FIRST successful charge stamps the fee.
       await tx.admissionApplication.updateMany({
         where: { id: applicationId, formFeePaidAt: null },
         data: { formFeePaidAt: new Date(), formFeeRef: event.data.reference },
       });
-      if (event.data.reference) await markCheckoutSucceeded(tx, event.data.reference);
+      if (event.data.reference) {
+        await markCheckoutSucceeded(tx, event.data.reference);
+        // A form fee is the SCHOOL's money. Taken while the school had no
+        // subaccount it sits in the platform's account — owed to the school,
+        // recorded here with the payment and paid over by a release. Every
+        // charge that landed, not only the first: a second payment is money
+        // the platform holds too (idempotent on the reference).
+        if (await routedToPlatform(tx, schoolId, event.data.reference, null)) {
+          await recordHeldReceiptInTx(tx, {
+            schoolId,
+            source: "ADMISSION_FORM_FEE",
+            reference: event.data.reference,
+            currency: (event.data.currency ?? "").toUpperCase() || schoolCurrency,
+            amountMinor: event.data.amount,
+            applicationId,
+          });
+        }
+      }
     });
     return { ok: true };
   }
@@ -335,6 +357,7 @@ export class AdmissionsService {
 
   /** Finance staff set the school's admission-form fee (kobo; 0 = free).
    *  Global-registry write → PRIVILEGED client (same posture as settlement). */
+  @RunsPrivileged()
   async setFormFee(p: Principal, feeMinor: number): Promise<{ formFeeMinor: number }> {
     if (!Number.isInteger(feeMinor) || feeMinor < 0 || feeMinor > 100_000_000) {
       throw new BadRequestException("feeMinor must be an integer 0–100,000,000 (kobo)");

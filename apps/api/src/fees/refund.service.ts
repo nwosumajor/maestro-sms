@@ -78,6 +78,7 @@ import { PaystackService } from "../payments/paystack.service";
 import { verifiedInvoiceCharge } from "../payments/checkout-seal";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 /** The hourly sweep's queue (scheduler + processor in this module). */
 export const REFUND_RECOVERY_QUEUE = "refund-recovery";
 export const REFUND_RECOVERY_JOB = "refund-recovery";
@@ -923,6 +924,7 @@ export class RefundService {
    * here; one it has no record of is failed (and can be sent again). One school's
    * failure does not end the run — it is counted and named.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async recoverProcessing(trigger: "SCHEDULED" | "MANUAL"): Promise<RefundRecoveryResult> {
     const result: RefundRecoveryResult = { scanned: 0, processed: 0, refundsFailed: 0, stillProcessing: 0, failed: 0 };
     const client = this.privileged.client;

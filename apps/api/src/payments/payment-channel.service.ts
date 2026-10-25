@@ -47,6 +47,7 @@ import { RedisPubSubService } from "../common/redis-pubsub.service";
 import { PaystackService } from "./paystack.service";
 import { StripeService } from "./stripe.service";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const CACHE_TTL_MS = 60_000;
 const CONFIG_ID = "default";
 
@@ -327,6 +328,7 @@ export class PaymentChannelService implements OnModuleInit {
    * read and set the config in an environment without it, they simply get no
    * impact preview, and the caller says so.
    */
+  @RunsPrivileged()
   async strandedBy(enabled: PaymentChannel[]): Promise<StrandedSchool[]> {
     const client = this.privileged.client;
     if (!client) return [];
@@ -348,6 +350,7 @@ export class PaymentChannelService implements OnModuleInit {
    * may legitimately overrule — during an outage on a rail, say — but never one
    * they should be able to walk past without seeing.
    */
+  @RunsPrivileged()
   async update(
     p: Principal,
     input: { enabled: PaymentChannel[]; note?: string | null; force?: boolean },

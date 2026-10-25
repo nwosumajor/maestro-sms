@@ -34,6 +34,7 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { BREACH_DEADLINE_DATABASE } from "./privacy.constants";
 import { breachClock, breachNoticeStage, type BreachClockRow } from "./breach-clock";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface BreachDeadlineResult {
   scanned: number;
   warned: number;
@@ -68,6 +69,7 @@ export class BreachDeadlineService {
    * incidents' notice stages, on a press by somebody with no standing there.
    * Omitted by the hourly scheduler, which is the thing that covers everyone.
    */
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(onlySchoolId?: string): Promise<BreachDeadlineResult> {
     const client = this.db.client;
     if (!client) return { scanned: 0, warned: 0, overdue: 0, failed: 0, skipped: "NO_DB" };

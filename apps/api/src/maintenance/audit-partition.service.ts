@@ -20,6 +20,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { AUDIT_PARTITION_MONTHS_AHEAD } from "./maintenance.constants";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export interface AuditPartitionResult {
   ensured: string[];
   /** Rows sitting in the DEFAULT partition — should be 0. Non-zero means a month
@@ -65,6 +66,7 @@ export class AuditPartitionService {
     { fn: "ensure_attendance_record_partition", table: "attendance_record" },
   ] as const;
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async ensureUpcoming(monthsAhead = AUDIT_PARTITION_MONTHS_AHEAD): Promise<AuditPartitionResult> {
     const client = this.privileged.client;
     if (!client) {

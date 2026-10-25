@@ -28,6 +28,7 @@ import { WorkflowHooksService } from "../workflow/workflow-hooks.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 // The platform/operator tier — NEVER mintable, modifiable or even VISIBLE to a
 // school-level admin. Derived from the permission map (isPlatformTierRole = the
 // role carries any `platform.*` permission) rather than hand-listed: the old
@@ -487,6 +488,7 @@ export class AdminService {
    *  SELECT-only for the app role, so the write uses the PRIVILEGED client
    *  (like settlement / late-fee config). Audited; step-up-gated at the
    *  controller. */
+  @RunsPrivileged()
   async setMfaPolicy(p: Principal, requireStaffMfa: boolean): Promise<{ requireStaffMfa: boolean }> {
     const client = this.privileged.client;
     if (!client) throw new ServiceUnavailableException("Security policy requires the privileged database configuration");

@@ -76,6 +76,7 @@ d("RLS cross-tenant isolation", () => {
   const reconCaseA = randomUUID();
   const feeQueryA = randomUUID();
   const feeQueryMessageA = randomUUID();
+  const settlementAccountA = randomUUID();
   const nameTokenA = randomUUID();
   const documentA = randomUUID();
   const periodA = randomUUID();
@@ -212,6 +213,7 @@ const meetingCohostA = randomUUID();
   const reportCardAttestationA = randomUUID();
 const studentTraitRatingA = randomUUID();
 const settlementReleaseA = randomUUID();
+const heldReceiptA = randomUUID();
 const documentRequirementA = randomUUID();
 const documentSubmissionA = randomUUID();
   const subjectSelectionA = randomUUID();
@@ -431,6 +433,12 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO fee_query_message (id,"schoolId","queryId","authorId","fromFamily",body) VALUES ($1,$2,$3,$4,true,'rls question')`,
       [feeQueryMessageA, A, feeQueryA, userA],
+    );
+    // A settlement account school A has had (the subaccount history).
+    await a.query(
+      `INSERT INTO school_settlement_account (id,"schoolId",status,"bankCode","accountLast4","subaccountCode","appliedAt","updatedAt")
+       VALUES ($1,$2,'APPLIED','058','6789',$3,now(),now())`,
+      [settlementAccountA, A, "ACCT_RLS_" + settlementAccountA.slice(0, 6)],
     );
     // Gateway chargeback/dispute against that payment.
     await a.query(
@@ -949,6 +957,12 @@ const documentSubmissionA = randomUUID();
        VALUES ($1,$2,50000,'NGN',2,'BANK-REF-1',$3,now())`,
       [settlementReleaseA, A, userA],
     );
+    // School money the platform holds that is not a bill payment — rls/131.
+    await a.query(
+      `INSERT INTO platform_held_receipt (id,"schoolId",source,reference,currency,"amountMinor","studentId")
+       VALUES ($1,$2,'PREPAYMENT',$3,'NGN',25000,$4)`,
+      [heldReceiptA, A, "PRE-RLS-" + heldReceiptA.slice(0, 8), userA],
+    );
     // What school A asks an applicant's family for, and one birth certificate
     // that arrived against it — rls/109, rls/110. The submission's subject is an
     // ADMISSION_APPLICATION, i.e. somebody who is not yet a pupil: the whole
@@ -1396,6 +1410,8 @@ const documentSubmissionA = randomUUID();
       "document_requirement",
       // FKs to term -> purge before term.
       "student_trait_rating",
+      // A held receipt FKs to the release that paid it -> child first.
+      "platform_held_receipt",
       "platform_settlement_release",
       // Syllabus before term: subject_syllabus FKs to term, so deleting term
       // first leaves the plan behind and the next run collides on it.
@@ -1533,6 +1549,7 @@ const documentSubmissionA = randomUUID();
       // An attempt FKs to its invoice, its payer and the payment it became.
       "payment_attempt",
       "payment_dispute",
+      "school_settlement_account",
       "fee_query_message", "fee_query", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
       "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
       "invoice_line_item",
@@ -1623,6 +1640,7 @@ const documentSubmissionA = randomUUID();
     ["reconciliation_case", reconCaseA],
     ["fee_query", feeQueryA],
     ["fee_query_message", feeQueryMessageA],
+    ["school_settlement_account", settlementAccountA],
     ["user_name_token", nameTokenA],
     ["document", documentA],
     ["period", periodA],
@@ -1781,6 +1799,7 @@ const documentSubmissionA = randomUUID();
     ["report_card_attestation", reportCardAttestationA],
     ["student_trait_rating", studentTraitRatingA],
     ["platform_settlement_release", settlementReleaseA],
+    ["platform_held_receipt", heldReceiptA],
     ["document_requirement", documentRequirementA],
     ["document_submission", documentSubmissionA],
     ["announcement", announcementA],

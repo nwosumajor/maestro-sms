@@ -111,7 +111,7 @@ d("payment attempts + webhook inbox (real Postgres)", () => {
     events = new GatewayEventService();
     gateway = new PaymentGatewayService(
       tenant, audit, paystack as never, {} as never, { client: null } as never, notifications,
-      { effective: async () => ({ bearer: "PARENT", flatMinor: 0, bp: 0, capMinor: null }) } as never,
+      { effective: async () => ({ bearer: "PARENT", flatMinor: 0, percentBp: 0, capMinor: null }) } as never,
       {} as never, {} as never, {} as never, events, settlement, {} as never, {} as never,
       { isConfigured: () => false } as never,
       { forSchool: async () => ({ country: "NG", currency: "NGN" }) } as never,
@@ -252,6 +252,35 @@ d("payment attempts + webhook inbox (real Postgres)", () => {
     expect(processed.items.some((x) => x.reference === "OLD-PROCESSED-" + S)).toBe(false);
     const attention = await inbox.list({});
     expect(attention.items.some((x) => x.reference === "OLD-FAILED-" + S)).toBe(true);
+  });
+
+  it("a checkout opened before the school registered its bank is NOT handed back after — it pays the platform", async () => {
+    const INV5 = randomUUID();
+    await admin.query(
+      `INSERT INTO invoice (id,"schoolId","studentId",reference,status,currency,"totalMinor","dueDate","createdById","updatedAt")
+       VALUES ($1,$2,$3,'PA-5','ISSUED','NGN',50000,now(),$4,now())`,
+      [INV5, S, STUDENT, STAFF],
+    );
+    const before = await gateway.initInvoicePayment(parent as never, INV5);
+    await admin.query(`UPDATE school SET "paystackSubaccountCode" = 'ACCT_routed' WHERE id = $1`, [S]);
+    try {
+      // Not handed back (it pays the platform), and not opened beside it either:
+      // paying both would charge the family twice. The live one still settles —
+      // as held money, because its own route says where it went.
+      await expect(gateway.initInvoicePayment(parent as never, INV5)).rejects.toMatchObject({ status: 409 });
+      await admin.query(`UPDATE payment_attempt SET "expiresAt" = now() - interval '1 minute' WHERE reference = $1`, [before.reference]);
+      paystack.initialize.mockClear();
+      const after = await gateway.initInvoicePayment(parent as never, INV5);
+      expect(after.reference).not.toBe(before.reference);
+      expect(paystack.initialize).toHaveBeenCalledWith(expect.objectContaining({ subaccount: "ACCT_routed" }));
+      const routes = (await admin.query(`SELECT reference, "splitTo" FROM payment_attempt WHERE "invoiceId" = $1 ORDER BY "createdAt"`, [INV5])).rows;
+      expect(routes).toEqual([
+        { reference: before.reference, splitTo: "PLATFORM" },
+        { reference: after.reference, splitTo: "ACCT_routed" },
+      ]);
+    } finally {
+      await admin.query(`UPDATE school SET "paystackSubaccountCode" = NULL WHERE id = $1`, [S]);
+    }
   });
 
   it("the app role records an OUTCOME and can never edit the EVIDENCE", async () => {

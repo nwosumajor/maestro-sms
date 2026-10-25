@@ -26,6 +26,7 @@ import { RETENTION_DATABASE } from "../integrity/integrity.constants";
 import { RetentionDatabaseService } from "../integrity/retention/retention-database.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "./storage.provider";
 
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 export const CV_RETENTION_BATCH = 500;
 
 export type CvRetentionResult = { removed: number; failed: number; backlog: number; skipped?: boolean };
@@ -41,6 +42,7 @@ export class CvRetentionService {
     @Inject(STORAGE_PROVIDER) private readonly storage: StorageProvider,
   ) {}
 
+  @RunsPrivileged({ timeoutMs: 600_000 })
   async sweep(trigger: "SCHEDULED" | "MANUAL" = "SCHEDULED", now = new Date()): Promise<CvRetentionResult> {
     const client = this.db.client;
     if (!client) {

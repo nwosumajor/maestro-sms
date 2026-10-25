@@ -244,6 +244,8 @@ export class BillingService {
       currency,
       amountMinor,
       reference: `SUB-${p.schoolId.slice(0, 8)}-${Date.now()}`,
+      // Subscription revenue is the platform's own: it is never split to a school.
+      splitTo: "PLATFORM",
     };
   }
 

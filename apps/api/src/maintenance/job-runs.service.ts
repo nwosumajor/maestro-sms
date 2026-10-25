@@ -20,6 +20,7 @@
 
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
+import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 
 export type JobTrigger = "SCHEDULE" | "MANUAL";
 
@@ -99,10 +100,22 @@ export const SCHEDULED_JOBS = [
     key: "fees.settlementSync",
     label: "Paystack settlements pulled",
     // DAILY at 05:40 (`DEFAULT_SETTLEMENT_SYNC_CRON`). Does nothing unless
-    // PAYSTACK_SETTLEMENT_SYNC=on; a settlement with another school's charge in
-    // it is HELD for the operator, never shown to a school.
+    // PAYSTACK_SETTLEMENT_SYNC=on (=dry-run reports and writes nothing); a
+    // settlement with another school's charge in it is HELD for the operator,
+    // never shown to a school.
     everyMinutes: 1440,
     manual: { path: "fees/settlements/sync/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
+  },
+  {
+    key: "fees.settlementAccountApply",
+    label: "Settlement accounts being applied",
+    // HOURLY at :07 (`DEFAULT_SETTLEMENT_APPLY_CRON`). An approved settlement
+    // account is applied to Paystack as soon as the approval commits, and the
+    // school can Retry now; this is the fallback for a provider call that did
+    // not land — never creating a second subaccount (the change id rides in its
+    // metadata).
+    everyMinutes: 60,
+    manual: { path: "fees/settlement/apply/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
     key: "fees.refundRecovery",
@@ -538,40 +551,45 @@ export class JobRunsService {
    * still sweep, because the record exists to observe the work and not to gate it.
    */
   async record<T>(job: JobKey, trigger: JobTrigger, fn: () => Promise<T>): Promise<T> {
-    const client = this.db.client;
-    let id: string | null = null;
-    if (client) {
-      try {
-        const row = await client.jobRun.create({ data: { job, trigger }, select: { id: true } });
-        id = row.id;
-      } catch (err) {
-        this.logger.warn(`could not open a run record for ${job}: ${(err as Error).message}`);
-      }
-    }
+    // The callback runs HERE, in the caller's process; only the bookkeeping is
+    // privileged, and it goes to the worker on its own (a callback cannot).
+    const id = await this.openRun(job, trigger).catch((err: Error) => {
+      this.logger.warn(`could not open a run record for ${job}: ${err.message}`);
+      return null;
+    });
     try {
       const result = await fn();
-      if (client && id) {
-        await client.jobRun
-          .update({
-            where: { id },
-            // The job's own result object: "billed 0" and "0 because nothing was
-            // due" are different facts, and only the summary tells them apart.
-            data: { finishedAt: new Date(), ok: true, summary: (result ?? {}) as object },
-          })
-          .catch((err: Error) => this.logger.warn(`could not close run ${id}: ${err.message}`));
+      if (id) {
+        // The job's own result object: "billed 0" and "0 because nothing was
+        // due" are different facts, and only the summary tells them apart.
+        await this.closeRun(id, { ok: true, summary: (result ?? {}) as object }).catch((err: Error) =>
+          this.logger.warn(`could not close run ${id}: ${err.message}`),
+        );
       }
       return result;
     } catch (err) {
-      if (client && id) {
-        await client.jobRun
-          .update({
-            where: { id },
-            data: { finishedAt: new Date(), ok: false, error: String((err as Error).message ?? err).slice(0, 2000) },
-          })
-          .catch(() => undefined);
-      }
+      if (id) await this.closeRun(id, { ok: false, error: String((err as Error).message ?? err).slice(0, 2000) }).catch(() => undefined);
       throw err;
     }
+  }
+
+  /** Opens a run's record (privileged: `job_run` is the platform's). Null when there is no client. */
+  @RunsPrivileged()
+  async openRun(job: JobKey, trigger: JobTrigger): Promise<string | null> {
+    const client = this.db.client;
+    if (!client) return null;
+    const row = await client.jobRun.create({ data: { job, trigger }, select: { id: true } });
+    return row.id;
+  }
+
+  @RunsPrivileged()
+  async closeRun(id: string, outcome: { ok: true; summary: object } | { ok: false; error: string }): Promise<void> {
+    const client = this.db.client;
+    if (!client) return;
+    await client.jobRun.update({
+      where: { id },
+      data: outcome.ok ? { finishedAt: new Date(), ok: true, summary: outcome.summary } : { finishedAt: new Date(), ok: false, error: outcome.error },
+    });
   }
 
   /**
@@ -581,6 +599,7 @@ export class JobRunsService {
    * appears saying exactly that. Listing only what ran would hide the one case
    * this whole table exists for.
    */
+  @RunsPrivileged()
   async status(): Promise<JobStatusDto[]> {
     const client = this.db.client;
     const now = Date.now();

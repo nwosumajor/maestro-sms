@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **502 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **505 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -923,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **502 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **505 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1256,6 +1256,9 @@ These are the rules; the log is why each one exists.
   scope every cleanup by id or timestamp; check what the container is RUNNING
   before believing a live result; `git checkout` on an uncommitted file discards
   the FIX, not the mutation.
+
+## Privileged work runs on the WORKER; the API never holds the credential
+The API has no `DATABASE_MIGRATE_URL`/`_RETENTION_URL` (stripped in every mode); the **worker** (`src/worker.ts`, `terraform/worker.tf`, compose `worker`) holds it and runs every queue. A method touching `PrivilegedDatabaseService` is **`@RunsPrivileged()`** — run in place where the credential is, sent BY NAME over BullMQ from the API (`common/privileged-ops`); the worker runs only registered names. Gate `every-privileged-path-runs-on-the-worker` computes the set (incl. constructor-registered hooks, import order). Never retried; a timeout is a 503 saying it MAY still finish. No `tx` or function crosses — keep the privileged step narrow (posting a payment forwards only its alert). A cache a forwarded write drops must be broadcast over `RedisPubSubService`. A write the app role needs inside a tenant tx is a scoped SECURITY DEFINER function, never the privileged client. Deploy rolls the worker FIRST. Why and what it found: the engineering log.
 
 ## Every redirect is checked against OUR domains, not against a shape
 `lib/safe-redirect.ts` is the ONE rule: a same-origin path passes, an absolute
@@ -1900,9 +1903,6 @@ DIFFERENT remedy — that is the durable part; the measurements are in the log.
 // had a race-safe DECREMENT with a comment explaining it, while the CAP two
 // lines above still read a stale balance. Read a concurrency comment as a claim
 // about WHAT IT COVERS.
-// GOTCHA: **money AWAITING APPROVAL is already committed against the invoice** —
-// the overpayment guard counted POSTED only, so two payments each for the full
-// balance both passed. Sequential, through the front door: not a race at all.
 // GOTCHA: **distrust a green race probe until you have made it go RED.** Eight
 // concurrent HTTP requests did not reproduce the quiz race (interleave the
 // statements instead), and a settlement probe passed 6/6 until the neighbouring

@@ -17,12 +17,29 @@ MIGRATE_URL="${DATABASE_MIGRATE_URL:-$DATABASE_URL}"
 #   migrate  -> bootstrap the app role, migrate + RLS + seed, then EXIT (cloud:
 #              run as a one-off ECS task before flipping services).
 #   server   -> start the API only; NEVER migrate (cloud: the long-lived service).
-#   (unset)  -> legacy local-compose behaviour: migrate then start, in one process.
+#   worker   -> start the privileged WORKER: every queue and sweep, and the
+#               API's privileged operations. No HTTP. The ONLY long-lived
+#               process given DATABASE_MIGRATE_URL / DATABASE_RETENTION_URL.
+#   (unset)  -> local compose: migrate, then start the API.
+#
+# SECURITY: the API is ALWAYS started with the privileged URLs REMOVED from its
+# environment (`start_api`), even where the container was handed them to run
+# migrations — so the internet-facing process never holds the credential, and
+# a local stack behaves exactly as the cloud one does. Golden Rule #4.
 MODE="${1:-${RUN_MODE:-all}}"
 
+start_api() {
+  exec env -u DATABASE_MIGRATE_URL -u DATABASE_RETENTION_URL node apps/api/dist/main.js
+}
+
 if [ "$MODE" = "server" ]; then
-  echo "[entrypoint] starting API as the least-privilege app role (no migrations)..."
-  exec node apps/api/dist/main.js
+  echo "[entrypoint] starting API as the least-privilege app role (no migrations, no privileged credential)..."
+  start_api
+fi
+
+if [ "$MODE" = "worker" ]; then
+  echo "[entrypoint] starting the privileged worker (queues, sweeps, privileged operations)..."
+  exec node apps/api/dist/worker.js
 fi
 
 if [ "$MODE" = "retention" ]; then
@@ -204,6 +221,8 @@ apply_rls packages/db/prisma/rls/126_reconciliation_case_rls.sql reconciliation_
 apply_rls packages/db/prisma/rls/127_fee_query_rls.sql fee_query_message_insert
 apply_rls packages/db/prisma/rls/128_user_name_token_rls.sql user_name_token_select
 apply_rls packages/db/prisma/rls/129_user_name_token_writer_rls.sql user_name_token_writer_delete
+apply_rls packages/db/prisma/rls/130_school_settlement_account_rls.sql school_settlement_account_update
+apply_rls packages/db/prisma/rls/131_platform_held_receipt_rls.sql platform_held_receipt_update
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then
@@ -217,5 +236,5 @@ if [ "$MODE" = "migrate" ]; then
   exit 0
 fi
 
-echo "[entrypoint] starting API as the least-privilege app role..."
-exec node apps/api/dist/main.js
+echo "[entrypoint] starting API as the least-privilege app role (no privileged credential)..."
+start_api
