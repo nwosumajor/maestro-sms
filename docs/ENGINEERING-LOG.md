@@ -23579,3 +23579,41 @@ smoke passed.
 // report-card verifications under comments saying "AUDITED" (minors' data,
 // Golden Rule #5), an operator's webhook replay, and the attention queue.
 // Fixed and gated (`an-audit-row-written-outside-a-transaction`).
+
+### An archive whose file had gone was handed out as a working link — and re-taking a term left an unrecorded 17 MB copy of the school
+**What was wrong.** `SchoolArchiveService.download` minted a signed link for
+whatever key the row named and never looked at storage. On the local stack three
+term archives taken on 4 August — before the storage stub had a volume — lost
+their bytes on a rebuild and kept their rows, so the panel's Download answered
+201 with a URL, and the URL answered 400 "Not available": the refusal worded to
+be indistinguishable from a bad signature. In production the same shape is any
+object lost to a lifecycle rule, a mistaken delete or a bucket migration — and
+an archive exists to be the record a school produces years later.
+Second defect, found by following the message's own advice: "take the same
+archive again" was refused for a TERM, because `(schoolId, termId)` is UNIQUE —
+but only by the INSERT, after the whole school had been assembled and uploaded.
+Measured: a re-take of "Term 1" wrote a 17,104,358-byte file (decrypted salaries
+included), then answered a generic 409 "already exists"; no row named the file,
+so no screen, purge or erasure would ever reach it.
+
+**Decided.** The download checks the body first: one 1-byte ranged `head` on the
+happy path; a null is followed by `exists` because the S3 `head` swallows every
+error, so "gone" (410, naming the label, the date taken and a way out that
+WORKS) is told apart from "storage did not answer" (503, nothing changed). A
+body that is present at a different size than recorded is 409 — it is not the
+archive the row vouches for. `create` refuses an already-archived term BEFORE
+assembling, naming the archive that exists; the unique index stays the real
+guard, and any failed insert now deletes the body it just uploaded. The way out
+for a lost TERM archive is the whole SESSION, since the term cannot be taken
+twice; the message says so rather than "the same period".
+Verified live: the old rows answered 410 with that message; a term re-take
+answered the new 409 and the storage directory held the same two files before
+and after; the three dead rows were removed (local only, saved first) and the
+school-scoped term sweep re-took all three — every archive on the panel
+downloads with sha256 and size matching its row.
+// GOTCHA: a double whose `findFirst` ignores its `where` returned an archive
+// for the TERM pre-check and refused every term the sweep was right to take —
+// three sweep tests red on a correct change. It answers by id or by termId now.
+// GOTCHA: the first mutation of the pre-check (`if (false && …)`) did not
+// compile, and jest reported `Tests: 0 total`. Re-run with a mutation that
+// compiles before believing a gate.

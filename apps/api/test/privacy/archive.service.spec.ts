@@ -94,8 +94,19 @@ function makeService(over: { rows?: Record<string, unknown[]>; employees?: unkno
         return { id: "a-1", createdAt: new Date("2026-08-02"), ...data };
       }),
       findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue({
-        id: "a-1", storageKey: "schools/s-1/archives/x.json", checksum: "abc123", label: "2025/2026",
+      // Honours the WHERE: by id it is the stored archive (the download path);
+      // by termId it is "is this term already archived?" — answered from
+      // `existing`, so a double that always returned a row would refuse every
+      // term the sweep was right to archive.
+      findFirst: jest.fn(async ({ where }: { where: { id?: string; termId?: string } }) => {
+        if (where.termId !== undefined) {
+          const hit = ((over.existing ?? []) as Array<{ termId: string; label?: string }>).find((e) => e.termId === where.termId);
+          return hit ? { label: hit.label ?? "Term 1", createdAt: new Date("2026-08-04T05:47:43Z") } : null;
+        }
+        return {
+          id: "a-1", storageKey: "schools/s-1/archives/x.json", checksum: "abc123", label: "2025/2026",
+          sizeBytes: 1234, createdAt: new Date("2026-08-04T05:47:43Z"), termId: null,
+        };
       }),
     },
   } as unknown as TenantTx;
@@ -109,6 +120,10 @@ function makeService(over: { rows?: Record<string, unknown[]>; employees?: unkno
   const storage = {
     upload: jest.fn(async (a: { key: string; body: Buffer }) => void uploads.push(a)),
     presignDownload: jest.fn().mockResolvedValue({ url: "https://signed.example/x" }),
+    // The body as recorded: present, and the size the row says was written.
+    head: jest.fn().mockResolvedValue({ size: 1234, first: Buffer.from("{") }),
+    exists: jest.fn().mockResolvedValue(true),
+    delete: jest.fn().mockResolvedValue(undefined),
   };
   /**
    * The candidate query is RAW SQL and excludes already-archived terms in the
@@ -246,6 +261,26 @@ describe("producing an archive", () => {
   });
 });
 
+describe("taking one of a term already archived", () => {
+  it("refuses BEFORE assembling or uploading, naming the archive that exists and the way out", async () => {
+    const { svc, storage, uploads } = makeService({ existing: [{ termId: "t-1", label: "Term 1" }] });
+    const err = await svc.create(head, { label: "Term 1 again", termId: "t-1" }).catch((e: unknown) => e);
+    expect((err as { getStatus(): number }).getStatus()).toBe(409);
+    expect((err as Error).message).toMatch(/already archived, as "Term 1" \(taken 2026-08-04\)/);
+    expect((err as Error).message).toMatch(/archive the whole session/);
+    expect(uploads).toHaveLength(0);
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it("takes the stored body back when the row cannot be written — no archive file without a row", async () => {
+    const { svc, tx, storage, uploads } = makeService();
+    (tx.schoolArchive.create as jest.Mock).mockRejectedValueOnce(Object.assign(new Error("unique"), { code: "P2002" }));
+    await expect(svc.create(head, { label: "2025/2026" })).rejects.toThrow(/unique/);
+    expect(uploads).toHaveLength(1);
+    expect(storage.delete).toHaveBeenCalledWith(uploads[0].key);
+  });
+});
+
 describe("retrieving one", () => {
   it("audits BEFORE minting the link", async () => {
     // Once the URL exists the download can happen anywhere and we will not see
@@ -264,6 +299,46 @@ describe("retrieving one", () => {
   it("hands back the checksum, so the bytes can be proven unaltered", async () => {
     const { svc } = makeService();
     await expect(svc.download(head, "a-1")).resolves.toMatchObject({ checksum: "abc123" });
+  });
+
+  it("410s, naming the archive and the way out, when its file is no longer in storage — and mints no link", async () => {
+    const { svc, storage, audit } = makeService();
+    (storage.head as jest.Mock).mockResolvedValue(null);
+    (storage.exists as jest.Mock).mockResolvedValue(false);
+    const err = await svc.download(head, "a-1").catch((e: unknown) => e);
+    expect((err as { getStatus(): number }).getStatus()).toBe(410);
+    expect((err as Error).message).toMatch(/"2025\/2026" \(taken 2026-08-04\) is no longer in storage/);
+    expect((err as Error).message).toMatch(/To get a file, take a new archive of the same period/);
+    expect(storage.presignDownload).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it("409s a file that is there but is not the size recorded — it is not that archive", async () => {
+    const { svc, storage } = makeService();
+    (storage.head as jest.Mock).mockResolvedValue({ size: 99, first: Buffer.from("{") });
+    const err = await svc.download(head, "a-1").catch((e: unknown) => e);
+    expect((err as { getStatus(): number }).getStatus()).toBe(409);
+    expect((err as Error).message).toMatch(/99 bytes are in storage where 1234 were written/);
+    expect(storage.presignDownload).not.toHaveBeenCalled();
+  });
+
+  it("503s when storage does not answer, rather than calling a reachable file lost", async () => {
+    const { svc, storage } = makeService();
+    (storage.head as jest.Mock).mockResolvedValue(null);
+    (storage.exists as jest.Mock).mockRejectedValue(new Error("socket hang up"));
+    const err = await svc.download(head, "a-1").catch((e: unknown) => e);
+    expect((err as { getStatus(): number }).getStatus()).toBe(503);
+    expect(storage.presignDownload).not.toHaveBeenCalled();
+  });
+
+  it("names the WHOLE SESSION as the way out for a lost TERM archive — a term cannot be archived twice", async () => {
+    const { svc, tx, storage } = makeService();
+    (tx.schoolArchive.findFirst as jest.Mock).mockResolvedValueOnce({
+      id: "a-1", storageKey: "k", checksum: "c", label: "Term 1", sizeBytes: 1, createdAt: new Date("2026-08-04"), termId: "t-1",
+    });
+    (storage.head as jest.Mock).mockResolvedValue(null);
+    (storage.exists as jest.Mock).mockResolvedValue(false);
+    await expect(svc.download(head, "a-1")).rejects.toThrow(/To get a file, archive the whole session this term belongs to —/);
   });
 
   it("404s an archive that is not this school's", async () => {

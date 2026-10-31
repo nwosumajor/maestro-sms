@@ -12,6 +12,7 @@ const INTERPRETATION: Record<number, string> = {
   403: "You don't have permission for this action, or it needs a fresh password confirmation (step-up).",
   404: "Not found in your school — it may have been removed, or it belongs to a module your plan doesn't include.",
   409: "This conflicts with existing data.",
+  410: "This is no longer available.",
   429: "Too many attempts — wait a minute, then try again.",
   500: "Something went wrong on the server — try again; if it keeps happening, contact your administrator.",
   503: "This feature isn't configured on this deployment yet — ask your administrator.",

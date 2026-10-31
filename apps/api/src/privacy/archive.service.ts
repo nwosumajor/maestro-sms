@@ -26,7 +26,16 @@
 //      archive says so rather than looking complete.
 // =============================================================================
 
-import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  GoneException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { createHash } from "node:crypto";
 import {
   AUDIT_LOG_SERVICE,
@@ -278,6 +287,25 @@ export class SchoolArchiveService {
     const label = input.label.trim();
     if (!label) throw new BadRequestException("An archive needs a label, e.g. 2025/2026.");
 
+    // A TERM IS ARCHIVED ONCE (UNIQUE schoolId, termId) — asked BEFORE the
+    // school is assembled and uploaded, not discovered by the insert after it.
+    // Discovered late, a re-take built the whole archive (measured: 17 MB, staff
+    // salaries included), wrote it to storage, then died on the index with a
+    // generic "already exists" — leaving a file no row names and nothing would
+    // ever delete. The index stays the real guard; this is the early, honest
+    // answer, and the cleanup below covers the race it cannot.
+    if (input.termId) {
+      const prior = (await this.db.runAsTenantReadOnly(this.ctx(p), (tx) =>
+        tx.schoolArchive.findFirst({ where: { termId: input.termId }, select: { label: true, createdAt: true } }),
+      )) as { label: string; createdAt: Date } | null;
+      if (prior) {
+        throw new ConflictException(
+          `This term is already archived, as "${prior.label}" (taken ${prior.createdAt.toISOString().slice(0, 10)}). ` +
+            "A term is archived once, so the record of what was held at its end is never replaced. Download that archive — or, if its file is missing, archive the whole session the term belongs to.",
+        );
+      }
+    }
+
     // A WHOLE SCHOOL, not a screen. The default 5-second interactive cap is
     // right for a page load and wrong for this: measured live at 173,701
     // attendance rows it failed at 5,033 ms with "Transaction already closed",
@@ -307,6 +335,9 @@ export class SchoolArchiveService {
     const storageKey = `schools/${p.schoolId}/archives/${Date.now()}-${label.replace(/[^\w.-]+/g, "-")}.json`;
     await this.storage.upload({ key: storageKey, body, contentType: "application/json" });
 
+    // The bytes are stored before the row exists, so a failed insert must take
+    // them back: an archive file is a whole school's record, salaries included,
+    // and one no row names is invisible to every screen and every purge.
     const row = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const created = (await tx.schoolArchive.create({
         data: {
@@ -335,6 +366,11 @@ export class SchoolArchiveService {
         tx,
       );
       return created;
+    }).catch(async (err: unknown) => {
+      await this.storage.delete(storageKey).catch((e: unknown) =>
+        this.logger.error(`archive insert failed AND its body could not be removed key=${storageKey}: ${String(e)}`),
+      );
+      throw err;
     });
 
     this.logger.log(`archive ${label} for school=${p.schoolId} ${body.length} bytes sha256=${checksum.slice(0, 12)}`);
@@ -671,6 +707,49 @@ export class SchoolArchiveService {
   }
 
   /**
+   * Refuse to hand out a link to an archive body that is not the one recorded.
+   *
+   * One 1-byte ranged read on the happy path. `head` answers null for ANY
+   * failure, so a null is followed by `exists` — which re-raises anything but
+   * a not-found — to tell "the file is gone" from "storage did not answer":
+   * the first is a lost record a school must be told about, the second is a
+   * retry.
+   */
+  private async assertBodyIntact(rec: {
+    storageKey: string; label: string; sizeBytes: number; createdAt: Date; termId: string | null;
+  }): Promise<void> {
+    const taken = rec.createdAt.toISOString().slice(0, 10);
+    // The way out must be one that WORKS: a term is archived once (UNIQUE
+    // schoolId, termId), so "archive the same term again" is refused — the
+    // whole session is the archive that can still be taken.
+    const retake = rec.termId
+      ? "archive the whole session this term belongs to"
+      : "take a new archive of the same period";
+    const found = await this.storage.head(rec.storageKey, 1);
+    if (!found) {
+      // An `exists` that THROWS is storage not answering, not a missing file.
+      const gone = await this.storage.exists(rec.storageKey).then((present) => !present, () => false);
+      if (!gone) {
+        throw new ServiceUnavailableException(
+          "Storage did not answer, so the archive could not be checked. Nothing was changed — try again in a moment.",
+        );
+      }
+      this.logger.error(`archive body MISSING key=${rec.storageKey} label="${rec.label}" taken=${taken}`);
+      throw new GoneException(
+        `The file for the archive "${rec.label}" (taken ${taken}) is no longer in storage, so it cannot be downloaded. ` +
+          `The record of what it contained is kept. To get a file, ${retake} — it will hold the records as they are now, not as they were on that date.`,
+      );
+    }
+    if (found.size !== rec.sizeBytes) {
+      this.logger.error(`archive body SIZE MISMATCH key=${rec.storageKey} recorded=${rec.sizeBytes} found=${found.size}`);
+      throw new ConflictException(
+        `The stored file for the archive "${rec.label}" (taken ${taken}) is not the one recorded: ${found.size} bytes are in storage where ${rec.sizeBytes} were written. ` +
+          `It is not being handed out as that archive. To get a file, ${retake}; and report this to your platform operator.`,
+      );
+    }
+  }
+
+  /**
    * A time-limited link to the archive body.
    *
    * AUDITED BEFORE THE URL IS MINTED, not after: once the link exists the
@@ -682,7 +761,18 @@ export class SchoolArchiveService {
       tx.schoolArchive.findFirst({ where: { id: archiveId } }),
     );
     if (!row) throw new NotFoundException("Not found");
-    const rec = row as unknown as { storageKey: string; checksum: string; label: string };
+    const rec = row as unknown as {
+      storageKey: string; checksum: string; label: string; sizeBytes: number; createdAt: Date; termId: string | null;
+    };
+
+    // THE ROW IS NOT THE FILE. A link was minted for whatever the row named,
+    // so an archive whose bytes had gone answered 201 with a URL that then
+    // failed in storage with a bare "Not available" — measured on the local
+    // stack, where three archives taken before the storage volume existed lost
+    // their bytes on a rebuild and kept their rows. Check the object first and
+    // say what is wrong. Size, not only presence: a file that is there but is
+    // not the size recorded is not the archive this row vouches for.
+    await this.assertBodyIntact(rec);
 
     await this.db.runAsTenant(this.ctx(p), (tx) =>
       this.audit.record(
