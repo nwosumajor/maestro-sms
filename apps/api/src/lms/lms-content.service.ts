@@ -83,7 +83,6 @@ import {
   isReleased,
   isSetFor,
   lockReasons,
-  moduleSort,
   releasedWhere,
   type PupilEvidence,
 } from "./lms-access";
