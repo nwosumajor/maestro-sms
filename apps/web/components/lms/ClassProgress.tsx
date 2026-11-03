@@ -37,7 +37,9 @@ export function ClassProgress({ classId }: { classId: string }) {
       </CardHeader>
       <CardContent className="space-y-2.5">
         {data.students.map((s) => {
-          const pct = total ? Math.round((s.completed / total) * 100) : 0;
+          // THIS PUPIL'S total: work set for some pupils only counts for them.
+          const mine = s.total ?? total;
+          const pct = mine ? Math.min(100, Math.round((s.completed / mine) * 100)) : 0;
           return (
             <div key={s.studentId} className="flex items-center gap-3">
               <span className="w-40 shrink-0 truncate text-sm">{s.studentName}</span>
@@ -45,7 +47,7 @@ export function ClassProgress({ classId }: { classId: string }) {
                 <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
               </div>
               <span className="tnum w-14 shrink-0 text-right text-xs text-muted-foreground">
-                {s.completed}/{total}
+                {s.completed}/{mine}
               </span>
             </div>
           );

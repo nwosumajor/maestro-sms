@@ -54,7 +54,7 @@ export function LmsAnalytics({ data }: { data: Analytics }) {
                   <li key={q.contentId} className="flex items-center justify-between gap-2 text-sm">
                     <span className="min-w-0 flex-1 truncate">
                       {q.title}
-                      <span className="text-muted-foreground"> · {q.studentsAttempted} attempted</span>
+                      <span className="text-muted-foreground"> · {q.studentsAttempted} of {q.setFor} attempted</span>
                     </span>
                     <Bar percent={q.avgPercent} />
                   </li>
@@ -80,7 +80,7 @@ export function LmsAnalytics({ data }: { data: Analytics }) {
                       {a.title}
                       <span className="text-muted-foreground">
                         {" "}
-                        · {a.submitted} submitted, {a.graded} graded
+                        · {a.submitted} of {a.setFor} submitted, {a.graded} graded
                       </span>
                     </span>
                     <Bar percent={a.avgPercent} />

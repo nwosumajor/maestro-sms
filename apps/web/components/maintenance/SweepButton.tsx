@@ -159,6 +159,17 @@ const DESCRIBE: Record<string, (r: unknown) => string> = {
       : `Checked ${r.scanned} ${plural(r.scanned, "record")}; asked ${r.nudged} ${plural(r.nudged, "family", "families")} to fill in what is missing.`,
   ),
 
+  "lms-reminders/run": fmt<{ released: number; dueSoon: number; overdue: number; told: number; failed: number; backlog: number; skipped?: boolean }>(
+    (r) =>
+      r.skipped
+        ? "Not sent: this deployment cannot run the notice sweep."
+        : r.released + r.dueSoon + r.overdue === 0
+          ? "Nothing is due a notice right now — no newly released work and no deadline within a day or just passed."
+          : `Sent notices for ${r.released} ${plural(r.released, "release")}, ${r.dueSoon} ${plural(r.dueSoon, "deadline")} due soon and ${r.overdue} overdue — ${r.told} ${plural(r.told, "person", "people")} told.` +
+            (r.failed ? ` ${r.failed} could not be sent.` : "") +
+            (r.backlog ? ` ${r.backlog} more are waiting and go out on the next run.` : ""),
+  ),
+
   "attendance/rollup/refresh": fmt<{ refreshed: string[]; skipped: number }>((r) =>
     r.refreshed.length === 0
       ? r.skipped > 0

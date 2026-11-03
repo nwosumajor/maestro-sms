@@ -22,7 +22,7 @@ import type {
   Serialized,
 } from "@sms/types";
 import * as React from "react";
-import { MAX_RECORDING_BYTES } from "@sms/types";
+import { ACCEPTED_UPLOAD_TYPES, MAX_RECORDING_BYTES, MAX_SUBMISSION_FILE_BYTES } from "@sms/types";
 
 /** Mirrors the server cap; the server re-checks both type and size. */
 import { Button } from "@/components/ui/button";
@@ -255,7 +255,7 @@ function AssignmentView({
   canSubmit: boolean;
   published: boolean;
 }) {
-  const { shortDate } = useFormat();
+  const { dateTime } = useFormat();
   // THE SCHOOL'S DAY, NOT THE BROWSER'S UTC ONE.
   //
   // This rendered `due.toISOString().slice(0, 10)` — the UTC date — for a
@@ -274,22 +274,33 @@ function AssignmentView({
         <p className="whitespace-pre-wrap text-sm leading-relaxed">{body.instructions}</p>
         <p className="mt-2 text-xs text-muted-foreground">
           {body.points ? `Marked out of ${body.points}. ` : ""}
-          {due ? `Due ${shortDate(due)}.` : "No due date."}
-          {body.allowLate ? " Late submissions allowed." : ""}
+          {due ? `Due ${dateTime(due)}.` : "No due date."}
+          {due && !body.allowLate && " Late work is not accepted."}
+          {body.allowLate &&
+            (body.latePenalty && body.latePenalty.percentPerDay > 0
+              ? ` Late work is accepted, losing ${body.latePenalty.percentPerDay}% a day (at most ${body.latePenalty.maxPercent}%).`
+              : body.latePenalty
+                ? " Late work is accepted with no penalty."
+                : " Late work is accepted; the school's late rule applies.")}
         </p>
       </div>
       {isStaff ? (
         <TeacherSubmissions contentId={contentId} points={body.points ?? null} />
       ) : canSubmit && published ? (
-        <StudentSubmit contentId={contentId} points={body.points ?? null} />
+        <StudentSubmit contentId={contentId} points={body.points ?? null} allowFile={body.allowFile !== false} />
       ) : null}
     </div>
   );
 }
 
-function StudentSubmit({ contentId, points }: { contentId: string; points: number | null }) {
+function StudentSubmit({ contentId, points, allowFile }: { contentId: string; points: number | null; allowFile: boolean }) {
   const [sub, setSub] = React.useState<Submission | null>(null);
   const [text, setText] = React.useState("");
+  // A FILE ANSWER is uploaded first and handed in WITH the submission: the
+  // server checks the bytes at that moment, so nothing counts as handed in
+  // until Submit succeeds.
+  const [file, setFile] = React.useState<{ key: string; name: string } | null>(null);
+  const [uploading, setUploading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   // LOADED BEFORE IT CAN BE OVERWRITTEN. A failed read used to leave the box
@@ -326,10 +337,33 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
   }
   const submit = async () => {
     setBusy(true); setMsg(null);
-    const res = await post<Submission>(`/content/${contentId}/submission`, { text });
+    const res = await post<Submission>(`/content/${contentId}/submission`, { text, fileKey: file?.key ?? null });
     setBusy(false);
-    if (res.ok && res.data) { setSub(res.data); setMsg("Submitted."); }
+    if (res.ok && res.data) { setSub(res.data); setFile(null); setMsg("Submitted."); }
     else setMsg(res.error ?? "Failed.");
+  };
+  const upload = async (f: File) => {
+    setMsg(null);
+    if (!(ACCEPTED_UPLOAD_TYPES as readonly string[]).includes(f.type)) return setMsg("Please choose a PDF, a JPEG photo or a PNG image.");
+    if (f.size > MAX_SUBMISSION_FILE_BYTES) {
+      return setMsg(`That file is ${(f.size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.`);
+    }
+    setUploading(true);
+    try {
+      const pres = await post<{ url: string; key: string }>(`/content/${contentId}/submission/upload`, {
+        fileName: f.name,
+        contentType: f.type,
+        sizeBytes: f.size,
+      });
+      if (!pres.ok || !pres.data) throw new Error(pres.error ?? "Could not start the upload.");
+      const put = await fetch(pres.data.url, { method: "PUT", body: f, headers: { "Content-Type": f.type } });
+      if (!put.ok) throw new Error("The upload did not finish. Please choose the file again.");
+      setFile({ key: pres.data.key, name: f.name });
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
   };
   return (
     <div className="space-y-3">
@@ -337,14 +371,23 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
         <p className="text-sm">
           <Badge variant={graded ? "default" : "secondary"}>{graded ? "Graded" : "Submitted"}</Badge>
           {sub.late && <Badge variant="destructive" className="ml-2">Late</Badge>}
+          {sub.late && sub.penaltyPercent > 0 && (
+            <span className="ml-2 text-xs text-muted-foreground">
+              {sub.penaltyWaived ? `late penalty of ${sub.penaltyPercent}% waived` : `−${sub.penaltyPercent}% for lateness`}
+            </span>
+          )}
           {graded && (
             <span className="ml-2 font-medium">
-              {sub.grade}
+              {sub.effectiveGrade ?? sub.grade}
               {points != null ? `/${points}` : ""}
+              {sub.effectiveGrade !== null && sub.effectiveGrade !== sub.grade && (
+                <span className="ml-1 text-xs font-normal text-muted-foreground">(marked {sub.grade})</span>
+              )}
             </span>
           )}
         </p>
       )}
+      {sub?.file && <SubmissionFileLink submissionId={sub.id} name={sub.file.name} />}
       {graded ? (
         <>
           <div className="rounded-md border border-border bg-background p-3 text-sm">
@@ -361,8 +404,28 @@ function StudentSubmit({ contentId, points }: { contentId: string; points: numbe
       ) : (
         <>
           <Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your submission…" />
+          {allowFile && (
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-input px-3 py-1.5 text-xs">
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept={ACCEPTED_UPLOAD_TYPES.join(",")}
+                  disabled={uploading || busy}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) void upload(f);
+                  }}
+                />
+                {uploading ? "Uploading…" : file ? "Choose a different file" : sub?.file ? "Replace the attached file" : "Attach a photo or PDF"}
+              </label>
+              {file && <span className="text-xs text-muted-foreground">{file.name} — ready; it is handed in when you press Submit.</span>}
+              <span className="text-xs text-muted-foreground">PDF, JPEG or PNG, up to {MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.</span>
+            </div>
+          )}
           <div className="flex items-center gap-3">
-            <Button size="sm" disabled={busy || !text.trim()} onClick={submit}>
+            <Button size="sm" disabled={busy || uploading || (!text.trim() && !file)} onClick={submit}>
               {sub ? "Update submission" : "Submit"}
             </Button>
             {msg && <span className="text-xs text-muted-foreground">{msg}</span>}
@@ -413,6 +476,7 @@ function TeacherSubmissions({ contentId, points }: { contentId: string; points: 
 function GradeRow({ sub, points, onGraded }: { sub: Submission; points: number | null; onGraded: () => void }) {
   const [grade, setGrade] = React.useState(sub.grade != null ? String(sub.grade) : "");
   const [feedback, setFeedback] = React.useState(sub.feedback ?? "");
+  const [waive, setWaive] = React.useState(sub.penaltyWaived);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
   const save = async () => {
@@ -420,7 +484,11 @@ function GradeRow({ sub, points, onGraded }: { sub: Submission; points: number |
     // `content/submissions/...`: this used to be `/submissions/:id/grade`, which
     // collided with the gradebook's route of the same shape on an equally
     // prefixless controller and silently shadowed it.
-    const res = await post<Submission>(`/content/submissions/${sub.id}/grade`, { grade: Number(grade), feedback });
+    const res = await post<Submission>(`/content/submissions/${sub.id}/grade`, {
+      grade: Number(grade),
+      feedback,
+      ...(sub.penaltyPercent > 0 ? { waivePenalty: waive } : {}),
+    });
     setBusy(false);
     if (res.ok) { setMsg("Saved."); onGraded(); } else setMsg(res.error ?? "Failed.");
   };
@@ -430,14 +498,26 @@ function GradeRow({ sub, points, onGraded }: { sub: Submission; points: number |
         <span className="text-sm font-medium">{sub.studentName}</span>
         <Badge variant={sub.status === "GRADED" ? "default" : "secondary"}>{sub.status.toLowerCase()}</Badge>
         {sub.late && <Badge variant="destructive">late</Badge>}
+        {sub.penaltyPercent > 0 && (
+          <span className="text-xs text-muted-foreground">
+            −{sub.penaltyPercent}% late penalty{sub.status === "GRADED" ? ` → counts as ${sub.effectiveGrade}` : ""}
+          </span>
+        )}
       </div>
-      <p className="mt-2 whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 p-2.5 text-sm">{sub.text}</p>
+      {sub.text && <p className="mt-2 whitespace-pre-wrap rounded-md border border-border/60 bg-muted/30 p-2.5 text-sm">{sub.text}</p>}
+      {sub.file && <SubmissionFileLink submissionId={sub.id} name={sub.file.name} />}
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">Grade{points != null ? ` (/${points})` : ""}</label>
           <Input type="number" min={0} max={points ?? undefined} className="w-24" value={grade} onChange={(e) => setGrade(e.target.value)} />
         </div>
         <Input className="min-w-[12rem] flex-1" value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Feedback (optional)" />
+        {sub.penaltyPercent > 0 && (
+          <label className="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={waive} onChange={(e) => setWaive(e.target.checked)} />
+            Waive the late penalty
+          </label>
+        )}
         <Button size="sm" disabled={busy || grade === ""} onClick={save}>Save grade</Button>
         {msg && <span className="text-xs text-muted-foreground">{msg}</span>}
       </div>
@@ -619,7 +699,10 @@ function QuizView({
           </p>
 
           {q.type === "MCQ" &&
-            (q.options ?? []).map((opt, oi) => (
+            // The pupil's OWN order when the quiz shuffles (original indices,
+            // from the server); the value sent is always the ORIGINAL index,
+            // so the order shown can never change the mark.
+            (q.optionOrder ?? (q.options ?? []).map((_, i) => i)).map((oi) => [q.options?.[oi] ?? "", oi] as const).map(([opt, oi]) => (
               <label key={oi} className="flex items-center gap-2 text-sm">
                 <input
                   type="radio"
@@ -974,5 +1057,27 @@ function UploadedVideoView({
         </div>
       )}
     </div>
+  );
+}
+
+/** A pupil's handed-in file: a signed link, asked for only when clicked (it is
+ *  short-lived, and every read is audited). */
+function SubmissionFileLink({ submissionId, name }: { submissionId: string; name: string }) {
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const open = async () => {
+    setMsg(null);
+    const res = await fetch(`/api/sms/content/submissions/${submissionId}/file`);
+    if (!res.ok) return setMsg(interpretApiError(res.status));
+    const { url } = (await res.json()) as { url: string };
+    window.location.href = url;
+  };
+  return (
+    <p className="mt-2 text-sm">
+      📎{" "}
+      <button type="button" className="underline" onClick={open}>
+        {name}
+      </button>
+      {msg && <span className="ml-2 text-xs text-destructive">{msg}</span>}
+    </p>
   );
 }

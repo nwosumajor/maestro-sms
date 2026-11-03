@@ -9,6 +9,7 @@ import { LoadFailure } from "@/components/ui/load-failure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { LmsAnalytics } from "@/components/lms/LmsAnalytics";
 import { XapiActivity } from "@/components/lms/XapiActivity";
+import { MasteryReport } from "@/components/lms/MasteryReport";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/shell/PageHeader";
 
@@ -53,6 +54,9 @@ export default async function ClassAnalyticsPage({ params }: { params: { id: str
         ) : (
           <>
             <LmsAnalytics data={data} />
+            {/* Read with the gradebook's own scope (the subject's teacher, or
+                leadership) — the same people who push LMS marks to the card. */}
+            {hasPermission(user.permissions, "grade.write") && <MasteryReport classId={classId} />}
             {statements === null ? (
               <LoadFailure what="Recent activity">
                 An empty feed here would read as &ldquo;nobody has engaged with this content&rdquo;.

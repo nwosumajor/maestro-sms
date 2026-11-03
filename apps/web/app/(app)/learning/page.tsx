@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { regionOf, shortDate } from "@/lib/format";
+import { dateTime, regionOf, shortDate } from "@/lib/format";
 import { requireModule } from "@/lib/module-gate";
 import { MODULES } from "@sms/types";
 
@@ -115,11 +115,16 @@ export default async function LearningPage() {
                           className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 hover:bg-accent/40"
                         >
                           <span className="flex items-center gap-2">
-                            <span className="text-muted-foreground">○</span>
+                            <span className="text-muted-foreground">{i.locked ? "🔒" : "○"}</span>
                             <span className="font-medium">{i.title}</span>
                             <Badge variant="outline">{TYPE_LABEL[i.type] ?? i.type}</Badge>
+                            {i.locked && <span className="text-xs text-muted-foreground">{i.locked}</span>}
                           </span>
-                          <span className="text-xs text-muted-foreground">{shortDate(i.createdAt, region)}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {i.dueAt
+                              ? `${new Date(i.dueAt) < new Date() ? "was due" : "due"} ${dateTime(i.dueAt, region)}`
+                              : shortDate(i.createdAt, region)}
+                          </span>
                         </Link>
                       </li>
                     ))}

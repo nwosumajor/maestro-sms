@@ -122,3 +122,31 @@ export async function apiGet<T>(path: string): Promise<T | null> {
   if (!text) return null;
   return JSON.parse(text) as T;
 }
+
+/**
+ * WHY a read came back empty — the status and the server's own message — for a
+ * page that has a different thing to say for each. `apiGet` folds every 4xx
+ * into `null`, which is right for "may I show this?" and wrong where a refusal
+ * carries an instruction: a pupil's lesson that is LOCKED (409, "Finish X
+ * first") is not one that does not exist (404), and telling them it might not
+ * exist denies what their own list is showing them.
+ *
+ * Asked only AFTER `apiGet` returned null, so the ordinary page pays nothing.
+ */
+export async function apiRefusal(path: string): Promise<{ status: number; message: string | null } | null> {
+  assertNoDotSegment(path);
+  const token = await bearerForSession();
+  if (!token) return null;
+  const res = await fetch(`${apiBaseUrl()}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  }).catch(() => null);
+  if (!res || res.ok) return null;
+  const text = await res.text().catch(() => "");
+  try {
+    const m = (JSON.parse(text) as { message?: unknown }).message;
+    return { status: res.status, message: typeof m === "string" ? m : Array.isArray(m) ? m.join(", ") : null };
+  } catch {
+    return { status: res.status, message: null };
+  }
+}
