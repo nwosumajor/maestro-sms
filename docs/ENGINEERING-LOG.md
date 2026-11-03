@@ -23617,3 +23617,49 @@ downloads with sha256 and size matching its row.
 // GOTCHA: the first mutation of the pre-check (`if (false && …)`) did not
 // compile, and jest reported `Tests: 0 total`. Re-run with a mutation that
 // compiles before believing a gate.
+
+### The LMS, made to deliver work: release times, work for some pupils, unlock-in-order, file answers, deadlines that are rules, one question bank, mastery and a parent's view
+**What was built.** Ten features on the LMS: scheduled release; work set for
+named pupils; shuffled answer options; pupils' file answers; due-soon and
+overdue notices (to guardians too); a guardian's page of one child's
+schoolwork; modules that open in order; topic mastery per syllabus week; a
+late-penalty rule (school default, per-assignment override, teacher waiver);
+and one question bank shared by LMS quizzes and the CBT exam hall.
+
+**The decision that shaped the rest.** Release, audience and unlock order all
+answer one question — may THIS pupil open THIS item NOW — and that question is
+asked at more than a dozen doors (list, feed, item, file, video, forum, quiz
+attempt, submission, mark-complete, guardian view, the notices, progress,
+analytics, the gradebook push). It is answered ONCE: `assertCanRead` for a door
+holding an id, `pupilVisibleWhere` for a list, `lockReasons` for the order, all
+in `lms/lms-access.ts`. Release is decided at READ time, so the notice sweep
+can lag and the release cannot. Who is TOLD and who is COUNTED is one function,
+`contentPupils`.
+
+**Defects found on the way, each a door the old code left open.** The quiz
+attempt, mark-complete and forum-post doors never asked the read rule at all —
+a pupil could attempt a quiz in a subject they do not take, by id. `allowLate`
+was stored and displayed and NEVER ENFORCED: late work was always accepted. The
+assignment form's due field was a DATE stored as midnight UTC at the START of
+that day, so work handed in on the due day was marked late — and would have
+been REFUSED the moment `allowLate` became a rule; it is a date-and-time now.
+The bank's create route had no screen, so a school without the CBT hall could
+reach banks from the LMS and never make one.
+
+Verified: 26 pure-rule tests and 10 DB-backed ones through the real service
+(each guard mutation-validated — removing the by-id check, the list filter, the
+lock, or both late checks turns the right test red); a 44-check live probe
+through the web BFF as teacher, head teacher, principal, pupil, parent and
+librarian; topic mastery live (1/2 on week 1 = 50%, 2/2 on week 2 = 100%); the
+all-roles route smoke; the create form and the parent's page rendered in
+headless Chrome.
+// GOTCHA: the notification gate finds a forwarding helper by its PARAMETER
+// shape (`{ type: NotificationTypeValue }`). A builder argument
+// (`() => ({ type })`) hid every LMS type from it and failed the gate for
+// three types that were plainly sent — the message is a plain object now.
+// GOTCHA: `pnpm prisma format` rewrote nineteen schema files nobody touched;
+// edit the schema without the formatter, or revert its churn before committing.
+// GOTCHA: a probe that BORROWS a pupil into a class cannot always give them
+// back: withdrawing a pupil from their ONLY class is, correctly, a student exit
+// needing a principal. Undo the borrowing exactly (the row it created), never
+// through a door that means something else.
