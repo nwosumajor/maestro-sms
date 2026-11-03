@@ -8,6 +8,11 @@ import { RECORDING_RETENTION_QUEUE } from "./recording-retention.constants";
 import { RecordingRetentionService } from "./recording-retention.service";
 import { RecordingRetentionScheduler } from "./recording-retention.scheduler";
 import { RecordingRetentionProcessor } from "./recording-retention.processor";
+import { LMS_REMINDER_QUEUE } from "./lms-reminder.constants";
+import { LmsReminderService } from "./lms-reminder.service";
+import { LmsReminderScheduler } from "./lms-reminder.scheduler";
+import { LmsReminderProcessor } from "./lms-reminder.processor";
+import { LmsPolicyService } from "./lms-policy.service";
 import { LmsController } from "./lms.controller";
 import { StudentExitService } from './student-exit.service';
 import { LmsService } from "./lms.service";
@@ -41,6 +46,7 @@ import { usingS3 } from "../documents/storage-provider.config";
     GradebookModule,
     BullModule.registerQueue({ name: ACADEMIC_PROGRESSION_QUEUE }),
     BullModule.registerQueue({ name: RECORDING_RETENTION_QUEUE }),
+    BullModule.registerQueue({ name: LMS_REMINDER_QUEUE }),
     // The recording purge crosses tenants and writes to a bucket, so it needs
     // the privileged client and the job-runs recorder — the same two the other
     // fleet sweeps take.
@@ -59,6 +65,10 @@ import { usingS3 } from "../documents/storage-provider.config";
     RecordingRetentionService,
     RecordingRetentionScheduler,
     RecordingRetentionProcessor,
+    LmsReminderService,
+    LmsReminderScheduler,
+    LmsReminderProcessor,
+    LmsPolicyService,
     { provide: RETENTION_DATABASE, useExisting: PrivilegedDatabaseService },
     {
       provide: STORAGE_PROVIDER,

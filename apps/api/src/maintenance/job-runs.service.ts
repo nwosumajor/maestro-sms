@@ -282,6 +282,24 @@ export const SCHEDULED_JOBS = [
     },
   },
   {
+    key: "lms.reminders",
+    label: "Lesson releases and homework deadlines",
+    // EVERY FIFTEEN MINUTES. A scheduled lesson is VISIBLE at its release time
+    // whatever this does (that is decided when it is read); this sends the
+    // notice, the "due within a day" nudge to pupils who have not done the
+    // work, and the "overdue" one to them and their guardians.
+    everyMinutes: 15,
+    manual: {
+      path: "lms-reminders/run",
+      permission: "lms.content.write",
+      // CALLER: this school's own notices for its teaching staff, the fleet for
+      // a platform operator. A teacher's press must never message another
+      // school's families.
+      scope: "CALLER",
+      where: "Class content",
+    },
+  },
+  {
     key: "workflow.attachmentRetention",
     label: "Approval attachments past retention",
     // NIGHTLY. Six years after a request is decided its files go (sick notes

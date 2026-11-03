@@ -28,7 +28,7 @@ import { safeFilename } from "../documents/safe-content-type";
 const bankUpdateSchema = z
   .object({ name: z.string().min(1).max(160).optional(), subjectId: z.string().uuid().optional() })
   .refine((v) => v.name !== undefined || v.subjectId !== undefined, { message: "Nothing to change" });
-const bankSchema = z.object({
+export const bankSchema = z.object({
   name: z.string().min(1).max(160),
   subject: z.string().max(80).nullish(),
   subjectId: z.string().uuid().nullish(),
@@ -42,7 +42,7 @@ const questionEditSchema = z.object({
   maxMarks: z.number().int().min(1).max(100).nullish(),
   markGuide: z.string().max(4000).nullish(),
 });
-const questionsSchema = z.object({
+export const questionsSchema = z.object({
   questions: z
     .array(
       z.object({

@@ -66,6 +66,9 @@ export function redactQuiz(quiz: QuizDefDto): QuizDefDto {
       prompt: q.prompt,
       options: q.options,
       points: q.points,
+      // The pupil's own display order, computed per pupil; carrying it is what
+      // lets the screen shuffle without the answer (an original index) moving.
+      ...(q.optionOrder ? { optionOrder: q.optionOrder } : {}),
       answer: "", // never expose the key to a taker
     })),
   };
@@ -261,4 +264,15 @@ export function computeEngagementPercent(parts: { value: number; total: number }
   if (active.length === 0) return 0;
   const sum = active.reduce((s, p) => s + Math.min(1, Math.max(0, p.value) / p.total), 0);
   return Math.round((sum / active.length) * 100);
+}
+
+/**
+ * A pupil's own order for `n` MCQ options, as ORIGINAL indices — deterministic
+ * per (pupil, quiz, question), so a reload shows the same order and the order a
+ * pupil saw when they answered is the order they see when they review.
+ */
+export function shuffledIndices(seed: string, n: number): number[] {
+  return Array.from({ length: n }, (_, i) => i).sort(
+    (a, b) => seededHash(`${seed}:${a}`) - seededHash(`${seed}:${b}`) || a - b,
+  );
 }
