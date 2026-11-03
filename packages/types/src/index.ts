@@ -37,6 +37,7 @@ export * from "./meeting-link";
 export * from "./exam-conflicts";
 export * from "./grading";
 export * from "./lms-badges";
+export * from "./lms-rules";
 export * from "./dto/subscription";
 export * from "./permissions/integrity";
 export * from "./permissions/lms";

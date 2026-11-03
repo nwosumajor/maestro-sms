@@ -45,6 +45,25 @@ model LmsContent {
   /// Bytes as READ at confirm (PDF material or uploaded video); null for files
   /// confirmed before sizes were recorded.
   fileSizeBytes     Int?
+  /// RELEASE TIME. Approved content with a future publishAt is invisible to
+  /// pupils and guardians until then — decided at READ time (`releasedWhere`),
+  /// so a late sweep can delay the notice but never the release.
+  publishAt         DateTime?
+  /// When the "now available" notice for a SCHEDULED release went out. The
+  /// sweep's idempotency marker; null with a past publishAt = notice owed.
+  releaseNotifiedAt DateTime?
+  /// THE DUE INSTANT, derived on every write from the body (an assignment's
+  /// `dueAt`, a quiz's `closesAt`) by `dueAtOf` — a column so the reminder sweep
+  /// can find what is due across the fleet without reading every body.
+  dueAt             DateTime?
+  dueSoonNotifiedAt DateTime?
+  overdueNotifiedAt DateTime?
+  /// WORK FOR SOME PUPILS ONLY. Empty = the whole class (every row before this
+  /// existed). Non-empty = only these pupils (and their guardians) see it, are
+  /// told about it, and are counted for it.
+  audienceStudentIds String[] @default([]) @db.Uuid
+  /// Position inside its module — the order "unlock in sequence" walks.
+  moduleOrder       Int      @default(0)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -56,6 +75,8 @@ model LmsContent {
 
   @@index([schoolId])
   @@index([schoolId, classId])
+  @@index([publishAt])
+  @@index([dueAt])
   @@map("lms_content")
 }
 
@@ -139,6 +160,11 @@ model LmsModule {
   classId    String   @db.Uuid
   title      String
   orderIndex Int      @default(0)
+  /// UNLOCK IN ORDER: a pupil opens item N only once every earlier item they
+  /// can see is done (`lockReasons`).
+  sequential  Boolean @default(false)
+  /// A quiz counts as done at this score (percent); null = any attempt.
+  passPercent Int?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -165,6 +191,17 @@ model LmsSubmission {
   feedback    String?
   gradedById  String?   @db.Uuid
   gradedAt    DateTime?
+  /// A FILE ANSWER (a photo of handwritten work, a PDF). Set by presign;
+  /// `fileUploaded` only once confirm has looked at the bytes.
+  fileKey        String?
+  fileName       String?
+  fileType       String?
+  fileSizeBytes  Int?
+  fileUploaded   Boolean @default(false)
+  /// The late penalty as it stood WHEN SUBMITTED — a snapshot, so changing the
+  /// rule later never moves a mark already earned. Waived only by a person.
+  penaltyPercent Int     @default(0)
+  penaltyWaived  Boolean @default(false)
   submittedAt DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 

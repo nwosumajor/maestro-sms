@@ -82,6 +82,10 @@ export const NOTIFICATION_TYPES = [
   "INVOICE_DUE_SOON",
   "INVOICE_ISSUED",
   "LMS_CONTENT_PUBLISH",
+  // Work due within a day, to the pupil who has not done it yet.
+  "LMS_DUE_SOON",
+  // Work past its deadline and not done, to the pupil AND their guardians.
+  "LMS_OVERDUE",
   "MEETING",
   "ONBOARDING_REQUEST",
   "OPERATOR_ALERT",
@@ -124,6 +128,8 @@ export const NOTIFICATION_TYPE_LABELS: Record<(typeof NOTIFICATION_TYPES)[number
   INVOICE_DUE_SOON: "Bills due soon",
   INVOICE_ISSUED: "Invoices issued",
   LMS_CONTENT_PUBLISH: "New lessons & materials",
+  LMS_DUE_SOON: "Homework due soon",
+  LMS_OVERDUE: "Homework overdue",
   MEETING: "Meetings",
   ONBOARDING_REQUEST: "Onboarding requests",
   OPERATOR_ALERT: "Operator alerts",

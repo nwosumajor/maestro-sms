@@ -105,6 +105,12 @@ model School {
   /// afternoon shift can move it; the sweep reads it per school, so one setting
   /// does not disturb anybody else.
   registerReminderHour Int?
+  /// THE SCHOOL'S LATE-WORK RULE for LMS assignments: percent off per day late,
+  /// capped. NULL is NO penalty — an unset CHARGE goes to zero, never to a
+  /// guess (the same fail-safe as the library fine). An assignment may state its
+  /// own rule, which wins.
+  lmsLatePenaltyPercentPerDay Int?
+  lmsLatePenaltyMaxPercent    Int?
   /// THE SCHOOL DAY — "HH:MM" on the school's OWN clock (its timezone), so a
   /// Lagos 07:45 and a Toronto 07:45 each mean their own morning. A pupil
   /// scanned in after `pupilResumptionTime` + grace is LATE; a member of staff
