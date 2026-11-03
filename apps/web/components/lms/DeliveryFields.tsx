@@ -40,11 +40,14 @@ export function toLocalInput(iso: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** The class's pupils, for the "only these pupils" choice. */
-function useRoster(classId: string): { pupils: Array<{ id: string; name: string }> | null; error: string | null } {
+/** The class's pupils, for the "only these pupils" choice — fetched only once
+ *  that choice is made: the create form is on every content page, and most
+ *  work is for the whole class. */
+function useRoster(classId: string, enabled: boolean): { pupils: Array<{ id: string; name: string }> | null; error: string | null } {
   const [pupils, setPupils] = React.useState<Array<{ id: string; name: string }> | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   React.useEffect(() => {
+    if (!enabled || pupils !== null) return;
     let live = true;
     void (async () => {
       const res = await fetch(`/api/sms/classes/${classId}`);
@@ -56,7 +59,7 @@ function useRoster(classId: string): { pupils: Array<{ id: string; name: string 
     return () => {
       live = false;
     };
-  }, [classId]);
+  }, [classId, enabled, pupils]);
   return { pupils, error };
 }
 
@@ -71,7 +74,7 @@ export function DeliveryFields({
 }) {
   const some = value.audienceStudentIds.length > 0;
   const [choosing, setChoosing] = React.useState(some);
-  const { pupils, error } = useRoster(classId);
+  const { pupils, error } = useRoster(classId, choosing);
   const chosen = new Set(value.audienceStudentIds);
   const toggle = (id: string) =>
     onChange({

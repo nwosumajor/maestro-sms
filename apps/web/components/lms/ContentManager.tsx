@@ -451,12 +451,14 @@ function CreateForm({
   const [penaltyPerDay, setPenaltyPerDay] = React.useState("10");
   const [penaltyMax, setPenaltyMax] = React.useState("50");
   const [schoolRule, setSchoolRule] = React.useState<{ percentPerDay: number | null; maxPercent: number | null } | null>(null);
+  // Only an assignment has a late rule to show, so only then is it asked for.
   React.useEffect(() => {
+    if (type !== "ASSIGNMENT" || schoolRule !== null) return;
     void (async () => {
       const res = await fetch("/api/sms/lms/late-policy");
       if (res.ok) setSchoolRule(await res.json());
     })();
-  }, []);
+  }, [type, schoolRule]);
   const [shuffleOptions, setShuffleOptions] = React.useState(false);
   const [shuffleQuestions, setShuffleQuestions] = React.useState(false);
   const [delivery, setDelivery] = React.useState<Delivery>(NO_DELIVERY);

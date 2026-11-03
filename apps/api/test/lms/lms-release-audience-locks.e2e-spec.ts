@@ -30,6 +30,7 @@ d("LMS release, audience, unlock order, late work, reminders, a guardian's view"
   const HT = randomUUID();
   const S1 = randomUUID();
   const S2 = randomUUID();
+  const S3 = randomUUID(); // joins the class part-way through
   const G2 = randomUUID(); // guardian of S2 only
   const CLS = randomUUID();
   const fixtureRoles: string[] = [];
@@ -183,9 +184,18 @@ d("LMS release, audience, unlock order, late work, reminders, a guardian's view"
 
     await svc.markComplete(pupil(S1), l1.id);
     expect((await svc.getContent(pupil(S1), q1.id)).locked).toBeNull();
-    await expect(svc.attemptQuiz(pupil(S1), q1.id, { q1: "1" })).resolves.toMatchObject({ score: 1 });
+
     // S2 has done nothing — still locked for them; locks are per pupil.
     await expect(svc.getContent(pupil(S2), q1.id)).rejects.toThrow(/Finish/);
+
+    // REORDERED in one statement: the quiz first now, so for a pupil who has
+    // done neither, the LESSON is what waits behind it.
+    await svc.reorderModule(teacher(), mod.id, [q1.id, l1.id]);
+    const order = (await svc.listContent(teacher(), CLS)).filter((x) => x.moduleId === mod.id);
+    expect(Object.fromEntries(order.map((x) => [x.id, x.moduleOrder]))).toEqual({ [q1.id]: 0, [l1.id]: 1 });
+    await expect(svc.getContent(pupil(S2), l1.id)).rejects.toThrow("Finish “Halves quiz” first.");
+    await expect(svc.reorderModule(teacher(), mod.id, [q1.id])).rejects.toThrow(/every item in this module exactly once/);
+    await expect(svc.attemptQuiz(pupil(S1), q1.id, { q1: "1" })).resolves.toMatchObject({ score: 1 });
   });
 
   // ---------------------------------------------------------------------------
@@ -226,6 +236,12 @@ d("LMS release, audience, unlock order, late work, reminders, a guardian's view"
       body: { kind: "ASSIGNMENT", instructions: "Do it", dueAt: iso(2 * hour), allowLate: true },
     });
     await svc.submitAssignment(pupil(S1), a.id, { text: "done" });
+    // DONE IS ONE RULE: handing it in is doing it — on the pupil's own list and
+    // in class progress, as it already is in the unlock order and for a parent.
+    const mine = (await svc.myLearning(pupil(S1))).items.find((i) => i.id === a.id)!;
+    expect(mine.completed).toBe(true);
+    const before = (await svc.myLearning(pupil(S2))).items.find((i) => i.id === a.id)!;
+    expect(before.completed).toBe(false);
     sent.length = 0;
     expect(await svc.sendDueReminder(SA, a.id, "DUE_SOON")).toMatchObject({ claimed: true, outstanding: 1, told: 1 });
     expect(toldTo()).toEqual([S2]);
@@ -240,6 +256,26 @@ d("LMS release, audience, unlock order, late work, reminders, a guardian's view"
   });
 
   // ---------------------------------------------------------------------------
+  it("work set BEFORE a pupil joined the class is not theirs: not in their to-do, their parent's view, or their progress", async () => {
+    // The class row is permanent: last year's homework is still in it.
+    const old = await live({
+      classId: CLS, type: "ASSIGNMENT", title: "Last year's essay",
+      body: { kind: "ASSIGNMENT", instructions: "Write", dueAt: iso(-hour) },
+    });
+    // A pupil arrives AFTER it was set and fell due.
+    await admin.query(`INSERT INTO "user" (id,"schoolId",email,name,"passwordHash","updatedAt") VALUES ($1,$2,$3,'Chi','x',now())`, [S3, SA, S3 + "@t"]);
+    await admin.query(`INSERT INTO enrollment (id,"schoolId","classId","studentId") VALUES ($1,$2,$3,$4)`, [randomUUID(), SA, CLS, S3]);
+
+    expect((await svc.myLearning(pupil(S3))).items.map((i) => i.id)).not.toContain(old.id);
+    expect((await svc.childWork(pupil(S3), S3)).items.map((i) => i.id)).not.toContain(old.id);
+    const prog = await svc.classProgress(teacher(), CLS);
+    const total = (sid: string) => prog.students.find((x) => x.studentId === sid)!.total;
+    expect(total(S3)).toBeLessThan(total(S1)); // S1 was here for it; S3 was not
+    // …and the newcomer still has what was set since they arrived.
+    const fresh = await live(lesson("Welcome, Chi"));
+    expect((await svc.myLearning(pupil(S3))).items.map((i) => i.id)).toContain(fresh.id);
+  });
+
   it("a guardian sees their child's work and its state; a classmate cannot read another pupil's", async () => {
     const view = await svc.childWork(guardian(), S2);
     expect(view.studentName).toBe("Bola");

@@ -23663,3 +23663,24 @@ headless Chrome.
 // back: withdrawing a pupil from their ONLY class is, correctly, a student exit
 // needing a principal. Undo the borrowing exactly (the row it created), never
 // through a door that means something else.
+// REVIEW PASS — what years of use would have done to it. A CLASS ROW IS
+// PERMANENT (JSS2 is JSS2 every year), so "a class's content" grows with the
+// school's AGE. The to-do feed, the guardian's view, progress and analytics now
+// read a pupil's OWN time in the class (`tenureWhere` / `inTenure`: created,
+// released, announced or due since their enrolment began, and created no more
+// than a year before it). Before, a pupil promoted into JSS2 was shown last
+// year's JSS2 homework as MISSED, and progress measured a newcomer against
+// years of work set before they came. Measured on 20,000 items in one class
+// among 50, as the app role on a generic plan with Prisma's timestamp params:
+// 9-27 ms reading the class's whole history -> ~1 ms reading one pupil's span,
+// on `(schoolId, classId, createdAt)` (which replaces `(schoolId, classId)` by
+// prefix). The release sweep reads a PARTIAL index of owed notices only — it
+// was a range over every item ever scheduled, every fifteen minutes. Mastery's
+// untagged-term quizzes are bounded by the term's dates. Module reorder is one
+// UPDATE. DONE IS ONE RULE (`doneFor`): the pupil's list and class progress
+// counted "ticked complete" only, so handed-in work read as still to do while
+// the parent's view said "handed in".
+// GOTCHA measuring it: `now() - interval` is timestamptz and the column is
+// timestamp, so the column was cast and NO index could serve the bound — a
+// false "the index does not help". Prepare the query with the parameter types
+// Prisma actually sends.

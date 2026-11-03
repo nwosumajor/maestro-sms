@@ -74,9 +74,10 @@ model LmsContent {
   posts    ForumPost[]
 
   @@index([schoolId])
-  @@index([schoolId, classId])
-  @@index([publishAt])
   @@index([dueAt])
+  /// A pupil's time in a PERMANENT class, read as a range (and every
+  /// (schoolId, classId) read, by prefix).
+  @@index([schoolId, classId, createdAt])
   @@map("lms_content")
 }
 
