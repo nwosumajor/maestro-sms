@@ -131,6 +131,7 @@ describe("the catalogue matches the cron the code actually uses", () => {
     ["DEFAULT_FEEDBACK_DIGEST_CRON", "feedback/feedback.constants.ts", "operator.feedbackDigest"],
     ["DEFAULT_PROGRESSION_CRON", "lms/progression/academic-progression.constants.ts", "lms.progression"],
     ["DEFAULT_RECORDING_RETENTION_CRON", "lms/recording-retention.constants.ts", "lms.recordingRetention"],
+    ["DEFAULT_LMS_REMINDER_CRON", "lms/lms-reminder.constants.ts", "lms.reminders"],
     ["DEFAULT_RECONCILE_CRON", "fees/reconciliation.service.ts", "fees.reconciliation"],
     ["DEFAULT_LEDGER_INTEGRITY_CRON", "fees/ledger-integrity.service.ts", "fees.ledgerIntegrity"],
     ["DEFAULT_TERM_ARCHIVE_CRON", "privacy/archive.service.ts", "privacy.archive"],
@@ -166,8 +167,11 @@ describe("the catalogue matches the cron the code actually uses", () => {
     const fields = (pattern as string).split(" ");
     const [min, hour] = fields;
     const dayOfWeek = fields[4];
+    // A STEP in the minute field ("*/15") is that many minutes — read as
+    // "hourly" it would make a correct quarter-hourly catalogue entry fail.
+    const step = /^\*\/(\d+)$/.exec(min)?.[1];
     const implied =
-      min === "*" ? 1 : hour === "*" ? 60 : dayOfWeek && dayOfWeek !== "*" ? 10080 : 1440;
+      min === "*" ? 1 : step && hour === "*" ? Number(step) : hour === "*" ? 60 : dayOfWeek && dayOfWeek !== "*" ? 10080 : 1440;
     const declared = SCHEDULED_JOBS.find((j) => j.key === jobKey)?.everyMinutes;
     expect({ jobKey, declared }).toEqual({ jobKey, declared: implied });
   });

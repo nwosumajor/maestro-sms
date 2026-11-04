@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 105 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1048 routes across 106 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -364,6 +364,10 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 1
 | POST | `/cbt/sittings/:id/answer-theory` | 🔑 `cbt.take` · 📦 `cbt` | Candidate saves a THEORY answer (one row upserted, not a JSON blob). |
 | POST | `/cbt/sittings/:id/integrity` | 🔑 `cbt.take` · 📦 `cbt` | Candidate's own sitting reports integrity events (left the tab, pasted). |
 | POST | `/cbt/sittings/:id/submit` | 🔑 `cbt.take` · 📦 `cbt` | Submit + auto-mark (idempotent) |
+| GET | `/question-banks` | 🔑 `cbt.manage` · 📦 `lms` | List — question banks |
+| POST | `/question-banks` | 🔑 `cbt.manage` · 📦 `lms` | Create — question banks |
+| GET | `/question-banks/:id/questions` | 🔑 `cbt.manage` · 📦 `lms` | Questions |
+| POST | `/question-banks/:id/questions` | 🔑 `cbt.manage` · 📦 `lms` | Add Questions |
 
 ---
 
@@ -914,6 +918,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 1
 | POST | `/classes/:classId/live` | 🔑 `lms.content.write` · 📦 `lms` | Create Live |
 | GET | `/classes/:classId/lms-grades` | 🔑 `grade.write` · 📦 `lms` | Aggregated LMS scores for a (class, subject, term) — signals for the teacher; nothing is written until they apply. |
 | POST | `/classes/:classId/lms-grades/apply` | 🔑 `grade.write` · 📦 `lms` | Apply the suggested CA marks into the report card (DRAFT, merged); the teacher then publishes via the normal maker-checker chain. |
+| GET | `/classes/:classId/mastery` | 🔑 `grade.write` · 📦 `lms` | Mastery |
 | GET | `/classes/:classId/modules` | 🔑 `lms.content.read` · 📦 `lms` | List Modules |
 | POST | `/classes/:classId/modules` | 🔑 `lms.content.write` · 📦 `lms` | Create Module |
 | GET | `/classes/:classId/progress` | 🔑 `lms.content.read` · 📦 `lms` | Class Progress |
@@ -935,6 +940,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 1
 | POST | `/content/:id/complete` | 🔑 `lms.content.read` · 📦 `lms` | Mark Complete |
 | DELETE | `/content/:id/complete` | 🔑 `lms.content.read` · 📦 `lms` | Unmark Complete |
 | POST | `/content/:id/copy-to-arms` | 🔑 `lms.content.write` · 📦 `lms` | Copy this item onto every other arm of the same stream. |
+| PUT | `/content/:id/delivery` | 🔑 `lms.content.write` · 📦 `lms` | WHEN it is released and WHO it is for — at any status, without re-approval (delivery is not content). |
 | GET | `/content/:id/download` | 🔑 `lms.content.read` · 📦 `lms` | Download attachment |
 | GET | `/content/:id/forum` | 🔑 `lms.content.read` · 📦 `lms` | Course forum |
 | POST | `/content/:id/forum` | 🔑 `lms.forum.post` · 📦 `lms` | Course forum |
@@ -946,15 +952,18 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 1
 | GET | `/content/:id/revisions` | 🔑 `lms.content.write` · 📦 `lms` | Revisions |
 | POST | `/content/:id/submission` | 🔑 `lms.content.read` · 📦 `lms` | Submit Assignment |
 | GET | `/content/:id/submission/me` | 🔑 `lms.content.read` · 📦 `lms` | My Submission |
+| POST | `/content/:id/submission/upload` | 🔑 `lms.content.read` · 📦 `lms` | A signed upload for a pupil's FILE answer (photo / PDF). |
 | GET | `/content/:id/submissions` | 🔑 `lms.content.read` · 📦 `lms` | List Submissions |
 | POST | `/content/:id/submit` | 🔑 `lms.content.write` · 📦 `lms` | Submit content for approval |
 | POST | `/content/:id/upload` | 🔑 `lms.content.write` · 📦 `lms` | Upload |
 | POST | `/content/:id/upload/confirm` | 🔑 `lms.content.write` · 📦 `lms` | Confirm |
 | GET | `/content/:id/video` | 🔑 `lms.content.read` · 📦 `lms` | A signed link to play an UPLOADED lesson video — same read rule as the item, audited per play. |
 | GET | `/content/approvals/pending` | 🔑 `lms.content.approve` · 📦 `lms` | Content awaiting approval |
+| GET | `/content/submissions/:id/file` | 🔑 `lms.content.read` · 📦 `lms` | The file a pupil handed in — to them, their guardian, or a teacher who may grade it. |
 | POST | `/content/submissions/:id/grade` | 🔑 `lms.content.write` · 📦 `lms` | NAMESPACED UNDER `content/`, like every other route in this controller. |
 | POST | `/guardians` | 🔑 `guardian.write` · 📦 `lms` | Link a parent to a child |
 | DELETE | `/guardians/:parentId/:studentId` | 🔑 `guardian.write` · 📦 `lms` | Remove a guardian link. |
+| GET | `/learning/pupils/:studentId` | 🔑 `lms.content.read` · 📦 `lms` | One pupil's work: to do, overdue, handed in, marked. |
 | GET | `/live` | 🔑 `lms.content.read` · 📦 `lms` | Every live session this caller can see, across courses — paged, searched and filtered IN SQL, with the matching total. |
 | POST | `/live-recordings/retention/run` | 🔑 `lms.content.write` · 🔑 `platform.operate` · 📦 `lms` | Run the class-recording purge now. |
 | PUT | `/live/:id` | 🔑 `lms.content.write` · 📦 `lms` | Update Live |
@@ -964,8 +973,12 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1035 routes across 1
 | POST | `/live/:id/recording/confirm` | 🔑 `lms.content.write` · 📦 `lms` | Confirm Recording |
 | POST | `/live/:id/recording/play` | 🔑 `lms.content.read` · 📦 `lms` | A short-lived link that PLAYS the recording and can do nothing else. |
 | POST | `/live/:id/recording/presign` | 🔑 `lms.content.write` · 📦 `lms` | Presign Recording |
-| PUT | `/modules/:id` | 🔑 `lms.content.write` · 📦 `lms` | Rename Module |
+| POST | `/lms-reminders/run` | 🔑 `lms.content.write` · 🔑 `platform.operate` · 📦 `lms` | Send the LMS notices now (release, due soon, overdue). |
+| GET | `/lms/late-policy` | 🔑 `lms.content.read` · 📦 `lms` | Read by the assignment form (so a teacher sees what "use the school's rule" means) and the academic setup card. |
+| PUT | `/lms/late-policy` | 🔑 `academic.manage` · 📦 `lms` | School-wide academic policy: `academic.manage`, never a class teacher's to set for everyone — and, like its sibling the grading policy, no step-up (step-up is consistent within a permission). |
+| PUT | `/modules/:id` | 🔑 `lms.content.write` · 📦 `lms` | Rename, or switch unlock-in-order on/off and set its pass mark. |
 | DELETE | `/modules/:id` | 🔑 `lms.content.write` · 📦 `lms` | Delete Module |
+| PUT | `/modules/:id/order` | 🔑 `lms.content.write` · 📦 `lms` | The order a module's items unlock in — every item, exactly once. |
 | GET | `/my/learning` | 🔑 `lms.content.read` · 📦 `lms` | A student's learning across every class they are enrolled in, unfinished first. |
 | GET | `/my/subject-scope` | 🔑 `lms.content.read` · 📦 `lms` | Whether the reader's content lists are narrowed to their approved subjects (true), failed OPEN because nothing is approved yet (false), or the rule does not apply to them (null). |
 | GET | `/promotions` | 🔑 `class.promote` · 📦 `lms` | Promotions |

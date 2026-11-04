@@ -37,6 +37,12 @@ import type {
   LmsModuleDto,
   LmsRevisionDto,
   LmsSubmissionDto,
+  LmsSubmissionPresignDto,
+  ChildWorkDto,
+  ChildWorkItemDto,
+  ChildWorkState,
+  MasteryReportDto,
+  NotificationTypeValue,
   QuizAttemptGradeDto,
   ForumPostDto,
   LmsContentBody,
@@ -60,8 +66,26 @@ import { badgeMeta, gradeComponentMax, isBadgeKey, LMS_PERMISSIONS,
   type WorkflowStage,
   MAX_RECORDING_BYTES,
   MAX_MATERIAL_BYTES,
+  MAX_SUBMISSION_FILE_BYTES,
+  ACCEPTED_UPLOAD_TYPES,
   recordingTooLargeMessage,
+  effectiveGrade,
+  latePenaltyPercent,
+  resolveLatePenaltyRule,
+  type LatePenaltyRule,
 } from "@sms/types";
+import { computeMastery, toCell, type MasteryQuiz } from "./lms-mastery";
+import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
+import {
+  audienceOf,
+  audienceWhere,
+  dueAtOf,
+  isReleased,
+  isSetFor,
+  lockReasons,
+  releasedWhere,
+  type PupilEvidence,
+} from "./lms-access";
 import { isXapiVerb, normalizeXapiResult } from "./xapi.util";
 import {
   AUDIT_LOG_SERVICE,
@@ -76,7 +100,7 @@ import { WorkflowService } from "../workflow/workflow.service";
 import { NotificationService } from "../notifications/notification.service";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { isRecordingUploadType, sniffUploadType } from "../documents/sniff-upload";
-import { sealLargeUpload, sealUpload } from "../documents/verify-upload";
+import { assertClaimedUpload, safeFileSegment, sealLargeUpload, sealUpload, verifyAndSealUpload } from "../documents/verify-upload";
 import { purgeFromCdn, type CdnPurgeOutcome } from "../documents/cdn-purge";
 import { clearPendingUpload, recordPendingUpload } from "../documents/pending-upload";
 import { classIdsTaughtBy } from "../common/teaches";
@@ -89,6 +113,7 @@ import {
   isValidQuiz,
   normalizeBlocks,
   pickQuestions,
+  shuffledIndices,
   redactQuiz,
   scaleToComponent,
 } from "./lms-content.util";
@@ -154,6 +179,11 @@ type ContentRow = {
   fileName: string | null;
   fileUploaded: boolean;
   fileSizeBytes: number | null;
+  publishAt: Date | null;
+  releaseNotifiedAt: Date | null;
+  dueAt: Date | null;
+  audienceStudentIds: string[];
+  moduleOrder: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -172,7 +202,65 @@ type SubmissionRow = {
   gradedAt: Date | null;
   submittedAt: Date;
   updatedAt: Date;
+  fileKey: string | null;
+  fileName: string | null;
+  fileType: string | null;
+  fileSizeBytes: number | null;
+  fileUploaded: boolean;
+  penaltyPercent: number;
+  penaltyWaived: boolean;
 };
+
+/** Where a pupil's file answers live: under the LMS prefix, keyed to the
+ *  school, the assignment AND the pupil, so a key names its owner and one
+ *  pupil cannot hand in a file uploaded by another. */
+/**
+ * A body as it should land in ANOTHER class. Quiz questions' topic tags name
+ * weeks of the SOURCE class's syllabus, which the target class does not have —
+ * kept, they would count the copy's marks under topics these pupils were never
+ * set. The copy lands as a DRAFT, so the teacher re-tags before it goes live.
+ * Who it was set for and when it was released never travel either: those are
+ * the source class's pupils and the source teacher's plan.
+ */
+function bodyForClass(type: string, body: Prisma.JsonValue, sameClass: boolean): Prisma.JsonValue {
+  if (sameClass || type !== "QUIZ") return body;
+  const quiz = (body as { quiz?: QuizDefDto } | null)?.quiz;
+  if (!quiz) return body;
+  return {
+    ...(body as Record<string, unknown>),
+    quiz: { ...quiz, questions: quiz.questions.map(({ topicId: _drop, ...q }) => q) },
+  } as unknown as Prisma.JsonValue;
+}
+
+function toModuleDto(m: {
+  id: string;
+  classId: string;
+  title: string;
+  orderIndex: number;
+  sequential: boolean;
+  passPercent: number | null;
+}): LmsModuleDto {
+  return { id: m.id, classId: m.classId, title: m.title, orderIndex: m.orderIndex, sequential: m.sequential, passPercent: m.passPercent };
+}
+
+function submissionKeyPrefix(schoolId: string, contentId: string, studentId: string): string {
+  return `lms/${schoolId}/${contentId}/sub/${studentId}/`;
+}
+
+/** The most pupils one piece of work may be set for by name. A larger group
+ *  is the class (or a subject group), and naming 500 children one by one is a
+ *  form nobody fills in correctly. */
+const AUDIENCE_MAX = 200;
+
+/** How far ahead of a pupil's arrival work can be prepared and still be theirs
+ *  (created before they joined, released or due after). A year: anything older
+ *  was set for somebody else. This is what lets the time-in-class reads use an
+ *  index range instead of reading a permanent class's whole history. */
+const PREPARED_AHEAD_MAX_MS = 365 * 86_400_000;
+
+/** How many items a guardian's view of one child returns — newest kept, and
+ *  `truncated` says when there were more. A term of a full timetable is ~150. */
+const CHILD_WORK_MAX = 300;
 
 /** One page of the LRS. Fifty is a screenful; the window reaches the rest. */
 const XAPI_PAGE_SIZE = 50;
@@ -209,6 +297,10 @@ export class LmsContentService {
       termId?: string | null;
       /** The syllabus TOPIC these notes teach. Null = general class content. */
       syllabusItemId?: string | null;
+      /** Release time (ISO); null/absent = on approval. */
+      publishAt?: string | null;
+      /** Only these pupils; empty/absent = the whole class. */
+      audienceStudentIds?: string[] | null;
     },
   ): Promise<LmsContentDto> {
     if (!CONTENT_TYPES.has(input.type)) throw new BadRequestException("invalid content type");
@@ -228,6 +320,8 @@ export class LmsContentService {
       // An explicit subjectId still wins; this only fills a blank.
       const subjectId = tag.subjectId ?? topic.subjectId;
       await this.assertMayUseSubject(tx, p, input.classId, subjectId);
+      await this.validateQuestionTopics(tx, input.classId, input.type, body);
+      const delivery = await this.validateDelivery(tx, input.classId, input);
       const row = (await tx.lmsContent.create({
         data: {
           schoolId: p.schoolId,
@@ -240,12 +334,121 @@ export class LmsContentService {
           subjectId,
           termId: tag.termId,
           syllabusItemId: topic.itemId,
+          dueAt: dueAtOf(input.type, body),
+          ...delivery,
         },
       })) as ContentRow;
       await this.snapshot(tx, p, row, "Created");
       await this.log(tx, p, "lms.content.create", row.id, { classId: input.classId, type: input.type });
       return this.toDto(row, true, await this.nameOf(tx, row.authorId));
     });
+  }
+
+  /**
+   * WHEN and FOR WHOM — validated once for create, edit and the delivery door.
+   *
+   * The audience is a list of ids from the body, so each must be a pupil on
+   * THIS class's roll (the KIND, not merely a uuid — "never trust an id from
+   * the body"). Undefined = leave as it is; null/[] = the whole class.
+   */
+  private async validateDelivery(
+    tx: TenantTx,
+    classId: string,
+    input: { publishAt?: string | null; audienceStudentIds?: string[] | null },
+  ): Promise<{ publishAt?: Date | null; audienceStudentIds?: string[] }> {
+    const out: { publishAt?: Date | null; audienceStudentIds?: string[] } = {};
+    if (input.publishAt !== undefined) {
+      if (input.publishAt === null || input.publishAt === "") out.publishAt = null;
+      else {
+        const d = new Date(input.publishAt);
+        if (Number.isNaN(d.getTime())) throw new BadRequestException("That release time is not a date.");
+        out.publishAt = d;
+      }
+    }
+    if (input.audienceStudentIds !== undefined) {
+      const ids = [...new Set(input.audienceStudentIds ?? [])];
+      if (ids.length > AUDIENCE_MAX) throw new BadRequestException(`Choose at most ${AUDIENCE_MAX} pupils — or set it for the whole class.`);
+      if (ids.length > 0) {
+        const onRoll = (await tx.enrollment.findMany({
+          where: { classId, status: "ACTIVE", studentId: { in: ids } },
+          select: { studentId: true },
+        })) as Array<{ studentId: string }>;
+        const ok = new Set(onRoll.map((e) => e.studentId));
+        const bad = ids.filter((id) => !ok.has(id));
+        if (bad.length) {
+          throw new BadRequestException(
+            `${bad.length} of the chosen pupil${bad.length === 1 ? " is" : "s are"} not on this class's roll. Choose from the class list.`,
+          );
+        }
+      }
+      out.audienceStudentIds = ids;
+    }
+    return out;
+  }
+
+  /**
+   * A question's topic must be a week of THIS class's own syllabus — the id is
+   * a plain uuid, and mastery counted against another class's plan would put
+   * marks under a topic these pupils were never taught.
+   */
+  private async validateQuestionTopics(tx: TenantTx, classId: string, type: string, body: LmsContentBody): Promise<void> {
+    if (type !== "QUIZ") return;
+    const ids = [
+      ...new Set(
+        ((body as { quiz?: QuizDefDto }).quiz?.questions ?? []).map((q) => q.topicId).filter((t): t is string => !!t),
+      ),
+    ];
+    if (ids.length === 0) return;
+    const items = (await tx.subjectSyllabusItem.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, syllabusId: true },
+    })) as Array<{ id: string; syllabusId: string }>;
+    const syls = (await tx.subjectSyllabus.findMany({
+      where: { id: { in: [...new Set(items.map((i) => i.syllabusId))] } },
+      select: { id: true, classId: true },
+    })) as Array<{ id: string; classId: string }>;
+    const ours = new Set(syls.filter((x) => x.classId === classId).map((x) => x.id));
+    const ok = new Set(items.filter((i) => ours.has(i.syllabusId)).map((i) => i.id));
+    if (ids.some((id) => !ok.has(id))) {
+      throw new BadRequestException("A question is tagged with a topic that is not in this class's syllabus.");
+    }
+  }
+
+  /**
+   * Change WHEN an item is released and WHO it is for — at any status.
+   *
+   * Delivery, not content: an approver approved WHAT pupils are given, so
+   * moving the release date or adding a pupil does not send it back through
+   * approval. Pupils added to a live item are told now, since its notice has
+   * already gone to everybody else.
+   */
+  async updateDelivery(
+    p: Principal,
+    contentId: string,
+    input: { publishAt?: string | null; audienceStudentIds?: string[] | null },
+  ): Promise<LmsContentDto> {
+    const { dto, recipients } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const row = await this.requireContent(tx, contentId);
+      await this.assertTeacherOfClass(tx, p, row.classId);
+      await this.assertMayUseSubject(tx, p, row.classId, row.subjectId);
+      const delivery = await this.validateDelivery(tx, row.classId, input);
+      const updated = (await tx.lmsContent.update({ where: { id: contentId }, data: delivery })) as ContentRow;
+      // Newly included pupils on an item whose notice has already gone out.
+      let recipients: string[] = [];
+      if (updated.status === "PUBLISHED" && updated.releaseNotifiedAt && isReleased(updated, new Date())) {
+        const before = new Set(await this.contentPupils(tx, row));
+        const added = (await this.contentPupils(tx, updated)).filter((id) => !before.has(id));
+        if (added.length) recipients = await this.contentAudience(tx, updated, { onlyStudentIds: added });
+      }
+      await this.log(tx, p, "lms.content.delivery", contentId, {
+        publishAt: updated.publishAt,
+        audience: updated.audienceStudentIds.length || "whole class",
+        told: recipients.length,
+      });
+      return { dto: this.toDto(updated, true, await this.nameOf(tx, updated.authorId)), recipients };
+    });
+    if (recipients.length) await this.notifyPublished(p, dto, recipients);
+    return dto;
   }
 
   /**
@@ -288,6 +491,8 @@ export class LmsContentService {
       subjectId?: string | null;
       termId?: string | null;
       syllabusItemId?: string | null;
+      publishAt?: string | null;
+      audienceStudentIds?: string[] | null;
     },
   ): Promise<LmsContentDto> {
     const tagProvided = input.subjectId !== undefined || input.termId !== undefined;
@@ -327,11 +532,14 @@ export class LmsContentService {
           ? topic.subjectId
           : null;
       if (inherited) await this.assertMayUseSubject(tx, p, row.classId, inherited);
+      if (normalized) await this.validateQuestionTopics(tx, row.classId, row.type, normalized);
+      const delivery = await this.validateDelivery(tx, row.classId, input);
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
         data: {
           ...(input.title ? { title: input.title.trim() } : {}),
-          ...(normalized ? { body: normalized as unknown as Prisma.InputJsonValue } : {}),
+          ...(normalized ? { body: normalized as unknown as Prisma.InputJsonValue, dueAt: dueAtOf(row.type, normalized) } : {}),
+          ...delivery,
           ...(tag ? { subjectId: tag.subjectId, termId: tag.termId } : {}),
           ...(topic ? { syllabusItemId: topic.itemId } : {}),
           ...(inherited ? { subjectId: inherited } : {}),
@@ -670,15 +878,24 @@ export class LmsContentService {
           ? "REJECTED"
           : "REVISION_REQUESTED";
     const { dto, recipients } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // A SCHEDULED item is published now and RELEASED later: nobody is told
+      // until it is there to find. The sweep sends that notice at publishAt;
+      // one released at approval is told now and marked, so the sweep never
+      // tells them twice.
+      const now = new Date();
+      const releasedNow = status === "PUBLISHED" && isReleased(row, now);
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
-        data: { status },
+        data: { status, ...(releasedNow ? { releaseNotifiedAt: now } : {}) },
       })) as ContentRow;
-      await this.log(tx, p, "lms.content.review", contentId, { action, status });
+      await this.log(tx, p, "lms.content.review", contentId, {
+        action,
+        status,
+        ...(status === "PUBLISHED" && !releasedNow ? { scheduledFor: row.publishAt } : {}),
+      });
       // On publish, resolve the audience (enrolled students + their guardians)
       // inside the tenant tx; the actual enqueue happens best-effort post-commit.
-      const recipients =
-        status === "PUBLISHED" ? await this.contentAudience(tx, row.classId, row.subjectId ?? null) : [];
+      const recipients = releasedNow ? await this.contentAudience(tx, updated) : [];
       return { dto: this.toDto(updated, true, await this.nameOf(tx, updated.authorId)), recipients };
     });
 
@@ -695,15 +912,14 @@ export class LmsContentService {
    * pupil's own list applies) — and a guardian only through a child who can
    * see it, so a parent is not told about a lesson their child will not find.
    */
-  private async contentAudience(tx: TenantTx, classId: string, subjectId: string | null): Promise<string[]> {
-    const enrolled = await tx.enrollment.findMany({ where: { status: "ACTIVE", classId }, select: { studentId: true } });
-    let studentIds = enrolled.map((e: { studentId: string }) => e.studentId);
-    if (subjectId) {
-      const offered = await this.offeredSubjectsByStudent(tx, studentIds);
-      studentIds = studentIds.filter((id) => !offered.has(id) || offered.get(id)!.has(subjectId));
-    }
+  private async contentAudience(
+    tx: TenantTx,
+    row: { classId: string; subjectId: string | null; audienceStudentIds: string[] },
+    opts: { onlyStudentIds?: string[]; guardians?: boolean } = {},
+  ): Promise<string[]> {
+    const studentIds = await this.contentPupils(tx, row, opts.onlyStudentIds);
     const recipients = new Set<string>(studentIds);
-    if (studentIds.length > 0) {
+    if (studentIds.length > 0 && opts.guardians !== false) {
       const links = await tx.parentChild.findMany({
         where: { studentId: { in: studentIds } },
         select: { parentId: true },
@@ -713,26 +929,191 @@ export class LmsContentService {
     return [...recipients];
   }
 
+  /**
+   * The PUPILS an item is for: on the class's roll, set for them (an empty
+   * audience = everyone), and taking its subject. The publish notice, the
+   * reminders, progress and the gradebook all ask this, so "who is told",
+   * "who is chased" and "who is counted" are one answer.
+   */
+  private async contentPupils(
+    tx: TenantTx,
+    row: { classId: string; subjectId: string | null; audienceStudentIds: string[] },
+    onlyStudentIds?: string[],
+  ): Promise<string[]> {
+    const subjectId = row.subjectId;
+    const enrolled = await tx.enrollment.findMany({ where: { status: "ACTIVE", classId: row.classId }, select: { studentId: true } });
+    let studentIds = audienceOf(row, [...new Set(enrolled.map((e: { studentId: string }) => e.studentId))]);
+    if (onlyStudentIds) {
+      const only = new Set(onlyStudentIds);
+      studentIds = studentIds.filter((id) => only.has(id));
+    }
+    if (subjectId) {
+      const offered = await this.offeredSubjectsByStudent(tx, studentIds);
+      studentIds = studentIds.filter((id) => !offered.has(id) || offered.get(id)!.has(subjectId));
+    }
+    return studentIds;
+  }
+
   /** Best-effort: alert each recipient that new content was published. */
   private async notifyPublished(p: Principal, dto: LmsContentDto, recipients: string[]): Promise<void> {
+    // NOT "ANNOUNCEMENT". The preferences screen has offered a separate "New
+    // lessons & materials" switch all along, keyed on this type — and nothing
+    // emitted it, so the only way a parent could silence new-lesson alerts was
+    // to silence every school announcement as well. A checkbox that governs
+    // nothing is worse than one that is missing. One sender (`enqueueAll`) for
+    // this and the scheduled notices, so they cannot drift apart.
+    await this.enqueueAll(p, recipients, {
+      type: "LMS_CONTENT_PUBLISH",
+      title: "New learning content",
+      body: `"${dto.title}" is now available in your class.`,
+      data: { contentId: dto.id, classId: dto.classId, contentType: dto.type },
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scheduled notices — called by LmsReminderService, one item at a time, each
+  // inside that item's OWN school (RLS confines every read below to it). The
+  // audience is the same `contentPupils` the publish notice uses, so "who is
+  // told it is out", "who is chased" and "who it counts for" cannot diverge.
+  //
+  // CLAIM, THEN SEND. Each notice is claimed by setting its marker only where
+  // it is still null: a second sweep (or a retry) finds nothing to claim and
+  // tells nobody twice — and claiming is also what moves the item OUT of the
+  // sweep's predicate, so a capped run works through the backlog rather than
+  // re-reading the same rows for ever.
+  // ---------------------------------------------------------------------------
+
+  private systemPrincipal(schoolId: string): Principal {
+    return { schoolId, userId: SYSTEM_ACTOR_ID, roles: [], permissions: [] };
+  }
+
+  /** "Now available" for a scheduled release that has been reached. */
+  async sendReleaseNotice(schoolId: string, contentId: string): Promise<{ claimed: boolean; told: number; failed: number }> {
+    const sys = this.systemPrincipal(schoolId);
+    const claim = await this.db.runAsTenant(this.ctx(sys), async (tx) => {
+      const now = new Date();
+      const won = await tx.lmsContent.updateMany({
+        where: { id: contentId, status: "PUBLISHED", releaseNotifiedAt: null, publishAt: { lte: now } },
+        data: { releaseNotifiedAt: now },
+      });
+      if (won.count === 0) return null;
+      const row = await this.requireContent(tx, contentId);
+      return { row, recipients: await this.contentAudience(tx, row) };
+    });
+    if (!claim) return { claimed: false, told: 0, failed: 0 };
+    const sent = await this.enqueueAll(sys, claim.recipients, {
+      type: "LMS_CONTENT_PUBLISH",
+      title: "New learning content",
+      body: `"${claim.row.title}" is now available in your class.`,
+      data: { contentId, classId: claim.row.classId, contentType: claim.row.type },
+    });
+    return { claimed: true, ...sent };
+  }
+
+  /**
+   * A deadline nudge. DUE_SOON goes to each pupil who has not yet done the
+   * work; OVERDUE goes to them AND their guardians, in words that say whether
+   * the work can still be handed in.
+   */
+  async sendDueReminder(
+    schoolId: string,
+    contentId: string,
+    kind: "DUE_SOON" | "OVERDUE",
+  ): Promise<{ claimed: boolean; told: number; failed: number; outstanding: number }> {
+    const sys = this.systemPrincipal(schoolId);
+    const marker = kind === "DUE_SOON" ? "dueSoonNotifiedAt" : "overdueNotifiedAt";
+    const claim = await this.db.runAsTenant(this.ctx(sys), async (tx) => {
+      const now = new Date();
+      const won = await tx.lmsContent.updateMany({
+        where: {
+          AND: [
+            { id: contentId, status: "PUBLISHED", type: { in: ["ASSIGNMENT", "QUIZ"] }, [marker]: null, dueAt: { not: null } },
+            releasedWhere(now),
+          ],
+        },
+        data: { [marker]: now },
+      });
+      if (won.count === 0) return null;
+      const row = await this.requireContent(tx, contentId);
+      const pupils = await this.contentPupils(tx, row);
+      const done = new Set(
+        row.type === "QUIZ"
+          ? ((await tx.quizAttempt.findMany({ where: { contentId, studentId: { in: pupils } }, select: { studentId: true } })) as Array<{ studentId: string }>).map((x) => x.studentId)
+          : ((await tx.lmsSubmission.findMany({ where: { contentId, studentId: { in: pupils } }, select: { studentId: true } })) as Array<{ studentId: string }>).map((x) => x.studentId),
+      );
+      const outstanding = pupils.filter((id) => !done.has(id));
+      const guardians =
+        kind === "OVERDUE" && outstanding.length
+          ? ((await tx.parentChild.findMany({ where: { studentId: { in: outstanding } }, select: { parentId: true, studentId: true } })) as Array<{ parentId: string; studentId: string }>)
+          : [];
+      const names = await this.nameMap(tx, outstanding);
+      return { row, outstanding, guardians, names };
+    });
+    if (!claim) return { claimed: false, told: 0, failed: 0, outstanding: 0 };
+    const { row, outstanding, guardians, names } = claim;
+    const what = row.type === "QUIZ" ? "quiz" : "assignment";
+    const allowLate = row.type === "ASSIGNMENT" && (row.body as { allowLate?: boolean } | null)?.allowLate === true;
+    const data = { contentId, classId: row.classId, contentType: row.type };
+
+    let told = 0;
+    let failed = 0;
+    const pupilBody =
+      kind === "DUE_SOON"
+        ? `"${row.title}" is due within the next day and you have not handed it in yet.`
+        : row.type === "QUIZ"
+          ? `The quiz "${row.title}" has closed and you did not attempt it.`
+          : allowLate
+            ? `"${row.title}" is past its deadline. It can still be handed in late, though late work may lose marks.`
+            : `"${row.title}" is past its deadline and this ${what} does not accept late work. Speak to your teacher.`;
+    const r1 = await this.enqueueAll(sys, outstanding, {
+      type: kind === "DUE_SOON" ? "LMS_DUE_SOON" : "LMS_OVERDUE",
+      title: kind === "DUE_SOON" ? `Due soon: ${row.title}` : `Overdue: ${row.title}`,
+      body: pupilBody,
+      data,
+    });
+    told += r1.told;
+    failed += r1.failed;
+    // ONE message per guardian per child — naming the child, because a parent
+    // of two cannot act on "your child has not handed something in".
+    for (const g of guardians) {
+      const child = names.get(g.studentId) ?? "Your child";
+      const r = await this.enqueueAll(sys, [g.parentId], {
+        // A guardian is only ever sent the OVERDUE notice.
+        type: "LMS_OVERDUE",
+        title: `${child}: ${row.title} is overdue`,
+        body:
+          row.type === "QUIZ"
+            ? `${child} did not attempt the quiz "${row.title}" before it closed.`
+            : allowLate
+              ? `${child} has not handed in "${row.title}", which was due. It can still be handed in late, though late work may lose marks.`
+              : `${child} has not handed in "${row.title}", which was due, and this ${what} does not accept late work.`,
+        data: { ...data, studentId: g.studentId },
+      });
+      told += r.told;
+      failed += r.failed;
+    }
+    return { claimed: true, told, failed, outstanding: outstanding.length };
+  }
+
+  /** Enqueue one message per recipient; COUNT what was enqueued and what was
+   *  not — a counter must count what was delivered, not what was iterated. */
+  private async enqueueAll(
+    p: Principal,
+    recipients: string[],
+    msg: { type: NotificationTypeValue; title: string; body: string; data: Record<string, unknown> },
+  ): Promise<{ told: number; failed: number }> {
+    let told = 0;
+    let failed = 0;
     for (const recipientId of recipients) {
       try {
-        await this.notifications.enqueue(this.ctx(p), {
-          recipientId,
-          // NOT "ANNOUNCEMENT". The preferences screen has offered a separate
-          // "New lessons & materials" switch all along, keyed on this type —
-          // and nothing emitted it, so the only way a parent could silence
-          // new-lesson alerts was to silence every school announcement as well.
-          // A checkbox that governs nothing is worse than one that is missing.
-          type: "LMS_CONTENT_PUBLISH",
-          title: "New learning content",
-          body: `"${dto.title}" is now available in your class.`,
-          data: { contentId: dto.id, classId: dto.classId, contentType: dto.type },
-        });
+        await this.notifications.enqueue(this.ctx(p), { recipientId, ...msg });
+        told += 1;
       } catch (err) {
-        this.logger.error(`LMS publish notification failed for ${recipientId}: ${String(err)}`);
+        failed += 1;
+        this.logger.error(`LMS notice failed for ${recipientId}: ${String(err)}`);
       }
     }
+    return { told, failed };
   }
 
   /** The calling student's own quiz result (re-graded server-side), or null. */
@@ -917,7 +1298,7 @@ export class LmsContentService {
   ): Promise<LmsContentDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const staff = await this.canSeeAll(tx, p, classId);
-      if (!staff) await this.assertEnrolledOrGuardian(tx, p, classId);
+      const viewer = staff ? null : await this.viewerOf(tx, p, classId);
 
       const where: Record<string, unknown> = { classId };
       // Students and parents see PUBLISHED only — a status filter must never be able
@@ -927,8 +1308,15 @@ export class LmsContentService {
       if (filter.type) where.type = filter.type;
 
       // Narrow to subjects this pupil actually offers — the shared rule, which
-      // decides for itself whom it applies to.
-      Object.assign(where, (await this.narrowToOfferedSubjects(tx, p, staff)).where);
+      // decides for itself whom it applies to — and, for a pupil or guardian,
+      // to what is RELEASED and SET FOR THEM (the rule `assertCanRead` applies
+      // by id, so the list and the item cannot disagree). AND-ed, because each
+      // is its own OR and a merged object would let one overwrite another.
+      const and: Record<string, unknown>[] = [(await this.narrowToOfferedSubjects(tx, p, staff)).where];
+      if (viewer && viewer.kind !== "wide") {
+        and.push(releasedWhere(new Date()), audienceWhere(viewer.kind === "pupil" ? [viewer.studentId] : viewer.childIds));
+      }
+      where.AND = and;
 
       const rows = (await tx.lmsContent.findMany({
         where,
@@ -942,7 +1330,12 @@ export class LmsContentService {
       const names = await this.nameMap(tx, rows.map((r) => r.authorId));
       const done = staff ? new Set<string>() : await this.completedSet(tx, p.userId, rows.map((r) => r.id));
       const viewerId = staff ? undefined : p.userId;
-      return rows.map((r) => this.toDto(r, staff, names.get(r.authorId) ?? "User", done.has(r.id), viewerId));
+      // Locked items are LISTED with the reason — a pupil needs to see what is
+      // coming and what to finish first; only opening one is refused.
+      const locks = viewer?.kind === "pupil" ? await this.locksForPupil(tx, viewer.studentId, rows) : new Map<string, string>();
+      return rows.map((r) =>
+        this.toDto(r, staff, names.get(r.authorId) ?? "User", done.has(r.id), viewerId, locks.get(r.id) ?? null),
+      );
     });
   }
 
@@ -968,8 +1361,8 @@ export class LmsContentService {
       // that (rightly) requires an ACTIVE enrolment and refused them.
       const enrolled = (await tx.enrollment.findMany({
         where: { studentId: p.userId, status: "ACTIVE" },
-        select: { classId: true },
-      })) as Array<{ classId: string }>;
+        select: { classId: true, enrolledAt: true },
+      })) as Array<{ classId: string; enrolledAt: Date }>;
       const classIds = [...new Set(enrolled.map((e) => e.classId))];
 
       // The SAME subject narrowing as the per-class list. This feed is the one a
@@ -977,14 +1370,15 @@ export class LmsContentService {
       // straight back to them and make the filter cosmetic.
       const narrowing = await this.narrowToOfferedSubjects(tx, p, false);
       if (classIds.length === 0) return { outstanding: 0, total: 0, items: [], narrowed: narrowing.narrowed };
-      const where = { classId: { in: classIds }, status: "PUBLISHED" as const, ...narrowing.where };
+      // ONE predicate for what a pupil can see (`pupilVisibleWhere`): published,
+      // released, set for them, their subjects.
+      const where = { AND: [this.tenureWhere(enrolled), await this.pupilVisibleWhere(tx, p.userId, new Date())] };
 
       const rows = (await tx.lmsContent.findMany({
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: MY_LEARNING_MAX,
-        select: { id: true, classId: true, type: true, title: true, createdAt: true },
-      })) as Array<{ id: string; classId: string; type: LmsContentType; title: string; createdAt: Date }>;
+      })) as ContentRow[];
       if (rows.length === 0) return { outstanding: 0, total: 0, items: [], narrowed: narrowing.narrowed };
 
       // THE COUNT IS OVER EVERYTHING, NOT THE PAGE. `outstanding` was the
@@ -992,36 +1386,36 @@ export class LmsContentService {
       // fell out of the number the page leads with. A pupil's completions are
       // bounded by what they have done (hundreds a year), so reading their ids
       // is cheap; both counts then run over the same `where` as the list.
-      const completedIds = (
-        (await tx.lmsProgress.findMany({
-          where: { studentId: p.userId, status: "COMPLETED" },
-          select: { contentId: true },
-        })) as Array<{ contentId: string }>
-      ).map((r) => r.contentId);
+      //
+      // DONE IS ONE RULE (`doneFor`): a quiz when attempted, an assignment when
+      // handed in, anything else when marked complete — the rule the unlock
+      // order and the guardian's view use. This counted "ticked complete" only,
+      // so a pupil who had handed in every assignment saw them all as still to
+      // do while their parent saw "handed in".
+      const since = new Date(Math.min(...enrolled.map((e) => e.enrolledAt.getTime())) - PREPARED_AHEAD_MAX_MS);
+      const done = await this.doneFor(tx, p.userId, since);
       const [total, completedTotal] = await Promise.all([
         rows.length < MY_LEARNING_MAX ? Promise.resolve(rows.length) : tx.lmsContent.count({ where }),
-        completedIds.length === 0
-          ? Promise.resolve(0)
-          : tx.lmsContent.count({ where: { AND: [where, { id: { in: completedIds } }] } }),
+        tx.lmsContent.count({ where: { AND: [where, done.where] } }),
       ]);
 
-      // Two batched lookups for the whole list: completion state and class names.
-      const [done, classes] = await Promise.all([
-        this.completedSet(tx, p.userId, rows.map((r) => r.id)),
-        tx.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } }) as Promise<
-          Array<{ id: string; name: string }>
-        >,
-      ]);
+      const classes = (await tx.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } })) as Array<{
+        id: string;
+        name: string;
+      }>;
       const classById = new Map(classes.map((c) => [c.id, c.name]));
 
+      const locks = await this.locksForPupil(tx, p.userId, rows);
       const items = rows.map((r) => ({
         id: r.id,
         classId: r.classId,
         className: classById.get(r.classId) ?? "—",
-        type: r.type,
+        type: r.type as LmsContentType,
         title: r.title,
-        completed: done.has(r.id),
+        completed: done.has(r),
         createdAt: r.createdAt.toISOString(),
+        dueAt: r.dueAt ? r.dueAt.toISOString() : null,
+        locked: locks.get(r.id) ?? null,
       }));
       // Unfinished first, then newest. A to-do list that buries the to-dos under
       // things you already did is just an archive.
@@ -1120,6 +1514,9 @@ export class LmsContentService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       if (row.type !== "QUIZ") throw new BadRequestException("Not a quiz");
+      // THE SAME RULE AS OPENING IT — released, set for this pupil, a subject
+      // they take, and unlocked — then a PUPIL, not a guardian or a teacher.
+      await this.assertCanRead(tx, p, row);
       if (row.status !== "PUBLISHED") throw new ConflictException("Quiz is not published");
       await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
       const quiz = (row.body as unknown as { quiz?: QuizDefDto }).quiz;
@@ -1287,6 +1684,7 @@ export class LmsContentService {
   async markComplete(p: Principal, contentId: string): Promise<{ completed: boolean }> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
+      await this.assertCanRead(tx, p, row);
       if (row.status !== "PUBLISHED") throw new ConflictException("Content is not published");
       await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
       await tx.lmsProgress.upsert({
@@ -1321,47 +1719,133 @@ export class LmsContentService {
   async classProgress(p: Principal, classId: string): Promise<ClassProgressDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.assertTeacherOfClass(tx, p, classId); // 404 if not staff-of-class
-      const published = (
-        await tx.lmsContent.findMany({ where: { classId, status: "PUBLISHED" }, select: { id: true } })
-      ).map((c: { id: string }) => c.id);
-      const enrolments = await tx.enrollment.findMany({
+      const enrolments = (await tx.enrollment.findMany({
         where: { classId, status: "ACTIVE" },
-        select: { studentId: true },
-      });
-      const studentIds = enrolments.map((e: { studentId: string }) => e.studentId);
+        select: { studentId: true, enrolledAt: true },
+      })) as Array<{ studentId: string; enrolledAt: Date }>;
+      const studentIds = enrolments.map((e) => e.studentId);
+      const since = new Map(enrolments.map((e) => [e.studentId, e.enrolledAt]));
+      // RELEASED work from the current roll's time in the class, each pupil
+      // counted against what was SET FOR THEM since THEY joined. The class row
+      // is permanent, so "every item it ever had" grew with the school's age
+      // and measured a newcomer against years of work set before they came.
+      const items = await this.classWorkSince(tx, classId, enrolments);
       const names = await this.nameMap(tx, studentIds);
-      const progress =
-        published.length && studentIds.length
-          ? await tx.lmsProgress.findMany({
-              where: { contentId: { in: published }, studentId: { in: studentIds }, status: "COMPLETED" },
-              select: { studentId: true },
-            })
-          : [];
+      // DONE by the one rule (see `doneFor`): an attempt for a quiz, a hand-in
+      // for an assignment, "complete" for anything else.
+      const ids = (type: "QUIZ" | "ASSIGNMENT" | null) =>
+        items.filter((c) => (type ? c.type === type : c.type !== "QUIZ" && c.type !== "ASSIGNMENT")).map((c) => c.id);
+      const [prog, att, sub] =
+        items.length && studentIds.length
+          ? await Promise.all([
+              tx.lmsProgress.findMany({
+                where: { contentId: { in: ids(null) }, studentId: { in: studentIds }, status: "COMPLETED" },
+                select: { studentId: true, contentId: true },
+              }),
+              tx.quizAttempt.findMany({
+                where: { contentId: { in: ids("QUIZ") }, studentId: { in: studentIds } },
+                select: { studentId: true, contentId: true },
+                distinct: ["studentId", "contentId"],
+              }),
+              tx.lmsSubmission.findMany({
+                where: { contentId: { in: ids("ASSIGNMENT") }, studentId: { in: studentIds } },
+                select: { studentId: true, contentId: true },
+              }),
+            ])
+          : [[], [], []];
+      const progress = [...prog, ...att, ...sub] as Array<{ studentId: string; contentId: string }>;
+      const mine = (sid: string) => items.filter((c) => isSetFor(c, [sid]) && this.inTenure(c, since.get(sid)));
+      const mineIds = new Map(studentIds.map((sid) => [sid, new Set(mine(sid).map((c) => c.id))]));
       const count = new Map<string, number>();
-      for (const pr of progress as { studentId: string }[]) {
-        count.set(pr.studentId, (count.get(pr.studentId) ?? 0) + 1);
+      for (const pr of progress) {
+        if (mineIds.get(pr.studentId)?.has(pr.contentId)) count.set(pr.studentId, (count.get(pr.studentId) ?? 0) + 1);
       }
       await this.log(tx, p, "lms.content.progress.read", classId, { students: studentIds.length });
       return {
-        totalPublished: published.length,
+        totalPublished: items.length,
         students: studentIds
-          .map((sid) => ({ studentId: sid, studentName: names.get(sid) ?? "Student", completed: count.get(sid) ?? 0 }))
+          .map((sid) => ({
+            studentId: sid,
+            studentName: names.get(sid) ?? "Student",
+            completed: count.get(sid) ?? 0,
+            total: mineIds.get(sid)?.size ?? 0,
+          }))
           .sort((a, b) => b.completed - a.completed || a.studentName.localeCompare(b.studentName)),
       };
     });
   }
 
+  /**
+   * A class's RELEASED, published work from the earliest current enrolment
+   * on — the bounded read progress and analytics share. Bounded by the roll's
+   * time in the class (a year, or a few for a pupil held back), never by the
+   * class's lifetime.
+   */
+  private async classWorkSince(
+    tx: TenantTx,
+    classId: string,
+    enrolments: Array<{ enrolledAt: Date }>,
+  ): Promise<
+    Array<{
+      id: string;
+      type: string;
+      title: string;
+      body: Prisma.JsonValue;
+      audienceStudentIds: string[];
+      createdAt: Date;
+      publishAt: Date | null;
+      releaseNotifiedAt: Date | null;
+      dueAt: Date | null;
+    }>
+  > {
+    if (enrolments.length === 0) return [];
+    const from = new Date(Math.min(...enrolments.map((e) => e.enrolledAt.getTime())));
+    return (await tx.lmsContent.findMany({
+      where: {
+        AND: [
+          { classId, status: "PUBLISHED", createdAt: { gte: new Date(from.getTime() - PREPARED_AHEAD_MAX_MS) } },
+          releasedWhere(new Date()),
+          {
+            OR: [
+              { createdAt: { gte: from } },
+              { publishAt: { gte: from } },
+              { releaseNotifiedAt: { gte: from } },
+              { dueAt: { gte: from } },
+            ],
+          },
+        ],
+      },
+      select: {
+        id: true, type: true, title: true, body: true, audienceStudentIds: true,
+        createdAt: true, publishAt: true, releaseNotifiedAt: true, dueAt: true,
+      },
+    })) as Awaited<ReturnType<LmsContentService["classWorkSince"]>>;
+  }
+
   // --- modules (group content into an ordered learning path) ----------------
-  async createModule(p: Principal, classId: string, title: string): Promise<LmsModuleDto> {
-    const t = (title ?? "").trim();
+  async createModule(
+    p: Principal,
+    classId: string,
+    input: { title: string; sequential?: boolean; passPercent?: number | null },
+  ): Promise<LmsModuleDto> {
+    const t = (input.title ?? "").trim();
     if (!t) throw new BadRequestException("Module title is required");
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.assertTeacherOfClass(tx, p, classId);
       const agg = await tx.lmsModule.aggregate({ where: { classId }, _max: { orderIndex: true } });
       const orderIndex = (agg._max.orderIndex ?? -1) + 1;
-      const m = await tx.lmsModule.create({ data: { schoolId: p.schoolId, classId, title: t, orderIndex } });
-      await this.log(tx, p, "lms.module.create", m.id, { classId });
-      return { id: m.id, classId: m.classId, title: m.title, orderIndex: m.orderIndex };
+      const m = await tx.lmsModule.create({
+        data: {
+          schoolId: p.schoolId,
+          classId,
+          title: t,
+          orderIndex,
+          sequential: input.sequential === true,
+          passPercent: input.sequential === true ? (input.passPercent ?? null) : null,
+        },
+      });
+      await this.log(tx, p, "lms.module.create", m.id, { classId, sequential: m.sequential, passPercent: m.passPercent });
+      return toModuleDto(m);
     });
   }
 
@@ -1370,25 +1854,62 @@ export class LmsContentService {
       const staff = await this.canAuthor(tx, p, classId);
       if (!staff) await this.assertEnrolledOrGuardian(tx, p, classId);
       const mods = await tx.lmsModule.findMany({ where: { classId }, orderBy: { orderIndex: "asc" } });
-      return mods.map((m: { id: string; classId: string; title: string; orderIndex: number }) => ({
-        id: m.id,
-        classId: m.classId,
-        title: m.title,
-        orderIndex: m.orderIndex,
-      }));
+      return mods.map(toModuleDto);
     });
   }
 
-  async renameModule(p: Principal, moduleId: string, title: string): Promise<LmsModuleDto> {
-    const t = (title ?? "").trim();
-    if (!t) throw new BadRequestException("Module title is required");
+  /** Rename a module, or turn unlock-in-order on/off and set its pass mark. */
+  async updateModule(
+    p: Principal,
+    moduleId: string,
+    input: { title?: string; sequential?: boolean; passPercent?: number | null },
+  ): Promise<LmsModuleDto> {
+    const t = input.title === undefined ? undefined : input.title.trim();
+    if (t !== undefined && !t) throw new BadRequestException("Module title is required");
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const m = await tx.lmsModule.findFirst({ where: { id: moduleId } });
       if (!m) throw new NotFoundException("Module not found");
       await this.assertTeacherOfClass(tx, p, m.classId);
-      const u = await tx.lmsModule.update({ where: { id: moduleId }, data: { title: t } });
-      await this.log(tx, p, "lms.module.rename", moduleId);
-      return { id: u.id, classId: u.classId, title: u.title, orderIndex: u.orderIndex };
+      const sequential = input.sequential ?? m.sequential;
+      const u = await tx.lmsModule.update({
+        where: { id: moduleId },
+        data: {
+          ...(t !== undefined ? { title: t } : {}),
+          sequential,
+          // A pass mark means nothing on a module that does not lock.
+          passPercent: sequential ? (input.passPercent !== undefined ? input.passPercent : m.passPercent) : null,
+        },
+      });
+      await this.log(tx, p, "lms.module.update", moduleId, { title: t, sequential: u.sequential, passPercent: u.passPercent });
+      return toModuleDto(u);
+    });
+  }
+
+  /**
+   * Put a module's items in order — the order "unlock in sequence" walks. The
+   * list must be EXACTLY the module's items: a partial list would leave the
+   * rest at stale positions that interleave unpredictably with the new ones.
+   */
+  async reorderModule(p: Principal, moduleId: string, contentIds: string[]): Promise<{ ordered: number }> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const m = await tx.lmsModule.findFirst({ where: { id: moduleId } });
+      if (!m) throw new NotFoundException("Module not found");
+      await this.assertTeacherOfClass(tx, p, m.classId);
+      const items = (await tx.lmsContent.findMany({ where: { moduleId }, select: { id: true } })) as Array<{ id: string }>;
+      const have = new Set(items.map((i) => i.id));
+      const given = new Set(contentIds);
+      if (given.size !== contentIds.length || given.size !== have.size || ![...given].every((id) => have.has(id))) {
+        throw new BadRequestException(`Send every item in this module exactly once (${have.size} item${have.size === 1 ? "" : "s"}).`);
+      }
+      // ONE statement, not one per item: a long module inside the 5-second
+      // interactive transaction must not cost a round trip per row.
+      await tx.$executeRaw`
+        UPDATE "lms_content" AS c
+           SET "moduleOrder" = (v.ord - 1)::int, "updatedAt" = now()
+          FROM unnest(${contentIds}::uuid[]) WITH ORDINALITY AS v(id, ord)
+         WHERE c.id = v.id AND c."moduleId" = ${moduleId}::uuid`;
+      await this.log(tx, p, "lms.module.reorder", moduleId, { count: contentIds.length });
+      return { ordered: contentIds.length };
     });
   }
 
@@ -1414,38 +1935,185 @@ export class LmsContentService {
         if (!m) throw new NotFoundException("Module not found");
         if (m.classId !== row.classId) throw new BadRequestException("Module belongs to a different class");
       }
-      const updated = (await tx.lmsContent.update({ where: { id: contentId }, data: { moduleId } })) as ContentRow;
+      // A newcomer goes to the END of the module's order, so moving one item in
+      // never reshuffles what the pupils were already working through.
+      let moduleOrder = 0;
+      if (moduleId && moduleId !== row.moduleId) {
+        const agg = await tx.lmsContent.aggregate({ where: { moduleId }, _max: { moduleOrder: true } });
+        moduleOrder = (agg._max.moduleOrder ?? -1) + 1;
+      }
+      const updated = (await tx.lmsContent.update({
+        where: { id: contentId },
+        data: { moduleId, ...(moduleId !== row.moduleId ? { moduleOrder } : {}) },
+      })) as ContentRow;
       await this.log(tx, p, "lms.content.assign_module", contentId, { moduleId });
       return this.toDto(updated, true, await this.nameOf(tx, updated.authorId));
     });
   }
 
   // --- assignments (student submits text; staff grades) ---------------------
-  /** Enrolled student submits/updates their work for a PUBLISHED assignment. */
-  async submitAssignment(p: Principal, contentId: string, text: string): Promise<LmsSubmissionDto> {
-    const body = (text ?? "").trim();
-    if (!body) throw new BadRequestException("Your submission is empty");
+  /**
+   * A pupil hands in (or replaces) their answer: text, a FILE, or both.
+   *
+   * THE FILE is uploaded first (`presignSubmissionFile`) and named here by its
+   * key; this is the moment the bytes are checked, so a submission can never
+   * point at a file that did not arrive, is too large, or is not what it
+   * claims. The key must be one minted for THIS pupil on THIS assignment.
+   *
+   * LATE WORK. `allowLate` was stored and displayed and never enforced — a
+   * pupil could always hand in late whatever the teacher chose. It is a rule
+   * now: past the deadline, a no-late-work assignment refuses. Where late work
+   * is allowed, the late-penalty rule is applied AS IT STANDS NOW and kept on
+   * the submission, so a rule changed next week cannot move this mark.
+   */
+  async submitAssignment(
+    p: Principal,
+    contentId: string,
+    input: { text?: string; fileKey?: string | null },
+  ): Promise<LmsSubmissionDto> {
+    const body = (input.text ?? "").trim();
     if (body.length > 50000) throw new BadRequestException("Submission too long");
+    const fileKey = input.fileKey ?? null;
+    if (!body && !fileKey) throw new BadRequestException("Your submission is empty — write an answer or attach a file.");
+
+    // REFUSE BEFORE TOUCHING THE BYTES. Sealing copies the file to its final
+    // key, so a submission refused afterwards (not theirs, past a no-late
+    // deadline) would strand a sealed copy no row names. The write below
+    // re-asserts all of it — this is the early answer, not the guard.
+    await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const row = await this.requireContent(tx, contentId);
+      if (row.type !== "ASSIGNMENT") throw new BadRequestException("Not an assignment");
+      await this.assertCanRead(tx, p, row);
+      await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
+      this.assertMayHandIn(row, new Date(), false);
+    });
+
+    // Check the bytes OUTSIDE the transaction: a 25 MB read does not belong in
+    // a 5-second interactive one. Who may name this key is checked inside.
+    let file: { key: string; contentType: string; sizeBytes: number; name: string } | null = null;
+    if (fileKey) {
+      const prefix = submissionKeyPrefix(p.schoolId, contentId, p.userId);
+      if (!fileKey.startsWith(prefix) || fileKey.includes("..")) throw new BadRequestException("That file was not uploaded for this assignment.");
+      const sealed = await verifyAndSealUpload(this.storage, fileKey, {
+        maxBytes: MAX_SUBMISSION_FILE_BYTES,
+        accept: ACCEPTED_UPLOAD_TYPES,
+      });
+      file = { key: sealed.key, contentType: sealed.contentType, sizeBytes: sealed.sizeBytes, name: fileKey.slice(prefix.length).replace(/^\d+_/, "") };
+    }
+
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const row = await this.requireContent(tx, contentId);
       if (row.type !== "ASSIGNMENT") throw new BadRequestException("Not an assignment");
+      // THE SAME RULE AS OPENING IT (released, set for this pupil, their
+      // subject, unlocked) — then a pupil, not a guardian.
+      await this.assertCanRead(tx, p, row);
       if (row.status !== "PUBLISHED") throw new ConflictException("Assignment is not published");
       await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
-      const existing = await tx.lmsSubmission.findFirst({
+      const assignment = row.body as unknown as { dueAt?: string; allowLate?: boolean; latePenalty?: LatePenaltyRule; allowFile?: boolean };
+      if (file && assignment.allowFile === false) throw new BadRequestException("This assignment takes a written answer only.");
+      const existing = (await tx.lmsSubmission.findFirst({
         where: { contentId, studentId: p.userId },
-        select: { id: true, status: true },
-      });
+      })) as SubmissionRow | null;
       if (existing?.status === "GRADED") throw new ConflictException("This submission has already been graded");
-      const assignment = row.body as unknown as { dueAt?: string };
-      const late = assignment.dueAt ? Date.now() > new Date(assignment.dueAt).getTime() : false;
-      const saved = existing
-        ? await tx.lmsSubmission.update({ where: { id: existing.id }, data: { text: body, late, submittedAt: new Date() } })
+      const now = new Date();
+      const due = assignment.dueAt ? new Date(assignment.dueAt) : null;
+      const late = !!due && now.getTime() > due.getTime();
+      this.assertMayHandIn(row, now, !!existing);
+      const school = (await tx.school.findFirst({
+        where: { id: p.schoolId },
+        select: { lmsLatePenaltyPercentPerDay: true, lmsLatePenaltyMaxPercent: true },
+      })) as { lmsLatePenaltyPercentPerDay: number | null; lmsLatePenaltyMaxPercent: number | null } | null;
+      const rule = resolveLatePenaltyRule(assignment.latePenalty, {
+        percentPerDay: school?.lmsLatePenaltyPercentPerDay ?? null,
+        maxPercent: school?.lmsLatePenaltyMaxPercent ?? null,
+      });
+      const penaltyPercent = latePenaltyPercent(rule, due, now);
+      const fileData = file
+        ? { fileKey: file.key, fileName: file.name, fileType: file.contentType, fileSizeBytes: file.sizeBytes, fileUploaded: true }
+        : {};
+      const saved = (existing
+        ? await tx.lmsSubmission.update({
+            where: { id: existing.id },
+            data: { text: body, late, submittedAt: now, penaltyPercent, ...fileData },
+          })
         : await tx.lmsSubmission.create({
-            data: { schoolId: p.schoolId, contentId, studentId: p.userId, text: body, late, status: "SUBMITTED" },
-          });
-      await this.log(tx, p, "lms.assignment.submit", contentId, { late });
+            data: { schoolId: p.schoolId, contentId, studentId: p.userId, text: body, late, status: "SUBMITTED", penaltyPercent, ...fileData },
+          })) as SubmissionRow;
+      if (file) await clearPendingUpload(tx, fileKey!);
+      await this.log(tx, p, "lms.assignment.submit", contentId, { late, penaltyPercent, file: !!file });
       return this.toSubmissionDto(saved, await this.nameOf(tx, p.userId));
+    }).catch(async (err: unknown) => {
+      // The write failed after the bytes were sealed: take the copy back, so
+      // no file answer exists that no submission names.
+      if (file) await this.storage.delete(file.key).catch(() => undefined);
+      throw err;
     });
+  }
+
+  /** The late-work rule, ONE spelling for the pre-check and the write. */
+  private assertMayHandIn(row: ContentRow, now: Date, resubmitting: boolean): void {
+    const a = row.body as unknown as { dueAt?: string; allowLate?: boolean };
+    const due = a.dueAt ? new Date(a.dueAt) : null;
+    if (due && now.getTime() > due.getTime() && !a.allowLate) {
+      throw new ConflictException(
+        resubmitting
+          ? "The deadline has passed and this assignment does not accept late work, so your earlier submission stands. Speak to your teacher if you need to change it."
+          : "The deadline has passed and this assignment does not accept late work. Speak to your teacher.",
+      );
+    }
+  }
+
+  /**
+   * A signed upload for a pupil's FILE answer. Refused here on the CLAIMED type
+   * and size (so a 40 MB video is not uploaded for an hour only to be refused);
+   * the bytes themselves are checked when the work is handed in.
+   */
+  async presignSubmissionFile(
+    p: Principal,
+    contentId: string,
+    input: { fileName: string; contentType: string; sizeBytes: number },
+  ): Promise<LmsSubmissionPresignDto> {
+    assertClaimedUpload(input, { maxBytes: MAX_SUBMISSION_FILE_BYTES, accept: ACCEPTED_UPLOAD_TYPES });
+    const key = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const row = await this.requireContent(tx, contentId);
+      if (row.type !== "ASSIGNMENT") throw new BadRequestException("Not an assignment");
+      await this.assertCanRead(tx, p, row);
+      await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
+      if ((row.body as { allowFile?: boolean } | null)?.allowFile === false) {
+        throw new BadRequestException("This assignment takes a written answer only.");
+      }
+      const k = `${submissionKeyPrefix(p.schoolId, contentId, p.userId)}${Date.now()}_${safeFileSegment(input.fileName)}`;
+      await recordPendingUpload(tx, { schoolId: p.schoolId, fileKey: k, purpose: "LMS_CONTENT_FILE", createdById: p.userId });
+      await this.log(tx, p, "lms.assignment.file.presign", contentId, { fileName: input.fileName, sizeBytes: input.sizeBytes });
+      return k;
+    });
+    return { ...(await this.storage.presignUpload({ key, contentType: input.contentType, sizeBytes: input.sizeBytes })), key };
+  }
+
+  /**
+   * The file a pupil handed in — to the pupil, their guardian, or a teacher who
+   * may grade it. A download link, never inline: the bytes are a pupil's, and a
+   * type the server sniffed is still not one it will render on its own origin.
+   * Every read audited — it is a minor's work (Golden Rule #5).
+   */
+  async submissionFileUrl(p: Principal, submissionId: string): Promise<LmsPresignDto> {
+    const file = await this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const sub = (await tx.lmsSubmission.findFirst({ where: { id: submissionId } })) as SubmissionRow | null;
+      if (!sub || !sub.fileKey || !sub.fileUploaded) throw new NotFoundException("No file");
+      const content = await this.requireContent(tx, sub.contentId);
+      const own = sub.studentId === p.userId;
+      if (!own) {
+        const teacher = (await this.canAuthor(tx, p, content.classId)) && (await this.mayUseSubject(tx, p, content.classId, content.subjectId));
+        if (!teacher && !(await this.isGuardianOf(tx, p.userId, sub.studentId))) throw new NotFoundException("No file");
+      }
+      await this.log(tx, p, "lms.assignment.file.read", sub.contentId, { submissionId });
+      return { key: sub.fileKey, name: sub.fileName ?? "submission" };
+    });
+    return this.storage.presignDownload({ key: file.key, filename: file.name });
+  }
+
+  private async isGuardianOf(tx: TenantTx, parentId: string, studentId: string): Promise<boolean> {
+    return !!(await tx.parentChild.findFirst({ where: { parentId, studentId }, select: { studentId: true } }));
   }
 
   /** A student's own submission (or null). */
@@ -1474,7 +2142,7 @@ export class LmsContentService {
   async gradeSubmission(
     p: Principal,
     submissionId: string,
-    input: { grade: number; feedback?: string },
+    input: { grade: number; feedback?: string; waivePenalty?: boolean },
   ): Promise<LmsSubmissionDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const sub = (await tx.lmsSubmission.findFirst({ where: { id: submissionId } })) as SubmissionRow | null;
@@ -1495,9 +2163,17 @@ export class LmsContentService {
           status: "GRADED",
           gradedById: p.userId,
           gradedAt: new Date(),
+          // A WAIVER IS A PERSON'S DECISION, recorded with their mark. Omitted =
+          // leave as it was, so re-marking does not silently restore a penalty.
+          ...(input.waivePenalty !== undefined ? { penaltyWaived: input.waivePenalty } : {}),
         },
       })) as SubmissionRow;
-      await this.log(tx, p, "lms.assignment.grade", submissionId, { grade });
+      await this.log(tx, p, "lms.assignment.grade", submissionId, {
+        grade,
+        penaltyPercent: updated.penaltyPercent,
+        penaltyWaived: updated.penaltyWaived,
+        effectiveGrade: effectiveGrade(grade, updated.penaltyPercent, updated.penaltyWaived),
+      });
       return this.toSubmissionDto(updated, await this.nameOf(tx, updated.studentId));
     });
   }
@@ -1515,6 +2191,10 @@ export class LmsContentService {
       late: s.late,
       submittedAt: s.submittedAt,
       gradedAt: s.gradedAt,
+      file: s.fileKey && s.fileUploaded ? { name: s.fileName ?? "submission", type: s.fileType, sizeBytes: s.fileSizeBytes } : null,
+      penaltyPercent: s.penaltyPercent ?? 0,
+      penaltyWaived: !!s.penaltyWaived,
+      effectiveGrade: effectiveGrade(s.grade, s.penaltyPercent ?? 0, !!s.penaltyWaived),
     };
   }
 
@@ -1527,19 +2207,20 @@ export class LmsContentService {
   async classAnalytics(p: Principal, classId: string): Promise<LmsAnalyticsDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.assertTeacherOfClass(tx, p, classId); // 404 if not staff-of-class
-      const contents = (await tx.lmsContent.findMany({
-        where: { classId, status: "PUBLISHED" },
-        select: { id: true, type: true, title: true, body: true },
-      })) as { id: string; type: string; title: string; body: Prisma.JsonValue }[];
+      const enrolments = (await tx.enrollment.findMany({
+        where: { classId, status: "ACTIVE" },
+        select: { studentId: true, enrolledAt: true },
+      })) as Array<{ studentId: string; enrolledAt: Date }>;
+      const studentIds = enrolments.map((e) => e.studentId);
+      const since = new Map(enrolments.map((e) => [e.studentId, e.enrolledAt]));
+      // The SAME bounded read as class progress: the current roll's time in
+      // the class, never the class's lifetime.
+      const contents = await this.classWorkSince(tx, classId, enrolments);
+      /** Is this item THIS pupil's: set for them, and from their time here? */
+      const isTheirs = (c: (typeof contents)[number], sid: string) => isSetFor(c, [sid]) && this.inTenure(c, since.get(sid));
       const publishedIds = contents.map((c) => c.id);
       const quizContents = contents.filter((c) => c.type === "QUIZ");
       const assignmentContents = contents.filter((c) => c.type === "ASSIGNMENT");
-
-      const enrolments = await tx.enrollment.findMany({
-        where: { classId, status: "ACTIVE" },
-        select: { studentId: true },
-      });
-      const studentIds = enrolments.map((e) => e.studentId);
       const names = await this.nameMap(tx, studentIds);
       const studentCount = studentIds.length;
 
@@ -1552,11 +2233,15 @@ export class LmsContentService {
         publishedIds.length && studentCount
           ? await tx.lmsProgress.findMany({
               where: { contentId: { in: publishedIds }, studentId: { in: studentIds }, status: "COMPLETED" },
-              select: { studentId: true },
+              select: { studentId: true, contentId: true },
             })
           : [];
+      const byId = new Map(contents.map((c) => [c.id, c]));
       const completedByStudent = new Map<string, number>();
-      for (const r of progressRows) completedByStudent.set(r.studentId, (completedByStudent.get(r.studentId) ?? 0) + 1);
+      for (const r of progressRows) {
+        const c = byId.get(r.contentId);
+        if (c && isTheirs(c, r.studentId)) completedByStudent.set(r.studentId, (completedByStudent.get(r.studentId) ?? 0) + 1);
+      }
 
       // Quiz performance — best score % per (quiz, student).
       const quizIds = quizContents.map((c) => c.id);
@@ -1584,7 +2269,7 @@ export class LmsContentService {
           if (v !== undefined) percents.push(v);
         }
         const avg = percents.length ? Math.round(percents.reduce((s, v) => s + v, 0) / percents.length) : null;
-        return { contentId: c.id, title: c.title, studentsAttempted: percents.length, avgPercent: avg };
+        return { contentId: c.id, title: c.title, studentsAttempted: percents.length, avgPercent: avg, setFor: studentIds.filter((sid) => isTheirs(c, sid)).length };
       });
 
       // Assignment performance — submitted / graded / avg grade %.
@@ -1615,7 +2300,7 @@ export class LmsContentService {
           max && graded.length
             ? Math.round(graded.reduce((s, g) => s + ((g.grade as number) / max) * 100, 0) / graded.length)
             : null;
-        return { contentId: c.id, title: c.title, submitted: subs.length, graded: graded.length, avgPercent: avg };
+        return { contentId: c.id, title: c.title, submitted: subs.length, graded: graded.length, avgPercent: avg, setFor: studentIds.filter((sid) => isTheirs(c, sid)).length };
       });
 
       // Live attendance.
@@ -1638,12 +2323,16 @@ export class LmsContentService {
           const quizzesTaken = quizzesTakenByStudent.get(sid)?.size ?? 0;
           const assignmentsSubmitted = submittedByStudent.get(sid)?.size ?? 0;
           const liveJoined = liveJoinedByStudent.get(sid)?.size ?? 0;
-          completionSum += publishedIds.length ? completed / publishedIds.length : 0;
-          if (publishedIds.length && completed >= publishedIds.length) fullyComplete++;
+          // THIS PUPIL'S denominators: what was set for them.
+          const mine = contents.filter((c) => isTheirs(c, sid));
+          const mineQuiz = mine.filter((c) => c.type === "QUIZ").length;
+          const mineAssign = mine.filter((c) => c.type === "ASSIGNMENT").length;
+          completionSum += mine.length ? Math.min(1, completed / mine.length) : 0;
+          if (mine.length && completed >= mine.length) fullyComplete++;
           const engagementPercent = computeEngagementPercent([
-            { value: completed, total: publishedIds.length },
-            { value: quizzesTaken, total: quizContents.length },
-            { value: assignmentsSubmitted, total: assignmentContents.length },
+            { value: completed, total: mine.length },
+            { value: quizzesTaken, total: mineQuiz },
+            { value: assignmentsSubmitted, total: mineAssign },
             { value: liveJoined, total: liveIds.length },
           ]);
           return { studentId: sid, studentName: names.get(sid) ?? "Student", completed, quizzesTaken, assignmentsSubmitted, liveJoined, engagementPercent };
@@ -1928,7 +2617,7 @@ export class LmsContentService {
       if (!rev) throw new NotFoundException("Revision not found");
       const updated = (await tx.lmsContent.update({
         where: { id: contentId },
-        data: { title: rev.title, body: rev.body as Prisma.InputJsonValue },
+        data: { title: rev.title, body: rev.body as Prisma.InputJsonValue, dueAt: dueAtOf(row.type, rev.body) },
       })) as ContentRow;
       await this.snapshot(tx, p, updated, `Reverted to v${rev.version}`);
       await this.log(tx, p, "lms.content.revert", contentId, { toVersion: rev.version });
@@ -1961,7 +2650,8 @@ export class LmsContentService {
           classId: targetClass,
           type: src.type,
           title: `${src.title} (copy)`,
-          body: src.body as Prisma.InputJsonValue,
+          body: bodyForClass(src.type, src.body, sameClass) as Prisma.InputJsonValue,
+          dueAt: dueAtOf(src.type, src.body),
           status: "DRAFT",
           authorId: p.userId,
           fileKey: src.fileKey,
@@ -2128,7 +2818,8 @@ export class LmsContentService {
             classId: arm.id,
             type: src.type,
             title: src.title,
-            body: src.body as Prisma.InputJsonValue,
+            body: bodyForClass(src.type, src.body, false) as Prisma.InputJsonValue,
+            dueAt: dueAtOf(src.type, src.body),
             status: "DRAFT",
             authorId: p.userId,
             fileKey: src.fileKey,
@@ -2907,7 +3598,9 @@ export class LmsContentService {
       roster.components.find((c) => c.key === "assignment")?.max ?? gradeComponentMax("assignment");
     const rows = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const contents = (await tx.lmsContent.findMany({
-        where: { classId, subjectId, termId, status: "PUBLISHED", type: { in: ["QUIZ", "ASSIGNMENT"] } },
+        where: {
+          AND: [{ classId, subjectId, termId, status: "PUBLISHED", type: { in: ["QUIZ", "ASSIGNMENT"] } }, releasedWhere(new Date())],
+        },
       })) as ContentRow[];
       const contentIds = contents.map((c) => c.id);
       const studentIds = roster.students.map((s) => s.studentId);
@@ -2923,7 +3616,7 @@ export class LmsContentService {
         contentIds.length && studentIds.length
           ? await tx.lmsSubmission.findMany({
               where: { contentId: { in: contentIds }, studentId: { in: studentIds }, status: "GRADED" },
-              select: { contentId: true, studentId: true, grade: true },
+              select: { contentId: true, studentId: true, grade: true, penaltyPercent: true, penaltyWaived: true },
             })
           : [];
 
@@ -2946,7 +3639,10 @@ export class LmsContentService {
         else attemptsByKey.set(k, [a]);
       }
       const gradeByKey = new Map<string, number>();
-      for (const s of submissions) gradeByKey.set(`${s.contentId}:${s.studentId}`, s.grade ?? 0);
+      // The mark that COUNTS — less any late penalty a teacher did not waive.
+      for (const s of submissions) {
+        gradeByKey.set(`${s.contentId}:${s.studentId}`, effectiveGrade(s.grade ?? 0, s.penaltyPercent, s.penaltyWaived) ?? 0);
+      }
 
       return roster.students.map((st): LmsGradeRowDto => {
         let quizEarned = 0;
@@ -2958,6 +3654,8 @@ export class LmsContentService {
         // not a mark, and `applyLmsGrades` must not file it as one.
         let participated = false;
         for (const c of contents) {
+          // Work set for OTHER pupils is not zero for this one — it is not theirs.
+          if (!isSetFor(c, [st.studentId])) continue;
           const k = `${c.id}:${st.studentId}`;
           if (c.type === "QUIZ") {
             const meta = quizMeta.get(c.id);
@@ -3009,6 +3707,216 @@ export class LmsContentService {
       componentMax,
       rows,
     };
+  }
+
+  /**
+   * TOPIC MASTERY for a class-subject-term: per pupil, per syllabus topic,
+   * marks earned of marks available across the class's quizzes. Scoped exactly
+   * as the gradebook push is — through the grading roster, so a teacher who
+   * cannot grade the subject gets the same 404 — and a SIGNAL for re-teaching,
+   * never a mark (Golden Rule #8): it is recomputed on every read and written
+   * nowhere.
+   */
+  async masteryReport(p: Principal, classId: string, subjectId: string, termId: string): Promise<MasteryReportDto> {
+    const roster = await this.termResults.getGradingRoster(p, { classId, subjectId, termId });
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const syllabus = (await tx.subjectSyllabus.findFirst({
+        where: { classId, subjectId, termId },
+        select: { id: true },
+      })) as { id: string } | null;
+      const items = syllabus
+        ? ((await tx.subjectSyllabusItem.findMany({
+            where: { syllabusId: syllabus.id },
+            orderBy: [{ week: "asc" }, { id: "asc" }],
+            select: { id: true, topic: true, week: true },
+          })) as Array<{ id: string; topic: string; week: number }>)
+        : [];
+      const topics = new Set(items.map((i) => i.id));
+      const term = (await tx.term.findFirst({
+        where: { id: termId },
+        select: { startDate: true, endDate: true },
+      })) as { startDate: Date | null; endDate: Date | null } | null;
+      const untaggedInTerm =
+        term?.startDate
+          ? {
+              termId: null,
+              createdAt: {
+                gte: term.startDate,
+                // The end DAY is included (a @db.Date is midnight UTC); an open
+                // term runs to now.
+                ...(term.endDate ? { lt: new Date(term.endDate.getTime() + 86_400_000) } : {}),
+              },
+            }
+          : null;
+      const rows = (await tx.lmsContent.findMany({
+        where: {
+          AND: [
+            { classId, subjectId, type: "QUIZ", status: "PUBLISHED" },
+            // This term's quizzes, and untagged-term ones made DURING the term
+            // (fail open, as the gradebook does for an untagged assessment).
+            // Bounded by the term's dates: "every untagged quiz this class ever
+            // had" grows with the school's age, and the class row is permanent.
+            // A term with no dates admits tagged quizzes only.
+            untaggedInTerm ? { OR: [{ termId }, untaggedInTerm] } : { termId },
+            releasedWhere(new Date()),
+          ],
+        },
+        select: { id: true, body: true, syllabusItemId: true, audienceStudentIds: true },
+      })) as Array<{ id: string; body: Prisma.JsonValue; syllabusItemId: string | null; audienceStudentIds: string[] }>;
+      const quizzes: MasteryQuiz[] = rows
+        .map((r) => ({ contentId: r.id, syllabusItemId: r.syllabusItemId, quiz: (r.body as unknown as { quiz?: QuizDefDto }).quiz }))
+        .filter((q): q is MasteryQuiz => !!q.quiz);
+      const studentIds = roster.students.map((st) => st.studentId);
+      const attempts =
+        quizzes.length && studentIds.length
+          ? ((await tx.quizAttempt.findMany({
+              where: { contentId: { in: quizzes.map((q) => q.contentId) }, studentId: { in: studentIds } },
+              select: { contentId: true, studentId: true, answers: true, essayGrades: true, score: true, attemptNo: true },
+            })) as Array<{ contentId: string; studentId: string; answers: Prisma.JsonValue; essayGrades: Prisma.JsonValue; score: number; attemptNo: number }>)
+          : [];
+      const { cells, questionCount, untagged } = computeMastery(
+        topics,
+        quizzes,
+        attempts.map((a) => ({
+          ...a,
+          answers: (a.answers ?? {}) as Record<string, string>,
+          essayGrades: (a.essayGrades ?? {}) as Record<string, number>,
+        })),
+        (qz, sid) => this.pickForStudent(qz.quiz, sid, qz.contentId).questions,
+      );
+      const topicDtos = items.map((i) => {
+        const pcts = studentIds.map((sid) => toCell(cells.get(sid)?.get(i.id)).percent).filter((v): v is number => v !== null);
+        return {
+          topicId: i.id,
+          topic: i.topic,
+          week: i.week,
+          classPercent: pcts.length ? Math.round(pcts.reduce((a, b) => a + b, 0) / pcts.length) : null,
+          questionCount: questionCount.get(i.id) ?? 0,
+        };
+      });
+      await this.log(tx, p, "lms.mastery.read", classId, { subjectId, termId, pupils: studentIds.length });
+      return {
+        classId,
+        subjectId,
+        termId,
+        topics: topicDtos,
+        pupils: roster.students.map((st) => ({
+          studentId: st.studentId,
+          studentName: st.studentName,
+          cells: Object.fromEntries(items.map((i) => [i.id, toCell(cells.get(st.studentId)?.get(i.id))])),
+        })),
+        untaggedQuestions: untagged,
+      };
+    });
+  }
+
+  /**
+   * ONE CHILD'S COURSEWORK, for their guardian: what is set for them, what is
+   * due, what is overdue or missed, and what came back marked. Not a to-do for
+   * the parent — the work is the child's — so it is a read of the child's
+   * state, computed by the SAME predicate the child's own feed uses
+   * (`pupilVisibleWhere`) and the same unlock rule.
+   *
+   * Who may read it: a guardian of the child, the child, or school-wide staff.
+   * 404 to anybody else, never 403. Audited: a minor's record (Golden Rule #5).
+   */
+  async childWork(p: Principal, studentId: string): Promise<ChildWorkDto> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const allowed =
+        studentId === p.userId || this.isSchoolWide(p) || (await this.isGuardianOf(tx, p.userId, studentId));
+      if (!allowed) throw new NotFoundException("Not found");
+      const student = (await tx.user.findFirst({ where: { id: studentId }, select: { name: true } })) as { name: string } | null;
+      if (!student) throw new NotFoundException("Not found");
+      const enrolled = (await tx.enrollment.findMany({
+        where: { studentId, status: "ACTIVE" },
+        select: { classId: true, enrolledAt: true },
+      })) as Array<{ classId: string; enrolledAt: Date }>;
+      const classIds = [...new Set(enrolled.map((e) => e.classId))];
+      const counts = { TO_DO: 0, OVERDUE: 0, SUBMITTED: 0, MARKED: 0, DONE: 0, MISSED: 0, LOCKED: 0 } as Record<ChildWorkState, number>;
+      const empty: ChildWorkDto = { studentId, studentName: student.name, counts, items: [], truncated: false };
+      if (classIds.length === 0) return empty;
+
+      const rows = (await tx.lmsContent.findMany({
+        where: { AND: [this.tenureWhere(enrolled), await this.pupilVisibleWhere(tx, studentId, new Date())] },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: CHILD_WORK_MAX + 1,
+      })) as ContentRow[];
+      const truncated = rows.length > CHILD_WORK_MAX;
+      if (truncated) rows.length = CHILD_WORK_MAX;
+      const ids = rows.map((r) => r.id);
+      const [done, attempts, subs, classes, locks] = await Promise.all([
+        this.completedSet(tx, studentId, ids),
+        tx.quizAttempt.findMany({
+          where: { studentId, contentId: { in: ids } },
+          select: { contentId: true, score: true, total: true, attemptNo: true },
+        }) as Promise<Array<{ contentId: string; score: number; total: number; attemptNo: number }>>,
+        tx.lmsSubmission.findMany({ where: { studentId, contentId: { in: ids } } }) as Promise<SubmissionRow[]>,
+        tx.class.findMany({ where: { id: { in: classIds } }, select: { id: true, name: true } }) as Promise<Array<{ id: string; name: string }>>,
+        this.locksForPupil(tx, studentId, rows),
+      ]);
+      const className = new Map(classes.map((c) => [c.id, c.name]));
+      const subBy = new Map(subs.map((x) => [x.contentId, x]));
+      const now = Date.now();
+      const items: ChildWorkItemDto[] = rows.map((r) => {
+        const due = r.dueAt ? r.dueAt.getTime() : null;
+        const past = due !== null && now > due;
+        const base = {
+          id: r.id,
+          classId: r.classId,
+          className: className.get(r.classId) ?? "—",
+          type: r.type as LmsContentType,
+          title: r.title,
+          dueAt: r.dueAt ? r.dueAt.toISOString() : null,
+          score: null as number | null,
+          outOf: null as number | null,
+          late: false,
+          penaltyPercent: 0,
+          feedback: null as string | null,
+          locked: locks.get(r.id) ?? null,
+        };
+        if (base.locked) return { ...base, state: "LOCKED" as const };
+        if (r.type === "QUIZ") {
+          const mine = attempts.filter((a) => a.contentId === r.id);
+          if (mine.length === 0) return { ...base, state: past ? ("MISSED" as const) : ("TO_DO" as const) };
+          const scoring = (r.body as unknown as { quiz?: QuizDefDto }).quiz?.scoring;
+          const pick = scoring === "LATEST"
+            ? mine.reduce((a, b) => (b.attemptNo > a.attemptNo ? b : a))
+            : mine.reduce((a, b) => (b.score > a.score ? b : a));
+          return { ...base, state: "DONE" as const, score: pick.score, outOf: pick.total };
+        }
+        if (r.type === "ASSIGNMENT") {
+          const sub = subBy.get(r.id);
+          const a = r.body as unknown as { points?: number; allowLate?: boolean };
+          if (!sub) return { ...base, state: past ? (a.allowLate ? ("OVERDUE" as const) : ("MISSED" as const)) : ("TO_DO" as const) };
+          const common = { ...base, late: sub.late, penaltyPercent: sub.penaltyWaived ? 0 : sub.penaltyPercent };
+          if (sub.status === "GRADED") {
+            return {
+              ...common,
+              state: "MARKED" as const,
+              score: effectiveGrade(sub.grade, sub.penaltyPercent, sub.penaltyWaived),
+              outOf: typeof a.points === "number" ? a.points : null,
+              feedback: sub.feedback,
+            };
+          }
+          return { ...common, state: "SUBMITTED" as const };
+        }
+        return { ...base, state: done.has(r.id) ? ("DONE" as const) : ("TO_DO" as const) };
+      });
+      for (const it of items) counts[it.state] += 1;
+      // What needs attention first: overdue, then to-do by deadline, then the rest.
+      const rank: Record<ChildWorkState, number> = { OVERDUE: 0, TO_DO: 1, LOCKED: 2, SUBMITTED: 3, MISSED: 4, MARKED: 5, DONE: 6 };
+      items.sort(
+        (a, b) =>
+          rank[a.state] - rank[b.state] ||
+          (a.dueAt ?? "9999").localeCompare(b.dueAt ?? "9999") ||
+          a.title.localeCompare(b.title),
+      );
+      await this.audit.record(
+        { actorId: p.userId, action: "lms.child_work.read", entity: "user", entityId: studentId, schoolId: p.schoolId, metadata: { items: items.length } },
+        tx,
+      );
+      return { studentId, studentName: student.name, counts, items, truncated };
+    });
   }
 
   /** Apply each (or selected) student's suggested CA mark into the report card's
@@ -3126,8 +4034,10 @@ export class LmsContentService {
       const row = await this.requireContent(tx, contentId);
       if (row.type !== "FORUM_THREAD") throw new BadRequestException("Not a forum thread");
       if (row.status !== "PUBLISHED") throw new ConflictException("Thread is not published");
-      // Staff-of-class or enrolled student may post.
+      // Staff-of-class or enrolled student may post — a pupil only on a thread
+      // they could OPEN (released, set for them, their subject, unlocked).
       if (!(await this.canAuthor(tx, p, row.classId))) {
+        await this.assertCanRead(tx, p, row);
         await this.assertEnrolledOrGuardian(tx, p, row.classId, { studentOnly: true });
       }
       const post = await tx.forumPost.create({
@@ -3152,7 +4062,20 @@ export class LmsContentService {
       const q = (body as { quiz?: unknown }).quiz;
       if (!isValidQuiz(q)) throw new BadRequestException("invalid quiz definition");
       const quiz = q as QuizDefDto;
-      const norm: QuizDefDto = { questions: quiz.questions };
+      // KNOWN FIELDS ONLY. The questions used to be stored exactly as sent, so
+      // anything a client added rode along into the answer key's own row —
+      // including `optionOrder`, which is computed per pupil and never stored.
+      const norm: QuizDefDto = {
+        questions: quiz.questions.map((x) => ({
+          id: x.id,
+          type: x.type,
+          prompt: x.prompt,
+          ...(Array.isArray(x.options) ? { options: x.options.map((o) => String(o)) } : {}),
+          answer: x.answer ?? "",
+          ...(typeof x.points === "number" && x.points > 0 ? { points: x.points } : {}),
+          ...(typeof x.topicId === "string" && x.topicId ? { topicId: x.topicId } : {}),
+        })),
+      };
       const isoOrThrow = (v: unknown, label: string) => {
         const d = new Date(String(v));
         if (Number.isNaN(d.getTime())) throw new BadRequestException(`invalid ${label}`);
@@ -3166,6 +4089,8 @@ export class LmsContentService {
         norm.timeLimitMinutes = Math.floor(quiz.timeLimitMinutes);
       }
       if (quiz.scoring === "LATEST" || quiz.scoring === "BEST") norm.scoring = quiz.scoring;
+      if (quiz.shuffleOptions === true) norm.shuffleOptions = true;
+      if (quiz.shuffleQuestions === true) norm.shuffleQuestions = true;
       return { kind: "QUIZ", quiz: norm };
     }
     if (type === "LESSON") {
@@ -3203,7 +4128,14 @@ export class LmsContentService {
       };
     }
     if (type === "ASSIGNMENT") {
-      const a = body as { instructions?: unknown; dueAt?: unknown; allowLate?: unknown; points?: unknown };
+      const a = body as {
+        instructions?: unknown;
+        dueAt?: unknown;
+        allowLate?: unknown;
+        points?: unknown;
+        latePenalty?: unknown;
+        allowFile?: unknown;
+      };
       if (typeof a.instructions !== "string" || !a.instructions.trim()) {
         throw new BadRequestException("assignment requires instructions");
       }
@@ -3214,12 +4146,30 @@ export class LmsContentService {
         dueAt = d.toISOString();
       }
       const points = typeof a.points === "number" && a.points > 0 ? Math.floor(a.points) : undefined;
+      // ITS OWN LATE RULE, when stated — whole percents, 0–100. Absent means
+      // "the school's rule"; {0,0} is an explicit "no penalty for this one".
+      let latePenalty: LatePenaltyRule | undefined;
+      if (a.latePenalty != null) {
+        const r = a.latePenalty as { percentPerDay?: unknown; maxPercent?: unknown };
+        const pct = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100 ? v : null);
+        const perDay = pct(r.percentPerDay);
+        const max = pct(r.maxPercent);
+        if (perDay === null || max === null) {
+          throw new BadRequestException("A late penalty needs a whole percent per day and a whole maximum percent, each 0 to 100.");
+        }
+        latePenalty = { percentPerDay: perDay, maxPercent: max };
+      }
+      if (latePenalty && latePenalty.percentPerDay > 0 && a.allowLate !== true) {
+        throw new BadRequestException("A late penalty only applies to an assignment that accepts late work — tick “allow late submissions”.");
+      }
       return {
         kind: "ASSIGNMENT",
         instructions: a.instructions.trim(),
         ...(dueAt ? { dueAt } : {}),
         ...(a.allowLate === true ? { allowLate: true } : {}),
         ...(points ? { points } : {}),
+        ...(latePenalty ? { latePenalty } : {}),
+        ...(a.allowFile === false ? { allowFile: false } : {}),
       };
     }
     return body;
@@ -3395,12 +4345,27 @@ export class LmsContentService {
     classId: string,
     opts: { studentOnly?: boolean } = {},
   ): Promise<void> {
-    if (this.isSchoolWide(p)) return;
+    await this.viewerOf(tx, p, classId, opts);
+  }
+
+  /**
+   * WHO is reading a class they do not author: school-wide oversight, a PUPIL
+   * on its roll, or a GUARDIAN of one or more pupils on it (and which). The
+   * release / audience / unlock rules all need the answer, and it was being
+   * computed and thrown away. 404 for anybody else, never 403.
+   */
+  private async viewerOf(
+    tx: TenantTx,
+    p: Principal,
+    classId: string,
+    opts: { studentOnly?: boolean } = {},
+  ): Promise<{ kind: "wide" } | { kind: "pupil"; studentId: string } | { kind: "guardian"; childIds: string[] }> {
+    if (this.isSchoolWide(p)) return { kind: "wide" };
     const enrolled = await tx.enrollment.findFirst({
       where: { status: "ACTIVE", classId, studentId: p.userId },
       select: { id: true },
     });
-    if (enrolled) return;
+    if (enrolled) return { kind: "pupil", studentId: p.userId };
     if (!opts.studentOnly) {
       // A guardian of an enrolled child may read.
       const children = await tx.parentChild.findMany({
@@ -3408,11 +4373,11 @@ export class LmsContentService {
         select: { studentId: true },
       });
       if (children.length > 0) {
-        const childEnrolled = await tx.enrollment.findFirst({
+        const onRoll = (await tx.enrollment.findMany({
           where: { status: "ACTIVE", classId, studentId: { in: children.map((c: { studentId: string }) => c.studentId) } },
-          select: { id: true },
-        });
-        if (childEnrolled) return;
+          select: { studentId: true },
+        })) as Array<{ studentId: string }>;
+        if (onRoll.length > 0) return { kind: "guardian", childIds: [...new Set(onRoll.map((e) => e.studentId))] };
       }
     }
     throw new NotFoundException("Content not found"); // 404, not 403
@@ -3423,8 +4388,17 @@ export class LmsContentService {
     const staff = await this.canSeeAll(tx, p, row.classId);
     if (staff) return true;
     // Non-staff: must be enrolled/guardian AND the content must be published.
-    await this.assertEnrolledOrGuardian(tx, p, row.classId);
+    const viewer = await this.viewerOf(tx, p, row.classId);
     if (row.status !== "PUBLISHED") throw new NotFoundException("Content not found");
+
+    // RELEASED, and SET FOR THIS READER. Scheduled work is not there yet and
+    // work set for a classmate is not theirs — both 404 by id exactly as they
+    // are absent from the list, or the list is cosmetic for anyone holding a
+    // link. Oversight ("wide") sees what the school published, as before.
+    if (viewer.kind !== "wide") {
+      const who = viewer.kind === "pupil" ? [viewer.studentId] : viewer.childIds;
+      if (!isReleased(row, new Date()) || !isSetFor(row, who)) throw new NotFoundException("Content not found");
+    }
 
     // ...and a PUPIL must offer the subject it is tagged with. This is the
     // choke point the item read, the PDF download and the quiz endpoints all
@@ -3437,7 +4411,161 @@ export class LmsContentService {
     // re-test `p.roles.includes("student")` on its own, which is the third
     // spelling of a condition that belongs in one place.
     await this.assertOffersSubject(tx, p, row.subjectId, "Content not found");
+
+    // UNLOCK IN ORDER — a pupil only. 409 naming what to finish, not 404: the
+    // pupil can see the item in their list, and denying what the screen has
+    // already shown is a refusal that says something untrue.
+    if (viewer.kind === "pupil") {
+      const lock = (await this.locksForPupil(tx, viewer.studentId, [row])).get(row.id);
+      if (lock) throw new ConflictException(lock);
+    }
     return false;
+  }
+
+  /**
+   * What ONE PUPIL can see: published, released, set for them, and a subject
+   * they take (untagged always; every subject when no selection is approved —
+   * the existing fail-open). The SAME predicate drives their to-do feed, the
+   * unlock calculation and their guardian's view of them, so "can see",
+   * "counts towards the lock" and "shown to the parent" cannot disagree.
+   */
+  private async pupilVisibleWhere(tx: TenantTx, studentId: string, now: Date): Promise<Record<string, unknown>> {
+    const offered = await this.offeredSubjectIds(tx, studentId);
+    return {
+      AND: [
+        { status: "PUBLISHED" },
+        releasedWhere(now),
+        audienceWhere([studentId]),
+        ...(offered ? [{ OR: [{ subjectId: null }, { subjectId: { in: [...offered] } }] }] : []),
+      ],
+    };
+  }
+
+  /**
+   * WORK FROM THIS PUPIL'S OWN TIME IN EACH CLASS.
+   *
+   * A class row is permanent — JSS2 is JSS2 every year — so its content
+   * accumulates for the life of the school. Without this, a pupil promoted
+   * into JSS2 in September was shown last year's JSS2 homework as MISSED, work
+   * set before they arrived; and every to-do, progress and analytics read grew
+   * with the school's AGE rather than its size. An item belongs to a pupil's
+   * time in a class if it was created, released, announced or falls due since
+   * their enrolment there began (`enrolledAt` is reset by the span trigger when
+   * a pupil returns to a class).
+   */
+  private tenureWhere(enrolments: Array<{ classId: string; enrolledAt: Date }>): Record<string, unknown> {
+    return {
+      OR: enrolments.map((e) => ({
+        classId: e.classId,
+        // The INDEXABLE bound: (classId, createdAt) makes this a range read of
+        // the pupil's own time in the class, not a scan of everything the class
+        // ever held. Measured at 20,000 items in one class: a full scan of the
+        // class without it. Nothing is prepared more than a year before a pupil
+        // arrives and still meant for them.
+        createdAt: { gte: new Date(e.enrolledAt.getTime() - PREPARED_AHEAD_MAX_MS) },
+        OR: [
+          { createdAt: { gte: e.enrolledAt } },
+          { publishAt: { gte: e.enrolledAt } },
+          { releaseNotifiedAt: { gte: e.enrolledAt } },
+          { dueAt: { gte: e.enrolledAt } },
+        ],
+      })),
+    };
+  }
+
+  /**
+   * WHAT THIS PUPIL HAS DONE, by the one rule: a quiz when attempted, an
+   * assignment when handed in, anything else when marked complete. Returned as
+   * a predicate (to COUNT beyond a capped page) and a test (for each row).
+   * Their activity is read from `since` on — their time in the class — so the
+   * id lists stay the size of a pupil's year, not their schooling.
+   */
+  private async doneFor(
+    tx: TenantTx,
+    studentId: string,
+    since: Date,
+  ): Promise<{ where: Record<string, unknown>; has: (row: { id: string; type: string }) => boolean }> {
+    const [prog, att, sub] = await Promise.all([
+      tx.lmsProgress.findMany({ where: { studentId, status: "COMPLETED", completedAt: { gte: since } }, select: { contentId: true } }),
+      tx.quizAttempt.findMany({ where: { studentId, createdAt: { gte: since } }, select: { contentId: true }, distinct: ["contentId"] }),
+      tx.lmsSubmission.findMany({ where: { studentId, submittedAt: { gte: since } }, select: { contentId: true } }),
+    ]);
+    const ids = (rows: Array<{ contentId: string }>) => [...new Set(rows.map((r) => r.contentId))];
+    const progress = new Set(ids(prog));
+    const attempted = new Set(ids(att));
+    const submitted = new Set(ids(sub));
+    return {
+      where: {
+        OR: [
+          { type: { notIn: ["QUIZ", "ASSIGNMENT"] }, id: { in: [...progress] } },
+          { type: "QUIZ", id: { in: [...attempted] } },
+          { type: "ASSIGNMENT", id: { in: [...submitted] } },
+        ],
+      },
+      has: (row) =>
+        row.type === "QUIZ" ? attempted.has(row.id) : row.type === "ASSIGNMENT" ? submitted.has(row.id) : progress.has(row.id),
+    };
+  }
+
+  /** The same rule for one row, in memory (progress and analytics). */
+  private inTenure(
+    row: { createdAt: Date; publishAt: Date | null; releaseNotifiedAt: Date | null; dueAt: Date | null },
+    enrolledAt: Date | undefined,
+  ): boolean {
+    if (!enrolledAt) return false;
+    const t = enrolledAt.getTime();
+    // The same bound the query uses, so the list and the count cannot differ.
+    if (row.createdAt.getTime() < t - PREPARED_AHEAD_MAX_MS) return false;
+    return [row.createdAt, row.publishAt, row.releaseNotifiedAt, row.dueAt].some((d) => !!d && d.getTime() >= t);
+  }
+
+  /** The evidence the unlock rule reads, for one pupil over some items. */
+  private async evidenceFor(tx: TenantTx, studentId: string, contentIds: string[]): Promise<PupilEvidence> {
+    if (contentIds.length === 0) return { completed: new Set(), quizBestPercent: new Map(), submitted: new Set() };
+    const [done, attempts, subs] = await Promise.all([
+      this.completedSet(tx, studentId, contentIds),
+      tx.quizAttempt.findMany({
+        where: { studentId, contentId: { in: contentIds } },
+        select: { contentId: true, score: true, total: true },
+      }) as Promise<Array<{ contentId: string; score: number; total: number }>>,
+      tx.lmsSubmission.findMany({
+        where: { studentId, contentId: { in: contentIds } },
+        select: { contentId: true },
+      }) as Promise<Array<{ contentId: string }>>,
+    ]);
+    const quizBestPercent = new Map<string, number>();
+    for (const a of attempts) {
+      const pct = a.total > 0 ? (a.score / a.total) * 100 : 0;
+      quizBestPercent.set(a.contentId, Math.max(quizBestPercent.get(a.contentId) ?? 0, pct));
+    }
+    return { completed: done, quizBestPercent, submitted: new Set(subs.map((x) => x.contentId)) };
+  }
+
+  /**
+   * Why each of `rows` is locked for this pupil, batched: one read of the
+   * sequential modules involved, one of the items in them this pupil can see,
+   * one evidence read. A row outside a sequential module is never locked.
+   */
+  private async locksForPupil(tx: TenantTx, studentId: string, rows: ContentRow[]): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    const moduleIds = [...new Set(rows.map((r) => r.moduleId).filter((m): m is string => !!m))];
+    if (moduleIds.length === 0) return out;
+    const modules = (await tx.lmsModule.findMany({
+      where: { id: { in: moduleIds }, sequential: true },
+      select: { id: true, passPercent: true },
+    })) as Array<{ id: string; passPercent: number | null }>;
+    if (modules.length === 0) return out;
+    const visible = await this.pupilVisibleWhere(tx, studentId, new Date());
+    const items = (await tx.lmsContent.findMany({
+      where: { AND: [visible, { moduleId: { in: modules.map((m) => m.id) } }] },
+      select: { id: true, type: true, title: true, moduleId: true, moduleOrder: true, createdAt: true },
+    })) as Array<{ id: string; type: string; title: string; moduleId: string; moduleOrder: number; createdAt: Date }>;
+    const ev = await this.evidenceFor(tx, studentId, items.map((i) => i.id));
+    for (const m of modules) {
+      const reasons = lockReasons(items.filter((i) => i.moduleId === m.id), ev, m.passPercent);
+      for (const [id, why] of reasons) out.set(id, why);
+    }
+    return out;
   }
 
   private async nameMap(tx: TenantTx, ids: string[]): Promise<Map<string, string>> {
@@ -3461,8 +4589,24 @@ export class LmsContentService {
 
   /** Draw the student's deterministic question subset (question-bank randomisation). */
   private pickForStudent(quiz: QuizDefDto, studentId: string, contentId: string): QuizDefDto {
-    if (!quiz.drawCount || quiz.drawCount <= 0) return quiz;
-    return { ...quiz, questions: pickQuestions(quiz.questions, `${studentId}:${contentId}`, quiz.drawCount) };
+    const seed = `${studentId}:${contentId}`;
+    let questions = quiz.questions;
+    // A drawn subset already comes back in the pupil's own order; a full paper
+    // is reordered only when the teacher asked for it.
+    if (quiz.drawCount && quiz.drawCount > 0) questions = pickQuestions(questions, seed, quiz.drawCount);
+    else if (quiz.shuffleQuestions) questions = pickQuestions(questions, seed);
+    // OPTIONS are shuffled for DISPLAY only: each MCQ carries the order to show
+    // them in, as original indices, and the pupil answers with the original
+    // index — so the answer key, the marking and every stored attempt are
+    // exactly what they were.
+    if (quiz.shuffleOptions) {
+      questions = questions.map((q) =>
+        q.type === "MCQ" && Array.isArray(q.options) && q.options.length > 1
+          ? { ...q, optionOrder: shuffledIndices(`${seed}:${q.id}`, q.options.length) }
+          : q,
+      );
+    }
+    return questions === quiz.questions ? quiz : { ...quiz, questions };
   }
 
   /** Build the response DTO (author name pre-resolved by the caller). */
@@ -3472,6 +4616,7 @@ export class LmsContentService {
     authorName: string,
     completed = false,
     viewerId?: string,
+    locked: string | null = null,
   ): LmsContentDto {
     let body = row.body as unknown as LmsContentBody;
     // LESSON: always emit normalised blocks. New lessons store `blocks`; legacy
@@ -3507,6 +4652,12 @@ export class LmsContentService {
       subjectId: row.subjectId,
       termId: row.termId,
       completed,
+      publishAt: row.publishAt ?? null,
+      dueAt: row.dueAt ?? null,
+      // Staff only: a pupil is never shown who else was (or was not) given it.
+      audienceStudentIds: staff ? (row.audienceStudentIds ?? []) : [],
+      moduleOrder: row.moduleOrder ?? 0,
+      locked,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

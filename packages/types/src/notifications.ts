@@ -65,6 +65,9 @@ export const MUTABLE_NOTIFICATION_TYPES: { type: NotificationTypeValue; label: s
   // so as optional as the overdue reminder beside it.
   { type: "INVOICE_DUE_SOON", label: "Bills due soon" },
   { type: "LMS_CONTENT_PUBLISH", label: "New lessons & materials" },
+  // Deadline nudges — a courtesy, as optional as the fee reminders above.
+  { type: "LMS_DUE_SOON", label: "Homework due soon" },
+  { type: "LMS_OVERDUE", label: "Homework overdue" },
   // A term result going live, one subject at a time as each is approved. Its
   // own switch: "results are out" is the alert a family most wants, and the one
   // a parent of several children might most want quiet.

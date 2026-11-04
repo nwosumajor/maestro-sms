@@ -147,6 +147,9 @@ function fill(route, ids) {
 function fillKnown(route, ids) {
   return route
     .replace("/students/[id]", `/students/${ids.studentId}`)
+    // A real pupil: a guardian of theirs sees the schoolwork, everyone else the
+    // page's own refusal — both must render.
+    .replace("/family/[studentId]/work", `/family/${ids.studentId}/work`)
     .replace("/assessments/[assessmentId]", `/assessments/${ids.assessmentId}`)
     .replace(/\/classes\/\[id\]/, `/classes/${ids.classId}`)
     .replace("/content/[id]", `/content/${DUMMY_UUID}`)

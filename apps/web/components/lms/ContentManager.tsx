@@ -30,6 +30,9 @@ import { LessonBlockEditor } from "./LessonBlockEditor";
 import { ContentItemTools } from "./ContentReuse";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { interpretApiError } from "@/lib/api-error";
+import { DeliveryEditor, DeliveryFields, NO_DELIVERY, deliveryBody, type Delivery } from "./DeliveryFields";
+import { QuestionBankPanel } from "./QuestionBankPanel";
+import { useFormat } from "@/components/shell/RegionProvider";
 
 type Content = Serialized<LmsContentDto>;
 
@@ -138,10 +141,20 @@ export function ContentManager({
     if (!byModule.has(k)) byModule.set(k, []);
     byModule.get(k)!.push(c);
   }
-  const groups: { id: string | null; title: string; items: Content[] }[] = [
-    ...modules.map((m) => ({ id: m.id, title: m.title, items: byModule.get(m.id) ?? [] })),
-    { id: null, title: "General", items: byModule.get("__general__") ?? [] },
+  // Inside a module, the ORDER it unlocks in — position, then creation.
+  const inOrder = (xs: Content[]) =>
+    [...xs].sort((a, b) => a.moduleOrder - b.moduleOrder || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const groups: { id: string | null; title: string; sequential: boolean; items: Content[] }[] = [
+    ...modules.map((m) => ({ id: m.id, title: m.title, sequential: m.sequential, items: inOrder(byModule.get(m.id) ?? []) })),
+    { id: null, title: "General", sequential: false, items: byModule.get("__general__") ?? [] },
   ];
+  const move = (moduleId: string, items: Content[], from: number, to: number) => {
+    const ids = items.map((c) => c.id);
+    const [x] = ids.splice(from, 1);
+    ids.splice(to, 0, x);
+    return act("Order saved.", () => send("PUT", `/modules/${moduleId}/order`, { contentIds: ids }));
+  };
+  const { dateTime } = useFormat();
 
   return (
     <div className="space-y-6">
@@ -177,33 +190,55 @@ export function ContentManager({
               <div key={g.id ?? "general"} className="space-y-3">
                 <div className="flex items-center gap-2.5 border-b border-border pb-2">
                   <h3 className="eyebrow text-foreground/80">{g.title}</h3>
+                  {g.sequential && <Badge variant="outline">opens in order</Badge>}
                   <span className="tnum ml-auto text-xs text-muted-foreground">{g.items.length}</span>
                 </div>
                 {g.items.length === 0 ? (
                   <p className="text-xs text-muted-foreground">No content in this module yet.</p>
                 ) : (
-                  g.items.map((c) => (
-                    <Card key={c.id}>
+                  g.items.map((c, idx) => (
+                    <Card key={c.id} className={c.locked ? "opacity-70" : undefined}>
                       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
                         <div>
                           <CardTitle className="text-base">
-                            <Link href={`/content/${c.id}`} className="hover:underline">
-                              {c.title}
-                            </Link>
+                            {c.locked ? (
+                              <span>🔒 {c.title}</span>
+                            ) : (
+                              <Link href={`/content/${c.id}`} className="hover:underline">
+                                {c.title}
+                              </Link>
+                            )}
                           </CardTitle>
                           <CardDescription>
                             {TYPE_LABEL[c.type]}
                             {awaitsVideo(c) && " · video not uploaded yet"} · by {c.authorName}
+                            {c.dueAt && ` · due ${dateTime(c.dueAt)}`}
+                            {canAuthor && c.publishAt && new Date(c.publishAt) > new Date() && ` · released ${dateTime(c.publishAt)}`}
+                            {canAuthor && c.audienceStudentIds.length > 0 &&
+                              ` · set for ${c.audienceStudentIds.length} pupil${c.audienceStudentIds.length === 1 ? "" : "s"}`}
                           </CardDescription>
+                          {c.locked && <p className="mt-1 text-xs text-muted-foreground">{c.locked}</p>}
                         </div>
                         <Badge variant={STATUS_VARIANT[c.status] ?? "outline"}>
                           {c.status.replace(/_/g, " ").toLowerCase()}
                         </Badge>
                       </CardHeader>
                       <CardContent className="flex flex-wrap items-center gap-2">
-                        <Link href={`/content/${c.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
-                          Open
-                        </Link>
+                        {!c.locked && (
+                          <Link href={`/content/${c.id}`} className={buttonVariants({ size: "sm", variant: "outline" })}>
+                            Open
+                          </Link>
+                        )}
+                        {canAuthor && g.id && g.items.length > 1 && (
+                          <span className="inline-flex gap-1">
+                            <Button size="sm" variant="ghost" aria-label="Move earlier" disabled={busy || idx === 0} onClick={() => move(g.id!, g.items, idx, idx - 1)}>
+                              ↑
+                            </Button>
+                            <Button size="sm" variant="ghost" aria-label="Move later" disabled={busy || idx === g.items.length - 1} onClick={() => move(g.id!, g.items, idx, idx + 1)}>
+                              ↓
+                            </Button>
+                          </span>
+                        )}
 
                         {/* An uploaded-video item with no file yet cannot go for
                             approval (the server refuses it) — so offer the step
@@ -255,6 +290,18 @@ export function ContentManager({
                             onChanged={() => router.refresh()}
                           />
                         )}
+                        {canAuthor && (
+                          <DeliveryEditor
+                            contentId={c.id}
+                            classId={classId}
+                            publishAt={c.publishAt}
+                            audienceStudentIds={c.audienceStudentIds}
+                            onSaved={() => {
+                              setMsg("Saved.");
+                              router.refresh();
+                            }}
+                          />
+                        )}
                       </CardContent>
                     </Card>
                   ))
@@ -282,10 +329,20 @@ function ModuleBar({
   setMsg: (m: string) => void;
 }) {
   const [title, setTitle] = React.useState("");
+  const [sequential, setSequential] = React.useState(false);
+  const [pass, setPass] = React.useState("");
   const create = async () => {
     if (!title.trim()) return;
-    const r = await send("POST", `/classes/${classId}/modules`, { title: title.trim() });
-    if (r.ok) { setTitle(""); onChange(); } else setMsg(r.error ?? "Failed.");
+    const r = await send("POST", `/classes/${classId}/modules`, {
+      title: title.trim(),
+      sequential,
+      passPercent: sequential && pass ? Number(pass) : null,
+    });
+    if (r.ok) { setTitle(""); setSequential(false); setPass(""); onChange(); } else setMsg(r.error ?? "Failed.");
+  };
+  const setOrdered = async (m: Serialized<LmsModuleDto>, on: boolean, passPercent: number | null) => {
+    const r = await send("PUT", `/modules/${m.id}`, { sequential: on, passPercent: on ? passPercent : null });
+    if (r.ok) onChange(); else setMsg(r.error ?? "Failed.");
   };
   const del = async (id: string) => {
     const r = await send("DELETE", `/modules/${id}`);
@@ -296,7 +353,10 @@ function ModuleBar({
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Modules</CardTitle>
         <CardDescription>
-          Group content into an ordered learning path. Deleting a module keeps its content (moved to General).
+          Group content into an ordered learning path. Tick &ldquo;opens in order&rdquo; and each pupil can open an item
+          only once they have finished the one before — a quiz by attempting it (at the pass mark, if you set one), an
+          assignment by handing it in, anything else by marking it done. Deleting a module keeps its content (moved to
+          General).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -305,6 +365,30 @@ function ModuleBar({
           {modules.map((m) => (
             <span key={m.id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs">
               {m.title}
+              <label className="ml-1 inline-flex items-center gap-1 text-muted-foreground">
+                <input
+                  type="checkbox"
+                  aria-label={`${m.title} opens in order`}
+                  checked={m.sequential}
+                  onChange={(e) => setOrdered(m, e.target.checked, m.passPercent)}
+                />
+                in order
+              </label>
+              {m.sequential && (
+                <input
+                  aria-label={`${m.title} pass mark percent`}
+                  type="number"
+                  min={0}
+                  max={100}
+                  placeholder="pass %"
+                  defaultValue={m.passPercent ?? ""}
+                  className="h-6 w-16 rounded border border-input bg-background px-1"
+                  onBlur={(e) => {
+                    const v = e.target.value === "" ? null : Number(e.target.value);
+                    if (v !== m.passPercent) void setOrdered(m, true, v);
+                  }}
+                />
+              )}
               <button
                 type="button"
                 aria-label={`Delete ${m.title}`}
@@ -318,6 +402,13 @@ function ModuleBar({
         </div>
         <div className="flex items-end gap-2">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New module title…" className="max-w-xs" />
+          <label className="flex items-center gap-2 pb-2 text-sm">
+            <input type="checkbox" checked={sequential} onChange={(e) => setSequential(e.target.checked)} />
+            Opens in order
+          </label>
+          {sequential && (
+            <Input type="number" min={0} max={100} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Quiz pass %" className="w-28" />
+          )}
           <Button size="sm" disabled={!title.trim()} onClick={create}>Add module</Button>
         </div>
       </CardContent>
@@ -353,6 +444,24 @@ function CreateForm({
   const [dueAt, setDueAt] = React.useState("");
   const [points, setPoints] = React.useState("");
   const [allowLate, setAllowLate] = React.useState(false);
+  const [allowFile, setAllowFile] = React.useState(true);
+  // "SCHOOL" = the school's own rule (shown below), "NONE" = no penalty for
+  // this one, "CUSTOM" = this assignment's own percent-per-day and cap.
+  const [penaltyMode, setPenaltyMode] = React.useState<"SCHOOL" | "NONE" | "CUSTOM">("SCHOOL");
+  const [penaltyPerDay, setPenaltyPerDay] = React.useState("10");
+  const [penaltyMax, setPenaltyMax] = React.useState("50");
+  const [schoolRule, setSchoolRule] = React.useState<{ percentPerDay: number | null; maxPercent: number | null } | null>(null);
+  // Only an assignment has a late rule to show, so only then is it asked for.
+  React.useEffect(() => {
+    if (type !== "ASSIGNMENT" || schoolRule !== null) return;
+    void (async () => {
+      const res = await fetch("/api/sms/lms/late-policy");
+      if (res.ok) setSchoolRule(await res.json());
+    })();
+  }, [type, schoolRule]);
+  const [shuffleOptions, setShuffleOptions] = React.useState(false);
+  const [shuffleQuestions, setShuffleQuestions] = React.useState(false);
+  const [delivery, setDelivery] = React.useState<Delivery>(NO_DELIVERY);
   const [quizOpensAt, setQuizOpensAt] = React.useState("");
   const [quizClosesAt, setQuizClosesAt] = React.useState("");
   const [quizMaxAttempts, setQuizMaxAttempts] = React.useState("1");
@@ -408,6 +517,11 @@ function CreateForm({
     setDueAt("");
     setPoints("");
     setAllowLate(false);
+    setAllowFile(true);
+    setPenaltyMode("SCHOOL");
+    setShuffleOptions(false);
+    setShuffleQuestions(false);
+    setDelivery(NO_DELIVERY);
     setSubjectId("");
     setQuizOpensAt("");
     setQuizClosesAt("");
@@ -439,6 +553,12 @@ function CreateForm({
           dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
           points: points ? Number(points) : undefined,
           allowLate,
+          allowFile,
+          // Absent = the school's rule; an explicit {0,0} = none for this one.
+          ...(allowLate && penaltyMode === "NONE" ? { latePenalty: { percentPerDay: 0, maxPercent: 0 } } : {}),
+          ...(allowLate && penaltyMode === "CUSTOM"
+            ? { latePenalty: { percentPerDay: Number(penaltyPerDay) || 0, maxPercent: Number(penaltyMax) || 0 } }
+            : {}),
         };
       case "QUIZ":
         if (questions.length === 0) return null;
@@ -452,6 +572,8 @@ function CreateForm({
             timeLimitMinutes: quizTimeLimit ? Number(quizTimeLimit) : undefined,
             drawCount: quizDrawCount ? Number(quizDrawCount) : undefined,
             scoring: quizScoring,
+            shuffleOptions,
+            shuffleQuestions,
           },
         };
       default:
@@ -481,6 +603,7 @@ function CreateForm({
       // Null, not omitted, for the same reason as the subject: "not part of the
       // scheme of work" is a choice a teacher makes, not a field the form lost.
       syllabusItemId: syllabusItemId || null,
+      ...deliveryBody(delivery),
     });
     if (res.ok) {
       reset();
@@ -679,8 +802,22 @@ function CreateForm({
               </div>
               <div className="flex flex-wrap items-end gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="ct-due">Due date</Label>
-                  <Input id="ct-due" type="date" className="w-44" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+                  <Label htmlFor="ct-due">Due</Label>
+                  {/* A DATE AND A TIME. This was a date only, stored as
+                      midnight UTC at the START of that day — so work handed in
+                      on the due day was late, and now that "allow late" is
+                      enforced it would be refused. Picking a day fills in the
+                      end of it. */}
+                  <Input
+                    id="ct-due"
+                    type="datetime-local"
+                    className="w-56"
+                    value={dueAt}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setDueAt(v && !dueAt && v.endsWith("T00:00") ? v.replace(/T00:00$/, "T23:59") : v);
+                    }}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ct-points">Marks</Label>
@@ -690,7 +827,45 @@ function CreateForm({
                   <input type="checkbox" checked={allowLate} onChange={(e) => setAllowLate(e.target.checked)} />
                   Allow late submissions
                 </label>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input type="checkbox" checked={allowFile} onChange={(e) => setAllowFile(e.target.checked)} />
+                  Pupils may attach a file (photo or PDF)
+                </label>
               </div>
+              {!allowLate && dueAt && (
+                <p className="text-xs text-muted-foreground">After the deadline this assignment will refuse new work.</p>
+              )}
+              {allowLate && (
+                <div className="flex flex-wrap items-end gap-3 rounded-md border border-border/60 p-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Late penalty</Label>
+                    <select aria-label="Late penalty" className={sel} value={penaltyMode} onChange={(e) => setPenaltyMode(e.target.value as "SCHOOL" | "NONE" | "CUSTOM")}>
+                      <option value="SCHOOL">
+                        The school&rsquo;s rule
+                        {schoolRule?.percentPerDay ? ` (${schoolRule.percentPerDay}% a day, up to ${schoolRule.maxPercent ?? 100}%)` : " (none set)"}
+                      </option>
+                      <option value="NONE">No penalty</option>
+                      <option value="CUSTOM">Its own rule</option>
+                    </select>
+                  </div>
+                  {penaltyMode === "CUSTOM" && (
+                    <>
+                      <div className="space-y-1">
+                        <Label className="text-xs">% off per day late</Label>
+                        <Input type="number" min={0} max={100} className="w-24" value={penaltyPerDay} onChange={(e) => setPenaltyPerDay(e.target.value)} />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">At most %</Label>
+                        <Input type="number" min={0} max={100} className="w-24" value={penaltyMax} onChange={(e) => setPenaltyMax(e.target.value)} />
+                      </div>
+                    </>
+                  )}
+                  <p className="basis-full text-xs text-muted-foreground">
+                    Each day late (counted up — a minute late is a day) takes this off the mark. The penalty is fixed when the
+                    work is handed in, and you can waive it when marking.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -724,10 +899,24 @@ function CreateForm({
                     <option value="LATEST">Latest attempt</option>
                   </select>
                 </div>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)} />
+                  Shuffle questions
+                </label>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input type="checkbox" checked={shuffleOptions} onChange={(e) => setShuffleOptions(e.target.checked)} />
+                  Shuffle answer options
+                </label>
+                <p className="basis-full text-xs text-muted-foreground">
+                  Each pupil gets their own order, the same every time they open it. Marking is unchanged — the right
+                  answer is the same option whichever position it is shown in.
+                </p>
               </div>
-              <QuizBuilder questions={questions} setQuestions={setQuestions} />
+              <QuizBuilder questions={questions} setQuestions={setQuestions} weeks={weeks} subjects={subjects} />
             </>
           )}
+
+          <DeliveryFields classId={classId} value={delivery} onChange={setDelivery} />
 
           <Button type="submit" size="sm">
             Create draft
@@ -742,10 +931,19 @@ function CreateForm({
 function QuizBuilder({
   questions,
   setQuestions,
+  weeks,
+  subjects,
 }: {
   questions: QuizQuestionDto[];
   setQuestions: React.Dispatch<React.SetStateAction<QuizQuestionDto[]>>;
+  /** This class-subject-term's syllabus weeks: what a question can be tagged
+   *  with, which is what topic mastery counts by. Empty = no plan to tag to. */
+  weeks: Array<{ id: string; week: number; topic: string }>;
+  subjects: Array<{ subjectId: string; subjectName: string }>;
 }) {
+  const topicByName = (name: string | null | undefined) =>
+    name ? (weeks.find((w) => w.topic.trim().toLowerCase() === name.trim().toLowerCase())?.id ?? null) : null;
+  const topicName = (id: string | null | undefined) => (id ? (weeks.find((w) => w.id === id)?.topic ?? null) : null);
   const sel = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 
   const add = () =>
@@ -771,11 +969,20 @@ function QuizBuilder({
 
   return (
     <div className="space-y-3 rounded-md border border-border p-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Label>Questions</Label>
-        <Button type="button" size="sm" variant="outline" onClick={add}>
-          Add question
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <QuestionBankPanel
+            questions={questions}
+            onImport={(qs) => setQuestions((cur) => [...cur, ...qs])}
+            topicByName={topicByName}
+            topicName={topicName}
+            subjects={subjects}
+          />
+          <Button type="button" size="sm" variant="outline" onClick={add}>
+            Add question
+          </Button>
+        </div>
       </div>
 
       {questions.length === 0 && (
@@ -804,6 +1011,21 @@ function QuizBuilder({
               <option value="SHORT">Short answer</option>
               <option value="ESSAY">Essay (marked by hand)</option>
             </select>
+            {weeks.length > 0 && (
+              <select
+                aria-label="Topic"
+                value={q.topicId ?? ""}
+                onChange={(e) => update(q.id, { topicId: e.target.value || null })}
+                className={sel}
+              >
+                <option value="">Topic: the quiz&rsquo;s own</option>
+                {weeks.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    Wk {w.week} — {w.topic}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button type="button" size="sm" variant="ghost" onClick={() => remove(q.id)}>
               Remove
             </Button>

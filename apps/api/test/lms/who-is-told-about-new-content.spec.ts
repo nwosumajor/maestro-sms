@@ -48,8 +48,10 @@ function makeTx(opts: { enrolled: string[]; selections: Sel[]; links: Array<{ pa
 
 const svc = new LmsContentService({} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 const audience = (tx: unknown, subjectId: string | null) =>
-  (svc as unknown as { contentAudience: (t: unknown, c: string, s: string | null) => Promise<string[]> })
-    .contentAudience(tx, CLASS, subjectId)
+  (svc as unknown as {
+    contentAudience: (t: unknown, row: { classId: string; subjectId: string | null; audienceStudentIds: string[] }) => Promise<string[]>;
+  })
+    .contentAudience(tx, { classId: CLASS, subjectId, audienceStudentIds: [] })
     .then((r) => [...r].sort());
 
 describe("who is told about new content", () => {

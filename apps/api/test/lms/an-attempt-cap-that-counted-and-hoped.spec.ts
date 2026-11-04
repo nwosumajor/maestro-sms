@@ -46,6 +46,12 @@ function harness(opts: { attemptsAlready: number; createThrows?: boolean }) {
       })),
     },
     enrollment: { findFirst: jest.fn(async () => ({ id: "e1", status: "ACTIVE" })) },
+    // The attempt door now asks the SAME read rule as opening the quiz: is the
+    // caller a teacher of the class (no), and which subjects do they take (no
+    // current term → fail open, every subject).
+    class: { findMany: jest.fn(async () => []) },
+    classSubjectTeacher: { findMany: jest.fn(async () => []), findFirst: jest.fn(async () => null) },
+    term: { findFirst: jest.fn(async () => null) },
     parentChild: { findFirst: jest.fn(async () => null) },
     quizAttempt: {
       count: jest.fn(async () => opts.attemptsAlready),

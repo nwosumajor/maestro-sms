@@ -11,6 +11,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { ContentManager } from "@/components/lms/ContentManager";
 import { ClassProgress } from "@/components/lms/ClassProgress";
 import { LmsGradebook } from "@/components/lms/LmsGradebook";
+import { SweepButton } from "@/components/maintenance/SweepButton";
 import { LiveSessions } from "@/components/lms/LiveSessions";
 import { Awards } from "@/components/lms/Awards";
 import { PageHeader } from "@/components/shell/PageHeader";
@@ -154,6 +155,15 @@ export default async function ClassContentPage({
               status={searchParams?.status}
               showStatus={canAuthor}
             />
+            {/* The quarter-hourly notice sweep, on demand — release notices,
+                "due within a day" and "overdue" — for THIS school only. */}
+            {canAuthor && (
+              <SweepButton
+                path="lms-reminders/run"
+                label="Send due reminders now"
+                help="Reminders go out automatically: pupils a day before a deadline, and pupils and their parents once it has passed. This sends any that are due now, for your school."
+              />
+            )}
             <ContentManager
               classId={classId}
               initial={content}

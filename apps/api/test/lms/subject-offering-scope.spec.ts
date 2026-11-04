@@ -36,15 +36,36 @@ function harness(opts: {
 }) {
   /** Applies the service's own OR clause to the fixture, so deleting the clause
    *  changes what comes back. */
-  const matches = (where: Record<string, unknown>, r: Row) => {
-    const or = where.OR as Array<Record<string, unknown>> | undefined;
-    if (!or) return true;
-    return or.some((c) => {
-      if ("subjectId" in c && c.subjectId === null) return r.subjectId === null;
-      const inList = (c.subjectId as { in?: string[] } | undefined)?.in;
-      return inList ? r.subjectId !== null && inList.includes(r.subjectId) : false;
+  // Evaluates the WHOLE where the service builds — AND / OR, the subject
+  // clause, and the release / audience clauses the list now ANDs beside it —
+  // so dropping any one of them changes what comes back. A clause it does not
+  // know is a test fault, not a pass: it throws.
+  const matches = (where: Record<string, unknown>, r: Row): boolean =>
+    Object.entries(where).every(([k, v]) => {
+      const row = r as unknown as Record<string, unknown>;
+      if (k === "AND") return (v as Array<Record<string, unknown>>).every((c) => matches(c, r));
+      if (k === "OR") return (v as Array<Record<string, unknown>>).some((c) => matches(c, r));
+      if (k === "subjectId") {
+        if (v === null) return r.subjectId === null;
+        const inList = (v as { in?: string[] }).in;
+        return !!inList && r.subjectId !== null && inList.includes(r.subjectId);
+      }
+      if (k === "publishAt") {
+        const at = (row.publishAt as Date | null | undefined) ?? null;
+        if (v === null) return at === null;
+        const lte = (v as { lte?: Date }).lte;
+        return !!lte && at !== null && at.getTime() <= lte.getTime();
+      }
+      if (k === "audienceStudentIds") {
+        const aud = (row.audienceStudentIds as string[] | undefined) ?? [];
+        const c = v as { isEmpty?: boolean; hasSome?: string[] };
+        if (c.isEmpty) return aud.length === 0;
+        if (c.hasSome) return c.hasSome.some((x) => aud.includes(x));
+        throw new Error(`unknown audience clause ${JSON.stringify(v)}`);
+      }
+      if (k === "classId" || k === "status" || k === "type") return true; // the fixture is one published class
+      throw new Error(`the double does not understand where.${k}`);
     });
-  };
 
   const tx = {
     term: {

@@ -57,6 +57,9 @@ export default async function FamilyPage() {
   const overview = await apiGet<Overview>("/family/overview");
   // Each child's school profile is filled in by the family (student.profile.self).
   const canFillProfile = hasPermission(user.permissions, "student.profile.self");
+  // The child's homework and quizzes — only where the school has the LMS.
+  const canSeeWork =
+    hasPermission(user.permissions, "lms.content.read") && (!user.modules || user.modules.includes(MODULES.LMS));
 
   return (
     <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="family" permissions={user.permissions}>
@@ -98,6 +101,11 @@ export default async function FamilyPage() {
                     {c.studentName}
                   </Link>
                   {c.className && <span className="text-muted-foreground"> · {c.className}</span>}
+                  {canSeeWork && (
+                    <Link className="ml-2 text-sm font-normal text-primary hover:underline" href={`/family/${c.studentId}/work`}>
+                      Schoolwork
+                    </Link>
+                  )}
                   {canFillProfile && (
                     <Link className="ml-2 text-sm font-normal text-primary hover:underline" href="/profile">
                       School profile

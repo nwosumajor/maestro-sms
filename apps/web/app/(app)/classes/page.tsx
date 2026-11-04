@@ -16,6 +16,7 @@ import { PromotionManager } from "@/components/lms/PromotionManager";
 import { AcademicCalendar, type CalendarShape } from "@/components/lms/AcademicCalendar";
 import { SubjectCatalogue } from "@/components/lms/SubjectCatalogue";
 import { GradingPolicyCard } from "@/components/lms/GradingPolicyCard";
+import { LatePolicyCard } from "@/components/lms/LatePolicyCard";
 import { CalendarHealth } from "@/components/lms/CalendarHealth";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
@@ -127,6 +128,9 @@ export default async function ClassesPage() {
         {/* Grading policy sits with the academic setup, beside the calendar and
             the subject list — the three things a school configures once a year. */}
         {canManageSubjects && <GradingPolicyCard canManage={canManageAcademic} />}
+        {canManageSubjects && hasPermission(user.permissions, "lms.content.read") && (!user.modules || user.modules.includes(MODULES.LMS)) && (
+          <LatePolicyCard canManage={canManageAcademic} />
+        )}
         {canManageSubjects && classes && staff && subjects && (
           <ClassSubjectsAdmin classes={classes} subjects={subjects} users={staff} rooms={rooms ?? []} />
         )}

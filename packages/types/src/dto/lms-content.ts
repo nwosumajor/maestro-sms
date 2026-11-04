@@ -8,6 +8,8 @@
 // fields are Date); the web consumes Serialized<…>.
 // =============================================================================
 
+import type { LatePenaltyRule } from "../lms-rules";
+
 export type LmsContentType = "MATERIAL" | "LESSON" | "QUIZ" | "FORUM_THREAD" | "VIDEO" | "ASSIGNMENT";
 
 /** Where a VIDEO comes from. Embed providers are canonicalised + host-allowlisted
@@ -35,6 +37,13 @@ export interface QuizQuestionDto {
   answer: string;
   /** Optional marks for this question (default 1). */
   points?: number;
+  /** The syllabus topic this question tests (a `subject_syllabus_item` id) —
+   *  what topic mastery is counted by. Falls back to the quiz's own topic. */
+  topicId?: string | null;
+  /** SERVER-COMPUTED, for a taker only, never stored: the order to SHOW the MCQ
+   *  options in, as ORIGINAL indices. The pupil still answers with the original
+   *  index, so shuffling the display can never change a mark. */
+  optionOrder?: number[];
 }
 
 export type QuizScoring = "BEST" | "LATEST";
@@ -53,6 +62,10 @@ export interface QuizDefDto {
   timeLimitMinutes?: number;
   /** Which attempt counts toward the result (default BEST). */
   scoring?: QuizScoring;
+  /** Show each pupil the MCQ options in their own order. */
+  shuffleOptions?: boolean;
+  /** Show each pupil the questions in their own order. */
+  shuffleQuestions?: boolean;
 }
 
 /** A lesson is a list of typed, PLAIN-TEXT blocks — never raw HTML. Rendering
@@ -93,7 +106,17 @@ export type LmsContentBody =
    *  configured). */
   | { kind: "VIDEO"; provider: "UPLOAD"; description?: string }
   /** An assignment brief. `dueAt` is an ISO string; `points` is the max mark. */
-  | { kind: "ASSIGNMENT"; instructions: string; dueAt?: string; allowLate?: boolean; points?: number };
+  | {
+      kind: "ASSIGNMENT";
+      instructions: string;
+      dueAt?: string;
+      allowLate?: boolean;
+      points?: number;
+      /** This assignment's own late rule; absent = the school's rule (if any). */
+      latePenalty?: LatePenaltyRule;
+      /** Whether a pupil may answer with a FILE (photo / PDF) as well as text. */
+      allowFile?: boolean;
+    };
 
 export type LmsSubmissionStatus = "SUBMITTED" | "GRADED";
 
@@ -112,6 +135,13 @@ export interface LmsSubmissionDto {
   late: boolean;
   submittedAt: Date;
   gradedAt: Date | null;
+  /** The attached file, once its bytes have been checked; null if none. */
+  file: { name: string; type: string | null; sizeBytes: number | null } | null;
+  /** Percent off for lateness, fixed when submitted. */
+  penaltyPercent: number;
+  penaltyWaived: boolean;
+  /** The mark that counts (grade less any unwaived penalty). */
+  effectiveGrade: number | null;
 }
 
 /**
@@ -130,6 +160,10 @@ export interface MyLearningItemDto {
   title: string;
   completed: boolean;
   createdAt: string;
+  /** When it is due (an assignment's deadline, a quiz's closing time). */
+  dueAt: string | null;
+  /** Why the pupil cannot open it yet (unlock-in-order), or null. */
+  locked: string | null;
 }
 
 /** A student's learning across every class they are enrolled in. */
@@ -173,6 +207,16 @@ export interface LmsContentDto {
   /** For a STUDENT viewer: whether they have marked this item complete. Always
    *  false for staff/parents (not applicable). */
   completed: boolean;
+  /** Release time; a future one = scheduled (staff see it, pupils do not). */
+  publishAt: Date | null;
+  /** The due instant derived from the body, or null. */
+  dueAt: Date | null;
+  /** Pupils this is set for; EMPTY = the whole class. Staff only — a pupil is
+   *  never shown who else was or was not given a piece of work. */
+  audienceStudentIds: string[];
+  moduleOrder: number;
+  /** Why this pupil cannot open it yet (unlock-in-order), or null. */
+  locked: string | null;
   /**
    * ON THE APPROVAL QUEUE ONLY: where the item sits in its two-person chain.
    * `stage` is the label of the stage it waits at ("Head teacher", "Principal
@@ -423,6 +467,10 @@ export interface LmsModuleDto {
   classId: string;
   title: string;
   orderIndex: number;
+  /** Items unlock one after another for a pupil. */
+  sequential: boolean;
+  /** A quiz counts as done at this percent; null = any attempt. */
+  passPercent: number | null;
 }
 
 /** Per-class learning analytics for a teacher (staff-of-class only). All figures
@@ -438,6 +486,8 @@ export interface LmsAnalyticsDto {
     contentId: string;
     title: string;
     studentsAttempted: number;
+    /** Pupils this quiz was set for (the denominator for studentsAttempted). */
+    setFor: number;
     /** Average of each attempting student's best score %, or null if none yet. */
     avgPercent: number | null;
   }[];
@@ -445,6 +495,8 @@ export interface LmsAnalyticsDto {
     contentId: string;
     title: string;
     submitted: number;
+    /** Pupils this assignment was set for (the denominator for submitted). */
+    setFor: number;
     graded: number;
     avgPercent: number | null;
   }[];
@@ -466,13 +518,22 @@ export interface LmsAnalyticsDto {
 export interface ClassProgressDto {
   /** Number of PUBLISHED content items in the class (the denominator). */
   totalPublished: number;
-  students: { studentId: string; studentName: string; completed: number }[];
+  /** `total` = released items SET FOR THIS PUPIL (work for some pupils only
+   *  counts only for them). */
+  students: { studentId: string; studentName: string; completed: number; total: number }[];
 }
 
 /** A presigned URL envelope (upload or download). */
 export interface LmsPresignDto {
   url: string;
   expiresInSeconds: number;
+}
+
+/** A pupil's file-answer upload: the signed URL, and the KEY the work is then
+ *  handed in with (the server checks it is one minted for this pupil and this
+ *  assignment, and checks the bytes behind it). */
+export interface LmsSubmissionPresignDto extends LmsPresignDto {
+  key: string;
 }
 
 /**
@@ -573,4 +634,67 @@ export interface GradesheetPushOutcome {
     unmarked: number;
     failed: number;
   };
+}
+
+/** What a piece of work is, for ONE pupil, as their guardian (or teacher) sees it. */
+export type ChildWorkState = "TO_DO" | "OVERDUE" | "SUBMITTED" | "MARKED" | "DONE" | "MISSED" | "LOCKED";
+
+export interface ChildWorkItemDto {
+  id: string;
+  classId: string;
+  className: string;
+  type: LmsContentType;
+  title: string;
+  dueAt: string | null;
+  state: ChildWorkState;
+  /** A quiz's counting score, or an assignment's counting mark, with its max. */
+  score: number | null;
+  outOf: number | null;
+  late: boolean;
+  penaltyPercent: number;
+  feedback: string | null;
+  locked: string | null;
+}
+
+/** A guardian's view of ONE child's coursework. Not a to-do for the parent:
+ *  the work is the child's; this is what the parent can see of it. */
+export interface ChildWorkDto {
+  studentId: string;
+  studentName: string;
+  counts: Record<ChildWorkState, number>;
+  items: ChildWorkItemDto[];
+  /** Fewer items than exist were returned (newest kept); `counts` cover only
+   *  what was returned, and the screen says so. */
+  truncated: boolean;
+}
+
+/** One topic's mastery for one pupil: marks earned of marks available. */
+export interface MasteryCellDto {
+  earned: number;
+  possible: number;
+  /** Rounded percent, or null where the pupil has attempted nothing on it. */
+  percent: number | null;
+}
+
+export interface MasteryTopicDto {
+  topicId: string;
+  topic: string;
+  week: number;
+  /** The average over pupils with evidence on this topic, or null. */
+  classPercent: number | null;
+  /** How many questions (across the class's quizzes) test it. */
+  questionCount: number;
+}
+
+/** Topic mastery for a class-subject-term — a SIGNAL for re-teaching, never a
+ *  grade (Golden Rule #8). */
+export interface MasteryReportDto {
+  classId: string;
+  subjectId: string;
+  termId: string;
+  topics: MasteryTopicDto[];
+  pupils: Array<{ studentId: string; studentName: string; cells: Record<string, MasteryCellDto> }>;
+  /** Questions with no topic (in a quiz with none either) — counted nowhere,
+   *  and said, so an empty grid is not mistaken for "nothing was tested". */
+  untaggedQuestions: number;
 }

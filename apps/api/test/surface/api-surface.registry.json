@@ -497,6 +497,10 @@
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/classes/:p\")"
     },
+    "GET /classes/:p/mastery": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/MasteryReport.tsx on the class analytics page calls this"
+    },
     "GET /classes/:p/modules": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -568,6 +572,10 @@
     "GET /content/approvals/pending": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /content/submissions/:p/file": {
+      "kind": "ui",
+      "note": "reviewed: SubmissionFileLink in components/lms/ContentDetail.tsx fetches the signed link on click"
     },
     "GET /dashboard/summary": {
       "kind": "ui",
@@ -689,9 +697,33 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /fees/cashier/day": {
+      "kind": "ui",
+      "note": "app/(app)/fees/cashier/page.tsx \u2014 the cash desk's end of day (6c)"
+    },
     "GET /fees/categories": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/class/:p/status": {
+      "kind": "ui",
+      "note": "app/(app)/classes/[id]/roster/page.tsx \u2014 the form teacher's fees-overdue markers (8e, D4)"
+    },
+    "GET /fees/credit-notes/:p/document.pdf": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/AdjustmentsPanel.tsx \u2014 the credit-note number links its PDF"
+    },
+    "GET /fees/discounts": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the discounts register"
+    },
+    "GET /fees/discounts/options": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the request form's pickers (finance roles lack class.read)"
+    },
+    "GET /fees/discounts/pupils": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 the request form's server-searched pupil picker"
     },
     "GET /fees/disputes": {
       "kind": "ui",
@@ -704,6 +736,22 @@
     "GET /fees/export/journal.csv": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/family-summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/page.tsx \u2014 each child's fees at a glance (8a)"
+    },
+    "GET /fees/family/:p/bills": {
+      "kind": "ui",
+      "note": "app/(app)/fees/students/[studentId]/checkout/page.tsx \u2014 a child's open bills to pay at once (8b)"
+    },
+    "GET /fees/finance-reports/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 any of the eight finance reports (8d)"
+    },
+    "GET /fees/finance-reports/:p/export.csv": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 the same rows as a spreadsheet (8d)"
     },
     "GET /fees/items": {
       "kind": "ui",
@@ -720,6 +768,42 @@
     "GET /fees/payments/pending": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /fees/pupils": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/page.tsx \u2014 the raise-an-invoice pupil picker (finance roles lack class.read)"
+    },
+    "GET /fees/pupils/search": {
+      "kind": "ui",
+      "note": "components/fees/PupilFinder.tsx \u2014 the cash desk's pupil finder (6c)"
+    },
+    "GET /fees/queries": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/page.tsx \u2014 families' questions about fees (8c)"
+    },
+    "GET /fees/queries/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/queries/[id]/page.tsx (8c)"
+    },
+    "GET /fees/reconciliation/assignees": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx \u2014 who a case can be given to (7d)"
+    },
+    "GET /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the case queue, oldest first (7d)"
+    },
+    "GET /fees/reconciliation/cases/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx (7d)"
+    },
+    "GET /fees/reconciliation/summary": {
+      "kind": "ui",
+      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"
+    },
+    "GET /fees/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/refunds/page.tsx \u2014 the refunds queue (7a)"
     },
     "GET /fees/reports": {
       "kind": "ui",
@@ -752,6 +836,18 @@
     "GET /fees/settlement/banks": {
       "kind": "ui",
       "note": "SettlementAccountCard bank picker \u2014 the real gateway bank list, replacing ten hard-coded codes"
+    },
+    "GET /fees/settlements": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 settlements and the school's match counts (7c)"
+    },
+    "GET /fees/settlements/:p": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/[id]/page.tsx \u2014 one settlement's charges by match status (7c)"
+    },
+    "GET /fees/settlements/unsettled": {
+      "kind": "ui",
+      "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
     },
     "GET /forms": {
       "kind": "ui",
@@ -1037,6 +1133,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /invoices/:p/attempts": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/[id]/page.tsx \u2014 Online payment attempts card"
+    },
     "GET /invoices/:p/document.pdf": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -1056,6 +1156,10 @@
     "GET /invoices/summary": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /learning/pupils/:p": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/family/[studentId]/work/page.tsx renders a child's schoolwork from it"
     },
     "GET /legal/acceptance/status": {
       "kind": "ui",
@@ -1092,6 +1196,10 @@
     "GET /live/:p/attendance": {
       "kind": "ui",
       "note": "reviewed: components/lms/LiveSessions.tsx builds this via its local req() helper"
+    },
+    "GET /lms/late-policy": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/LatePolicyCard.tsx and the assignment form in components/lms/ContentManager.tsx read this"
     },
     "GET /local-storage/*": {
       "kind": "system",
@@ -1241,6 +1349,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /operator/gateway-events": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/operator/gateway-events/page.tsx \u2014 the webhook inbox"
+    },
     "GET /operator/groups": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -1325,6 +1437,10 @@
       "kind": "ui",
       "note": "reviewed: app/(app)/operator/schools/[id]/page.tsx \u2014 the Storage card (components/operator/OperatorSchoolStorage.tsx)"
     },
+    "GET /operator/settlement-holds": {
+      "kind": "ui",
+      "note": "app/(app)/operator/settlement-holds/page.tsx \u2014 settlements the pull refused (7c)"
+    },
     "GET /operator/storage": {
       "kind": "ui",
       "note": "reviewed: app/(app)/operator/storage/page.tsx"
@@ -1353,9 +1469,21 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /payments/:p": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/payments/[id]/page.tsx \u2014 the payment page, linked from the invoice page and the approval queue"
+    },
+    "GET /payments/:p/evidence/:p": {
+      "kind": "ui",
+      "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
+    },
     "GET /payments/:p/receipt.pdf": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "app/(app)/fees/payments/[id]/page.tsx \u2014 the payment's Refunds card (7a)"
     },
     "GET /payments/mobile-money/options": {
       "kind": "ui",
@@ -1413,166 +1541,6 @@
       "kind": "system",
       "note": "public read (plan pricing, directory) \u2014 consumed by marketing pages"
     },
-    "GET /fees/cashier/day": {
-      "kind": "ui",
-      "note": "app/(app)/fees/cashier/page.tsx \u2014 the cash desk's end of day (6c)"
-    },
-    "GET /fees/pupils/search": {
-      "kind": "ui",
-      "note": "components/fees/PupilFinder.tsx \u2014 the cash desk's pupil finder (6c)"
-    },
-    "GET /payments/:p/evidence/:p": {
-      "kind": "ui",
-      "note": "components/fees/PaymentEvidencePanel.tsx via openFile \u2014 audited, finance read scope (6c)"
-    },
-    "GET /fees/settlements/unsettled": {
-      "kind": "ui",
-      "note": "app/(app)/fees/settlements/page.tsx \u2014 card payments not yet seen in a settlement (7c)"
-    },
-    "GET /fees/finance-reports/:p": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 any of the eight finance reports (8d)"
-    },
-    "GET /fees/finance-reports/:p/export.csv": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reports/[key]/page.tsx \u2014 the same rows as a spreadsheet (8d)"
-    },
-    "GET /fees/queries": {
-      "kind": "ui",
-      "note": "app/(app)/fees/queries/page.tsx \u2014 families' questions about fees (8c)"
-    },
-    "GET /fees/queries/:p": {
-      "kind": "ui",
-      "note": "app/(app)/fees/queries/[id]/page.tsx (8c)"
-    },
-    "POST /fees/queries": {
-      "kind": "ui",
-      "note": "components/fees/ReportProblemForm.tsx \u2014 report a problem with a bill (8c)"
-    },
-    "POST /fees/queries/:p/reply": {
-      "kind": "ui",
-      "note": "components/fees/FeeQueryReply.tsx (8c)"
-    },
-    "POST /fees/queries/:p/close": {
-      "kind": "ui",
-      "note": "components/fees/FeeQueryReply.tsx (8c)"
-    },
-    "GET /fees/family/:p/bills": {
-      "kind": "ui",
-      "note": "app/(app)/fees/students/[studentId]/checkout/page.tsx \u2014 a child's open bills to pay at once (8b)"
-    },
-    "POST /students/:p/pay/init": {
-      "kind": "ui",
-      "note": "components/fees/PayBillsForm.tsx \u2014 one checkout across several bills (8b)"
-    },
-    "GET /fees/class/:p/status": {
-      "kind": "ui",
-      "note": "app/(app)/classes/[id]/roster/page.tsx \u2014 the form teacher's fees-overdue markers (8e, D4)"
-    },
-    "GET /fees/family-summary": {
-      "kind": "ui",
-      "note": "app/(app)/fees/page.tsx \u2014 each child's fees at a glance (8a)"
-    },
-    "GET /fees/reconciliation/summary": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the dashboard over every open case (7d)"
-    },
-    "GET /fees/reconciliation/cases": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reconciliation/page.tsx \u2014 the case queue, oldest first (7d)"
-    },
-    "GET /fees/reconciliation/assignees": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx \u2014 who a case can be given to (7d)"
-    },
-    "GET /fees/reconciliation/cases/:p": {
-      "kind": "ui",
-      "note": "app/(app)/fees/reconciliation/cases/[id]/page.tsx (7d)"
-    },
-    "POST /fees/reconciliation/cases": {
-      "kind": "ui",
-      "note": "components/fees/OpenUnsettledCaseButton.tsx \u2014 a card payment no settlement covers (7d)"
-    },
-    "POST /fees/reconciliation/cases/:p/assign": {
-      "kind": "ui",
-      "note": "components/fees/ReconCaseActions.tsx (7d)"
-    },
-    "POST /fees/reconciliation/cases/:p/resolve": {
-      "kind": "ui",
-      "note": "components/fees/ReconCaseActions.tsx (7d)"
-    },
-    "POST /fees/reconciliation/cases/:p/write-off": {
-      "kind": "ui",
-      "note": "components/fees/ReconCaseActions.tsx \u2014 decided by a different fee approver under Approvals (7d)"
-    },
-    "POST /fees/settlements/sync/run": {
-      "kind": "system",
-      "note": "manual trigger for a SCHEDULED job (fees.settlementSync, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
-    },
-    "GET /operator/settlement-holds": {
-      "kind": "ui",
-      "note": "app/(app)/operator/settlement-holds/page.tsx \u2014 settlements the pull refused (7c)"
-    },
-    "POST /operator/settlement-holds/:p/resolve": {
-      "kind": "ui",
-      "note": "components/operator/ResolveHoldForm.tsx \u2014 release a hold after its cause is fixed (7c)"
-    },
-    "GET /fees/settlements": {
-      "kind": "ui",
-      "note": "app/(app)/fees/settlements/page.tsx \u2014 settlements and the school's match counts (7c)"
-    },
-    "GET /fees/settlements/:p": {
-      "kind": "ui",
-      "note": "app/(app)/fees/settlements/[id]/page.tsx \u2014 one settlement's charges by match status (7c)"
-    },
-    "POST /fees/settlements/import": {
-      "kind": "ui",
-      "note": "components/fees/SettlementImportForm.tsx \u2014 a settlement file in the template (7c)"
-    },
-    "POST /fees/settlements/:p/rematch": {
-      "kind": "ui",
-      "note": "components/fees/SettlementRematchButton.tsx \u2014 match again after the ledger moved (7c)"
-    },
-    "GET /payments/:p/refunds": {
-      "kind": "ui",
-      "note": "app/(app)/fees/payments/[id]/page.tsx \u2014 the payment's Refunds card (7a)"
-    },
-    "POST /payments/:p/refunds": {
-      "kind": "ui",
-      "note": "components/fees/RefundRequestForm.tsx \u2014 ask to refund part of a payment (7a)"
-    },
-    "GET /fees/refunds": {
-      "kind": "ui",
-      "note": "app/(app)/fees/refunds/page.tsx \u2014 the refunds queue (7a)"
-    },
-    "POST /fees/refunds/:p/payout": {
-      "kind": "ui",
-      "note": "components/fees/RefundActions.tsx \u2014 record a payout made by the school (7a)"
-    },
-    "POST /fees/refunds/:p/send": {
-      "kind": "ui",
-      "note": "components/fees/RefundActions.tsx \u2014 send an approved refund to the card (7a)"
-    },
-    "POST /fees/refunds/:p/check": {
-      "kind": "ui",
-      "note": "components/fees/RefundActions.tsx \u2014 ask the card provider about a refund in flight (7a)"
-    },
-    "POST /fees/refunds/:p/cancel": {
-      "kind": "ui",
-      "note": "components/fees/RefundActions.tsx \u2014 cancel an approved or failed refund (7a)"
-    },
-    "POST /fees/refunds/recovery/run": {
-      "kind": "system",
-      "note": "manual trigger for a SCHEDULED job (fees.refundRecovery, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
-    },
-    "GET /students/:p/statement": {
-      "kind": "ui",
-      "note": "app/(app)/fees/students/[studentId]/statement/page.tsx \u2014 a pupil's account statement (6d)"
-    },
-    "GET /students/:p/statement.pdf": {
-      "kind": "ui",
-      "note": "the statement page's Download PDF link (6d)"
-    },
     "GET /public/receipt/verify/:p/:p": {
       "kind": "ui",
       "note": "public receipt check \u2014 app/verify/receipt/[slug]/[code]/page.tsx (unauthenticated; the QR on the receipt resolves here)"
@@ -1592,6 +1560,14 @@
     "GET /public/schools/by-slug": {
       "kind": "ui",
       "note": "EnrollForm on /enroll \u2014 resolves the schools a family has CHOSEN, by slug"
+    },
+    "GET /question-banks": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/QuestionBankPanel.tsx lists the banks inside the quiz builder"
+    },
+    "GET /question-banks/:p/questions": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/QuestionBankPanel.tsx reads a bank to import from it"
     },
     "GET /quiz-sessions": {
       "kind": "ui",
@@ -1717,6 +1693,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /security/audit/actors": {
+      "kind": "ui",
+      "note": "reviewed: components/security/AuditLog.tsx \u2014 the audit log's by-person picker"
+    },
     "GET /security/elevation": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -1769,6 +1749,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /students/:p/open-invoices": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/fees/students/[studentId]/pay/page.tsx \u2014 the pupil's open invoices the form spreads a payment over"
+    },
     "GET /students/:p/profile": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -1776,6 +1760,14 @@
     "GET /students/:p/profile/completion": {
       "kind": "ui",
       "note": "components/sis/ProfileReviewChain.tsx \u2014 status, missing fields and the reviewer's note"
+    },
+    "GET /students/:p/statement": {
+      "kind": "ui",
+      "note": "app/(app)/fees/students/[studentId]/statement/page.tsx \u2014 a pupil's account statement (6d)"
+    },
+    "GET /students/:p/statement.pdf": {
+      "kind": "ui",
+      "note": "the statement page's Download PDF link (6d)"
     },
     "GET /students/:p/virtual-account": {
       "kind": "ui",
@@ -2397,6 +2389,10 @@
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/content/:p\")"
     },
+    "POST /content/:p/submission/upload": {
+      "kind": "ui",
+      "note": "reviewed: StudentSubmit in components/lms/ContentDetail.tsx presigns a pupil's file answer here"
+    },
     "POST /content/:p/submit": {
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/content/:p\")"
@@ -2565,6 +2561,18 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "POST /fees/discounts": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Request discount"
+    },
+    "POST /fees/discounts/:p/end": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 End"
+    },
+    "POST /fees/discounts/:p/withdraw": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Withdraw (after a send-back)"
+    },
     "POST /fees/disputes/:p/respond": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -2573,9 +2581,57 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "POST /fees/queries": {
+      "kind": "ui",
+      "note": "components/fees/ReportProblemForm.tsx \u2014 report a problem with a bill (8c)"
+    },
+    "POST /fees/queries/:p/close": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
+    "POST /fees/queries/:p/reply": {
+      "kind": "ui",
+      "note": "components/fees/FeeQueryReply.tsx (8c)"
+    },
+    "POST /fees/reconciliation/cases": {
+      "kind": "ui",
+      "note": "components/fees/OpenUnsettledCaseButton.tsx \u2014 a card payment no settlement covers (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/assign": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/resolve": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx (7d)"
+    },
+    "POST /fees/reconciliation/cases/:p/write-off": {
+      "kind": "ui",
+      "note": "components/fees/ReconCaseActions.tsx \u2014 decided by a different fee approver under Approvals (7d)"
+    },
     "POST /fees/reconciliation/run": {
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
+    },
+    "POST /fees/refunds/:p/cancel": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 cancel an approved or failed refund (7a)"
+    },
+    "POST /fees/refunds/:p/check": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 ask the card provider about a refund in flight (7a)"
+    },
+    "POST /fees/refunds/:p/payout": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 record a payout made by the school (7a)"
+    },
+    "POST /fees/refunds/:p/send": {
+      "kind": "ui",
+      "note": "components/fees/RefundActions.tsx \u2014 send an approved refund to the card (7a)"
+    },
+    "POST /fees/refunds/recovery/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.refundRecovery, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
     },
     "POST /fees/reminders/run": {
       "kind": "system",
@@ -2628,6 +2684,18 @@
     "POST /fees/settlement/retry": {
       "kind": "ui",
       "note": "components/fees/SettlementAccountCard.tsx \u2014 Retry now on an approved change still being applied"
+    },
+    "POST /fees/settlements/:p/rematch": {
+      "kind": "ui",
+      "note": "components/fees/SettlementRematchButton.tsx \u2014 match again after the ledger moved (7c)"
+    },
+    "POST /fees/settlements/import": {
+      "kind": "ui",
+      "note": "components/fees/SettlementImportForm.tsx \u2014 a settlement file in the template (7c)"
+    },
+    "POST /fees/settlements/sync/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job (fees.settlementSync, PLATFORM scope) \u2014 ops/runbook surface, not day-to-day UI"
     },
     "POST /forms": {
       "kind": "ui",
@@ -2993,6 +3061,10 @@
       "kind": "ui",
       "note": "reviewed: components/lms/LiveSessions.tsx uploads a recording from the class panel"
     },
+    "POST /lms-reminders/run": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/classes/[id]/content/page.tsx renders a SweepButton posting to it"
+    },
     "POST /meetings/bookings": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3077,6 +3149,14 @@
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     },
+    "POST /operator/games/stale/run": {
+      "kind": "system",
+      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
+    },
+    "POST /operator/gateway-events/:p/replay": {
+      "kind": "ui",
+      "note": "reviewed: components/operator/ReplayEventButton.tsx"
+    },
     "POST /operator/groups": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3137,6 +3217,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "POST /operator/settlement-holds/:p/resolve": {
+      "kind": "ui",
+      "note": "components/operator/ResolveHoldForm.tsx \u2014 release a hold after its cause is fixed (7c)"
+    },
     "POST /operator/tenants": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3168,6 +3252,22 @@
     "POST /payments/:p/approve": {
       "kind": "ui",
       "note": "reviewed: reached from components/fees/PendingPayments.tsx (action is a variable)"
+    },
+    "POST /payments/:p/evidence/confirm": {
+      "kind": "ui",
+      "note": "components/fees/PaymentEvidencePanel.tsx via FileAttach \u2014 the bytes are read here (6c)"
+    },
+    "POST /payments/:p/evidence/presign": {
+      "kind": "ui",
+      "note": "components/fees/PaymentEvidencePanel.tsx via FileAttach \u2014 proof of payment (6c)"
+    },
+    "POST /payments/:p/reallocate": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/ReallocateForm.tsx \u2014 Ask to move"
+    },
+    "POST /payments/:p/refunds": {
+      "kind": "ui",
+      "note": "components/fees/RefundRequestForm.tsx \u2014 ask to refund part of a payment (7a)"
     },
     "POST /payments/:p/reject": {
       "kind": "ui",
@@ -3281,6 +3381,14 @@
       "kind": "system",
       "note": "public intake (applications, careers, invites) \u2014 its own unauthenticated pages"
     },
+    "POST /question-banks": {
+      "kind": "ui",
+      "note": "reviewed: the \"New bank\u2026\" control in components/lms/QuestionBankPanel.tsx creates one"
+    },
+    "POST /question-banks/:p/questions": {
+      "kind": "ui",
+      "note": "reviewed: \"Save this quiz's questions to the bank\" in components/lms/QuestionBankPanel.tsx"
+    },
     "POST /quiz-sessions": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3328,6 +3436,10 @@
     "POST /races/:p/start": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "POST /receipts/:p/void": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/ReceiptVoidForm.tsx \u2014 Ask for approval (void, with or without a replacement)"
     },
     "POST /reportcards/:p/generate": {
       "kind": "ui",
@@ -3512,6 +3624,14 @@
     "POST /students/:p/exit": {
       "kind": "ui",
       "note": "Raises the two-stage STUDENT_EXIT workflow. There is deliberately NO endpoint that applies an exit directly."
+    },
+    "POST /students/:p/pay/init": {
+      "kind": "ui",
+      "note": "components/fees/PayBillsForm.tsx \u2014 one checkout across several bills (8b)"
+    },
+    "POST /students/:p/payments": {
+      "kind": "ui",
+      "note": "reviewed: components/fees/RecordAcrossForm.tsx \u2014 Record (one payment across invoices)"
     },
     "POST /students/:p/prepay/init": {
       "kind": "ui",
@@ -3801,6 +3921,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "PUT /content/:p/delivery": {
+      "kind": "ui",
+      "note": "reviewed: DeliveryEditor in components/lms/DeliveryFields.tsx (the per-item \"When & who\u2026\" control) calls this"
+    },
     "PUT /content/:p/module": {
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/content/:p\")"
@@ -3873,6 +3997,10 @@
       "kind": "ui",
       "note": "reviewed: components/lms/LiveSessions.tsx builds this via its local req() helper"
     },
+    "PUT /lms/late-policy": {
+      "kind": "ui",
+      "note": "reviewed: components/lms/LatePolicyCard.tsx saves the school's rule here"
+    },
     "PUT /local-storage/*": {
       "kind": "system",
       "note": "LOCAL/CI ONLY, and not registered at all when STORAGE_PROVIDER=s3. The stub hands the browser a signed URL pointing back here so the browser-to-bucket upload can be exercised without a bucket"
@@ -3880,6 +4008,10 @@
     "PUT /modules/:p": {
       "kind": "ui",
       "note": "reviewed: reached from components/workflow/OtherApprovals.tsx"
+    },
+    "PUT /modules/:p/order": {
+      "kind": "ui",
+      "note": "reviewed: the \u2191/\u2193 controls in components/lms/ContentManager.tsx (move) call this"
     },
     "PUT /notifications/me/language": {
       "kind": "ui",
@@ -4060,86 +4192,6 @@
     "PUT /ultimate/consent": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
-    },
-    "GET /fees/pupils": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/page.tsx \u2014 the raise-an-invoice pupil picker (finance roles lack class.read)"
-    },
-    "GET /fees/discounts": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the discounts register"
-    },
-    "GET /fees/discounts/options": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/discounts/page.tsx \u2014 the request form's pickers (finance roles lack class.read)"
-    },
-    "POST /fees/discounts": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Request discount"
-    },
-    "POST /fees/discounts/:p/end": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 End"
-    },
-    "POST /fees/discounts/:p/withdraw": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 Withdraw (after a send-back)"
-    },
-    "GET /fees/credit-notes/:p/document.pdf": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/AdjustmentsPanel.tsx \u2014 the credit-note number links its PDF"
-    },
-    "GET /fees/discounts/pupils": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/StudentDiscounts.tsx \u2014 the request form's server-searched pupil picker"
-    },
-    "GET /security/audit/actors": {
-      "kind": "ui",
-      "note": "reviewed: components/security/AuditLog.tsx \u2014 the audit log's by-person picker"
-    },
-    "GET /invoices/:p/attempts": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/[id]/page.tsx \u2014 Online payment attempts card"
-    },
-    "GET /operator/gateway-events": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/operator/gateway-events/page.tsx \u2014 the webhook inbox"
-    },
-    "POST /operator/gateway-events/:p/replay": {
-      "kind": "ui",
-      "note": "reviewed: components/operator/ReplayEventButton.tsx"
-    },
-    "GET /students/:p/open-invoices": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/students/[studentId]/pay/page.tsx \u2014 the pupil's open invoices the form spreads a payment over"
-    },
-    "POST /students/:p/payments": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/RecordAcrossForm.tsx \u2014 Record (one payment across invoices)"
-    },
-    "GET /payments/:p": {
-      "kind": "ui",
-      "note": "reviewed: app/(app)/fees/payments/[id]/page.tsx \u2014 the payment page, linked from the invoice page and the approval queue"
-    },
-    "POST /payments/:p/reallocate": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/ReallocateForm.tsx \u2014 Ask to move"
-    },
-    "POST /payments/:p/evidence/presign": {
-      "kind": "ui",
-      "note": "components/fees/PaymentEvidencePanel.tsx via FileAttach \u2014 proof of payment (6c)"
-    },
-    "POST /payments/:p/evidence/confirm": {
-      "kind": "ui",
-      "note": "components/fees/PaymentEvidencePanel.tsx via FileAttach \u2014 the bytes are read here (6c)"
-    },
-    "POST /receipts/:p/void": {
-      "kind": "ui",
-      "note": "reviewed: components/fees/ReceiptVoidForm.tsx \u2014 Ask for approval (void, with or without a replacement)"
-    },
-    "POST /operator/games/stale/run": {
-      "kind": "system",
-      "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     }
   }
 }

@@ -13,6 +13,9 @@ import { z } from "zod";
 import { GRADEBOOK_PERMISSIONS, LMS_PERMISSIONS, MODULES } from "@sms/types";
 import type {
   MyLearningDto,
+  LmsSubmissionPresignDto,
+  ChildWorkDto,
+  MasteryReportDto,
   ClassProgressDto,
   ForumPostDto,
   LmsAnalyticsDto,
@@ -45,6 +48,8 @@ import { RecordingRetentionService, type RecordingRetentionResult } from "./reco
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { LmsContentService } from "./lms-content.service";
+import { LmsReminderService, type LmsReminderResult } from "./lms-reminder.service";
+import { LmsPolicyService, type LmsLatePolicy } from "./lms-policy.service";
 
 const bodySchema = z.object({ kind: z.enum(["MATERIAL", "LESSON", "QUIZ", "FORUM_THREAD", "VIDEO", "ASSIGNMENT"]) }).passthrough();
 // A gradebook tag: subject+term (both nullable), sent as `null` to clear.
@@ -52,7 +57,13 @@ const gradeTag = {
   subjectId: z.string().uuid().nullable().optional(),
   termId: z.string().uuid().nullable().optional(),
 };
+/** When and for whom — on create, draft edit, and the delivery door. */
+const delivery = {
+  publishAt: z.string().datetime({ offset: true }).nullable().optional(),
+  audienceStudentIds: z.array(z.string().uuid()).max(200).nullable().optional(),
+};
 const createSchema = z.object({
+  ...delivery,
   // The syllabus TOPIC these notes teach. Validated server-side against the
   // class, since a bare uuid could otherwise point at another class's week.
   syllabusItemId: z.string().uuid().nullish(),
@@ -62,6 +73,7 @@ const createSchema = z.object({
   ...gradeTag,
 });
 const updateSchema = z.object({
+  ...delivery,
   title: z.string().min(1).max(200).optional(),
   body: bodySchema.optional(),
   // THE LINK HAS TO BE REPAIRABLE. `createSchema` takes a `syllabusItemId` and
@@ -146,10 +158,31 @@ const reviewSchema = z.object({
 });
 const attemptSchema = z.object({ answers: z.record(z.string()) });
 const forumSchema = z.object({ body: z.string().min(1).max(5000) });
-const submissionSchema = z.object({ text: z.string().min(1).max(50000) });
-const gradeSchema = z.object({ grade: z.number().int().min(0), feedback: z.string().max(5000).optional() });
+const deliverySchema = z.object(delivery);
+// Text, a file, or both — "neither" is refused by the service in words.
+const submissionSchema = z.object({
+  text: z.string().max(50000).optional(),
+  fileKey: z.string().min(1).max(500).nullable().optional(),
+});
+const gradeSchema = z.object({
+  grade: z.number().int().min(0),
+  feedback: z.string().max(5000).optional(),
+  waivePenalty: z.boolean().optional(),
+});
+const pct = z.number().int().min(0).max(100);
+const latePolicySchema = z.object({ percentPerDay: pct.nullable(), maxPercent: pct.nullable() });
+const reorderSchema = z.object({ contentIds: z.array(z.string().uuid()).max(500) });
 const essayGradeSchema = z.object({ grades: z.record(z.number().int().min(0)) });
-const moduleSchema = z.object({ title: z.string().min(1).max(200) });
+const moduleSchema = z.object({
+  title: z.string().min(1).max(200),
+  sequential: z.boolean().optional(),
+  passPercent: pct.nullable().optional(),
+});
+const moduleUpdateSchema = z.object({
+  title: z.string().min(1).max(200).optional(),
+  sequential: z.boolean().optional(),
+  passPercent: pct.nullable().optional(),
+});
 const assignModuleSchema = z.object({ moduleId: z.string().uuid().nullable() });
 
 @RequireModule(MODULES.LMS)
@@ -159,6 +192,8 @@ export class LmsContentController {
     private readonly content: LmsContentService,
     private readonly recordingRetention: RecordingRetentionService,
     private readonly jobRuns: JobRunsService,
+    private readonly reminders: LmsReminderService,
+    private readonly policy: LmsPolicyService,
   ) {}
 
   @Post("classes/:classId/content")
@@ -176,6 +211,8 @@ export class LmsContentController {
       subjectId: b.subjectId,
       termId: b.termId,
       syllabusItemId: b.syllabusItemId ?? null,
+      publishAt: b.publishAt,
+      audienceStudentIds: b.audienceStudentIds,
     });
   }
 
@@ -236,7 +273,21 @@ export class LmsContentController {
       subjectId: b.subjectId,
       termId: b.termId,
       syllabusItemId: b.syllabusItemId,
+      publishAt: b.publishAt,
+      audienceStudentIds: b.audienceStudentIds,
     });
+  }
+
+  /** WHEN it is released and WHO it is for — at any status, without re-approval
+   *  (delivery is not content). Pupils added to a live item are told now. */
+  @Put("content/:id/delivery")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_WRITE)
+  updateDelivery(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(deliverySchema)) b: z.infer<typeof deliverySchema>,
+  ): Promise<LmsContentDto> {
+    return this.content.updateDelivery(p, id, b);
   }
 
   // --- version history + revert + clone (reuse) — staff-of-class -------------
@@ -607,7 +658,27 @@ export class LmsContentController {
     @Param("id") id: string,
     @Body(new ZodValidationPipe(submissionSchema)) b: z.infer<typeof submissionSchema>,
   ): Promise<LmsSubmissionDto> {
-    return this.content.submitAssignment(p, id, b.text);
+    return this.content.submitAssignment(p, id, { text: b.text, fileKey: b.fileKey });
+  }
+
+  /** A signed upload for a pupil's FILE answer (photo / PDF). The bytes are
+   *  checked when the work is handed in, naming this key. */
+  @Post("content/:id/submission/upload")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  presignSubmissionFile(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(uploadSchema)) b: z.infer<typeof uploadSchema>,
+  ): Promise<LmsSubmissionPresignDto> {
+    return this.content.presignSubmissionFile(p, id, b);
+  }
+
+  /** The file a pupil handed in — to them, their guardian, or a teacher who may
+   *  grade it. Audited. */
+  @Get("content/submissions/:id/file")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  submissionFile(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<LmsPresignDto> {
+    return this.content.submissionFileUrl(p, id);
   }
 
   @Get("content/:id/submission/me")
@@ -667,17 +738,84 @@ export class LmsContentController {
     @Param("classId") classId: string,
     @Body(new ZodValidationPipe(moduleSchema)) b: z.infer<typeof moduleSchema>,
   ): Promise<LmsModuleDto> {
-    return this.content.createModule(p, classId, b.title);
+    return this.content.createModule(p, classId, b);
   }
 
+  /** Rename, or switch unlock-in-order on/off and set its pass mark. */
   @Put("modules/:id")
   @RequirePermission(LMS_PERMISSIONS.CONTENT_WRITE)
-  renameModule(
+  updateModule(
     @CurrentPrincipal() p: Principal,
     @Param("id") id: string,
-    @Body(new ZodValidationPipe(moduleSchema)) b: z.infer<typeof moduleSchema>,
+    @Body(new ZodValidationPipe(moduleUpdateSchema)) b: z.infer<typeof moduleUpdateSchema>,
   ): Promise<LmsModuleDto> {
-    return this.content.renameModule(p, id, b.title);
+    return this.content.updateModule(p, id, b);
+  }
+
+  /** The order a module's items unlock in — every item, exactly once. */
+  @Put("modules/:id/order")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_WRITE)
+  reorderModule(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(reorderSchema)) b: z.infer<typeof reorderSchema>,
+  ): Promise<{ ordered: number }> {
+    return this.content.reorderModule(p, id, b.contentIds);
+  }
+
+  // --- a guardian's view of one child's coursework ---------------------------
+  /** One pupil's work: to do, overdue, handed in, marked. Their guardian, the
+   *  pupil, or school-wide staff; 404 otherwise. */
+  @Get("learning/pupils/:studentId")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  childWork(@CurrentPrincipal() p: Principal, @Param("studentId") studentId: string): Promise<ChildWorkDto> {
+    return this.content.childWork(p, studentId);
+  }
+
+  // --- topic mastery (a signal for re-teaching, never a mark) -----------------
+  @Get("classes/:classId/mastery")
+  @RequirePermission(GRADEBOOK_PERMISSIONS.GRADE_WRITE)
+  mastery(
+    @CurrentPrincipal() p: Principal,
+    @Param("classId") classId: string,
+    @Query("subjectId") subjectId: string,
+    @Query("termId") termId: string,
+  ): Promise<MasteryReportDto> {
+    return this.content.masteryReport(p, classId, subjectId, termId);
+  }
+
+  // --- the school's late-work rule ---------------------------------------------
+  /** Read by the assignment form (so a teacher sees what "use the school's
+   *  rule" means) and the academic setup card. Policy, not a secret: anyone who
+   *  reads LMS content may know the rule their work is held to. */
+  @Get("lms/late-policy")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_READ)
+  latePolicy(@CurrentPrincipal() p: Principal): Promise<LmsLatePolicy> {
+    return this.policy.getLatePolicy(p);
+  }
+
+  /** School-wide academic policy: `academic.manage`, never a class teacher's
+   *  to set for everyone — and, like its sibling the grading policy, no step-up
+   *  (step-up is consistent within a permission). Nulls clear it (no penalty). */
+  @Put("lms/late-policy")
+  @RequirePermission(LMS_PERMISSIONS.ACADEMIC_MANAGE)
+  setLatePolicy(
+    @CurrentPrincipal() p: Principal,
+    @Body(new ZodValidationPipe(latePolicySchema)) b: z.infer<typeof latePolicySchema>,
+  ): Promise<LmsLatePolicy> {
+    return this.policy.setLatePolicy(p, b);
+  }
+
+  /**
+   * Send the LMS notices now (release, due soon, overdue). CALLER scope: this
+   * school's own for a member of its teaching staff, the fleet for a platform
+   * operator — a per-school permission must never run the fleet.
+   */
+  @Post("lms-reminders/run")
+  @RequirePermission(LMS_PERMISSIONS.CONTENT_WRITE, OPERATOR_PERMISSIONS.PLATFORM_OPERATE)
+  runReminders(@CurrentPrincipal() p: Principal): Promise<LmsReminderResult> {
+    const fleet = p.permissions.includes(OPERATOR_PERMISSIONS.PLATFORM_OPERATE);
+    return this.jobRuns.record("lms.reminders", "MANUAL", () => this.reminders.run(fleet ? undefined : p.schoolId));
   }
 
   @Delete("modules/:id")

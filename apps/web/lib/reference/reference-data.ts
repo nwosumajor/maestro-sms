@@ -1356,6 +1356,58 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/question-banks",
+  "dir": "cbt",
+  "section": "CBT exam hall",
+  "permissions": [
+   "cbt.manage"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "List — question banks"
+ },
+ {
+  "method": "POST",
+  "path": "/question-banks",
+  "dir": "cbt",
+  "section": "CBT exam hall",
+  "permissions": [
+   "cbt.manage"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Create — question banks"
+ },
+ {
+  "method": "GET",
+  "path": "/question-banks/:id/questions",
+  "dir": "cbt",
+  "section": "CBT exam hall",
+  "permissions": [
+   "cbt.manage"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Questions"
+ },
+ {
+  "method": "POST",
+  "path": "/question-banks/:id/questions",
+  "dir": "cbt",
+  "section": "CBT exam hall",
+  "permissions": [
+   "cbt.manage"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Add Questions"
+ },
+ {
+  "method": "GET",
   "path": "/certificates/history/:subjectId",
   "dir": "certificate",
   "section": "Certificates & ID cards",
@@ -8340,6 +8392,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/classes/:classId/mastery",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "grade.write"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Mastery"
+ },
+ {
+  "method": "GET",
   "path": "/classes/:classId/modules",
   "dir": "lms",
   "section": "Learning management (classes, enrolment, content)",
@@ -8612,6 +8677,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Copy this item onto every other arm of the same stream."
  },
  {
+  "method": "PUT",
+  "path": "/content/:id/delivery",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.write"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "WHEN it is released and WHO it is for — at any status, without re-approval (delivery is not content)."
+ },
+ {
   "method": "GET",
   "path": "/content/:id/download",
   "dir": "lms",
@@ -8755,6 +8833,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "My Submission"
  },
  {
+  "method": "POST",
+  "path": "/content/:id/submission/upload",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.read"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "A signed upload for a pupil's FILE answer (photo / PDF)."
+ },
+ {
   "method": "GET",
   "path": "/content/:id/submissions",
   "dir": "lms",
@@ -8833,6 +8924,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Content awaiting approval"
  },
  {
+  "method": "GET",
+  "path": "/content/submissions/:id/file",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.read"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The file a pupil handed in — to them, their guardian, or a teacher who may grade it."
+ },
+ {
   "method": "POST",
   "path": "/content/submissions/:id/grade",
   "dir": "lms",
@@ -8870,6 +8974,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Remove a guardian link."
+ },
+ {
+  "method": "GET",
+  "path": "/learning/pupils/:studentId",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.read"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "One pupil's work: to do, overdue, handed in, marked."
  },
  {
   "method": "GET",
@@ -8990,6 +9107,46 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Presign Recording"
  },
  {
+  "method": "POST",
+  "path": "/lms-reminders/run",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.write",
+   "platform.operate"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Send the LMS notices now (release, due soon, overdue)."
+ },
+ {
+  "method": "GET",
+  "path": "/lms/late-policy",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.read"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Read by the assignment form (so a teacher sees what \"use the school's rule\" means) and the academic setup card."
+ },
+ {
+  "method": "PUT",
+  "path": "/lms/late-policy",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "academic.manage"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "School-wide academic policy: `academic.manage`, never a class teacher's to set for everyone — and, like its sibling the grading policy, no step-up (step-up is consistent within a permission)."
+ },
+ {
   "method": "PUT",
   "path": "/modules/:id",
   "dir": "lms",
@@ -9000,7 +9157,7 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "lms",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "Rename Module"
+  "purpose": "Rename, or switch unlock-in-order on/off and set its pass mark."
  },
  {
   "method": "DELETE",
@@ -9014,6 +9171,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Delete Module"
+ },
+ {
+  "method": "PUT",
+  "path": "/modules/:id/order",
+  "dir": "lms",
+  "section": "Learning management (classes, enrolment, content)",
+  "permissions": [
+   "lms.content.write"
+  ],
+  "module": "lms",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The order a module's items unlock in — every item, exactly once."
  },
  {
   "method": "GET",

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { hasPermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { apiGet } from "@/lib/api";
+import { apiGet, apiRefusal } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { LoadFailure } from "@/components/ui/load-failure";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,6 +25,11 @@ export default async function ContentDetailPage({ params }: { params: { id: stri
   if (!hasPermission(user.permissions, "lms.content.read")) redirect("/dashboard");
 
   const content = await apiGet<Serialized<LmsContentDto>>(`/content/${params.id}`);
+  // LOCKED is not MISSING: a pupil working through a module in order sees the
+  // next item in their list, and is told what to finish — not that it may not
+  // exist.
+  const refusal = content === null ? await apiRefusal(`/content/${params.id}`) : null;
+  const locked = refusal?.status === 409 ? refusal.message : null;
 
   const canQuiz = hasPermission(user.permissions, "lms.quiz.attempt");
   const canPost = hasPermission(user.permissions, "lms.forum.post");
@@ -54,7 +59,14 @@ export default async function ContentDetailPage({ params }: { params: { id: stri
       permissions={user.permissions}
     >
       <div className="space-y-6">
-        {content === null ? (
+        {content === null && locked ? (
+          <Alert variant="info">
+            <AlertTitle>Not unlocked yet</AlertTitle>
+            <AlertDescription>
+              {locked} Items in this module open one after another, as you finish each one.
+            </AlertDescription>
+          </Alert>
+        ) : content === null ? (
           <Alert variant="info">
             <AlertTitle>Not available</AlertTitle>
             <AlertDescription>

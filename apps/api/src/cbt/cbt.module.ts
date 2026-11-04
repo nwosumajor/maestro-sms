@@ -3,6 +3,7 @@ import { WorkflowModule } from "../workflow/workflow.module";
 import { GradebookModule } from "../gradebook/gradebook.module";
 import { NotificationModule } from "../notifications/notification.module";
 import { CbtController } from "./cbt.controller";
+import { QuestionBankController } from "./question-bank.controller";
 import { CbtService } from "./cbt.service";
 // A leaf module (controller + service + storage provider) — no cycle risk.
 import { BrandingModule } from "../branding/branding.module";
@@ -12,7 +13,7 @@ import { BrandingModule } from "../branding/branding.module";
 // exam-publish / answer-release maker-checker chains; all state is tenant-scoped.
 @Module({
   imports: [BrandingModule, WorkflowModule, GradebookModule, NotificationModule],
-  controllers: [CbtController],
+  controllers: [CbtController, QuestionBankController],
   providers: [CbtService],
   // Exported so the ALWAYS-ON scholarship surface can serve a scholarship
   // sitting without the PREMIUM CBT module. One engine, two doors — a second
