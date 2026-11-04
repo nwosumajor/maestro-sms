@@ -7,6 +7,7 @@
 
 import type { CompetitionDetailDto, Serialized } from "@sms/types";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export function LeagueView({ initial, canManage }: { initial: Competition; canMa
     // change it; the socket simply pushes when it does. Stop only when closed out.
     stop: (c) => c.status === "CANCELLED",
   });
+  const router = useRouter();
   const [msg, setMsg] = React.useState<string | null>(null);
   const [err, setErr] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -38,6 +40,8 @@ export function LeagueView({ initial, canManage }: { initial: Competition; canMa
     setErr(!r.ok);
     setMsg(r.ok ? ok : (r.error ?? interpretApiError(r.status)));
     await refresh();
+    // The round in the page's header is server-rendered, so it must re-read too.
+    router.refresh();
   };
   const closed = comp.status === "FINISHED" || comp.status === "CANCELLED";
 
