@@ -75,7 +75,22 @@ export function RecruitmentManager({ requisitions, applicants }: { requisitions:
         <Card key={r.id}>
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="text-base">{r.title}{r.department ? ` · ${r.department}` : ""} <Badge variant={r.status === "OPEN" ? "default" : "outline"}>{r.status}</Badge></CardTitle>
-            <ApplicantForm reqId={r.id} post={post} busy={busy} />
+            <div className="flex flex-wrap items-center gap-2">
+              {/* A vacancy could be opened and never closed or marked filled. */}
+              <select
+                aria-label={`Status of ${r.title}`}
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                value={r.status}
+                disabled={busy === `st-${r.id}`}
+                onChange={(e) => void post(`hr/recruitment/requisitions/${r.id}/status`, { status: e.target.value }, `st-${r.id}`)}
+              >
+                <option value="DRAFT">Draft</option>
+                <option value="OPEN">Open</option>
+                <option value="CLOSED">Closed</option>
+                <option value="FILLED">Filled</option>
+              </select>
+              <ApplicantForm reqId={r.id} post={post} busy={busy} />
+            </div>
           </CardHeader>
           <CardContent>
             {applicantsByReq(r.id).length === 0 ? <p className="text-sm text-muted-foreground">No applicants.</p> : (

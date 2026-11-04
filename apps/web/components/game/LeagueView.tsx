@@ -7,24 +7,78 @@
 
 import type { CompetitionDetailDto, Serialized } from "@sms/types";
 import Link from "next/link";
+import * as React from "react";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { interpretApiError } from "@/lib/api-error";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { LiveDot, useLiveGame } from "./play-ui";
+import { LiveDot, StatusLine, postSms, useLiveGame } from "./play-ui";
 
 type Competition = Serialized<CompetitionDetailDto>;
 
-export function LeagueView({ initial }: { initial: Competition }) {
-  const { data: comp, live, stale } = useLiveGame<Competition>(initial.id, `competitions/${initial.id}`, initial, {
+export function LeagueView({ initial, canManage }: { initial: Competition; canManage: boolean }) {
+  const { data: comp, live, stale, refresh } = useLiveGame<Competition>(initial.id, `competitions/${initial.id}`, initial, {
     mode: "league",
     // Keep polling even when FINISHED is reachable — a late sweep/cancel can still
     // change it; the socket simply pushes when it does. Stop only when closed out.
     stop: (c) => c.status === "CANCELLED",
   });
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const [err, setErr] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [confirmCancel, setConfirmCancel] = React.useState(false);
+  const act = async (path: "start" | "sweep" | "cancel", ok: string) => {
+    setBusy(true);
+    setMsg(null);
+    setErr(false);
+    const r = await postSms(`competitions/${comp.id}/${path}`);
+    setBusy(false);
+    setConfirmCancel(false);
+    setErr(!r.ok);
+    setMsg(r.ok ? ok : (r.error ?? interpretApiError(r.status)));
+    await refresh();
+  };
+  const closed = comp.status === "FINISHED" || comp.status === "CANCELLED";
 
   return (
     <div className="space-y-6">
+      {/* A COMPETITION THAT COULD NEVER BEGIN. It is created as a DRAFT and only
+          `start` makes its matches; no screen called it, so every league or
+          knockout made here sat at round 0 for ever. */}
+      {comp.status === "DRAFT" && !canManage && (
+        <p className="text-sm text-muted-foreground">This competition has not started yet. Its organiser starts it.</p>
+      )}
+      {canManage && !closed && (
+        <div className="flex flex-wrap items-center gap-2">
+          {comp.status === "DRAFT" && (
+            <Button size="sm" disabled={busy} onClick={() => void act("start", "Started — the matches are ready to play.")}>
+              Start competition
+            </Button>
+          )}
+          {comp.status === "ACTIVE" && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("sweep", "Matches past their play window were closed as forfeits.")}>
+              Close overdue matches
+            </Button>
+          )}
+          {confirmCancel ? (
+            <>
+              <span className="text-sm">Cancel this competition? This cannot be undone.</span>
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void act("cancel", "Competition cancelled.")}>
+                Yes, cancel it
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmCancel(false)}>
+                Keep it
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmCancel(true)}>
+              Cancel competition
+            </Button>
+          )}
+        </div>
+      )}
+      <StatusLine msg={msg} error={err} />
       <Card>
         <CardHeader className="flex-row items-center justify-between space-y-0">
           <CardTitle className="text-base">Standings</CardTitle>

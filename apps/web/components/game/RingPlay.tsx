@@ -139,6 +139,13 @@ export function RingPlay({ initial, canModerate }: { initial: Ring; canModerate:
 
           <StatusLine msg={msg} error={err} />
 
+          {/* The duel beside this always had Forfeit; a ring player had no way to
+              leave but to run out their turns. */}
+          {me && !me.eliminated && ring.status === "ACTIVE" && (
+            <Button variant="outline" size="sm" onClick={() => act(() => postSms(`rings/${ring.id}/forfeit`))}>
+              Forfeit
+            </Button>
+          )}
           {canModerate && ring.status === "ACTIVE" && (
             <Button variant="outline" size="sm" onClick={() => act(() => postSms(`rings/${ring.id}/end`))}>
               Force-end (moderator)

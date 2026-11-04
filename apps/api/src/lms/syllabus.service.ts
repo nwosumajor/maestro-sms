@@ -163,12 +163,21 @@ export class SyllabusService {
         if (c.status === "TAUGHT") t.taught += c._count._all;
         tally.set(c.syllabusId, t);
       }
+      // NAMES, batched: a row of ids is not something a head teacher can read.
+      const [classes, subjects] = await Promise.all([
+        tx.class.findMany({ where: { id: { in: [...new Set(mine.map((m) => m.classId))] } }, select: { id: true, name: true } }) as Promise<Array<{ id: string; name: string }>>,
+        tx.subject.findMany({ where: { id: { in: [...new Set(mine.map((m) => m.subjectId))] } }, select: { id: true, name: true } }) as Promise<Array<{ id: string; name: string }>>,
+      ]);
+      const classNames = new Map(classes.map((c) => [c.id, c.name]));
+      const subjectNames = new Map(subjects.map((c) => [c.id, c.name]));
       return mine.map((r) => {
         const t = tally.get(r.id) ?? { taught: 0, total: 0 };
         return {
           id: r.id,
           classId: r.classId,
+          className: classNames.get(r.classId) ?? "—",
           subjectId: r.subjectId,
+          subjectName: subjectNames.get(r.subjectId) ?? "—",
           ownerId: r.ownerId,
           updatedAt: r.updatedAt,
           progress: { ...t, percent: t.total ? Math.round((t.taught / t.total) * 100) : null },

@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { SubmissionFileLink } from "@/components/lms/SubmissionFileLink";
 import { requireModule } from "@/lib/module-gate";
 import { MODULES } from "@sms/types";
 
@@ -94,7 +95,7 @@ export default async function ChildWorkPage({ params }: { params: { studentId: s
                       </CardTitle>
                       <Badge variant={STATE[i.state].variant}>{STATE[i.state].label}</Badge>
                     </CardHeader>
-                    {(i.score !== null || i.feedback || i.locked || i.late) && (
+                    {(i.score !== null || i.feedback || i.locked || i.late || i.submission?.fileName) && (
                       <CardContent className="space-y-1 text-sm">
                         {i.score !== null && (
                           <p>
@@ -108,6 +109,7 @@ export default async function ChildWorkPage({ params }: { params: { studentId: s
                         {i.late && i.score === null && <p className="text-xs text-muted-foreground">Handed in late.</p>}
                         {i.feedback && <p className="whitespace-pre-wrap text-muted-foreground">Teacher&rsquo;s feedback: {i.feedback}</p>}
                         {i.locked && <p className="text-xs text-muted-foreground">{i.locked}</p>}
+                        {i.submission?.fileName && <SubmissionFileLink submissionId={i.submission.id} name={i.submission.fileName} />}
                       </CardContent>
                     )}
                   </Card>

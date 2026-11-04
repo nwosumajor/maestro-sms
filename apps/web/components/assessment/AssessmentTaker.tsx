@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { AssessmentAnswerField } from "@/components/assessment/AssessmentAnswerField";
 import { SubmissionFileUpload } from "@/components/assessment/SubmissionFileUpload";
 import type { IntegrityClientConfig } from "@/lib/integrity/hooks";
+import { readApiError } from "@/lib/api-error";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -28,6 +29,9 @@ export interface AssessmentTakerProps {
   /** Teacher-enabled file answer + the student's current file state. */
   fileUpload?: { enabled: boolean; fileName: string | null; uploaded: boolean };
   alreadySubmitted?: boolean;
+  /** A TIMED exam: must be STARTED before it can be submitted, and the server
+   *  holds the deadline. Null/absent for an ordinary assessment. */
+  exam?: { durationMinutes: number | null; deadline: string | null } | null;
   /** Optional contextual back link (e.g. to the class), from the Stitch V3 polish. */
   backHref?: string;
   backLabel?: string;
@@ -38,8 +42,17 @@ const wordCount = (s: string) => {
   return t ? t.split(/\s+/).length : 0;
 };
 
-const endpoint = (cfg: IntegrityClientConfig, action: "autosave" | "submit") =>
+const endpoint = (cfg: IntegrityClientConfig, action: "autosave" | "submit" | "start") =>
   `${cfg.apiBaseUrl.replace(/\/$/, "")}/assessments/${cfg.assessmentId}/submissions/${cfg.submissionId}/${action}`;
+
+/** "12:05" from milliseconds; the server re-checks the deadline on submit. */
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
+  const ss = String(s % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+};
 
 export function AssessmentTaker({
   assessmentTitle,
@@ -48,6 +61,7 @@ export function AssessmentTaker({
   integrity,
   fileUpload,
   alreadySubmitted,
+  exam,
   backHref,
   backLabel,
 }: AssessmentTakerProps) {
@@ -56,6 +70,29 @@ export function AssessmentTaker({
   const [submitting, setSubmitting] = React.useState(false);
   const [submitted, setSubmitted] = React.useState(Boolean(alreadySubmitted));
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
+  // A TIMED EXAM HAD NO START. The server refuses to submit one that was never
+  // started, and nothing on any screen started it — so a pupil wrote their
+  // answer, pressed Submit, and nothing happened: the refusal was discarded.
+  const [deadline, setDeadline] = React.useState<string | null>(exam?.deadline ?? null);
+  const [starting, setStarting] = React.useState(false);
+  const [startError, setStartError] = React.useState<string | null>(null);
+  const [now, setNow] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!deadline) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [deadline]);
+  const start = async () => {
+    setStarting(true);
+    setStartError(null);
+    const res = await fetch(endpoint(integrity, "start"), { method: "POST", credentials: "include" }).catch(() => null);
+    setStarting(false);
+    if (!res) return setStartError("Could not reach the school's server. Check your connection and try again.");
+    if (!res.ok) return setStartError(await readApiError(res));
+    setDeadline(((await res.json()) as { deadline: string }).deadline);
+  };
 
   const autosave = React.useCallback(
     async (value: string) => {
@@ -87,6 +124,7 @@ export function AssessmentTaker({
 
   const onSubmit = async () => {
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const res = await fetch(endpoint(integrity, "submit"), {
         method: "POST",
@@ -94,7 +132,12 @@ export function AssessmentTaker({
         credentials: "include",
         body: JSON.stringify({ content }),
       });
+      // A REFUSAL IS SAID. This ignored every non-2xx, so an empty answer or a
+      // closed exam looked like a button that did nothing.
       if (res.ok) setSubmitted(true);
+      else setSubmitError(await readApiError(res));
+    } catch {
+      setSubmitError("Could not reach the school's server. Your work is saved here — try again.");
     } finally {
       setSubmitting(false);
     }
@@ -116,6 +159,24 @@ export function AssessmentTaker({
       </div>
     );
   }
+
+  // Not started yet: nothing to write in until the clock runs.
+  if (exam && !deadline) {
+    return (
+      <div className="rounded-lg border border-border bg-card p-8 text-center">
+        <h1 className="text-xl font-semibold">{assessmentTitle}</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          This is a timed exam{exam.durationMinutes ? ` of ${exam.durationMinutes} minutes` : ""}. Your time starts when
+          you press Start, and it keeps running if you leave this page.
+        </p>
+        <Button className="mt-4" disabled={starting} onClick={() => void start()}>
+          {starting ? "Starting…" : "Start exam"}
+        </Button>
+        {startError && <p className="mt-3 text-sm text-destructive">{startError}</p>}
+      </div>
+    );
+  }
+  const msLeft = deadline && now !== null ? new Date(deadline).getTime() - now : null;
 
   return (
     <div className="space-y-5">
@@ -140,7 +201,9 @@ export function AssessmentTaker({
         <div className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm tabular-nums">
           <ClockIcon className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
           <span className="text-muted-foreground">Time remaining</span>
-          <span className="font-medium">{timeRemainingLabel}</span>
+          <span className={`font-medium tabular-nums ${msLeft !== null && msLeft < 60_000 ? "text-destructive" : ""}`}>
+            {deadline ? (msLeft === null ? "…" : clock(msLeft)) : timeRemainingLabel}
+          </span>
         </div>
       </div>
 
@@ -171,6 +234,11 @@ export function AssessmentTaker({
         />
       )}
 
+      {submitError && (
+        <p role="alert" className="text-right text-sm text-destructive">
+          {submitError}
+        </p>
+      )}
       <div className="flex items-center justify-end gap-3">
         <Button
           variant="outline"

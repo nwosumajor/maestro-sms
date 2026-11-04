@@ -14,7 +14,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { UltimatePlay } from "@/components/game/UltimatePlay";
-import { ConsentForm, EnrollSchoolButton } from "@/components/game/UltimateAdmin";
+import { CancelUltimateButton, ConsentForm, EnrollSchoolButton } from "@/components/game/UltimateAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -78,6 +78,9 @@ export default async function UltimateDetailPage({ params }: { params: { id: str
               </Card>
             )}
 
+            {hasPermission(user.permissions, "game.ultimate.admin") && comp.status !== "CANCELLED" && comp.status !== "FINISHED" && (
+              <CancelUltimateButton competitionId={comp.id} />
+            )}
             <UltimatePlay comp={comp} initialEntry={entry} initialBoard={board} canEnter={canEnter} />
           </>
         )}

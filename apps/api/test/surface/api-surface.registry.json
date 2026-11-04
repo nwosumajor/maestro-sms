@@ -387,7 +387,7 @@
     },
     "GET /cbt/banks/:p/availability": {
       "kind": "ui",
-      "note": "reviewed: a call in app/(app)/cbt/page.tsx builds this path"
+      "note": "components/cbt/CbtStaffPanel.tsx \u2014 how many questions the paper can draw, on the exam form"
     },
     "GET /cbt/banks/:p/questions": {
       "kind": "ui",
@@ -403,7 +403,7 @@
     },
     "GET /cbt/exams/:p/integrity": {
       "kind": "ui",
-      "note": "reviewed: a call in app/(app)/cbt/page.tsx builds this path"
+      "note": "components/cbt/CbtStaffPanel.tsx \u2014 the Focus & paste signals button on an exam row"
     },
     "GET /cbt/exams/:p/marking": {
       "kind": "ui",
@@ -626,8 +626,8 @@
       "note": "referenced by a literal path in apps/web"
     },
     "GET /documents/:p/download": {
-      "kind": "ui",
-      "note": "reviewed: a call in components/documents/DocumentUpload.tsx builds this path"
+      "kind": "internal",
+      "note": "Superseded on screen by GET /documents/:id/file, which streams through the BFF and is what every document button uses; kept for API clients. The gate on who may release a document covers both (assertReleasable)."
     },
     "GET /documents/:p/file": {
       "kind": "ui",
@@ -1075,7 +1075,7 @@
     },
     "GET /hr/payroll/runs/:p/payslips/:p/pdf": {
       "kind": "ui",
-      "note": "reviewed: a call in app/(app)/hr/payroll/page.tsx builds this path"
+      "note": "components/hr/PayrollManager.tsx \u2014 RunPayslips, one link per person on a finalised run"
     },
     "GET /hr/payroll/runs/:p/remittance": {
       "kind": "ui",
@@ -1183,7 +1183,7 @@
     },
     "GET /library/loans/:p/fine/receipt": {
       "kind": "ui",
-      "note": "Re-print a paid fine's receipt from the library loans list. payFine was the only source of it and refuses a second call, so closing the dialog lost the receipt permanently \u2014 for money the school had taken."
+      "note": "components/library/LibraryManager.tsx \u2014 the Receipt button on a loan whose fine is paid"
     },
     "GET /library/report": {
       "kind": "ui",
@@ -1234,8 +1234,8 @@
       "note": "reviewed: components/sis/MovementLog.tsx on the pupil record \u2014 the gate/library/exam scan log, which was written on every scan and read by nothing"
     },
     "GET /members/scan/today": {
-      "kind": "internal",
-      "note": "The desk's own day, for the /scan console. Same member.scan gate and audit as the history read; no UI yet \u2014 the pupil-record view answers the question that mattered first."
+      "kind": "ui",
+      "note": "components/scan/DeskDay.tsx \u2014 the desk's own day on /scan"
     },
     "GET /messages/contacts": {
       "kind": "ui",
@@ -1815,7 +1815,7 @@
     },
     "GET /syllabus/term/:p": {
       "kind": "ui",
-      "note": "reviewed: the review view; reachable from the same panel's term listing"
+      "note": "components/lms/TermPlansCard.tsx on /classes \u2014 every plan the reader may see for the term"
     },
     "GET /tasks": {
       "kind": "ui",
@@ -2127,7 +2127,7 @@
     },
     "POST /assessments/:p/submissions/:p/start": {
       "kind": "ui",
-      "note": "reached via a runtime-built path (web builds \"/assessments/:p/submissions\")"
+      "note": "components/assessment/AssessmentTaker.tsx \u2014 Start exam on a timed assessment"
     },
     "POST /assessments/:p/submissions/:p/submit": {
       "kind": "ui",
@@ -2347,15 +2347,15 @@
     },
     "POST /competitions/:p/cancel": {
       "kind": "ui",
-      "note": "reached via a runtime-built path (web builds \"/competitions/:p\")"
+      "note": "components/game/LeagueView.tsx \u2014 Cancel competition"
     },
     "POST /competitions/:p/start": {
       "kind": "ui",
-      "note": "reached via a runtime-built path (web builds \"/competitions/:p\")"
+      "note": "components/game/LeagueView.tsx \u2014 Start competition"
     },
     "POST /competitions/:p/sweep": {
       "kind": "ui",
-      "note": "reached via a runtime-built path (web builds \"/competitions/:p\")"
+      "note": "components/game/LeagueView.tsx \u2014 Close overdue matches"
     },
     "POST /content/:p/clone": {
       "kind": "ui",
@@ -2855,7 +2855,7 @@
     },
     "POST /hr/disciplinary/:p/status": {
       "kind": "ui",
-      "note": "reviewed: a call in app/(app)/hr/staff/[userId]/page.tsx builds this path"
+      "note": "components/hr/ReviewsPanel.tsx \u2014 the case's Status select"
     },
     "POST /hr/duty": {
       "kind": "ui",
@@ -2931,7 +2931,7 @@
     },
     "POST /hr/recruitment/requisitions/:p/status": {
       "kind": "ui",
-      "note": "reviewed: a call in app/(app)/hr/recruitment/page.tsx builds this path"
+      "note": "components/hr/RecruitmentManager.tsx \u2014 the requisition's status select"
     },
     "POST /hr/salary/changes/:p/decide": {
       "kind": "ui",
@@ -3455,7 +3455,7 @@
     },
     "POST /rings/:p/forfeit": {
       "kind": "ui",
-      "note": "reached via a runtime-built path (web builds \"/rings/:p\")"
+      "note": "components/game/RingPlay.tsx \u2014 Forfeit"
     },
     "POST /rings/:p/guess": {
       "kind": "ui",
@@ -3807,7 +3807,7 @@
     },
     "POST /ultimate/competitions/:p/cancel": {
       "kind": "ui",
-      "note": "reviewed: a call in components/game/UltimateAdmin.tsx builds this path"
+      "note": "components/game/UltimateAdmin.tsx \u2014 CancelUltimateButton"
     },
     "POST /ultimate/competitions/:p/enroll": {
       "kind": "ui",

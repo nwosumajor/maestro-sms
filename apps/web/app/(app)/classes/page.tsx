@@ -17,6 +17,7 @@ import { AcademicCalendar, type CalendarShape } from "@/components/lms/AcademicC
 import { SubjectCatalogue } from "@/components/lms/SubjectCatalogue";
 import { GradingPolicyCard } from "@/components/lms/GradingPolicyCard";
 import { LatePolicyCard } from "@/components/lms/LatePolicyCard";
+import { TermPlansCard } from "@/components/lms/TermPlansCard";
 import { CalendarHealth } from "@/components/lms/CalendarHealth";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
@@ -124,6 +125,7 @@ export default async function ClassesPage() {
         {/* The catalogue sits ABOVE the per-class assignment: you pick the
             school's subjects first, then attach them to classes. Ordering the
             page the other way round is why people typed them by hand. */}
+        <TermPlansCard />
         {canManageSubjects && <SubjectCatalogue />}
         {/* Grading policy sits with the academic setup, beside the calendar and
             the subject list — the three things a school configures once a year. */}

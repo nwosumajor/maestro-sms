@@ -32,7 +32,7 @@
 // each one — and this is what stops it decaying.
 // =============================================================================
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { extractRoutes } from "./extract";
 
@@ -63,6 +63,41 @@ function claimedFiles(note: string): string[] {
 }
 
 describe("every API route has a decided answer to 'how is this reached?'", () => {
+  // A "ui" ENTRY IS A CLAIM, AND THIS IS THE FIRST THING TO TEST IT. The registry
+  // declares rather than detects, and 11 entries declared a screen that had
+  // never existed — one of them for a league's Start, so no league could begin,
+  // another for a timed exam's start, so none could be submitted. A loose net on
+  // purpose (paths are built at run time, so it cannot demand the whole path):
+  // SOME web file must name both the route's first segment and its action word.
+  it("every route declared 'ui' is named by some web file", () => {
+    const webRoot = join(__dirname, "../../../web");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const f = join(dir, e.name);
+        if (e.isDirectory()) {
+          if (!["node_modules", ".next", "__tests__", "reference", "scripts"].includes(e.name)) walk(f);
+        } else if (/\.tsx?$/.test(e.name) && !/^(manual|runbook)-html\.ts$/.test(e.name)) {
+          files.push(readFileSync(f, "utf8"));
+        }
+      }
+    };
+    walk(webRoot);
+    expect(files.length).toBeGreaterThan(300); // a walk that finds nothing must not pass
+    const esc = (t: string) => t.replace(/[.*+?^\${}()|[\]\\]/g, "\\$&");
+    const unnamed = Object.entries(registry.routes)
+      .filter(([, v]) => v.kind === "ui")
+      .map(([k]) => k)
+      .filter((k) => {
+        const lits = k.split(" ")[1].split("/").filter((x) => x && !x.startsWith(":"));
+        if (lits.length === 0) return false;
+        const first = new RegExp(`[/"'\`]${esc(lits[0])}\\b`);
+        const last = new RegExp(`["'\`/]${esc(lits[lits.length - 1])}(?:["'\`/?.]|\\b)`);
+        return !files.some((t) => first.test(t) && last.test(t));
+      });
+    expect(unnamed).toEqual([]);
+  });
+
   // A NOTE THAT NAMES A FILE MUST NAME ONE THAT EXISTS.
   //
   // This registry deliberately DECLARES rather than detects, because paths are

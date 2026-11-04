@@ -40,6 +40,7 @@ export default async function TakeAssessmentPage({
         integrity={result.data.integrity}
         fileUpload={result.data.fileUpload}
         alreadySubmitted={result.data.submitted}
+        exam={result.data.exam}
         backHref="/assessments"
         backLabel="Back to assessments"
       />
