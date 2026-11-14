@@ -51,7 +51,7 @@ export const PEOPLE_GUIDES: ModuleGuide[] = [
         title: "Payroll",
         steps: [
           { who: "Payroll runner → a different finaliser", text: "Create a run (country statutory deductions and loan recoveries computed; refused for a country with no pack), finalise it.", routes: ["GET /hr/payroll/runs", "POST /hr/payroll/runs", "GET /hr/payroll/runs/:id", "POST /hr/payroll/runs/:id/finalize"] },
-          { who: "Payroll runner", text: "Bank export, statutory remittance schedules, payslips.", routes: ["GET /hr/payroll/runs/:id/bank-export", "GET /hr/payroll/runs/:id/remittance", "GET /hr/payroll/remittance-schedules", "GET /hr/payroll/runs/:id/payslips/:userId/pdf"] },
+          { who: "Payroll runner", text: "Bank export, statutory remittance schedules, payslips.", routes: ["GET /hr/payroll/runs/:id/bank-export", "GET /hr/payroll/runs/:id/remittance", "GET /hr/payroll/remittance-schedules", "GET /hr/payroll/runs/:id/payslips", "GET /hr/payroll/runs/:id/payslips/:userId/pdf"] },
           { who: "Staff member", text: "Own payslips; request a loan (approved by a different person).", routes: ["GET /hr/payroll/me/payslips", "GET /hr/payroll/me/payslips/:runId/pdf", "POST /hr/loans", "GET /hr/loans/me", "GET /hr/loans", "POST /hr/loans/:id/decide"] },
         ],
       },

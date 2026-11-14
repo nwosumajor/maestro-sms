@@ -654,6 +654,8 @@ export interface ChildWorkItemDto {
   penaltyPercent: number;
   feedback: string | null;
   locked: string | null;
+  /** The handed-in submission, so a guardian can open the attached file. */
+  submission: { id: string; fileName: string | null } | null;
 }
 
 /** A guardian's view of ONE child's coursework. Not a to-do for the parent:

@@ -9,7 +9,8 @@
 // 404 (never 403) for an assessment the caller can't see.
 // =============================================================================
 
-import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { activeAccommodations, closeOverdueSubmissions, extraTimeFor } from "./exam-timing";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { classIdsTaughtBy, teachesClass } from "../common/teaches";
 import {
   ASSESSMENT_PAGE_SIZE,
@@ -155,8 +156,16 @@ export class AssessmentListService {
       if (!(await this.canManage(tx, p, assessment))) {
         throw new NotFoundException("Assessment not found"); // 404, not 403
       }
+      // The pupil who closed their laptop is handed in HERE, when the teacher
+      // opens the list — not left "in progress" on an exam that ended last week.
+      await closeOverdueSubmissions(tx, this.audit, p.schoolId, { assessmentId });
       const subs = await tx.submission.findMany({ where: { assessmentId }, orderBy: { submittedAt: "desc" } });
       const students = await tx.user.findMany({ where: { id: { in: subs.map((s) => s.studentId) } }, select: { id: true, name: true } });
+      // WHO HAD EXTRA TIME, for the marker: a paper handed in ten minutes after
+      // the rest is otherwise unexplained. One read for the whole class. The
+      // figure only — the REASON is about a child's disability and stays on the
+      // accommodation record, behind its own permission.
+      const accommodations = await activeAccommodations(tx, subs.map((s) => s.studentId), [assessmentId]);
       const nameById = new Map(students.map((u) => [u.id, u.name]));
       const signals = await tx.integritySignal.findMany({ where: { submissionId: { in: subs.map((s) => s.id) } }, select: { submissionId: true } });
       const signalCount = new Map<string, number>();
@@ -176,6 +185,8 @@ export class AssessmentListService {
         studentName: nameById.get(s.studentId) ?? null,
         status: s.status,
         submittedAt: s.submittedAt,
+        closedAtDeadline: s.closedAtDeadline,
+        extraTimePercent: extraTimeFor(accommodations, s.studentId, assessmentId),
         signalCount: signalCount.get(s.id) ?? 0,
         hasFile: s.fileUploaded,
         fileName: s.fileName,
@@ -201,6 +212,13 @@ export class AssessmentListService {
       closesAt?: string | null;
     },
   ): Promise<AssessmentSummaryDto> {
+    // A TIMED EXAM NEEDS SOMETHING THAT ENDS IT. With neither a duration nor a
+    // closing time the deadline is the moment the pupil presses Start, so every
+    // submit is refused as "time is up" — an exam that can be sat and never
+    // handed in. Refused here, naming the way out.
+    if (input.timed && !input.durationMinutes && !input.closesAt) {
+      throw new BadRequestException("A timed exam needs a duration or a closing time — set one, or untick Timed");
+    }
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (input.classId) await this.assertTeacherOfClass(tx, p, input.classId);
       // Tag to the CURRENT term so graded submissions scope to it on the report

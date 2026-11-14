@@ -401,7 +401,7 @@ export function ScholarshipAdmin() {
       return;
     setBusy(`pub-${id}`);
     setMsg(null);
-    const res = await sendSms<{ rows: number }>("POST", `scholarships/programs/${id}/${publish ? "publish" : "unpublish"}-results`);
+    const res = await sendSms<{ rows: number }>("POST", `scholarships/programs/${id}/${publish ? "publish-results" : "unpublish-results"}`);
     setBusy(null);
     if (res.ok) {
       setMsg({

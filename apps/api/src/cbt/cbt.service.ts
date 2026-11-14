@@ -64,10 +64,9 @@ import { TermResultService } from "../gradebook/term-result.service";
 import { NotificationService } from "../notifications/notification.service";
 import { BrandingService } from "../branding/branding.service";
 import { renderPaperPdf } from "./paper-pdf";
+import { SUBMIT_GRACE_MS } from "../common/exam-grace";
 import { likeLiteral } from "../common/like-literal";
 
-/** Grace after the duration elapses before a late save/submit is refused. */
-const SUBMIT_GRACE_MS = 30_000;
 
 /** Roles whose CBT authoring is school-wide; every other cbt.manage holder
  *  (i.e. a teacher) is scoped to the subjects/classes they actually teach. */
@@ -2110,6 +2109,11 @@ export class CbtService {
         throw new NotFoundException("Exam not found");
       }
       const sittings = await tx.cbtSitting.findMany({ where: { examId }, select: { id: true, studentId: true } });
+      // SECURITY (Golden Rule #5): an integrity read on minors is audited — and
+      // BEFORE the empty return, so "looked and found nobody" is on the trail
+      // too. The results read beside this always logged; this one named pupils
+      // against their focus and paste signals and recorded nothing.
+      await this.log(tx, p, "cbt.exam.integrity_read", examId, { sittings: sittings.length });
       if (sittings.length === 0) return [];
       const signals = await tx.integritySignal.findMany({
         where: { sittingId: { in: sittings.map((sg) => sg.id) } },

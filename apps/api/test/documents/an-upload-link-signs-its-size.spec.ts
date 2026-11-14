@@ -191,7 +191,9 @@ describe("task attachments: claimed, then checked", () => {
 describe("a pupil's file answer: confirm asks the bucket, not the pupil", () => {
   const svc = (head: unknown) => {
     const update = jest.fn();
-    const tx = { submission: { update } };
+    // An ordinary (untimed) assessment: confirm now asks whether the paper may
+    // still be written to, as the presign beside it always did.
+    const tx = { submission: { update }, assessment: { findFirst: async () => ({ timed: false, durationMinutes: null, opensAt: null, closesAt: null }) } };
     const s = Object.assign(Object.create(IntegrityService.prototype), {
       db: run(tx),
       // A bucket holding an object of `head.size` bytes: a ranged read returns at

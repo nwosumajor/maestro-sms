@@ -357,6 +357,28 @@ describe("CBT theory questions", () => {
       );
     });
 
+    // GOLDEN RULE #5: reading minors' integrity signals is itself audited. The
+    // summary named pupils against their focus and paste counts and logged
+    // nothing, while the results read beside it always had.
+    it("AUDITS the staff read of an exam's signals", async () => {
+      const { service, audit } = makeService({
+        exam: EXAM_FOR_INTEGRITY, bank: BANK, taught: [{ subjectId: "sub-phy" }],
+        sittings: [{ id: "sg1", studentId: "s1" }], signals: [],
+      });
+      const rows = await service.examIntegrity(teacher(), "e1");
+      expect(rows).toHaveLength(1);
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "cbt.exam.integrity_read", entityId: "e1", actorId: "t1" }),
+        expect.anything(),
+      );
+    });
+
+    it("audits the read even when nobody has sat the exam", async () => {
+      const { service, audit } = makeService({ exam: EXAM_FOR_INTEGRITY, bank: BANK, taught: [{ subjectId: "sub-phy" }], sittings: [] });
+      expect(await service.examIntegrity(teacher(), "e1")).toEqual([]);
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: "cbt.exam.integrity_read" }), expect.anything());
+    });
+
     it("marks a LONG single absence as high severity, a brief one as low", async () => {
       const long = makeService({ sitting: LIVE, exam: EXAM_FOR_INTEGRITY, bank: BANK, signals: [] });
       await long.service.recordIntegrityEvents(student(), "sg1", [{ type: "FOCUS_LOSS", awayMs: 45_000 }]);

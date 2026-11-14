@@ -273,6 +273,13 @@ export interface PayslipDto {
   netMinor: number | null;
 }
 
+/** WHO has a payslip in a run — no figures. The list a "download one person's
+ *  slip" control needs; the full `PayrollRunDto` carries every salary. */
+export interface PayslipNameDto {
+  userId: string;
+  userName: string | null;
+}
+
 export interface PayrollRunDto {
   id: string;
   periodYear: number;

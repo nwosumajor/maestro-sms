@@ -13,7 +13,7 @@ import { INTEGRITY_PERMISSIONS } from "@sms/types";
 /** `teaches` names the CLASS TEACHER of c-1, or null if it has none. */
 function makeTx(submission: unknown, assessment: unknown, teaches: string | null = null) {
   return {
-    submission: { findFirst: jest.fn().mockResolvedValue(submission) },
+    submission: { findFirst: jest.fn().mockResolvedValue(submission), findMany: jest.fn().mockResolvedValue([]) },
     assessment: { findFirst: jest.fn().mockResolvedValue(assessment) },
     // One definition of who teaches a class (common/teaches.ts) reads the
     // class SUPERVISOR and the subject offerings too — every real TenantTx

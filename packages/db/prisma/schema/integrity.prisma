@@ -151,6 +151,10 @@ model Submission {
   /// startedAt + assessment.durationMinutes (and never past assessment.closesAt).
   startedAt    DateTime?
   submittedAt  DateTime?
+  /// TRUE when a TIMED exam's clock ran out and the SERVER handed in the saved
+  /// work for the pupil (submittedAt is then the deadline itself). False for a
+  /// submission the pupil made. A fact about how it was handed in, never a mark.
+  closedAtDeadline Boolean          @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -284,6 +288,12 @@ model StudentIntegrityExemption {
   assessmentId String? @db.Uuid
 
   reason      String
+  /// How much LONGER this pupil's timed papers run, as a percentage of the
+  /// paper's own length (25 = a quarter more). 0 = none. CHECKed 0..100 in SQL.
+  extraTimePercent Int     @default(0)
+  /// Whether this accommodation also switches integrity monitoring off. True is
+  /// what every row meant before extra time existed.
+  monitoringExempt Boolean @default(true)
   /// FK -> User(id) of the staff member who granted it (school_admin/teacher).
   grantedById String @db.Uuid
 

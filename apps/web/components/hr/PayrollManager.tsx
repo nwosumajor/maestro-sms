@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import type { PayrollRunDto, Serialized } from "@sms/types";
+import type { PayrollRunDto, PayslipNameDto, Serialized } from "@sms/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -172,6 +172,7 @@ export function PayrollManager({
                             though its own payslips compute NI. Same rule as the
                             comment above — the page should not offer what the
                             server refuses, and must not hide what it accepts. */}
+                        {r.status === "FINALIZED" && <RunPayslips runId={r.id} />}
                         {canRun && r.status === "FINALIZED" && schedules.map((sch) => (
                           <a
                             key={sch.key}
@@ -191,5 +192,43 @@ export function PayrollManager({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** One person's payslip from a finalised run. HR could download the bank file
+ *  and the remittances, and not the slip a leaver or a landlord asks for. Listed
+ *  by name only, loaded on request, from a read that decrypts nothing. */
+function RunPayslips({ runId }: { runId: string }) {
+  const [slips, setSlips] = React.useState<PayslipNameDto[] | null>(null);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  if (!slips) {
+    return (
+      <span>
+        <button
+          type="button"
+          className="text-sm text-primary underline"
+          onClick={async () => {
+            setMsg(null);
+            // Names only: the run's own read decrypts every salary in it.
+            const res = await fetch(`/api/sms/hr/payroll/runs/${runId}/payslips`);
+            if (!res.ok) return setMsg(await readApiError(res));
+            setSlips((await res.json()) as PayslipNameDto[]);
+          }}
+        >
+          Payslips
+        </button>
+        {msg && <span className="ml-2 text-xs text-destructive">{msg}</span>}
+      </span>
+    );
+  }
+  if (slips.length === 0) return <span className="text-xs text-muted-foreground">No payslips in this run.</span>;
+  return (
+    <span className="flex basis-full flex-wrap gap-x-3 gap-y-1">
+      {slips.map((p) => (
+        <a key={p.userId} className="text-xs text-primary underline" href={`/api/sms/hr/payroll/runs/${runId}/payslips/${p.userId}/pdf`}>
+          {p.userName ?? "Staff member"}
+        </a>
+      ))}
+    </span>
   );
 }

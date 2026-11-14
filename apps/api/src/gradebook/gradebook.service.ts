@@ -9,6 +9,7 @@
 // A grade is ALWAYS a human decision — never derived from integrity (GR#8).
 // =============================================================================
 
+import { closeOverdueSubmissions } from "../integrity/exam-timing";
 import {
   BadRequestException,
   Inject,
@@ -79,6 +80,9 @@ export class GradebookService {
       throw new BadRequestException("score must be between 0 and maxScore");
     }
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      // A mark is given to work that has been HANDED IN. If this paper's time
+      // ran out and nobody has looked since, it is closed before it is graded.
+      await closeOverdueSubmissions(tx, this.audit, p.schoolId, { id: submissionId });
       const submission = await tx.submission.findFirst({
         where: { id: submissionId },
         select: { id: true, assessmentId: true },

@@ -9,7 +9,7 @@
 // approves via the Approvals inbox. The server holds every answer key; this
 // panel never sees one for an open sitting.
 
-import type { CbtAuthoringOptionsDto, CbtBankDto, CbtExamDto, CbtExamResultsDto, Serialized } from "@sms/types";
+import type { CbtAuthoringOptionsDto, CbtAvailabilityDto, CbtBankDto, CbtExamDto, CbtExamResultsDto, CbtIntegritySummaryDto, Serialized } from "@sms/types";
 import { useFormat } from "@/components/shell/RegionProvider";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -154,6 +154,9 @@ export function CbtStaffPanel({
     endAt: "",
   });
   const [results, setResults] = React.useState<Serialized<CbtExamResultsDto> | null>(null);
+  // What the exam room recorded while pupils sat it — collected and alerted on
+  // for as long as it existed, with nowhere for a teacher to READ it.
+  const [signals, setSignals] = React.useState<{ title: string; rows: Serialized<CbtIntegritySummaryDto>[] } | null>(null);
   const [marking, setMarking] = React.useState<{ id: string; title: string } | null>(null);
 
   const setQ = (i: number, patch: Partial<DraftQuestion>) =>
@@ -170,6 +173,27 @@ export function CbtStaffPanel({
   // for approval" and saw the page blink, with nothing saying it had worked.
   // The lists are server props, so `router.refresh()` re-reads them and keeps
   // this component's state, the message included.
+  // HOW MANY QUESTIONS THIS PAPER CAN DRAW, before asking for more than exist.
+  const [available, setAvailable] = React.useState<Serialized<CbtAvailabilityDto> | null>(null);
+  const [availableFailed, setAvailableFailed] = React.useState(false);
+  React.useEffect(() => {
+    setAvailable(null);
+    setAvailableFailed(false);
+    if (!exam.bankId) return;
+    let live = true;
+    void (async () => {
+      const q = exam.classId ? `?classId=${encodeURIComponent(exam.classId)}` : "";
+      const res = await fetch(`/api/sms/cbt/banks/${exam.bankId}/availability${q}`).catch(() => null);
+      if (!live) return;
+      if (res?.ok) setAvailable((await res.json()) as Serialized<CbtAvailabilityDto>);
+      // An absent hint reads as "nothing to say"; a failed read is not that.
+      else setAvailableFailed(true);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [exam.bankId, exam.classId]);
+
   const act = async (fn: () => Promise<Response>, okMsg: string, reload = true) => {
     setBusy(true);
     setMsg(null);
@@ -698,6 +722,19 @@ export function CbtStaffPanel({
                           Results
                         </Button>
                       )}
+                      {canManage && e.status !== "DRAFT" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={async () => {
+                            const res = await act(() => fetch(`/api/sms/cbt/exams/${e.id}/integrity`), "", false);
+                            if (res) setSignals({ title: e.title, rows: (await res.json()) as Serialized<CbtIntegritySummaryDto>[] });
+                          }}
+                        >
+                          Focus &amp; paste signals
+                        </Button>
+                      )}
                       {/* PRINTABLE PAPER — for an offline sitting, moderation, or
                           a paper archive. Two documents, deliberately: the paper
                           carries no answers and anyone who may see the bank may
@@ -791,6 +828,18 @@ export function CbtStaffPanel({
               <Input type="datetime-local" value={exam.endAt} onChange={(e) => setExam({ ...exam, endAt: e.target.value })} />
             </div>
           </div>
+          {availableFailed && (
+            <p className="text-xs text-muted-foreground">
+              Could not check how many questions this bank holds — the paper is still checked when you create it.
+            </p>
+          )}
+          {available && (
+            <p className="text-xs text-muted-foreground">
+              This bank holds {available.available} question{available.available === 1 ? "" : "s"} usable for this
+              {available.level !== null ? ` class (level ${available.level})` : " paper"}
+              {available.byTopic.length > 0 && `: ${available.byTopic.map((t) => `${t.topic} ${t.available}`).join(", ")}`}.
+            </p>
+          )}
           <Button
             size="sm"
             disabled={busy || !exam.title.trim() || !exam.bankId || !exam.startAt || !exam.endAt || (!options.schoolWide && !exam.classId)}
@@ -818,6 +867,35 @@ export function CbtStaffPanel({
           {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
         </CardContent>
       </Card>
+
+      {signals && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Focus &amp; paste signals — {signals.title}</CardTitle>
+            <CardDescription>
+              What the exam room noticed, for a person to weigh. A signal is not a finding: a pupil may have had a good
+              reason, and nothing here changes a mark.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {signals.rows.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Nobody has sat this exam yet.</p>
+            ) : (
+              <ul className="divide-y divide-border text-sm">
+                {signals.rows.map((r) => (
+                  <li key={r.sittingId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span>{r.studentName}</span>
+                    <span className="text-xs text-muted-foreground">
+                      left the exam {r.focusLosses} time{r.focusLosses === 1 ? "" : "s"} ({Math.round(r.awayMs / 1000)}s away) · {r.pastes} large paste{r.pastes === 1 ? "" : "s"}
+                      {r.alerted ? " · staff were alerted" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {results && (
         <Card>

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1048 routes across 106 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1049 routes across 106 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -843,6 +843,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1048 routes across 1
 | GET | `/hr/payroll/runs/:id` | 🔑 `hr.read` · 📦 `hr` | Get — runs |
 | GET | `/hr/payroll/runs/:id/bank-export` | 🔑 `hr.payroll.run` · 📦 `hr` | Bank-transfer CSV |
 | POST | `/hr/payroll/runs/:id/finalize` | 🔑 `hr.payroll.run` · 📦 `hr` | Finalize a run (maker-checker: creator ≠ finalizer) |
+| GET | `/hr/payroll/runs/:id/payslips` | 🔑 `hr.read` · 📦 `hr` | Who has a payslip in a run — names only, no figures decrypted. |
 | GET | `/hr/payroll/runs/:id/payslips/:userId/pdf` | 🔑 `hr.read` · 📦 `hr` | Payslip PDF |
 | GET | `/hr/payroll/runs/:id/remittance` | 🔑 `hr.payroll.run` · 📦 `hr` | Statutory remittance schedule (CSV). |
 | GET | `/hr/recruitment/applicants` | 🔑 `hr.recruit.manage` · 📦 `hr` | Applicant pipeline |

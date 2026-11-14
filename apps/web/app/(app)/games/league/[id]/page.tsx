@@ -43,7 +43,7 @@ export default async function LeaguePage({ params }: { params: { id: string } })
           </Alert>
         ) : (
           // Live standings/matches over /ws/watch (mode "league"); REST poll fallback.
-          <LeagueView initial={comp} />
+          <LeagueView initial={comp} canManage={hasPermission(user.permissions, "game.league.create")} />
         )}
       </div>
     </AppShell>

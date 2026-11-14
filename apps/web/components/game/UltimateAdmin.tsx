@@ -44,6 +44,38 @@ export function EnrollSchoolButton({ competitionId, enrolled }: { competitionId:
   );
 }
 
+/** Platform owner: call off an arena competition. Two clicks, as it ends play
+ *  for every enrolled school. */
+export function CancelUltimateButton({ competitionId }: { competitionId: string }) {
+  const router = useRouter();
+  const [confirm, setConfirm] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const cancel = async () => {
+    setBusy(true);
+    setMsg(null);
+    const r = await postSms(`ultimate/competitions/${competitionId}/cancel`);
+    setBusy(false);
+    setConfirm(false);
+    if (r.ok) router.refresh();
+    else setMsg(r.error ?? interpretApiError(r.status));
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {confirm ? (
+        <>
+          <span className="text-sm">Cancel for every enrolled school?</span>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void cancel()}>Yes, cancel it</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>Keep it</Button>
+        </>
+      ) : (
+        <Button size="sm" variant="outline" onClick={() => setConfirm(true)}>Cancel competition</Button>
+      )}
+      {msg && <p className="text-sm text-destructive">{msg}</p>}
+    </div>
+  );
+}
+
 export function ConsentForm({ students, guardians }: { students: Person[]; guardians: Person[] }) {
   const [studentId, setStudentId] = React.useState(students[0]?.id ?? "");
   const [granted, setGranted] = React.useState(true);

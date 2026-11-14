@@ -52,7 +52,7 @@ function makeService(over: {
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const region = regionFake(over.country ?? "NG", over.payrollPack === undefined ? "NG" : over.payrollPack);
-  return { service: new PayrollService(db as never, audit as never, region as never), payslipCreate, runUpdate, region };
+  return { service: new PayrollService(db as never, audit as never, region as never), payslipCreate, runUpdate, region, tx, audit };
 }
 
 const p = (userId = "hr1"): Principal => ({ schoolId: "A", userId, roles: [], permissions: [] });
@@ -380,5 +380,30 @@ describe("bank export is finalized-only", () => {
   it("allows a FINALIZED run", async () => {
     const h = exportHarness("FINALIZED");
     await expect(h.svc.bankExport(actor, "r1")).resolves.toHaveProperty("csv");
+  });
+});
+
+// WHO has a payslip in a run. The per-person links were drawn from `getRun`,
+// which decrypts every salary in the run to render a list of names.
+describe("payslipNames", () => {
+  it("returns names and NO figure, and audits the read", async () => {
+    const { service, tx, audit } = makeService({ run: { id: "run1", status: "FINALIZED" }, users: [{ id: "u2", name: "Bola" }, { id: "u1", name: "Ada" }] });
+    // Ciphertext that is NOT decryptable: a read that tried would throw.
+    (tx.payslip.findMany as jest.Mock).mockResolvedValue([
+      { userId: "u2", grossEnc: "not-ciphertext", netEnc: "not-ciphertext" },
+      { userId: "u1", grossEnc: "not-ciphertext", netEnc: "not-ciphertext" },
+    ]);
+    const out = await service.payslipNames(p(), "run1");
+    expect(out).toEqual([{ userId: "u1", userName: "Ada" }, { userId: "u2", userName: "Bola" }]);
+    for (const row of out) expect(Object.keys(row).sort()).toEqual(["userId", "userName"]);
+    expect(audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "hr.payroll.run.names_read", entityId: "run1", metadata: { count: 2 } }),
+      expect.anything(),
+    );
+  });
+
+  it("404s for a run that is not this school's", async () => {
+    const { service } = makeService({ run: null });
+    await expect(service.payslipNames(p(), "nope")).rejects.toThrow(/not found/i);
   });
 });

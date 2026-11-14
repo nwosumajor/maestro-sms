@@ -146,6 +146,23 @@ function Disciplinary({ userId, cases, post, busy }: { userId: string; cases: Ca
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">{c.title} <Badge variant={c.severity === "HIGH" ? "destructive" : "secondary"}>{c.severity}</Badge> <Badge variant="outline">{c.status}</Badge></span>
             </div>
+            {/* A CASE THAT COULD NEVER CLOSE. Entries could be added for ever and
+                no screen moved the status: every case stayed OPEN. */}
+            <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+              <label htmlFor={`case-status-${c.id}`}>Status</label>
+              <select
+                id={`case-status-${c.id}`}
+                className="h-7 rounded border border-input bg-background px-1"
+                value={c.status}
+                disabled={busy === `s-${c.id}`}
+                onChange={(e) => void post(`hr/disciplinary/${c.id}/status`, { status: e.target.value }, `s-${c.id}`)}
+              >
+                <option value="OPEN">Open</option>
+                <option value="UNDER_REVIEW">Under review</option>
+                <option value="RESOLVED">Resolved</option>
+                <option value="DISMISSED">Dismissed</option>
+              </select>
+            </div>
             <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
               {c.entries.map((e) => <li key={e.id}>· {e.note} <span className="text-xs">({e.createdAt.slice(0, 10)})</span></li>)}
             </ul>
