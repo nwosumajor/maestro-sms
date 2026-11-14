@@ -100,11 +100,13 @@ export function AssessmentTaker({
   // Time ran out and the server handed in what was saved.
   const [timedOut, setTimedOut] = React.useState(Boolean(closedAtDeadline));
   React.useEffect(() => {
-    if (!deadline) return;
+    // The clock stops once the paper is handed in: it was still ticking, and
+    // re-drawing the page every second, behind the "Submitted" notice.
+    if (!deadline || submitted) return;
     setNow(Date.now() + offset.current);
     const id = setInterval(() => setNow(Date.now() + offset.current), 1000);
     return () => clearInterval(id);
-  }, [deadline]);
+  }, [deadline, submitted]);
   const start = async () => {
     setStarting(true);
     setStartError(null);
