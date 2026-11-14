@@ -392,6 +392,37 @@ export function LiveDot({ live, stale }: { live: boolean; stale?: boolean }) {
 }
 
 /** A short inline status message (error red / neutral muted). */
+/** Forfeit, in TWO clicks: it ends the player's game and cannot be undone, and
+ *  it sat one mis-tap away from the guess box. One control for every mode. */
+export function ForfeitButton({ onConfirm }: { onConfirm: () => void | Promise<void> }) {
+  const [confirm, setConfirm] = React.useState(false);
+  if (!confirm) {
+    return (
+      <Button variant="outline" size="sm" onClick={() => setConfirm(true)}>
+        Forfeit
+      </Button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <span className="text-sm">Forfeit this game? This cannot be undone.</span>
+      <Button
+        variant="destructive"
+        size="sm"
+        onClick={() => {
+          setConfirm(false);
+          void onConfirm();
+        }}
+      >
+        Yes, forfeit
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => setConfirm(false)}>
+        Keep playing
+      </Button>
+    </span>
+  );
+}
+
 export function StatusLine({ msg, error }: { msg: string | null; error?: boolean }) {
   if (!msg) return null;
   return <p className={cn("text-sm", error ? "text-destructive" : "text-muted-foreground")}>{msg}</p>;

@@ -1073,6 +1073,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /hr/payroll/runs/:p/payslips": {
+      "kind": "ui",
+      "note": "reviewed: RunPayslips in apps/web/components/hr/PayrollManager.tsx lists who has a slip (names only)"
+    },
     "GET /hr/payroll/runs/:p/payslips/:p/pdf": {
       "kind": "ui",
       "note": "components/hr/PayrollManager.tsx \u2014 RunPayslips, one link per person on a finalised run"

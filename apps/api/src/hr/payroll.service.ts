@@ -21,6 +21,7 @@ import {
   type FullPayslipBreakdown,
   type MyPayslipDto,
   type PayrollRunDto,
+  type PayslipNameDto,
   type PayslipDto,
   formatMoney,
   toMajor,
@@ -250,6 +251,31 @@ export class PayrollService {
         tx,
       );
       return this.decorateRun(run, slips.length, payslips, await this.signatories(tx, [run]));
+    });
+  }
+
+  /**
+   * WHO has a payslip in this run, and nothing else.
+   *
+   * SECURITY (least privilege): the per-person payslip links were drawn from
+   * `getRun`, which decrypts every gross, net and deduction in the run and sends
+   * them to the browser — to render a list of names. This decrypts nothing.
+   * Audited all the same: who was paid in a month is itself a fact about staff.
+   */
+  async payslipNames(p: Principal, id: string): Promise<PayslipNameDto[]> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const run = await tx.payrollRun.findFirst({ where: { id }, select: { id: true } });
+      if (!run) throw new NotFoundException("Payroll run not found");
+      const slips = await tx.payslip.findMany({ where: { payrollRunId: id }, select: { userId: true } });
+      const users = await tx.user.findMany({ where: { id: { in: slips.map((s) => s.userId) } }, select: { id: true, name: true } });
+      const nameById = new Map(users.map((u) => [u.id, u.name]));
+      await this.audit.record(
+        { actorId: p.userId, action: "hr.payroll.run.names_read", entity: "payroll_run", entityId: id, schoolId: p.schoolId, metadata: { count: slips.length } },
+        tx,
+      );
+      return slips
+        .map((s) => ({ userId: s.userId, userName: nameById.get(s.userId) ?? null }))
+        .sort((a, b) => (a.userName ?? "").localeCompare(b.userName ?? ""));
     });
   }
 

@@ -234,6 +234,22 @@ export function AssessmentTaker({
         />
       )}
 
+      {/* THE CLOCK REACHING ZERO SAID NOTHING. Nothing is submitted for the
+          pupil, so they are told BEFORE it ends and when it has. Submit is
+          deliberately NOT disabled at zero: this countdown runs on the device's
+          clock and the school's server is the one that decides, so a device
+          running fast must not lock out a pupil who still has time. */}
+      {msLeft !== null && msLeft > 0 && msLeft < 60_000 && (
+        <p role="status" className="text-right text-sm text-destructive">
+          Less than a minute left. Press Submit now — your answer is not handed in for you when the time ends.
+        </p>
+      )}
+      {msLeft !== null && msLeft <= 0 && (
+        <p role="status" className="text-right text-sm text-destructive">
+          This device&rsquo;s clock says your time is up. Press Submit straight away — the school&rsquo;s server decides
+          whether it is still accepted.
+        </p>
+      )}
       {submitError && (
         <p role="alert" className="text-right text-sm text-destructive">
           {submitError}

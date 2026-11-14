@@ -7087,6 +7087,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/hr/payroll/runs/:id/payslips",
+  "dir": "hr",
+  "section": "HR, payroll & staff lifecycle",
+  "permissions": [
+   "hr.read"
+  ],
+  "module": "hr",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Who has a payslip in a run — names only, no figures decrypted."
+ },
+ {
+  "method": "GET",
   "path": "/hr/payroll/runs/:id/payslips/:userId/pdf",
   "dir": "hr",
   "section": "HR, payroll & staff lifecycle",

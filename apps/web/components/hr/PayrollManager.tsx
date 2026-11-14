@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import type { PayrollRunDto, Serialized } from "@sms/types";
+import type { PayrollRunDto, PayslipNameDto, Serialized } from "@sms/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -197,9 +197,9 @@ export function PayrollManager({
 
 /** One person's payslip from a finalised run. HR could download the bank file
  *  and the remittances, and not the slip a leaver or a landlord asks for. Listed
- *  by name only, loaded on request: the run's read decrypts every salary. */
+ *  by name only, loaded on request, from a read that decrypts nothing. */
 function RunPayslips({ runId }: { runId: string }) {
-  const [slips, setSlips] = React.useState<Array<{ userId: string; userName: string | null }> | null>(null);
+  const [slips, setSlips] = React.useState<PayslipNameDto[] | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);
   if (!slips) {
     return (
@@ -209,10 +209,10 @@ function RunPayslips({ runId }: { runId: string }) {
           className="text-sm text-primary underline"
           onClick={async () => {
             setMsg(null);
-            const res = await fetch(`/api/sms/hr/payroll/runs/${runId}`);
+            // Names only: the run's own read decrypts every salary in it.
+            const res = await fetch(`/api/sms/hr/payroll/runs/${runId}/payslips`);
             if (!res.ok) return setMsg(await readApiError(res));
-            const run = (await res.json()) as Serialized<PayrollRunDto>;
-            setSlips(run.payslips ?? []);
+            setSlips((await res.json()) as PayslipNameDto[]);
           }}
         >
           Payslips

@@ -175,14 +175,19 @@ export function CbtStaffPanel({
   // this component's state, the message included.
   // HOW MANY QUESTIONS THIS PAPER CAN DRAW, before asking for more than exist.
   const [available, setAvailable] = React.useState<Serialized<CbtAvailabilityDto> | null>(null);
+  const [availableFailed, setAvailableFailed] = React.useState(false);
   React.useEffect(() => {
     setAvailable(null);
+    setAvailableFailed(false);
     if (!exam.bankId) return;
     let live = true;
     void (async () => {
       const q = exam.classId ? `?classId=${encodeURIComponent(exam.classId)}` : "";
       const res = await fetch(`/api/sms/cbt/banks/${exam.bankId}/availability${q}`).catch(() => null);
-      if (live && res?.ok) setAvailable((await res.json()) as Serialized<CbtAvailabilityDto>);
+      if (!live) return;
+      if (res?.ok) setAvailable((await res.json()) as Serialized<CbtAvailabilityDto>);
+      // An absent hint reads as "nothing to say"; a failed read is not that.
+      else setAvailableFailed(true);
     })();
     return () => {
       live = false;
@@ -823,6 +828,11 @@ export function CbtStaffPanel({
               <Input type="datetime-local" value={exam.endAt} onChange={(e) => setExam({ ...exam, endAt: e.target.value })} />
             </div>
           </div>
+          {availableFailed && (
+            <p className="text-xs text-muted-foreground">
+              Could not check how many questions this bank holds — the paper is still checked when you create it.
+            </p>
+          )}
           {available && (
             <p className="text-xs text-muted-foreground">
               This bank holds {available.available} question{available.available === 1 ? "" : "s"} usable for this

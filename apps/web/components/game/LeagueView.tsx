@@ -51,7 +51,7 @@ export function LeagueView({ initial, canManage }: { initial: Competition; canMa
           `start` makes its matches; no screen called it, so every league or
           knockout made here sat at round 0 for ever. */}
       {comp.status === "DRAFT" && !canManage && (
-        <p className="text-sm text-muted-foreground">This competition has not started yet. Its organiser starts it.</p>
+        <p className="text-sm text-muted-foreground">This competition has not started yet. A member of staff who runs competitions starts it.</p>
       )}
       {canManage && !closed && (
         <div className="flex flex-wrap items-center gap-2">

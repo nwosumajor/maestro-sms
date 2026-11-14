@@ -41,6 +41,24 @@ describe("a timed exam", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  // Nothing is submitted FOR the pupil, so an expired clock must say so — and
+  // must leave Submit usable, because the device's clock is not the server's.
+  it("says when time is up, and still lets the pupil submit", () => {
+    global.fetch = jest.fn() as never;
+    render(<AssessmentTaker {...props} exam={{ durationMinutes: 30, deadline: new Date(Date.now() - 5_000).toISOString() }} />);
+    expect(screen.getByRole("status").textContent).toContain("time is up");
+    expect((screen.getByRole("button", { name: "Submit" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("warns in the last minute, and not before", () => {
+    global.fetch = jest.fn() as never;
+    const { unmount } = render(<AssessmentTaker {...props} exam={{ durationMinutes: 30, deadline: new Date(Date.now() + 30_000).toISOString() }} />);
+    expect(screen.getByRole("status").textContent).toContain("Less than a minute");
+    unmount();
+    render(<AssessmentTaker {...props} exam={{ durationMinutes: 30, deadline: new Date(Date.now() + 600_000).toISOString() }} />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("says why it could not start", async () => {
     global.fetch = jest.fn().mockResolvedValue(json(400, { message: "This exam has not opened yet" })) as never;
     render(<AssessmentTaker {...props} exam={{ durationMinutes: 30, deadline: null }} />);

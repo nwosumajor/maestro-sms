@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { GuessForm, LiveDot, ResultBanner, ScorePips, StatusLine, digitsValid, postSms, useCelebratable, useLiveGame } from "./play-ui";
+import { ForfeitButton, GuessForm, LiveDot, ResultBanner, ScorePips, StatusLine, digitsValid, postSms, useCelebratable, useLiveGame } from "./play-ui";
 import { Input } from "@/components/ui/input";
 import { interpretApiError } from "@/lib/api-error";
 
@@ -139,9 +139,7 @@ export function DuelPlay({
 
           {me && (game.status === "SETUP" || game.status === "ACTIVE") && (
             <div>
-              <Button variant="outline" size="sm" onClick={() => act(() => postSms(`games/${game.id}/forfeit`))}>
-                Forfeit
-              </Button>
+              <ForfeitButton onConfirm={() => act(() => postSms(`games/${game.id}/forfeit`))} />
             </div>
           )}
         </CardContent>

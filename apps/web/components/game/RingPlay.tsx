@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { GuessForm, GuessList, LiveDot, ResultBanner, StatusLine, digitsValid, postSms, useCelebratable, useLiveGame } from "./play-ui";
+import { ForfeitButton, GuessForm, GuessList, LiveDot, ResultBanner, StatusLine, digitsValid, postSms, useCelebratable, useLiveGame } from "./play-ui";
 import { Input } from "@/components/ui/input";
 import { interpretApiError } from "@/lib/api-error";
 
@@ -142,9 +142,7 @@ export function RingPlay({ initial, canModerate }: { initial: Ring; canModerate:
           {/* The duel beside this always had Forfeit; a ring player had no way to
               leave but to run out their turns. */}
           {me && !me.eliminated && ring.status === "ACTIVE" && (
-            <Button variant="outline" size="sm" onClick={() => act(() => postSms(`rings/${ring.id}/forfeit`))}>
-              Forfeit
-            </Button>
+            <ForfeitButton onConfirm={() => act(() => postSms(`rings/${ring.id}/forfeit`))} />
           )}
           {canModerate && ring.status === "ACTIVE" && (
             <Button variant="outline" size="sm" onClick={() => act(() => postSms(`rings/${ring.id}/end`))}>
