@@ -299,6 +299,12 @@ DSN, Twilio (when ready).
 > data. Confirm the state bucket versioning (Step 1.4) and additionally store
 > a sealed offline copy of this one secret (e.g. printed, in a safe) — this is
 > the single most important disaster-recovery artifact.
+>
+> **Escrow it before the first school goes live** — a database backup cannot
+> restore it. The four steps, and the quarterly check that the escrowed copy is
+> still the right key, are in `docs/RUNBOOK-BACKUP-RESTORE.md` §6. The
+> application records which key the database was written with and refuses to
+> start with any other, so a changed key is a failed deploy, not lost data.
 
 > **New permissions need the SEED to re-run.** Role→permission rows are seeded,
 > not migrated, so a release that adds a permission (recent examples:

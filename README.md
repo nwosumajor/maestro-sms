@@ -36,7 +36,7 @@ pnpm db:generate
 just those two port mappings:
 ```bash
 cd infrastructure
-cp .env.example .env      # first time only
+cp -n .env.example .env   # first time only; -n never overwrites an existing one
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres redis
 # → Postgres localhost:5433, Redis localhost:6379
 ```
@@ -76,7 +76,7 @@ Then open **http://localhost:3000**.
 
 ### Alternative: the whole stack in Docker
 ```bash
-cd infrastructure && cp .env.example .env && docker compose up --build
+cd infrastructure && cp -n .env.example .env && docker compose up --build
 ```
 Serves on **http://localhost** (port 80, via nginx) — not :3000. Here web+api both
 take `AUTH_SECRET` from `infrastructure/.env`, so they always agree.

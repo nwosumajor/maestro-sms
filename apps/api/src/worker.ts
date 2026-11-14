@@ -25,6 +25,9 @@ import { assertAuthSecretUsable } from "./auth/secrets";
 import { assertPublicWebUrlConfigured } from "./common/public-url";
 import { assertEmailSenderConfigured } from "./notifications/email.service";
 import { holdsPrivilegedCredential, privilegedOp, privilegedOpNames } from "./common/privileged-ops/runs-privileged";
+import { PrismaClient } from "@sms/db";
+import { envOrNull } from "./common/env";
+import { assertWorkerKeyMatchesDatabase } from "./foundation/key-check.boot";
 import { AppModule } from "./app.module";
 
 async function bootstrap(): Promise<void> {
@@ -41,6 +44,18 @@ async function bootstrap(): Promise<void> {
   assertPublicWebUrlConfigured();
   assertEmailSenderConfigured();
   assertCdnConfigured();
+
+  // IS THIS THE KEY THE DATABASE WAS ENCRYPTED WITH? Asked BEFORE the module
+  // graph exists, because creating it starts every queue: a payroll or a
+  // notification job must not run for even a moment under a key that cannot
+  // read the salaries or will write values nothing else can open. On its own
+  // short-lived connection, closed before the application opens its pool.
+  const keyCheckClient = new PrismaClient({ datasourceUrl: (envOrNull("DATABASE_MIGRATE_URL") ?? envOrNull("DATABASE_RETENTION_URL"))!, log: ["error"] });
+  try {
+    await assertWorkerKeyMatchesDatabase(keyCheckClient, { log: (m) => console.log(m), warn: (m) => console.warn(m) });
+  } finally {
+    await keyCheckClient.$disconnect();
+  }
 
   const app = await NestFactory.createApplicationContext(AppModule, { bufferLogs: true });
   app.useLogger(app.get(PinoLogger));

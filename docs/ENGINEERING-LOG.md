@@ -23684,3 +23684,19 @@ headless Chrome.
 // timestamp, so the column was cast and NO index could serve the bound — a
 // false "the index does not help". Prepare the query with the parameter types
 // Prisma actually sends.
+
+### A different key is a well-formed key — a database's encrypted data lost to a settings file replaced by its template
+**What was found.** Bringing the local stack up, the API refused to start: `infrastructure/.env` had been replaced, byte for byte, by `.env.example`, so `DATA_ENCRYPTION_KEY` was blank and compose fell back to the published default. The refusal was correct. What it uncovered was not: the local database held 91 values across 24 columns (48 salaries, 3 payslips, bank and next-of-kin details, a medical record, device secrets) encrypted under the ORIGINAL key, which now existed nowhere. Every key on disk and in the whole git history was tried against them; none authenticated one value. A `pg_dump` taken first was no help, and never could be: a backup holds the same ciphertext.
+
+The instruction that does it was in the README and in CLAUDE.md: `cp .env.example .env && docker compose up --build`.
+
+Production is not exposed to that command, and is exposed to the same loss. The key is a Terraform `random_id` with nothing preventing its replacement; it lives in state, and a rebuilt state issues a new one; the backup runbook said it "must be escrowed separately" and gave no step that does it. And nothing would have NOTICED: `assertFieldCryptoConfigured` asks whether a key is set and well-formed, and a different key is both. `decryptField` returned `""` on an authentication failure, so readers took it as a value — `Number(decryptField(salaryEnc))` is 0.
+
+**Decided.** The database records which key it was written with. `encryption_key_check` holds a fingerprint (HMAC-SHA256 of a fixed label under the master key: it identifies the key and is not the key). The worker stamps it once, and only after decrypting a sample of what is already stored, so the first run on a database with data cannot enshrine a wrong key; one unreadable value refuses. Both processes compare at every start and exit on a mismatch, with a message that says to restore the original and not to generate a new one. The worker asks BEFORE creating the module graph, since creating it starts every queue. The API treats "could not ask" as not "wrong" — the worker rolls first and fails closed, and a slow database must not become a crash loop.
+
+`decryptField` throws `FieldDecryptionError`. Terraform: `prevent_destroy` on the key, and the secrets' 30-day recovery window stated. `key-fingerprint.mjs` lets an operator prove an escrowed copy against the stored fingerprint with the key on stdin; a test drives the script against `keyFingerprint()`. Runbook §6 is the escrow, the quarterly check, the recovery and the rotation. `cp -n` in both places.
+
+A new GLOBAL table rather than a column on `school`: the app role is SELECT-only on `school` already, but a per-deployment fact does not belong on a per-school row. RLS is enabled (app SELECT, privileged write), so it is not an eighth table with no row security.
+// GOTCHA: a canary alone is not enough. Stamping whatever key is configured on first run records the mistake as the truth. Prove it against stored data first.
+// GOTCHA: the stamp is `ON CONFLICT DO NOTHING`, never an upsert: a process holding a wrong key must not be able to overwrite the record of the right one. The app role has no write grant on the table for the same reason.
+// NOT DONE: there is no re-encryption tool, so a deliberate rotation is still a manual procedure. And the escrow is a written step a person must take; nothing can enforce it from inside the application.

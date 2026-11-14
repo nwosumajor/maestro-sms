@@ -121,7 +121,60 @@ automatically (`KEEP_SCRATCH=1` to keep it for inspection).
 - **Redis** (cache, queues, rate-limit counters) is deliberately not backed up —
   it is derivable state. A cold Redis costs a warm-up, not data.
 - **Secrets** live in AWS Secrets Manager (its own versioning); rotating or
-  losing `AUTH_SECRET` invalidates sessions, and losing `DATA_ENCRYPTION_KEY`
-  makes field-encrypted PII (medical, salaries) **permanently unreadable** —
-  that key must be escrowed separately from the database backups.
+  losing `AUTH_SECRET` invalidates sessions. `DATA_ENCRYPTION_KEY` is different
+  in kind — see §6.
 - Logical dumps are unencrypted at rest unless you encrypt the destination.
+
+## 6. The encryption key — the one thing a database backup cannot restore
+
+`DATA_ENCRYPTION_KEY` encrypts medical records, salaries, payslips, staff bank
+details and loan figures. **A database backup holds the same ciphertext**, so
+restoring one does nothing for a lost key: without the exact original value that
+data is unreadable for good. It is not a credential that can be reissued.
+
+### What protects it
+| Layer | What it does |
+|---|---|
+| **The application refuses a wrong key** | The database records a fingerprint of the key it was encrypted with (`encryption_key_check`). The worker and the API compare at every start and **exit** on a mismatch, naming this section. The worker stamps the fingerprint once, and only after proving the key reads data already stored. |
+| **A value that cannot be decrypted is an error** | Never an empty string: a salary read with the wrong key is a failure, not a salary of zero. |
+| **Terraform cannot regenerate it** | `random_id.data_encryption_key` carries `prevent_destroy`; a plan that would replace it fails. |
+| **A deleted secret is recoverable for 30 days** | `aws secretsmanager restore-secret --secret-id <name>/data-encryption-key`. |
+| **Escrow** | A copy held OUTSIDE AWS — below. This is the only layer that survives the loss of the AWS account or the Terraform state. |
+
+### Escrow — do this once at go-live, and after any rotation
+1. Read the key, to a file, on a machine you trust (never into a shell argument or a chat):
+   `aws secretsmanager get-secret-value --secret-id <name>/data-encryption-key --query SecretString --output text > key.txt`
+2. Store `key.txt` in **two** places that do not depend on AWS or on each other —
+   for example an offline password manager held by the owner, and a sealed copy
+   with a second named person. Record WHERE (not the key) in the ops log.
+3. Record its fingerprint beside it: `cat key.txt | node infrastructure/scripts/key-fingerprint.mjs`
+4. Shred the working copy: `shred -u key.txt`.
+
+### Verify the escrow — quarterly, with the restore drill
+```bash
+cat /path/to/escrowed-key | node infrastructure/scripts/key-fingerprint.mjs
+psql "$DATABASE_MIGRATE_URL" -Atc 'SELECT fingerprint FROM encryption_key_check'
+```
+The two lines must be identical. If they are not, the escrowed copy is NOT this
+database's key: fix the escrow now, while the live secret still exists.
+
+### The application will not start: "not the key this database was encrypted with"
+The configured key differs from the one the data was written with. **Do not
+generate a new key, and do not delete the fingerprint to make the error go
+away** — that turns a failed deploy into permanent data loss.
+1. Was the secret changed? Secrets Manager keeps previous versions:
+   `aws secretsmanager list-secret-version-ids --secret-id <name>/data-encryption-key --include-deprecated`,
+   then restore the earlier one (`update-secret-version-stage`). Check each
+   candidate with `key-fingerprint.mjs` against the stored fingerprint first.
+2. Otherwise restore from escrow: `put-secret-value` with the escrowed key, after
+   the same fingerprint check.
+3. Redeploy (worker first). Nothing was written under the wrong key, because
+   neither process started.
+
+### Deliberate rotation
+There is no in-place rotation. A new key requires RE-ENCRYPTING every encrypted
+column under it first; only then, in the same maintenance window, remove the
+stored fingerprint with the privileged role
+(`DELETE FROM encryption_key_check;`) and start the worker, which re-proves the
+new key against the data before recording it. Then repeat the escrow.
+

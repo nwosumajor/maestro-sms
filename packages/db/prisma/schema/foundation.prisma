@@ -587,6 +587,18 @@ model PlatformFeeConfig {
   @@map("platform_fee_config")
 }
 
+/// WHICH KEY this database was encrypted with — one row, a keyed fingerprint of
+/// DATA_ENCRYPTION_KEY (never the key). GLOBAL; RLS in rls/132: app role
+/// SELECT-only, stamped by the worker's privileged client. Every start compares
+/// against it and refuses a key that is not the one the data was written with.
+model EncryptionKeyCheck {
+  id          String   @id
+  fingerprint String
+  createdAt   DateTime @default(now())
+
+  @@map("encryption_key_check")
+}
+
 /// Which payment rails the platform is currently willing to CHARGE on.
 /// GLOBAL and operator-owned, exactly like PlatformFeeConfig: one row, no
 /// schoolId, no tenant data. `enabled` is a JSON array of PaymentChannel.
