@@ -10,8 +10,27 @@ resource "random_password" "auth_secret" {
 }
 
 # DATA_ENCRYPTION_KEY — 32 random bytes, base64 (matches the app's field-crypto).
+#
+# THIS KEY MUST NEVER BE REGENERATED. It is not a credential that can be
+# rotated by issuing a new one: every field-encrypted value in the database
+# (medical records, salaries, payslips, bank details) can be read ONLY with
+# this exact value, and database backups hold the same ciphertext, so a new key
+# makes all of it unreadable for good. `prevent_destroy` makes Terraform REFUSE
+# any plan that would destroy or replace it — a changed `byte_length`, a
+# `-replace`, a taint, a refactor that renames the resource without a `moved`
+# block — instead of quietly issuing a fresh one.
+#
+# It also lives in the Terraform STATE, and a state that is lost and rebuilt
+# generates a new one. Two things cover that: the application records which key
+# the database was written with and refuses to start with any other (see
+# apps/api/src/foundation/key-check.ts), and the key is ESCROWED outside AWS
+# (docs/RUNBOOK-BACKUP-RESTORE.md, "The encryption key").
 resource "random_id" "data_encryption_key" {
   byte_length = 32
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 # METRICS_TOKEN — bearer token gating the Prometheus /metrics endpoint.
@@ -76,6 +95,11 @@ locals {
 resource "aws_secretsmanager_secret" "this" {
   for_each = local.secret_values
   name     = "${local.name}/${each.key}"
+
+  # STATED, not left to the provider's default: a deleted secret stays
+  # recoverable for thirty days (`aws secretsmanager restore-secret`). Zero would
+  # make a deletion immediate and final, and one of these is the encryption key.
+  recovery_window_in_days = 30
 }
 
 resource "aws_secretsmanager_secret_version" "this" {

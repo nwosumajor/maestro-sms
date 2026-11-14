@@ -2,7 +2,7 @@
 // Field-level encryption — round-trip, per-tenant key isolation, passthrough
 // =============================================================================
 
-import { encryptField, decryptField, encryptionEnabled } from "../../src/foundation/field-crypto";
+import { FieldDecryptionError, encryptField, decryptField, encryptionEnabled, keyFingerprint } from "../../src/foundation/field-crypto";
 
 const KEY = Buffer.alloc(32, 11).toString("base64"); // NOT the example key:
 // that value is published in this repository and is refused by keyProblem(),
@@ -23,8 +23,10 @@ describe("field-crypto", () => {
 
   it("a different tenant's key cannot read the ciphertext", () => {
     const blob = encryptField("epilepsy", schoolA);
-    // Wrong key -> auth tag fails -> returns "" (never leaks ciphertext as text).
-    expect(decryptField(blob, schoolB)).toBe("");
+    // Wrong key -> auth tag fails -> THROWS. It used to return "", which every
+    // reader took as a value: Number("") is 0, so a salary read with the wrong
+    // key was a salary of nothing, and a payroll run on it reported success.
+    expect(() => decryptField(blob, schoolB)).toThrow(FieldDecryptionError);
   });
 
   it("passes through null and legacy plaintext", () => {
@@ -38,5 +40,28 @@ describe("field-crypto", () => {
     expect(encryptionEnabled()).toBe(false);
     expect(encryptField("x", schoolA)).toBe("x");
     process.env.DATA_ENCRYPTION_KEY = saved;
+  });
+
+  it("a value written under a different MASTER key throws too, and the error carries nothing", () => {
+    const blob = encryptField("120000", schoolA);
+    process.env.DATA_ENCRYPTION_KEY = Buffer.alloc(32, 12).toString("base64");
+    let caught: unknown;
+    try { decryptField(blob, schoolA); } catch (e) { caught = e; }
+    process.env.DATA_ENCRYPTION_KEY = KEY;
+    expect(caught).toBeInstanceOf(FieldDecryptionError);
+    expect(String((caught as Error).message)).not.toContain("120000");
+    expect(String((caught as Error).message)).not.toContain(blob as string);
+  });
+
+  it("the fingerprint identifies the key: stable, different per key, never the key, null with none", () => {
+    const a = keyFingerprint();
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(keyFingerprint()).toBe(a);
+    expect(a).not.toContain(KEY);
+    process.env.DATA_ENCRYPTION_KEY = Buffer.alloc(32, 12).toString("base64");
+    expect(keyFingerprint()).not.toBe(a);
+    delete process.env.DATA_ENCRYPTION_KEY;
+    expect(keyFingerprint()).toBeNull();
+    process.env.DATA_ENCRYPTION_KEY = KEY;
   });
 });

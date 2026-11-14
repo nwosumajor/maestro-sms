@@ -5,6 +5,8 @@ import * as Sentry from "@sentry/node";
 import { sentryOptions } from "./observability/sentry-options";
 import { assertStorageProviderConfigured } from "./documents/storage-provider.config";
 import { assertCdnConfigured } from "./documents/cdn-signer";
+import { prisma } from "@sms/db";
+import { assertApiKeyMatchesDatabase } from "./foundation/key-check.boot";
 import { assertFieldCryptoConfigured } from "./foundation/field-crypto";
 import { assertAuthSecretUsable } from "./auth/secrets";
 import { assertPublicWebUrlConfigured } from "./common/public-url";
@@ -73,6 +75,11 @@ async function bootstrap() {
   app.useLogger(logger); // route ALL Nest logs through pino (structured)
   app.enableShutdownHooks(); // so the game socket gateway tears down cleanly
 
+  // IS THIS THE KEY THE DATABASE WAS ENCRYPTED WITH? A different key is a
+  // perfectly well-formed one, so the check above cannot see it. Before the
+  // port opens, so a wrong key is a failed deploy and never a served request.
+  await assertApiKeyMatchesDatabase(prisma, logger);
+
   // CORS for the Next.js web app (credentials carry the Auth.js session cookie).
   app.enableCors({
     origin: envOr("WEB_ORIGIN", "http://localhost:3000"),
@@ -97,4 +104,10 @@ async function bootstrap() {
   logger.log(`API listening on :${port} (game sockets at /ws/*)`);
 }
 
-void bootstrap();
+// "Boot" means the process EXITS. A refusal thrown above is a failed deploy
+// only if nothing is left serving, so it is made explicit here and not left
+// to how an unhandled rejection happens to be treated.
+void bootstrap().catch((err: unknown) => {
+  console.error("[api] FATAL:", err);
+  process.exit(1);
+});

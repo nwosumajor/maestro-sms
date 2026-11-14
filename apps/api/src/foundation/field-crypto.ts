@@ -92,6 +92,18 @@ export function assertFieldCryptoConfigured(): void {
   }
 }
 
+/**
+ * A FINGERPRINT of the configured master key, or null when there is none.
+ *
+ * HMAC-SHA256 over a fixed label, keyed with the master key. It answers one
+ * question — "is this the same key as last time?" — and is safe to store beside
+ * the data and to print: it is not the key and cannot be turned back into it.
+ */
+export function keyFingerprint(): string | null {
+  const mk = masterKey();
+  return mk ? crypto.createHmac("sha256", mk).update("sms-field-key-check-v1").digest("hex") : null;
+}
+
 function tenantKey(mk: Buffer, schoolId: string): Buffer {
   return Buffer.from(
     crypto.hkdfSync("sha256", mk, Buffer.from(schoolId), Buffer.from("sms-field-v1"), 32),
@@ -116,6 +128,24 @@ export function encryptField<T extends string | null | undefined>(plain: T, scho
   return (PREFIX + Buffer.concat([iv, tag, ct]).toString("base64")) as T;
 }
 
+/**
+ * A stored value that could not be decrypted: the wrong key, the wrong school,
+ * or tampered bytes.
+ *
+ * THROWN, where this used to return "". An empty string is a VALUE, and every
+ * reader took it as one: `Number(decryptField(salaryEnc))` is 0, so a payroll
+ * run under the wrong key would have computed a month of payslips at nothing
+ * and reported success; a medical record would have shown "no allergies". A
+ * value we cannot read must never be mistaken for a value that is empty.
+ * Carries no ciphertext and no plaintext — only that it failed.
+ */
+export class FieldDecryptionError extends Error {
+  constructor() {
+    super("A stored encrypted value could not be decrypted. It was not written with this deployment's encryption key for this school.");
+    this.name = "FieldDecryptionError";
+  }
+}
+
 /** Decrypt a tenant value. Non-ciphertext (legacy plaintext) passes through. */
 export function decryptField<T extends string | null | undefined>(blob: T, schoolId: string): T {
   if (blob == null || typeof blob !== "string" || !blob.startsWith(PREFIX)) return blob;
@@ -131,8 +161,9 @@ export function decryptField<T extends string | null | undefined>(blob: T, schoo
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8") as T;
   } catch {
-    // Wrong key / tampered data: never leak ciphertext as if it were plaintext.
-    return "" as T;
+    // Wrong key / tampered data: never leak ciphertext as if it were plaintext,
+    // and never hand back an empty string that reads as "nothing recorded".
+    throw new FieldDecryptionError();
   }
 }
 

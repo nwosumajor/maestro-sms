@@ -3,7 +3,14 @@
 // =============================================================================
 
 import { SalaryService } from "../../src/hr/salary.service";
+import { encryptField } from "../../src/foundation/field-crypto";
 import type { Principal, TenantContext, TenantTx } from "../../src/integrity/integrity.foundation";
+
+// A REAL ciphertext, for school "A". These fixtures used the literal
+// "enc:v1:xyz", which no key can open — and passed, because a value that could
+// not be decrypted came back as "" and was read as a salary of 0. That is the
+// defect, not a convenience: an unreadable value is an error now.
+const realCiphertext = () => encryptField("600000", "A") as string;
 
 beforeAll(() => {
   process.env.DATA_ENCRYPTION_KEY = Buffer.alloc(32, 5).toString("base64");
@@ -67,17 +74,19 @@ describe("SalaryService", () => {
   });
 
   it("a DIFFERENT approver applies the new salary to the employee on approval", async () => {
+    const NEW = realCiphertext();
     const { service, employeeUpdate, changeUpdate } = makeService({
-      change: { id: "sc1", status: "PENDING", requestedById: "hr1", employeeId: "e1", oldSalaryEnc: null, newSalaryEnc: "enc:v1:xyz", reason: null, effectiveDate: null, decidedById: null, decidedAt: null, createdAt: new Date() },
+      change: { id: "sc1", status: "PENDING", requestedById: "hr1", employeeId: "e1", oldSalaryEnc: null, newSalaryEnc: NEW, reason: null, effectiveDate: null, decidedById: null, decidedAt: null, createdAt: new Date() },
     });
     await service.decide(p("hr2"), "sc1", true);
     expect(changeUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "APPROVED", decidedById: "hr2" }) }));
-    expect(employeeUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "e1" }, data: { salaryEnc: "enc:v1:xyz" } }));
+    expect(employeeUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "e1" }, data: { salaryEnc: NEW } }));
   });
 
   it("a rejection does NOT touch the employee record", async () => {
+    const NEW = realCiphertext();
     const { service, employeeUpdate, changeUpdate } = makeService({
-      change: { id: "sc1", status: "PENDING", requestedById: "hr1", employeeId: "e1", oldSalaryEnc: null, newSalaryEnc: "enc:v1:xyz", reason: null, effectiveDate: null, decidedById: null, decidedAt: null, createdAt: new Date() },
+      change: { id: "sc1", status: "PENDING", requestedById: "hr1", employeeId: "e1", oldSalaryEnc: null, newSalaryEnc: NEW, reason: null, effectiveDate: null, decidedById: null, decidedAt: null, createdAt: new Date() },
     });
     await service.decide(p("hr2"), "sc1", false);
     expect(changeUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "REJECTED" }) }));
