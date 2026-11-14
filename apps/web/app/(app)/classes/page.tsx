@@ -21,7 +21,7 @@ import { TermPlansCard } from "@/components/lms/TermPlansCard";
 import { CalendarHealth } from "@/components/lms/CalendarHealth";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
-import { MODULES } from "@sms/types";
+import { MODULES, isStaffRoles } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -125,7 +125,11 @@ export default async function ClassesPage() {
         {/* The catalogue sits ABOVE the per-class assignment: you pick the
             school's subjects first, then attach them to classes. Ordering the
             page the other way round is why people typed them by hand. */}
-        <TermPlansCard />
+        {/* STAFF ONLY. The server returns a pupil or a parent no plans — right,
+            they teach nothing — and the card then told them "no scheme of work
+            has been written for this term", which is untrue of a school that
+            has written sixty. Absent, rather than asserting it. */}
+        {isStaffRoles(user.roles) && <TermPlansCard />}
         {canManageSubjects && <SubjectCatalogue />}
         {/* Grading policy sits with the academic setup, beside the calendar and
             the subject list — the three things a school configures once a year. */}

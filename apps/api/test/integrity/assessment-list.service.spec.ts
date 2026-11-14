@@ -132,3 +132,29 @@ describe("AssessmentListService submission counts", () => {
     expect(findMany.mock.calls[0][0].where.studentId).toBe("u-1");
   });
 });
+
+// A TIMED EXAM NEEDS SOMETHING THAT ENDS IT. With neither a duration nor a
+// closing time the deadline is the instant of Start, so no submit is accepted.
+describe("creating a timed exam", () => {
+  const withCreate = () => {
+    const made = makeService();
+    const create = jest.fn((a: { data: Record<string, unknown> }) => Promise.resolve({ id: "a-new", createdAt: new Date(), ...a.data }));
+    Object.assign(made.tx.assessment, { create });
+    Object.assign(made.tx, { term: { findFirst: jest.fn().mockResolvedValue(null) } });
+    return { ...made, create };
+  };
+
+  it("REFUSES one with no duration and no closing time, and writes nothing", async () => {
+    const { service, create } = withCreate();
+    await expect(service.createAssessment(principal(["school_admin"]), { title: "Maths", timed: true })).rejects.toThrow(/duration or a closing time/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("accepts either one alone, and an untimed assessment with neither", async () => {
+    const { service, create } = withCreate();
+    await service.createAssessment(principal(["school_admin"]), { title: "A", timed: true, durationMinutes: 30 });
+    await service.createAssessment(principal(["school_admin"]), { title: "B", timed: true, closesAt: "2027-01-10T10:00:00.000Z" });
+    await service.createAssessment(principal(["school_admin"]), { title: "C" });
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+});

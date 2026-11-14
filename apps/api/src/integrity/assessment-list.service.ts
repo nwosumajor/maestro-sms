@@ -9,7 +9,7 @@
 // 404 (never 403) for an assessment the caller can't see.
 // =============================================================================
 
-import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { classIdsTaughtBy, teachesClass } from "../common/teaches";
 import {
   ASSESSMENT_PAGE_SIZE,
@@ -201,6 +201,13 @@ export class AssessmentListService {
       closesAt?: string | null;
     },
   ): Promise<AssessmentSummaryDto> {
+    // A TIMED EXAM NEEDS SOMETHING THAT ENDS IT. With neither a duration nor a
+    // closing time the deadline is the moment the pupil presses Start, so every
+    // submit is refused as "time is up" — an exam that can be sat and never
+    // handed in. Refused here, naming the way out.
+    if (input.timed && !input.durationMinutes && !input.closesAt) {
+      throw new BadRequestException("A timed exam needs a duration or a closing time — set one, or untick Timed");
+    }
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       if (input.classId) await this.assertTeacherOfClass(tx, p, input.classId);
       // Tag to the CURRENT term so graded submissions scope to it on the report

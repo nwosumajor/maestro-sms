@@ -2110,6 +2110,11 @@ export class CbtService {
         throw new NotFoundException("Exam not found");
       }
       const sittings = await tx.cbtSitting.findMany({ where: { examId }, select: { id: true, studentId: true } });
+      // SECURITY (Golden Rule #5): an integrity read on minors is audited — and
+      // BEFORE the empty return, so "looked and found nobody" is on the trail
+      // too. The results read beside this always logged; this one named pupils
+      // against their focus and paste signals and recorded nothing.
+      await this.log(tx, p, "cbt.exam.integrity_read", examId, { sittings: sittings.length });
       if (sittings.length === 0) return [];
       const signals = await tx.integritySignal.findMany({
         where: { sittingId: { in: sittings.map((sg) => sg.id) } },

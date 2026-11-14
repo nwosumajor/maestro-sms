@@ -8,7 +8,7 @@
 // self-acknowledge scoped to the appraisee. No hard delete.
 // =============================================================================
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { isStaffRoles } from "@sms/types";
 import type { AppraisalDto, DisciplinaryCaseDto, DisciplinaryEntryDto } from "@sms/types";
 import { assertStillHere } from "../common/still-here";
@@ -241,11 +241,24 @@ export class HrReviewsService {
   }
 
   // --- disciplinary ----------------------------------------------------------
+  /**
+   * SECURITY (finding F70's sibling): nobody handles a disciplinary case about
+   * THEMSELVES. Every door here asked only for `hr.disciplinary.manage`, so an
+   * HR manager could set their own case to DISMISSED, write its entries, or
+   * open one to pre-empt somebody else's. One rule for all three writers.
+   */
+  private assertNotOwnCase(p: Principal, subjectUserId: string): void {
+    if (subjectUserId === p.userId) {
+      throw new ForbiddenException("You cannot act on a disciplinary case about yourself — another member of HR must handle it");
+    }
+  }
+
   async openCase(
     p: Principal,
     userId: string,
     input: { title: string; category?: string | null; severity?: string },
   ): Promise<DisciplinaryCaseDto> {
+    this.assertNotOwnCase(p, userId);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const user = await this.assertStaff(tx, userId, "disciplinary case");
       const c = await tx.disciplinaryCase.create({
@@ -263,6 +276,7 @@ export class HrReviewsService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const c = await tx.disciplinaryCase.findFirst({ where: { id: caseId } });
       if (!c) throw new NotFoundException("Case not found");
+      this.assertNotOwnCase(p, c.userId);
       await tx.disciplinaryEntry.create({ data: { schoolId: p.schoolId, caseId, note, authorId: p.userId } });
       await this.audit.record(
         { actorId: p.userId, action: "hr.disciplinary.entry", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId },
@@ -276,9 +290,12 @@ export class HrReviewsService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const c = await tx.disciplinaryCase.findFirst({ where: { id: caseId } });
       if (!c) throw new NotFoundException("Case not found");
+      this.assertNotOwnCase(p, c.userId);
       await tx.disciplinaryCase.update({ where: { id: caseId }, data: { status } });
       await this.audit.record(
-        { actorId: p.userId, action: "hr.disciplinary.status", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId, metadata: { status } },
+        // `from` as well as the new status: a trail that records only where a
+        // case ended up cannot show that a DISMISSED one was reopened.
+        { actorId: p.userId, action: "hr.disciplinary.status", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId, metadata: { from: c.status, status } },
         tx,
       );
       return this.loadCase(tx, caseId);
