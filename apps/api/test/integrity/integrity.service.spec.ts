@@ -227,4 +227,29 @@ describe("IntegrityService", () => {
       }
     });
   });
+
+  // Rows saved before creation refused it: flagged timed, with nothing that
+  // ends them. Their deadline was the instant of Start, so no submit was ever
+  // accepted, and no teacher could repair one.
+  describe("an exam flagged timed with no duration and no closing time", () => {
+    const ENDLESS = { id: "a-1", schoolId: "school-A", timed: true, durationMinutes: null, opensAt: null, closesAt: null, fileUploadEnabled: false };
+    const TIMED = { ...ENDLESS, durationMinutes: 30 };
+
+    it("is submitted like any assessment — no Start demanded, no 'time is up'", async () => {
+      const { service } = makeService(makeFakeTx({ submission: OWNED, assessment: ENDLESS }));
+      await expect(service.submit(CTX, "sub-1", "my answer")).resolves.toBeUndefined();
+    });
+
+    it("has no clock to start", async () => {
+      const { service } = makeService(makeFakeTx({ submission: OWNED, assessment: ENDLESS }));
+      await expect(service.startExam(CTX, "sub-1")).rejects.toThrow(/not a timed exam/);
+    });
+
+    it("while a REAL timed exam still demands Start, and still closes", async () => {
+      const unstarted = makeService(makeFakeTx({ submission: OWNED, assessment: TIMED }));
+      await expect(unstarted.service.submit(CTX, "sub-1", "my answer")).rejects.toThrow(/Start the exam/);
+      const late = makeService(makeFakeTx({ submission: { ...OWNED, startedAt: new Date(Date.now() - 31 * 60_000) }, assessment: TIMED }));
+      await expect(late.service.submit(CTX, "sub-1", "my answer")).rejects.toThrow(/Time is up/);
+    });
+  });
 });

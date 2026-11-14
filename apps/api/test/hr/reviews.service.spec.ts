@@ -151,13 +151,13 @@ describe("the HR module is for staff", () => {
 
     it("cannot have its status set by its own subject, and nothing is written", async () => {
       const { service, tx } = make({ disciplinaryCase: OWN });
-      await expect(service.setCaseStatus(p("hr1"), "c1", "DISMISSED")).rejects.toThrow(/about yourself/);
+      await expect(service.setCaseStatus(p("hr1"), "c1", "DISMISSED")).rejects.toThrow("Case not found");
       expect(tx.disciplinaryCase.update).not.toHaveBeenCalled();
     });
 
     it("cannot be added to by its own subject", async () => {
       const { service, entryCreate } = make({ disciplinaryCase: OWN });
-      await expect(service.addEntry(p("hr1"), "c1", "It was nothing")).rejects.toThrow(/about yourself/);
+      await expect(service.addEntry(p("hr1"), "c1", "It was nothing")).rejects.toThrow("Case not found");
       expect(entryCreate).not.toHaveBeenCalled();
     });
 
@@ -165,6 +165,15 @@ describe("the HR module is for staff", () => {
       const { service, tx } = make();
       await expect(service.openCase(p("u1"), "u1", { title: "x" })).rejects.toThrow(/about yourself/);
       expect(tx.disciplinaryCase.create).not.toHaveBeenCalled();
+    });
+
+    it("is not in its own subject's list — excluded in the query, with or without a filter", async () => {
+      const { service, tx } = make();
+      await service.listCases(p("hr1"));
+      await service.listCases(p("hr1"), "hr1");
+      const calls = (tx.disciplinaryCase.findMany as jest.Mock).mock.calls;
+      expect(calls[0][0].where).toEqual({ NOT: { userId: "hr1" } });
+      expect(calls[1][0].where).toEqual({ userId: "hr1", NOT: { userId: "hr1" } });
     });
 
     it("is still decided by somebody else, and the audit says what it moved FROM", async () => {

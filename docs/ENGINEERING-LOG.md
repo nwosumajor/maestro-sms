@@ -23701,4 +23701,5 @@ Verified in headless Chrome over CDP as the real roles: timed exam Start -> cloc
 
 Each API fix has a test, validated by removing the fixes (7 failures) and restoring them.
 // GOTCHA: `apps/api` reads `@sms/types` from its BUILT output. A new DTO fails the API typecheck as "no exported member" until `pnpm --filter @sms/types build` runs.
-// NOT DONE: timed assessments already saved with no end are not repaired, and a case's subject can still READ it in the list.
+// Both follow-ups are done in the next commit. An assessment flagged timed with nothing that ends it is READ as untimed, by one `isTimedExam` predicate shared by the view, the start and the submit: no data is rewritten, and no teacher could have repaired one, since the timed fields have no update route. A case about the caller is excluded from `listCases` IN THE QUERY, so the audited count is what was returned, and add-entry and set-status answer 404 for it in the words of an unknown id. Opening a case about yourself stays a 403 naming its reason: nothing exists yet to hide.
+// CHECKED AND LEFT: league start and cancel are open to any `game.league.create` holder, and only principal and school_admin hold it, so there is no organiser to be distinct from.

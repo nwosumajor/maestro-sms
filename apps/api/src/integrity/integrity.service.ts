@@ -147,12 +147,12 @@ export class IntegrityService {
         submitted: submission.status === "SUBMITTED",
         // Timed-exam fields (null/false for a normal assignment). The client shows
         // a countdown to `deadline` once started; the server re-enforces it.
-        timed: assessment.timed,
+        timed: this.isTimedExam(assessment),
         durationMinutes: assessment.durationMinutes,
         opensAt: assessment.opensAt,
         closesAt: assessment.closesAt,
         startedAt: submission.startedAt,
-        deadline: assessment.timed && submission.startedAt ? this.examDeadline(submission.startedAt, assessment.durationMinutes, assessment.closesAt) : null,
+        deadline: this.isTimedExam(assessment) && submission.startedAt ? this.examDeadline(submission.startedAt, assessment.durationMinutes, assessment.closesAt) : null,
         toggles: {
           pasteCapture: assessment.pasteBlocked,
           focusTracking: assessment.focusTracked,
@@ -380,7 +380,7 @@ export class IntegrityService {
         where: { id: submission.assessmentId },
         select: { timed: true, durationMinutes: true, opensAt: true, closesAt: true },
       });
-      if (!a?.timed) throw new BadRequestException("This assessment is not a timed exam");
+      if (!a || !this.isTimedExam(a)) throw new BadRequestException("This assessment is not a timed exam");
       const now = new Date();
       if (a.opensAt && now < a.opensAt) throw new BadRequestException("This exam has not opened yet");
       if (a.closesAt && now > a.closesAt) throw new BadRequestException("This exam has closed");
@@ -395,6 +395,19 @@ export class IntegrityService {
       }
       return { startedAt, deadline: this.examDeadline(startedAt, a.durationMinutes, a.closesAt) };
     });
+  }
+
+  /**
+   * Is this ACTUALLY a timed exam — flagged timed AND given something that ends
+   * it? Creation refuses the flag alone now, but rows saved before that exist,
+   * and for those the deadline is the instant of Start: an exam that could be
+   * sat and never handed in, which no teacher can repair (the timed fields have
+   * no update route). They are taken as what they are — an assessment with no
+   * time limit. ONE predicate for the view, the start and the submit, so the
+   * three cannot disagree about which exams have a clock.
+   */
+  private isTimedExam(a: { timed: boolean; durationMinutes: number | null; closesAt: Date | null }): boolean {
+    return a.timed && (a.durationMinutes != null || a.closesAt != null);
   }
 
   /** The firm submit deadline: startedAt + duration, capped at the window close. */
@@ -412,7 +425,7 @@ export class IntegrityService {
         select: { fileUploadEnabled: true, timed: true, durationMinutes: true, opensAt: true, closesAt: true },
       });
       // TIMED exam: enforce the window + per-attempt deadline server-side.
-      if (assessment?.timed) {
+      if (assessment && this.isTimedExam(assessment)) {
         const now = new Date();
         if (assessment.opensAt && now < assessment.opensAt) throw new BadRequestException("This exam has not opened yet");
         if (!submission.startedAt) throw new BadRequestException("Start the exam before submitting");
