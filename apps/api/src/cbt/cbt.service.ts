@@ -64,10 +64,9 @@ import { TermResultService } from "../gradebook/term-result.service";
 import { NotificationService } from "../notifications/notification.service";
 import { BrandingService } from "../branding/branding.service";
 import { renderPaperPdf } from "./paper-pdf";
+import { SUBMIT_GRACE_MS } from "../common/exam-grace";
 import { likeLiteral } from "../common/like-literal";
 
-/** Grace after the duration elapses before a late save/submit is refused. */
-const SUBMIT_GRACE_MS = 30_000;
 
 /** Roles whose CBT authoring is school-wide; every other cbt.manage holder
  *  (i.e. a teacher) is scoped to the subjects/classes they actually teach. */

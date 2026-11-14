@@ -31,7 +31,9 @@ export interface AssessmentTakerProps {
   alreadySubmitted?: boolean;
   /** A TIMED exam: must be STARTED before it can be submitted, and the server
    *  holds the deadline. Null/absent for an ordinary assessment. */
-  exam?: { durationMinutes: number | null; deadline: string | null } | null;
+  exam?: { durationMinutes: number | null; deadline: string | null; serverNow?: string } | null;
+  /** The server already handed this in when the time ran out. */
+  closedAtDeadline?: boolean;
   /** Optional contextual back link (e.g. to the class), from the Stitch V3 polish. */
   backHref?: string;
   backLabel?: string;
@@ -62,6 +64,7 @@ export function AssessmentTaker({
   fileUpload,
   alreadySubmitted,
   exam,
+  closedAtDeadline,
   backHref,
   backLabel,
 }: AssessmentTakerProps) {
@@ -78,10 +81,28 @@ export function AssessmentTaker({
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
   const [now, setNow] = React.useState<number | null>(null);
+  // THE SERVER'S CLOCK, NOT THE DEVICE'S. The countdown now ACTS at zero, so a
+  // device running five minutes fast would hand a pupil's paper in five minutes
+  // early. The server says what time it is with the page and with Start; the
+  // difference is applied to every tick. Measured late rather than early (the
+  // response took time to arrive), which errs toward showing slightly MORE time
+  // — the safe side, and the server's grace covers it.
+  const offset = React.useRef(0);
+  const syncClock = (serverNow: string | undefined) => {
+    const t = serverNow ? new Date(serverNow).getTime() : NaN;
+    if (!Number.isNaN(t)) offset.current = t - Date.now();
+  };
+  const synced = React.useRef(false);
+  if (!synced.current) {
+    synced.current = true;
+    syncClock(exam?.serverNow);
+  }
+  // Time ran out and the server handed in what was saved.
+  const [timedOut, setTimedOut] = React.useState(Boolean(closedAtDeadline));
   React.useEffect(() => {
     if (!deadline) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    setNow(Date.now() + offset.current);
+    const id = setInterval(() => setNow(Date.now() + offset.current), 1000);
     return () => clearInterval(id);
   }, [deadline]);
   const start = async () => {
@@ -91,7 +112,9 @@ export function AssessmentTaker({
     setStarting(false);
     if (!res) return setStartError("Could not reach the school's server. Check your connection and try again.");
     if (!res.ok) return setStartError(await readApiError(res));
-    setDeadline(((await res.json()) as { deadline: string }).deadline);
+    const started = (await res.json()) as { deadline: string; serverNow?: string };
+    syncClock(started.serverNow);
+    setDeadline(started.deadline);
   };
 
   const autosave = React.useCallback(
@@ -104,12 +127,19 @@ export function AssessmentTaker({
           credentials: "include",
           body: JSON.stringify({ content: value }),
         });
+        // 409: the paper is closed — handed in already, or the time ran out and
+        // the server handed in what was saved. Not a save to retry.
+        if (res.status === 409) {
+          setTimedOut(Boolean(deadline));
+          setSubmitted(true);
+          return;
+        }
         setSave(res.ok ? "saved" : "error");
       } catch {
         setSave("error");
       }
     },
-    [integrity],
+    [integrity, deadline],
   );
 
   // Debounced autosave on edits.
@@ -122,9 +152,10 @@ export function AssessmentTaker({
 
   React.useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
-  const onSubmit = async () => {
+  const onSubmit = async (atTimeUp = false) => {
     setSubmitting(true);
     setSubmitError(null);
+    if (timer.current) clearTimeout(timer.current); // a pending save must not land after the hand-in
     try {
       const res = await fetch(endpoint(integrity, "submit"), {
         method: "POST",
@@ -134,10 +165,22 @@ export function AssessmentTaker({
       });
       // A REFUSAL IS SAID. This ignored every non-2xx, so an empty answer or a
       // closed exam looked like a button that did nothing.
-      if (res.ok) setSubmitted(true);
-      else setSubmitError(await readApiError(res));
+      if (res.ok) {
+        setTimedOut(atTimeUp);
+        setSubmitted(true);
+      } else if (res.status === 409 || atTimeUp) {
+        // Closed by the server — or about to be: at time-up a refusal (an empty
+        // answer, say) changes nothing, the server hands in what was saved.
+        setTimedOut(Boolean(deadline));
+        setSubmitted(true);
+      } else setSubmitError(await readApiError(res));
     } catch {
-      setSubmitError("Could not reach the school's server. Your work is saved here — try again.");
+      // At time-up there is nothing to retry: the server hands in the saved work
+      // itself, whether or not this device can reach it.
+      if (atTimeUp) {
+        setTimedOut(true);
+        setSubmitted(true);
+      } else setSubmitError("Could not reach the school's server. Your work is saved here — try again.");
     } finally {
       setSubmitting(false);
     }
@@ -149,12 +192,28 @@ export function AssessmentTaker({
     : save === "error" ? "Couldn't save — keep writing, we'll retry"
     : "";
 
+  // AT ZERO THE PAPER IS HANDED IN. The server does this whatever happens here
+  // — it closes the paper from what was saved, at the next request anybody makes
+  // — so this is a courtesy, not the mechanism: it lands inside the server's
+  // grace and so carries the last words typed, which an autosave may not have.
+  // Once only; a refusal (an empty answer) is shown and the server still closes.
+  const msLeft = deadline && now !== null ? new Date(deadline).getTime() - now : null;
+  const autoSubmitted = React.useRef(false);
+  React.useEffect(() => {
+    if (msLeft === null || msLeft > 0 || submitted || autoSubmitted.current) return;
+    autoSubmitted.current = true;
+    void onSubmit(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires once when the clock crosses zero
+  }, [msLeft, submitted]);
+
   if (submitted) {
     return (
       <div className="rounded-lg border border-border bg-card p-8 text-center">
-        <h1 className="text-xl font-semibold">Submitted</h1>
+        <h1 className="text-xl font-semibold">{timedOut ? "Time is up" : "Submitted"}</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Your answer for “{assessmentTitle}” has been submitted. You can close this tab.
+          {timedOut
+            ? `Your time for “${assessmentTitle}” ran out, and the work you had saved was handed in as it stood. You can close this tab.`
+            : `Your answer for “${assessmentTitle}” has been submitted. You can close this tab.`}
         </p>
       </div>
     );
@@ -176,8 +235,6 @@ export function AssessmentTaker({
       </div>
     );
   }
-  const msLeft = deadline && now !== null ? new Date(deadline).getTime() - now : null;
-
   return (
     <div className="space-y-5">
       {/* Contextual back link (Stitch V3 polish). */}
@@ -234,20 +291,16 @@ export function AssessmentTaker({
         />
       )}
 
-      {/* THE CLOCK REACHING ZERO SAID NOTHING. Nothing is submitted for the
-          pupil, so they are told BEFORE it ends and when it has. Submit is
-          deliberately NOT disabled at zero: this countdown runs on the device's
-          clock and the school's server is the one that decides, so a device
-          running fast must not lock out a pupil who still has time. */}
+      {/* THE CLOCK REACHING ZERO SAID NOTHING. The pupil is told before it
+          ends what will happen when it does. */}
       {msLeft !== null && msLeft > 0 && msLeft < 60_000 && (
         <p role="status" className="text-right text-sm text-destructive">
-          Less than a minute left. Press Submit now — your answer is not handed in for you when the time ends.
+          Less than a minute left. When the time ends, what you have written is handed in as it stands.
         </p>
       )}
       {msLeft !== null && msLeft <= 0 && (
         <p role="status" className="text-right text-sm text-destructive">
-          This device&rsquo;s clock says your time is up. Press Submit straight away — the school&rsquo;s server decides
-          whether it is still accepted.
+          Time is up — handing in what you have written…
         </p>
       )}
       {submitError && (

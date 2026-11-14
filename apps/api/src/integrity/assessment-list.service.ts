@@ -9,6 +9,7 @@
 // 404 (never 403) for an assessment the caller can't see.
 // =============================================================================
 
+import { activeAccommodations, closeOverdueSubmissions, extraTimeFor } from "./exam-timing";
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { classIdsTaughtBy, teachesClass } from "../common/teaches";
 import {
@@ -155,8 +156,16 @@ export class AssessmentListService {
       if (!(await this.canManage(tx, p, assessment))) {
         throw new NotFoundException("Assessment not found"); // 404, not 403
       }
+      // The pupil who closed their laptop is handed in HERE, when the teacher
+      // opens the list — not left "in progress" on an exam that ended last week.
+      await closeOverdueSubmissions(tx, this.audit, p.schoolId, { assessmentId });
       const subs = await tx.submission.findMany({ where: { assessmentId }, orderBy: { submittedAt: "desc" } });
       const students = await tx.user.findMany({ where: { id: { in: subs.map((s) => s.studentId) } }, select: { id: true, name: true } });
+      // WHO HAD EXTRA TIME, for the marker: a paper handed in ten minutes after
+      // the rest is otherwise unexplained. One read for the whole class. The
+      // figure only — the REASON is about a child's disability and stays on the
+      // accommodation record, behind its own permission.
+      const accommodations = await activeAccommodations(tx, subs.map((s) => s.studentId), [assessmentId]);
       const nameById = new Map(students.map((u) => [u.id, u.name]));
       const signals = await tx.integritySignal.findMany({ where: { submissionId: { in: subs.map((s) => s.id) } }, select: { submissionId: true } });
       const signalCount = new Map<string, number>();
@@ -176,6 +185,8 @@ export class AssessmentListService {
         studentName: nameById.get(s.studentId) ?? null,
         status: s.status,
         submittedAt: s.submittedAt,
+        closedAtDeadline: s.closedAtDeadline,
+        extraTimePercent: extraTimeFor(accommodations, s.studentId, assessmentId),
         signalCount: signalCount.get(s.id) ?? 0,
         hasFile: s.fileUploaded,
         fileName: s.fileName,

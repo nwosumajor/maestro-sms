@@ -55,6 +55,7 @@ import { EMBEDDING_PROVIDER } from "./integrity.constants";
 import { STORAGE_PROVIDER, type StorageProvider } from "../documents/storage.provider";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import type { Principal } from "./integrity.foundation";
+import { TIME_UP_MESSAGE, activeAccommodations, closeOverdueSubmissions, examDeadline, extraTimeFor, isTimeUp, isTimedExam } from "./exam-timing";
 
 @Injectable()
 export class IntegrityService {
@@ -82,6 +83,40 @@ export class IntegrityService {
       throw new NotFoundException("Submission not found");
     }
     return submission;
+  }
+
+  /**
+   * THE PUPIL'S WRITE DOORS ALL ASK THIS FIRST. May this paper still be written
+   * to? A handed-in paper is final — autosave and submit both used to write
+   * `content` whatever the status, so an answer could be changed after it was
+   * submitted, and after it was marked. A timed paper cannot be written before
+   * Start (that is writing the answer ahead of the clock) nor after its time.
+   *
+   * Returns "TIME_UP" having CLOSED the paper from what was saved; the caller
+   * must let its transaction COMMIT and refuse afterwards, because a throw here
+   * would roll the close back with it.
+   */
+  private async writable(
+    tx: TenantTx,
+    ctx: TenantContext,
+    submission: { id: string; assessmentId: string; studentId: string; status: string; startedAt: Date | null },
+  ): Promise<"OPEN" | "TIME_UP"> {
+    if (submission.status === "SUBMITTED") throw new ConflictException("This answer has already been handed in");
+    const a = await tx.assessment.findFirst({
+      where: { id: submission.assessmentId },
+      select: { timed: true, durationMinutes: true, opensAt: true, closesAt: true },
+    });
+    if (!a || !isTimedExam(a)) return "OPEN";
+    if (!submission.startedAt) throw new BadRequestException("Start the exam before writing your answer");
+    if (!isTimeUp(submission.startedAt, a, new Date(), await this.extraTime(tx, submission))) return "OPEN";
+    await closeOverdueSubmissions(tx, this.audit, ctx.schoolId, { id: submission.id });
+    return "TIME_UP";
+  }
+
+  /** This pupil's extra time on this paper (percent; 0 = none). */
+  private async extraTime(tx: TenantTx, submission: { studentId: string; assessmentId: string }): Promise<number> {
+    const rows = await activeAccommodations(tx, [submission.studentId], [submission.assessmentId]);
+    return extraTimeFor(rows, submission.studentId, submission.assessmentId);
   }
 
   // ---------------------------------------------------------------------------
@@ -118,14 +153,19 @@ export class IntegrityService {
         );
       }
 
-      // Active exemption = not revoked, scoped to this assessment OR global (null).
-      const exemption = await tx.studentIntegrityExemption.findFirst({
-        where: {
-          studentId: ctx.userId,
-          revokedAt: null,
-          OR: [{ assessmentId }, { assessmentId: null }],
-        },
-      });
+      // TIME UP? Then this read hands the saved work in, and the page the pupil
+      // is about to see says so rather than offering a box that would be refused.
+      if ((await closeOverdueSubmissions(tx, this.audit, ctx.schoolId, { id: submission.id })).length > 0) {
+        submission = (await tx.submission.findFirst({ where: { id: submission.id } }))!;
+      }
+
+      // The pupil's ACTIVE accommodations — for this paper, or for every paper.
+      // One record now carries two separate things: whether monitoring is off
+      // for them, and how much extra time they have. Needing longer does not
+      // switch monitoring off.
+      const accommodations = await activeAccommodations(tx, [ctx.userId], [assessmentId]);
+      const exempt = accommodations.some((r) => r.monitoringExempt);
+      const extra = extraTimeFor(accommodations, ctx.userId, assessmentId);
       const consentGranted = await this.consent.hasIntegrityConsent(
         { studentId: ctx.userId, schoolId: ctx.schoolId },
         tx,
@@ -139,20 +179,27 @@ export class IntegrityService {
         initialContent: submission.content ?? "",
         integrityEnabled: assessment.integrityEnabled,
         consentGranted,
-        exempt: Boolean(exemption),
+        exempt,
         // File-upload answer (when the teacher enabled it on this assessment).
         fileUploadEnabled: assessment.fileUploadEnabled,
         fileName: submission.fileName,
         fileUploaded: submission.fileUploaded,
         submitted: submission.status === "SUBMITTED",
+        /** The server handed the saved work in when the time ran out. */
+        closedAtDeadline: submission.closedAtDeadline,
+        // THE SERVER'S CLOCK, so the countdown is not the device's. A device
+        // running fast would otherwise show time up, and act on it, early.
+        serverNow: new Date(),
         // Timed-exam fields (null/false for a normal assignment). The client shows
         // a countdown to `deadline` once started; the server re-enforces it.
-        timed: this.isTimedExam(assessment),
-        durationMinutes: assessment.durationMinutes,
+        timed: isTimedExam(assessment),
+        // What THIS pupil has: the paper's length plus any extra time, so the
+        // Start screen does not promise them the rest of the class's figure.
+        durationMinutes: assessment.durationMinutes ? Math.round(assessment.durationMinutes * (1 + extra / 100)) : null,
         opensAt: assessment.opensAt,
         closesAt: assessment.closesAt,
         startedAt: submission.startedAt,
-        deadline: this.isTimedExam(assessment) && submission.startedAt ? this.examDeadline(submission.startedAt, assessment.durationMinutes, assessment.closesAt) : null,
+        deadline: isTimedExam(assessment) && submission.startedAt ? examDeadline(submission.startedAt, assessment.durationMinutes, assessment.closesAt, extra) : null,
         toggles: {
           pasteCapture: assessment.pasteBlocked,
           focusTracking: assessment.focusTracked,
@@ -173,7 +220,7 @@ export class IntegrityService {
   ): Promise<{ url: string; expiresInSeconds: number }> {
     const presign = await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
-      if (submission.status === "SUBMITTED") throw new ConflictException("Submission already submitted");
+      if ((await this.writable(tx, ctx, submission)) === "TIME_UP") return null;
       const assessment = await tx.assessment.findFirst({ where: { id: submission.assessmentId }, select: { fileUploadEnabled: true } });
       if (!assessment?.fileUploadEnabled) throw new BadRequestException("File upload is not enabled for this assignment");
       const safe = (input.fileName ?? "answer").replace(/[^A-Za-z0-9._-]/g, "_");
@@ -185,6 +232,7 @@ export class IntegrityService {
       );
       return { key, contentType: input.contentType };
     });
+    if (!presign) throw new ConflictException(TIME_UP_MESSAGE);
     // The size was validated against the ceiling at the boundary; the link now
     // signs it, so storage refuses any other length.
     return this.storage.presignUpload({ key: presign.key, contentType: presign.contentType, sizeBytes: input.sizeBytes });
@@ -212,15 +260,20 @@ export class IntegrityService {
       throw new BadRequestException(`That file is ${(size / 1024 / 1024).toFixed(1)} MB. The limit is ${MAX_SUBMISSION_FILE_BYTES / 1024 / 1024} MB.`);
     }
     const sealed = await sealUpload(this.storage, key, bytes, "application/octet-stream");
-    await this.db.runAsTenant(ctx, async (tx) => {
+    const outcome = await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
+      // A file attached AFTER the paper was handed in is a changed answer. This
+      // door never asked, though the presign beside it always had.
+      if ((await this.writable(tx, ctx, submission)) === "TIME_UP") return "TIME_UP" as const;
       if (submission.fileKey !== key) throw new ConflictException("A newer upload was started for this answer — confirm that one.");
       await tx.submission.update({ where: { id: submissionId }, data: { fileUploaded: true, fileKey: sealed } });
       await this.audit.record(
         { actorId: ctx.userId, action: "integrity.submission.file.confirm", entity: "submission", entityId: submissionId, schoolId: ctx.schoolId, metadata: { sizeBytes: bytes.length } },
         tx,
       );
+      return "OPEN" as const;
     });
+    if (outcome === "TIME_UP") throw new ConflictException(TIME_UP_MESSAGE);
   }
 
   /** Presign a GET for a submission's file. Access: the OWNER student, or a
@@ -328,8 +381,9 @@ export class IntegrityService {
   // 2. Autosave: append an immutable draft snapshot, then enqueue detection.
   // ---------------------------------------------------------------------------
   async autosave(ctx: TenantContext, submissionId: string, content: string): Promise<void> {
-    await this.db.runAsTenant(ctx, async (tx) => {
+    const outcome = await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
+      if ((await this.writable(tx, ctx, submission)) === "TIME_UP") return "TIME_UP" as const;
 
       const last = await tx.submissionDraft.findFirst({
         where: { submissionId: submission.id },
@@ -362,7 +416,9 @@ export class IntegrityService {
         },
         tx,
       );
+      return "OPEN" as const;
     });
+    if (outcome === "TIME_UP") throw new ConflictException(TIME_UP_MESSAGE);
 
     await this.enqueueAnalysis(ctx, submissionId, "AUTOSAVE");
   }
@@ -373,14 +429,14 @@ export class IntegrityService {
   /** Start a TIMED exam: records startedAt (once) and returns the firm deadline so
    *  the client can show a countdown. The server stays authoritative — `submit`
    *  re-checks the same deadline. Untimed assessments don't need this. */
-  async startExam(ctx: TenantContext, submissionId: string): Promise<{ startedAt: Date; deadline: Date }> {
+  async startExam(ctx: TenantContext, submissionId: string): Promise<{ startedAt: Date; deadline: Date; serverNow: Date }> {
     return this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
       const a = await tx.assessment.findFirst({
         where: { id: submission.assessmentId },
         select: { timed: true, durationMinutes: true, opensAt: true, closesAt: true },
       });
-      if (!a || !this.isTimedExam(a)) throw new BadRequestException("This assessment is not a timed exam");
+      if (!a || !isTimedExam(a)) throw new BadRequestException("This assessment is not a timed exam");
       const now = new Date();
       if (a.opensAt && now < a.opensAt) throw new BadRequestException("This exam has not opened yet");
       if (a.closesAt && now > a.closesAt) throw new BadRequestException("This exam has closed");
@@ -393,45 +449,26 @@ export class IntegrityService {
           tx,
         );
       }
-      return { startedAt, deadline: this.examDeadline(startedAt, a.durationMinutes, a.closesAt) };
+      return { startedAt, deadline: examDeadline(startedAt, a.durationMinutes, a.closesAt, await this.extraTime(tx, submission)), serverNow: now };
     });
   }
 
-  /**
-   * Is this ACTUALLY a timed exam — flagged timed AND given something that ends
-   * it? Creation refuses the flag alone now, but rows saved before that exist,
-   * and for those the deadline is the instant of Start: an exam that could be
-   * sat and never handed in, which no teacher can repair (the timed fields have
-   * no update route). They are taken as what they are — an assessment with no
-   * time limit. ONE predicate for the view, the start and the submit, so the
-   * three cannot disagree about which exams have a clock.
-   */
-  private isTimedExam(a: { timed: boolean; durationMinutes: number | null; closesAt: Date | null }): boolean {
-    return a.timed && (a.durationMinutes != null || a.closesAt != null);
-  }
-
-  /** The firm submit deadline: startedAt + duration, capped at the window close. */
-  private examDeadline(startedAt: Date, durationMinutes: number | null, closesAt: Date | null): Date {
-    const byDuration = durationMinutes ? new Date(startedAt.getTime() + durationMinutes * 60_000) : null;
-    const candidates = [byDuration, closesAt].filter((d): d is Date => d != null);
-    return candidates.length ? new Date(Math.min(...candidates.map((d) => d.getTime()))) : startedAt;
-  }
-
   async submit(ctx: TenantContext, submissionId: string, content: string): Promise<void> {
-    await this.db.runAsTenant(ctx, async (tx) => {
+    const outcome = await this.db.runAsTenant(ctx, async (tx) => {
       const submission = await this.loadOwnSubmission(tx, ctx, submissionId);
       const assessment = await tx.assessment.findFirst({
         where: { id: submission.assessmentId },
         select: { fileUploadEnabled: true, timed: true, durationMinutes: true, opensAt: true, closesAt: true },
       });
-      // TIMED exam: enforce the window + per-attempt deadline server-side.
-      if (assessment && this.isTimedExam(assessment)) {
-        const now = new Date();
-        if (assessment.opensAt && now < assessment.opensAt) throw new BadRequestException("This exam has not opened yet");
+      // TIMED exam: the window is enforced here, and the deadline by `writable`
+      // — which accepts a Submit inside the grace (a press at 00:01 on a slow
+      // line) and, past it, hands in what was SAVED rather than what this
+      // request carries. A late request must not be a way to keep writing.
+      if (assessment && isTimedExam(assessment)) {
+        if (assessment.opensAt && new Date() < assessment.opensAt) throw new BadRequestException("This exam has not opened yet");
         if (!submission.startedAt) throw new BadRequestException("Start the exam before submitting");
-        const deadline = this.examDeadline(submission.startedAt, assessment.durationMinutes, assessment.closesAt);
-        if (now > deadline) throw new BadRequestException("Time is up — the submission window for this exam has closed");
       }
+      if ((await this.writable(tx, ctx, submission)) === "TIME_UP") return "TIME_UP" as const;
       // A submission needs an answer: text, or (when enabled) an uploaded file.
       if (!content.trim() && !submission.fileUploaded) {
         throw new BadRequestException(
@@ -452,7 +489,9 @@ export class IntegrityService {
         },
         tx,
       );
+      return "OPEN" as const;
     });
+    if (outcome === "TIME_UP") throw new ConflictException(TIME_UP_MESSAGE);
 
     await this.enqueueAnalysis(ctx, submissionId, "SUBMIT");
   }

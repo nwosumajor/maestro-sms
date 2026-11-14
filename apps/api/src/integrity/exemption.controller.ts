@@ -23,6 +23,7 @@ import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "./integrity.foundation";
 import { ExemptionService } from "./exemption.service";
+import { MAX_EXTRA_TIME_PERCENT } from "./exam-timing";
 
 const grantSchema = z.object({
   studentId: z.string().uuid(),
@@ -31,6 +32,10 @@ const grantSchema = z.object({
   // A reason is REQUIRED. An accommodation with no stated basis cannot be
   // reviewed later, and this record is about a child's disability.
   reason: z.string().min(3).max(500),
+  /** How much longer this pupil's timed papers run (25 = a quarter more). */
+  extraTimePercent: z.number().int().min(0).max(MAX_EXTRA_TIME_PERCENT).optional(),
+  /** Whether monitoring is also switched off. Omitted = yes, as it always was. */
+  monitoringExempt: z.boolean().optional(),
 });
 const revokeSchema = z.object({ reason: z.string().max(500).optional() });
 

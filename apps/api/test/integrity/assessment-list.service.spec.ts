@@ -158,3 +158,31 @@ describe("creating a timed exam", () => {
     expect(create).toHaveBeenCalledTimes(3);
   });
 });
+
+// THE MARKER IS TOLD who had extra time and whose paper the server closed — a
+// paper handed in ten minutes after the rest is otherwise unexplained.
+describe("the submission list tells the marker how each paper was handed in", () => {
+  it("carries extra time (the figure, never the reason) and the time-ran-out mark", async () => {
+    const { service, tx } = makeService();
+    const SUBS = [
+      { id: "s-1", assessmentId: "a-1", studentId: "p-1", status: "SUBMITTED", submittedAt: new Date(), closedAtDeadline: true, startedAt: new Date(), fileKey: null, fileName: null, fileUploaded: false },
+      { id: "s-2", assessmentId: "a-1", studentId: "p-2", status: "SUBMITTED", submittedAt: new Date(), closedAtDeadline: false, startedAt: new Date(), fileKey: null, fileName: null, fileUploaded: false },
+    ];
+    Object.assign(tx.assessment, { findFirst: jest.fn().mockResolvedValue(ROWS[0]) });
+    // HONOURS the status filter: the closer asks for IN_PROGRESS papers only.
+    (tx.submission.findMany as jest.Mock).mockImplementation(({ where }: { where: { status?: string } }) =>
+      Promise.resolve(where.status ? SUBS.filter((x) => x.status === where.status) : SUBS),
+    );
+    Object.assign(tx, {
+      user: { findMany: jest.fn().mockResolvedValue([{ id: "p-1", name: "Ada" }, { id: "p-2", name: "Bola" }]) },
+      integritySignal: { findMany: jest.fn().mockResolvedValue([]) },
+      studentIntegrityExemption: {
+        findMany: jest.fn().mockResolvedValue([{ studentId: "p-2", assessmentId: null, extraTimePercent: 25, monitoringExempt: false, reason: "must not leave this table" }]),
+      },
+    });
+    const out = await service.listSubmissions({ ...principal(["school_admin"]), permissions: ["integrity.report.read"] }, "a-1");
+    expect(out.map((r) => [r.studentName, r.closedAtDeadline, r.extraTimePercent])).toEqual([["Ada", true, 0], ["Bola", false, 25]]);
+    for (const row of out) expect(Object.keys(row)).not.toContain("reason");
+  });
+});
+

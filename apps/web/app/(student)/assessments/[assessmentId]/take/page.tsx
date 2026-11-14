@@ -41,6 +41,7 @@ export default async function TakeAssessmentPage({
         fileUpload={result.data.fileUpload}
         alreadySubmitted={result.data.submitted}
         exam={result.data.exam}
+        closedAtDeadline={result.data.closedAtDeadline}
         backHref="/assessments"
         backLabel="Back to assessments"
       />

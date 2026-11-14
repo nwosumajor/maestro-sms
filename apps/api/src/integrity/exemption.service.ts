@@ -32,7 +32,8 @@
 // omits DELETE for the app role, so this is enforced at the database too.
 // =============================================================================
 
-import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { MAX_EXTRA_TIME_PERCENT } from "./exam-timing";
 import { classIdsTaughtBy } from "../common/teaches";
 import type { IntegrityExemptionDto } from "@sms/types";
 import {
@@ -59,6 +60,8 @@ type ExemptionRow = {
   studentId: string;
   assessmentId: string | null;
   reason: string;
+  extraTimePercent: number;
+  monitoringExempt: boolean;
   grantedById: string;
   revokedAt: Date | null;
   revokedById: string | null;
@@ -109,10 +112,21 @@ export class ExemptionService {
   /** Grant an accommodation. `assessmentId` null = every assessment. */
   async grant(
     p: Principal,
-    input: { studentId: string; assessmentId?: string | null; reason: string },
+    input: { studentId: string; assessmentId?: string | null; reason: string; extraTimePercent?: number; monitoringExempt?: boolean },
   ): Promise<IntegrityExemptionDto> {
     const reason = input.reason.trim();
     if (!reason) throw new ForbiddenException("A reason is required for an accommodation");
+    // Omitted = what a grant has always meant: monitoring off, no extra time.
+    const extraTimePercent = input.extraTimePercent ?? 0;
+    const monitoringExempt = input.monitoringExempt ?? true;
+    if (!Number.isInteger(extraTimePercent) || extraTimePercent < 0 || extraTimePercent > MAX_EXTRA_TIME_PERCENT) {
+      throw new BadRequestException(`Extra time must be a whole percentage from 0 to ${MAX_EXTRA_TIME_PERCENT}`);
+    }
+    // An accommodation that changes nothing is a record saying a pupil is
+    // accommodated when they are not.
+    if (!monitoringExempt && extraTimePercent === 0) {
+      throw new BadRequestException("Choose what this accommodation gives: extra time, monitoring switched off, or both");
+    }
 
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       await this.assertStudentInScope(tx, p, input.studentId);
@@ -134,7 +148,14 @@ export class ExemptionService {
           revokedAt: null,
         },
       });
-      if (existing) return this.toDto(tx, existing.id);
+      // The SAME accommodation asked for twice is answered with the one in
+      // force. A DIFFERENT one is refused: this used to return the existing row
+      // for any second grant, which would now report success for "give her 25%
+      // extra time" while giving none.
+      if (existing) {
+        if (existing.extraTimePercent === extraTimePercent && existing.monitoringExempt === monitoringExempt) return this.toDto(tx, existing.id);
+        throw new ConflictException("This pupil already has an accommodation for this scope. Withdraw it, then grant the new one.");
+      }
 
       const row = await tx.studentIntegrityExemption.create({
         data: {
@@ -142,6 +163,8 @@ export class ExemptionService {
           studentId: input.studentId,
           assessmentId: input.assessmentId ?? null,
           reason,
+          extraTimePercent,
+          monitoringExempt,
           grantedById: p.userId,
         },
       });
@@ -157,6 +180,8 @@ export class ExemptionService {
             studentId: input.studentId,
             assessmentId: input.assessmentId ?? null,
             scope: input.assessmentId ? "assessment" : "global",
+            extraTimePercent,
+            monitoringExempt,
             reason,
           },
         },
@@ -292,6 +317,8 @@ export class ExemptionService {
       assessmentId: row.assessmentId,
       assessmentTitle: assessment?.title ?? null,
       reason: row.reason,
+      extraTimePercent: row.extraTimePercent,
+      monitoringExempt: row.monitoringExempt,
       grantedById: row.grantedById,
       grantedByName: name.get(row.grantedById) ?? "Unknown",
       revokedAt: row.revokedAt,

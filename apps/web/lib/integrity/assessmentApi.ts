@@ -25,7 +25,9 @@ export interface AssessmentTakeData {
   fileUpload: { enabled: boolean; fileName: string | null; uploaded: boolean };
   submitted: boolean;
   /** A TIMED exam, or null. The server is the clock; this only draws it. */
-  exam: { durationMinutes: number | null; deadline: string | null } | null;
+  exam: { durationMinutes: number | null; deadline: string | null; serverNow: string } | null;
+  /** The server handed in the saved work when the time ran out. */
+  closedAtDeadline: boolean;
 }
 
 interface ApiResponse {
@@ -41,6 +43,8 @@ interface ApiResponse {
   fileName: string | null;
   fileUploaded: boolean;
   submitted: boolean;
+  closedAtDeadline: boolean;
+  serverNow: string;
   timed: boolean;
   durationMinutes: number | null;
   deadline: string | null;
@@ -80,7 +84,8 @@ export async function fetchAssessmentForTaking(
       },
       fileUpload: { enabled: r.fileUploadEnabled, fileName: r.fileName, uploaded: r.fileUploaded },
       submitted: r.submitted,
-      exam: r.timed ? { durationMinutes: r.durationMinutes, deadline: r.deadline } : null,
+      exam: r.timed ? { durationMinutes: r.durationMinutes, deadline: r.deadline, serverNow: r.serverNow } : null,
+      closedAtDeadline: r.closedAtDeadline,
     },
   };
 }
