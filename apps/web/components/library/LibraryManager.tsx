@@ -4,7 +4,7 @@
 // issue/return for anyone, view fines, and export CSV. Students search and self-
 // issue/renew/return their own loans from the same screen.
 
-import type { LibraryBookDto, BookLoanDto, LibraryBorrowerDto, Serialized } from "@sms/types";
+import type { LibraryBookDto, BookLoanDto, FineReceiptDto, LibraryBorrowerDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { postSms, sendSms } from "@/components/game/play-ui";
@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { useFormat } from "@/components/shell/RegionProvider";
+import { readApiError } from "@/lib/api-error";
 
 type Book = Serialized<LibraryBookDto>;
 type Loan = Serialized<BookLoanDto>;
@@ -61,6 +62,8 @@ export function LibraryManager({
   // that bills in anything else — the region rides the session and
   // `useFormat()` is how a client island gets at it.
   const { money, shortDate } = useFormat();
+  const [receipt, setReceipt] = React.useState<Serialized<FineReceiptDto> | null>(null);
+  const [receiptError, setReceiptError] = React.useState<string | null>(null);
   const router = useRouter();
   const [msg, setMsg] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -391,6 +394,22 @@ export function LibraryManager({
                           )}
                         </span>
                       )}
+                      {/* Paying showed the receipt once and refused a second
+                          call, so a closed dialog lost it for good. */}
+                      {l.fineMinor > 0 && l.finePaid && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={async () => {
+                            const res = await fetch(`/api/sms/library/loans/${l.id}/fine/receipt`);
+                            if (res.ok) setReceipt((await res.json()) as Serialized<FineReceiptDto>);
+                            else setReceiptError(await readApiError(res));
+                          }}
+                        >
+                          Receipt
+                        </Button>
+                      )}
                       {canManage && l.fineMinor > 0 && !l.finePaid && (
                         <Button variant="outline" size="sm" disabled={busy} onClick={() => run(() => postSms(`library/loans/${l.id}/pay-fine`, {}), "Fine receipt issued.")}>Pay fine</Button>
                       )}
@@ -399,6 +418,17 @@ export function LibraryManager({
                 ))}
               </tbody>
             </table>
+          )}
+          {receiptError && <p className="mt-2 text-sm text-destructive">{receiptError}</p>}
+          {receipt && (
+            <div className="mt-3 rounded-md border border-border p-3 text-sm">
+              <p className="font-medium">Fine receipt {receipt.reference}</p>
+              <p className="text-muted-foreground">
+                {receipt.borrowerName} · {receipt.bookTitle} · {money(receipt.fineMinor)}
+                {receipt.paidAt ? ` · paid ${shortDate(receipt.paidAt)}` : ""}
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => setReceipt(null)}>Close</Button>
+            </div>
           )}
           <Pager p={loans} onPage={setLoanPage} noun={loanFilter === "overdue" ? "overdue" : "loans"} />
         </CardContent>

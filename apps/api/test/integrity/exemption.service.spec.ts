@@ -172,6 +172,38 @@ describe("ExemptionService — behaviour", () => {
     expect(h.tx.studentIntegrityExemption.create).toHaveBeenCalledTimes(1);
   });
 
+  // EXTRA TIME rides the same record, chosen separately from monitoring.
+  it("stores extra time and whether monitoring is off, and audits both", async () => {
+    const h = harness();
+    const dto = await h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "dyslexia", extraTimePercent: 25, monitoringExempt: false });
+    expect(dto).toMatchObject({ extraTimePercent: 25, monitoringExempt: false });
+    expect(h.created).toMatchObject({ extraTimePercent: 25, monitoringExempt: false });
+    expect(h.audits[0].metadata).toMatchObject({ extraTimePercent: 25, monitoringExempt: false });
+  });
+
+  it("a plain grant still means what it always did: monitoring off, no extra time", async () => {
+    const h = harness();
+    await h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "screen reader" });
+    expect(h.created).toMatchObject({ extraTimePercent: 0, monitoringExempt: true });
+  });
+
+  it("REFUSES a different accommodation for the same scope — it used to report success and change nothing", async () => {
+    const h = harness();
+    await h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "screen reader" });
+    await expect(
+      h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "and more time", extraTimePercent: 25 }),
+    ).rejects.toThrow(/Withdraw it/);
+    expect(h.tx.studentIntegrityExemption.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an accommodation that gives nothing, and extra time out of range", async () => {
+    const h = harness();
+    await expect(h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "x y z", monitoringExempt: false })).rejects.toThrow(/Choose what/);
+    await expect(h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "x y z", extraTimePercent: 101 })).rejects.toThrow(/0 to 100/);
+    await expect(h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "x y z", extraTimePercent: 12.5 })).rejects.toThrow(/whole percentage/);
+    expect(h.tx.studentIntegrityExemption.create).not.toHaveBeenCalled();
+  });
+
   it("a global and a per-assessment accommodation can coexist", async () => {
     const h = harness();
     await h.svc.grant(principal(["school_admin"]), { studentId: "pupil-1", reason: "a" });

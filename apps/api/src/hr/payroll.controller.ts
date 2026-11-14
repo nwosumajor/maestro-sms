@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
 import { MODULES, HR_PERMISSIONS, REMITTANCE_KEYS } from "@sms/types";
-import type { MyPayslipDto, PayrollRunDto, RemittanceScheduleDto } from "@sms/types";
+import type { MyPayslipDto, PayrollRunDto, PayslipNameDto, RemittanceScheduleDto } from "@sms/types";
 import type { Response } from "express";
 import { z } from "zod";
 import { RequireModule } from "../auth/require-module.decorator";
@@ -66,6 +66,13 @@ export class PayrollController {
     const { csv, filename } = await this.payroll.bankExport(p, id);
     res.set({ "Content-Type": "text/csv", "Content-Disposition": `attachment; filename="${safeFilename(filename)}"` });
     return new StreamableFile(Buffer.from(csv, "utf8"));
+  }
+
+  /** Who has a payslip in a run — names only, no figures decrypted. */
+  @Get("runs/:id/payslips")
+  @RequirePermission(HR_PERMISSIONS.HR_READ)
+  payslipNames(@CurrentPrincipal() p: Principal, @Param("id") id: string): Promise<PayslipNameDto[]> {
+    return this.payroll.payslipNames(p, id);
   }
 
   /** Download one employee's payslip for a run as a PDF. */

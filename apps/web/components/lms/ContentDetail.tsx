@@ -31,6 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { LessonBlocks } from "./LessonBlocks";
+import { SubmissionFileLink } from "./SubmissionFileLink";
 import { interpretApiError } from "@/lib/api-error";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { FileAttach } from "@/components/ui/file-attach";
@@ -1057,27 +1058,5 @@ function UploadedVideoView({
         </div>
       )}
     </div>
-  );
-}
-
-/** A pupil's handed-in file: a signed link, asked for only when clicked (it is
- *  short-lived, and every read is audited). */
-function SubmissionFileLink({ submissionId, name }: { submissionId: string; name: string }) {
-  const [msg, setMsg] = React.useState<string | null>(null);
-  const open = async () => {
-    setMsg(null);
-    const res = await fetch(`/api/sms/content/submissions/${submissionId}/file`);
-    if (!res.ok) return setMsg(interpretApiError(res.status));
-    const { url } = (await res.json()) as { url: string };
-    window.location.href = url;
-  };
-  return (
-    <p className="mt-2 text-sm">
-      📎{" "}
-      <button type="button" className="underline" onClick={open}>
-        {name}
-      </button>
-      {msg && <span className="ml-2 text-xs text-destructive">{msg}</span>}
-    </p>
   );
 }

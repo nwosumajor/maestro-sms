@@ -8,6 +8,7 @@
 // never a verdict (Golden Rule #8).
 // =============================================================================
 
+import { closeOverdueSubmissions } from "./exam-timing";
 import { ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { teachesClass } from "../common/teaches";
 import { Prisma } from "@sms/db";
@@ -81,6 +82,9 @@ export class IntegrityReportService {
     return this.db.runAsTenant(
       { schoolId: principal.schoolId, userId: principal.userId },
       async (tx: TenantTx) => {
+        // Reached by id: hand the paper in first if its time has run out, so a
+        // report is never read against a submission still marked in progress.
+        await closeOverdueSubmissions(tx, this.audit, principal.schoolId, { id: submissionId });
         const submission = await tx.submission.findFirst({
           where: { id: submissionId },
         });

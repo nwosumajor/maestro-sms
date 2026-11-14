@@ -42,6 +42,11 @@ export interface AssessmentSubmissionDto {
   studentName: string | null;
   status: string;
   submittedAt: Date | null;
+  /** The server handed in the pupil's SAVED work when a timed exam ran out — it
+   *  may stop mid-sentence. A fact for the marker, never a mark. */
+  closedAtDeadline: boolean;
+  /** Extra time this pupil has on this paper, as a percentage (0 = none). */
+  extraTimePercent: number;
   /** Count of integrity signals raised (drives the teacher's review priority). */
   signalCount: number;
   /** True when the student attached a file answer (downloadable for review). */
@@ -70,6 +75,10 @@ export interface IntegrityExemptionDto {
   assessmentId: string | null;
   assessmentTitle: string | null;
   reason: string;
+  /** How much longer this pupil's timed papers run, as a percentage (0 = none). */
+  extraTimePercent: number;
+  /** Whether this accommodation also switches integrity monitoring off. */
+  monitoringExempt: boolean;
   grantedById: string;
   grantedByName: string;
   revokedAt: Date | null;

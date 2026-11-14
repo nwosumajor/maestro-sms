@@ -3873,6 +3873,7 @@ export class LmsContentService {
           penaltyPercent: 0,
           feedback: null as string | null,
           locked: locks.get(r.id) ?? null,
+          submission: null as { id: string; fileName: string | null } | null,
         };
         if (base.locked) return { ...base, state: "LOCKED" as const };
         if (r.type === "QUIZ") {
@@ -3888,7 +3889,12 @@ export class LmsContentService {
           const sub = subBy.get(r.id);
           const a = r.body as unknown as { points?: number; allowLate?: boolean };
           if (!sub) return { ...base, state: past ? (a.allowLate ? ("OVERDUE" as const) : ("MISSED" as const)) : ("TO_DO" as const) };
-          const common = { ...base, late: sub.late, penaltyPercent: sub.penaltyWaived ? 0 : sub.penaltyPercent };
+          const common = {
+            ...base,
+            late: sub.late,
+            penaltyPercent: sub.penaltyWaived ? 0 : sub.penaltyPercent,
+            submission: { id: sub.id, fileName: sub.fileKey && sub.fileUploaded ? (sub.fileName ?? "submission") : null },
+          };
           if (sub.status === "GRADED") {
             return {
               ...common,

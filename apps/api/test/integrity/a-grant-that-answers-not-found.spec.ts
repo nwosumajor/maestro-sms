@@ -31,7 +31,7 @@ const SUB = { id: "sub-1", assessmentId: "a-1", studentId: "stu-1", status: "SUB
 
 function makeTx() {
   return {
-    submission: { findFirst: jest.fn().mockResolvedValue(SUB) },
+    submission: { findFirst: jest.fn().mockResolvedValue(SUB), findMany: jest.fn().mockResolvedValue([]) },
     // Created by somebody else, and the caller teaches nothing: the only way
     // through is being school-wide.
     assessment: { findFirst: jest.fn().mockResolvedValue({ id: "a-1", title: "Essay", createdById: "someone-else", classId: "c-1" }) },

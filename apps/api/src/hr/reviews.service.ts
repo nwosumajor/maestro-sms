@@ -8,7 +8,7 @@
 // self-acknowledge scoped to the appraisee. No hard delete.
 // =============================================================================
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { isStaffRoles } from "@sms/types";
 import type { AppraisalDto, DisciplinaryCaseDto, DisciplinaryEntryDto } from "@sms/types";
 import { assertStillHere } from "../common/still-here";
@@ -241,11 +241,26 @@ export class HrReviewsService {
   }
 
   // --- disciplinary ----------------------------------------------------------
+  /**
+   * SECURITY (finding F70's sibling): nobody handles a disciplinary case about
+   * THEMSELVES. Every door here asked only for `hr.disciplinary.manage`, so an
+   * HR manager could set their own case to DISMISSED, write its entries, or
+   * open one to pre-empt somebody else's. This is the OPEN door, which names its
+   * reason (nothing exists yet to hide); an existing case about the caller is a
+   * 404 at the other two, and absent from the list.
+   */
+  private assertNotOwnCase(p: Principal, subjectUserId: string): void {
+    if (subjectUserId === p.userId) {
+      throw new ForbiddenException("You cannot act on a disciplinary case about yourself — another member of HR must handle it");
+    }
+  }
+
   async openCase(
     p: Principal,
     userId: string,
     input: { title: string; category?: string | null; severity?: string },
   ): Promise<DisciplinaryCaseDto> {
+    this.assertNotOwnCase(p, userId);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const user = await this.assertStaff(tx, userId, "disciplinary case");
       const c = await tx.disciplinaryCase.create({
@@ -262,7 +277,7 @@ export class HrReviewsService {
   async addEntry(p: Principal, caseId: string, note: string): Promise<DisciplinaryCaseDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const c = await tx.disciplinaryCase.findFirst({ where: { id: caseId } });
-      if (!c) throw new NotFoundException("Case not found");
+      if (!c || c.userId === p.userId) throw new NotFoundException("Case not found"); // own case: see listCases
       await tx.disciplinaryEntry.create({ data: { schoolId: p.schoolId, caseId, note, authorId: p.userId } });
       await this.audit.record(
         { actorId: p.userId, action: "hr.disciplinary.entry", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId },
@@ -275,10 +290,12 @@ export class HrReviewsService {
   async setCaseStatus(p: Principal, caseId: string, status: string): Promise<DisciplinaryCaseDto> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const c = await tx.disciplinaryCase.findFirst({ where: { id: caseId } });
-      if (!c) throw new NotFoundException("Case not found");
+      if (!c || c.userId === p.userId) throw new NotFoundException("Case not found"); // own case: see listCases
       await tx.disciplinaryCase.update({ where: { id: caseId }, data: { status } });
       await this.audit.record(
-        { actorId: p.userId, action: "hr.disciplinary.status", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId, metadata: { status } },
+        // `from` as well as the new status: a trail that records only where a
+        // case ended up cannot show that a DISMISSED one was reopened.
+        { actorId: p.userId, action: "hr.disciplinary.status", entity: "disciplinary_case", entityId: caseId, schoolId: p.schoolId, metadata: { from: c.status, status } },
         tx,
       );
       return this.loadCase(tx, caseId);
@@ -287,7 +304,17 @@ export class HrReviewsService {
 
   async listCases(p: Principal, userId?: string): Promise<DisciplinaryCaseDto[]> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const cases = await tx.disciplinaryCase.findMany({ where: userId ? { userId } : {}, orderBy: { createdAt: "desc" } });
+      // SECURITY: a case ABOUT THE CALLER is not in their list. This console is
+      // the investigators' working file — entries, severity, status — and an HR
+      // manager under investigation read all of it here. Excluded IN THE QUERY,
+      // so the audited count is what was actually returned; and the two writers
+      // answer 404 for it in the same words as an unknown id, so a refusal never
+      // confirms what the list hides. Telling a member of staff about a case
+      // against them is HR's act, by somebody else, not a side effect of a role.
+      const cases = await tx.disciplinaryCase.findMany({
+        where: { ...(userId ? { userId } : {}), NOT: { userId: p.userId } },
+        orderBy: { createdAt: "desc" },
+      });
       const entries = await tx.disciplinaryEntry.findMany({ where: { caseId: { in: cases.map((c) => c.id) } }, orderBy: { createdAt: "asc" } });
       const users = await tx.user.findMany({ where: { id: { in: [...new Set(cases.map((c) => c.userId))] } }, select: { id: true, name: true } });
       const nameById = new Map(users.map((u) => [u.id, u.name]));

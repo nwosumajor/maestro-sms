@@ -57,7 +57,14 @@ export default async function AssessmentSubmissionsPage({ params }: { params: { 
                   {submissions.map((s) => (
                     <tr key={s.id} className="border-b border-border last:border-0">
                       <td className="px-4 py-2.5 font-medium">{s.studentName ?? "—"}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{s.status.replace(/_/g, " ").toLowerCase()}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground">
+                        {s.status.replace(/_/g, " ").toLowerCase()}
+                        {/* The server handed this in when the pupil's time ran
+                            out: it may stop mid-sentence, and the marker should
+                            know that before reading it as a finished answer. */}
+                        {s.closedAtDeadline && <span className="ml-1 text-xs">· time ran out</span>}
+                        {s.extraTimePercent > 0 && <span className="ml-1 text-xs">· {s.extraTimePercent}% extra time</span>}
+                      </td>
                       <td className="px-4 py-2.5 text-muted-foreground">{s.submittedAt ? shortDate(s.submittedAt, region) : "—"}</td>
                       <td className="px-4 py-2.5">
                         {s.signalCount > 0 ? <Badge variant="destructive">{s.signalCount}</Badge> : <span className="text-muted-foreground">0</span>}
