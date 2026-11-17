@@ -1,0 +1,12 @@
+[Unit]
+Description=MAESTRO-SMS: prove the latest backup restores (restore drill)
+After=docker.service
+
+[Service]
+Type=oneshot
+User=@OPERATOR@
+Environment=MAESTRO_ROOT=@ROOT@
+ExecStart=@ROOT@/infrastructure/server/sms drill
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle

@@ -85,6 +85,38 @@ const DOCS: Doc[] = [
     pdf: { href: "/runbooks/backup.pdf", label: "Download PDF ↓", note: "A generated file — 3 pages." },
   },
   {
+    href: "/runbooks/server",
+    title: "Running on one server",
+    audience: "Whoever runs the platform before the move to AWS",
+    description:
+      "The interim home: one rented server behind Cloudflare. Setting it up, deploying, backing up off-site, restoring, and knowing when it has been outgrown.",
+    contents: [
+      "Secrets and the escrow — before anything is switched on",
+      "Server, Cloudflare Tunnel and R2, step by step",
+      "Deploying, rolling back, and when rolling back is wrong",
+      "Backups every six hours, the weekly drill, restoring and rebuilding",
+      "Routines, troubleshooting by symptom, and resizing",
+    ],
+    source: "docs/RUNBOOK-SINGLE-SERVER.md",
+    pdf: { href: "/runbooks/server.pdf", label: "Download PDF ↓", note: "A generated file." },
+  },
+  {
+    href: "/runbooks/aws-migration",
+    title: "Moving to AWS",
+    audience: "Whoever runs the move",
+    description:
+      "Moving the live platform from the single server to AWS without losing a record, a file or the encryption key — rehearsed first, proven identical, with a way back.",
+    contents: [
+      "What moves and how; the two Terraform changes to approve first",
+      "Building AWS beside the server, and the rehearsal",
+      "The cutover window, step by step, with the verification gate",
+      "After the move, the point of no return, and aborting",
+      "The traps, and a checklist for every phase",
+    ],
+    source: "docs/RUNBOOK-AWS-MIGRATION.md",
+    pdf: { href: "/runbooks/aws-migration.pdf", label: "Download PDF ↓", note: "A generated file." },
+  },
+  {
     href: "/manual",
     title: "School Leader's Manual",
     audience: "What schools read — owners and principals",

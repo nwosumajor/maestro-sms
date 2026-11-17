@@ -17,6 +17,18 @@
 # container, which guarantees the match:
 #   PG_CONTAINER=sms-postgres-1 ./backup.sh
 #
+# GRANTS ARE PART OF THE BACKUP. This dumped with --no-privileges, so a dump
+# restored for real gave back every table and every row-level-security policy
+# and NOT ONE of the 686 table grants the app role runs on: the first read
+# after a restore was "permission denied for table invoice". And nothing would
+# put them back — the API's entrypoint re-applies an RLS file only when its
+# marker POLICY is missing, and the policies had come back with the dump.
+# Measured on the local database: 686 table / 7,156 column / 5 function grants
+# live, 0 after the documented restore. The restore drill could not see it,
+# because it granted SELECT on every table itself before checking isolation.
+# A restore needs the app role to EXIST first (it is a cluster-level object a
+# database dump cannot carry) — see docs/RUNBOOK-BACKUP-RESTORE.md §3c.
+#
 # Usage:
 #   DATABASE_URL=postgres://user:pass@host:5432/sms ./backup.sh [outdir]
 #   PG_CONTAINER=sms-postgres-1 DATABASE_URL=… ./backup.sh
@@ -41,7 +53,7 @@ if [ -n "${PG_CONTAINER:-}" ]; then
   # Version-matched client: run pg_dump INSIDE the database container and
   # stream the dump out to the host.
   docker exec -i "$PG_CONTAINER" pg_dump --format=custom --compress=9 \
-    --no-owner --no-privileges "$DATABASE_URL" > "$FILE"
+    --no-owner "$DATABASE_URL" > "$FILE"
 else
   SERVER_MAJOR=$(psql "$DATABASE_URL" -tAc "SHOW server_version_num;" | cut -c1-2)
   CLIENT_MAJOR=$(pg_dump --version | grep -oE '[0-9]+' | head -1)
@@ -50,7 +62,7 @@ else
     echo "[backup]          The dump may fail to restore. Use PG_CONTAINER=… to" >&2
     echo "[backup]          dump with a version-matched client." >&2
   fi
-  pg_dump --format=custom --compress=9 --no-owner --no-privileges \
+  pg_dump --format=custom --compress=9 --no-owner \
     --file="$FILE" "$DATABASE_URL"
 fi
 

@@ -12,6 +12,12 @@ costs and the cost levers that are safe (and unsafe) to pull.
 
 ---
 
+> **Not ready for AWS yet?** Until the platform's income justifies this setup,
+> it can run on ONE rented server behind Cloudflare for a fraction of the cost,
+> with the same images, the same database and the same encryption key:
+> `docs/RUNBOOK-SINGLE-SERVER.md`. Moving from there to the setup below is
+> `docs/RUNBOOK-AWS-MIGRATION.md`.
+
 ## 0. What gets deployed (architecture recap)
 
 All of this already exists as code in `infrastructure/terraform/` — production

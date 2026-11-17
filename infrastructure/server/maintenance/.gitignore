@@ -1,0 +1,3 @@
+# The maintenance switch. `server/sms maintenance on` creates a file named
+# "on" here; nginx answers 503 with maintenance.html while it exists.
+on

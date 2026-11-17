@@ -117,6 +117,22 @@ const DOCS = [
     meta: ["For: whoever runs the migration", "Read before the first call, not the first upload", "Source: docs/RUNBOOK-SCHOOL-MIGRATION.md"],
   },
   {
+    key: "server",
+    file: "RUNBOOK-SINGLE-SERVER.md",
+    title: "Running on one server",
+    eyebrow: "Hosting runbook",
+    lede: "Setting up, operating, backing up and recovering the platform on a single rented server behind Cloudflare.",
+    meta: ["For: whoever runs the platform before the move to AWS", "Do section 3 before anything else", "Source: docs/RUNBOOK-SINGLE-SERVER.md"],
+  },
+  {
+    key: "aws-migration",
+    file: "RUNBOOK-AWS-MIGRATION.md",
+    title: "Moving to AWS",
+    eyebrow: "Hosting runbook",
+    lede: "Moving a live platform from the single server to AWS with the same key, every record and file, proven identical, and a way back.",
+    meta: ["For: whoever runs the move", "Rehearse it before the window", "Source: docs/RUNBOOK-AWS-MIGRATION.md"],
+  },
+  {
     key: "backup",
     file: "RUNBOOK-BACKUP-RESTORE.md",
     title: "Backup & restore",

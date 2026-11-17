@@ -1,0 +1,290 @@
+// =============================================================================
+// The single-server production setup keeps its promises
+// =============================================================================
+// docs/RUNBOOK-SINGLE-SERVER.md runs the platform on one server from the same
+// compose file as local development, with docker-compose.prod.yml on top. Each
+// property below is one the runbook RELIES on, and each was either a defect
+// found while building it or one that would be silent if it regressed:
+//
+//  - BACKUPS KEEP THEIR GRANTS. `backup.sh` dumped with --no-privileges: a real
+//    restore came back with every table and policy and NONE of the 686 grants
+//    the app role runs on ("permission denied for table invoice"), and the
+//    drill passed it because it granted SELECT on everything itself.
+//  - NOTHING IS PUBLISHED. Docker writes published ports into iptables ahead of
+//    ufw, so "allow 443 from Cloudflare only" on the host allows it from all.
+//    The public reaches nginx only through the Cloudflare Tunnel.
+//  - NO SECRET HAS A DEFAULT IN PRODUCTION. The base file falls back to a
+//    PUBLISHED demo encryption key so the local stack starts with no setup.
+//  - THE `sms` TOOL is the one way to run compose there; it must always pass
+//    BOTH files, and must refuse a published key.
+//
+// The scripts are DRIVEN (env-check, DRY_RUN) rather than parsed where that is
+// possible — parsing a script tests the parser.
+// =============================================================================
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const repo = join(__dirname, "../../../..");
+const infra = join(repo, "infrastructure");
+const read = (p: string) => readFileSync(join(repo, p), "utf8");
+/** Shell and YAML comments removed, so a comment explaining a fix cannot satisfy an assertion about it. */
+const code = (text: string) =>
+  text
+    .split("\n")
+    .filter((l) => !/^\s*#/.test(l))
+    .join("\n");
+
+/** One service's block in a compose file: from `  name:` to the next top-level service. */
+function service(compose: string, name: string): string {
+  const lines = compose.split("\n");
+  const start = lines.findIndex((l) => l === `  ${name}:`);
+  if (start < 0) return "";
+  const out: string[] = [];
+  for (const l of lines.slice(start + 1)) {
+    if (/^ {2}\S/.test(l) || /^\S/.test(l)) break;
+    out.push(l);
+  }
+  return out.join("\n");
+}
+
+describe("backups keep the database grants", () => {
+  it("backup.sh never dumps with --no-privileges", () => {
+    const sh = code(read("infrastructure/scripts/backup.sh"));
+    expect(sh).toMatch(/pg_dump/);
+    expect(sh).not.toMatch(/--no-privileges/);
+  });
+
+  it("the drill never grants the access it then tests", () => {
+    const sh = code(read("infrastructure/scripts/restore-drill.sh"));
+    expect(sh).not.toMatch(/GRANT\s+SELECT\s+ON\s+ALL\s+TABLES/i);
+    // …and it checks that the dump's own grants came back.
+    expect(sh).toMatch(/role_table_grants/);
+  });
+});
+
+describe("docker-compose.prod.yml", () => {
+  const prod = read("infrastructure/docker-compose.prod.yml");
+  const prodCode = code(prod);
+
+  it("publishes no port on any service", () => {
+    const services = [...prodCode.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
+    expect(services).toEqual(expect.arrayContaining(["postgres", "redis", "backend", "worker", "frontend", "nginx", "cloudflared"]));
+    for (const s of services) {
+      const block = service(prodCode, s);
+      const ports = block.match(/^\s+ports:.*$/m)?.[0] ?? null;
+      // nginx inherits 80/443 from the base file, so it must RESET them.
+      if (s === "nginx") expect(ports?.trim()).toBe("ports: !reset []");
+      else expect(ports).toBeNull();
+    }
+    // The base file must not publish the database or Redis either.
+    const base = code(read("infrastructure/docker-compose.yml"));
+    expect(service(base, "postgres")).not.toMatch(/^\s+ports:/m);
+    expect(service(base, "redis")).not.toMatch(/^\s+ports:/m);
+  });
+
+  it("requires every secret rather than defaulting it", () => {
+    for (const v of ["DATA_ENCRYPTION_KEY", "AUTH_SECRET", "PUBLIC_WEB_URL", "REDIS_PASSWORD", "POSTGRES_PASSWORD", "APP_DB_PASSWORD", "METRICS_TOKEN", "CLOUDFLARE_TUNNEL_TOKEN"]) {
+      expect(prodCode).toMatch(new RegExp(`\\$\\{${v}:\\?`));
+      // And nowhere falls back to a value for it.
+      expect(prodCode).not.toMatch(new RegExp(`\\$\\{${v}:-`));
+    }
+  });
+
+  it("pins demo data off, real object storage on, and runs CI images rather than building", () => {
+    expect(prodCode).toMatch(/^\s+SEED_DEMO_DATA: "false"$/m);
+    expect(prodCode).toMatch(/^\s+STORAGE_PROVIDER: s3$/m);
+    for (const s of ["backend", "frontend"]) {
+      expect(service(prodCode, s)).toMatch(/^\s+build: !reset null$/m);
+    }
+    expect(service(prodCode, "backend")).toMatch(/image: \$\{API_IMAGE:\?/);
+    expect(service(prodCode, "worker")).toMatch(/image: \$\{API_IMAGE:\?/);
+    expect(service(prodCode, "frontend")).toMatch(/image: \$\{WEB_IMAGE:\?/);
+    // The API and the worker get the SAME production environment.
+    expect(service(prodCode, "backend")).toMatch(/environment: \*prod-backend-env/);
+    expect(service(prodCode, "worker")).toMatch(/environment: \*prod-backend-env/);
+  });
+
+  it("mounts the production nginx config", () => {
+    expect(service(prodCode, "nginx")).toMatch(/nginx\.prod\.conf:\/etc\/nginx\/nginx\.conf:ro/);
+  });
+});
+
+describe("nginx.prod.conf", () => {
+  const conf = code(read("infrastructure/nginx/nginx.prod.conf"));
+
+  it("restores the real client IP, trusting the header only from private addresses", () => {
+    expect(conf).toMatch(/real_ip_header CF-Connecting-IP;/);
+    const trusted = [...conf.matchAll(/set_real_ip_from\s+([^;]+);/g)].map((m) => m[1]);
+    expect(trusted.length).toBeGreaterThan(0);
+    for (const range of trusted) expect(["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]).toContain(range);
+  });
+
+  it("has no local-storage route and a maintenance switch on every proxied path", () => {
+    expect(conf).not.toMatch(/local-storage/);
+    // Each location's text runs to the next `location` — a body holds its own
+    // `{ return 503; }`, so brace-matching by regex would stop inside it.
+    const proxied = conf
+      .split(/\n\s*location\s+/)
+      .slice(1)
+      .map((chunk) => [chunk.split(/\s/)[0], chunk] as const)
+      .filter(([, body]) => /proxy_pass/.test(body));
+    expect(proxied.length).toBeGreaterThanOrEqual(2);
+    for (const [path, body] of proxied) {
+      expect({ path, guarded: /maintenance\/on/.test(body) }).toEqual({ path, guarded: true });
+    }
+  });
+});
+
+describe("the sms tool", () => {
+  const sms = join(infra, "server", "sms");
+  let dir: string;
+  const goodKey = Buffer.alloc(32, 7).toString("base64");
+
+  function envFile(over: Record<string, string> = {}): string {
+    const values: Record<string, string> = {
+      PUBLIC_WEB_URL: "https://app.school-platform.test",
+      POSTGRES_PASSWORD: "p",
+      APP_DB_PASSWORD: "a",
+      DATABASE_RETENTION_URL: "postgresql://postgres:p@postgres:5432/sms",
+      AUTH_SECRET: "x".repeat(48),
+      DATA_ENCRYPTION_KEY: goodKey,
+      REDIS_PASSWORD: "r",
+      METRICS_TOKEN: "m",
+      DOCUMENTS_BUCKET: "docs",
+      S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com",
+      STORAGE_ACCESS_KEY_ID: "k",
+      STORAGE_SECRET_ACCESS_KEY: "s",
+      CLOUDFLARE_TUNNEL_TOKEN: "t",
+      // A value the shell would read as a redirection, if the tool sourced the file.
+      EMAIL_FROM: "MAESTRO-SMS <no-reply@school-platform.test>",
+      ...over,
+    };
+    const file = join(dir, ".env");
+    writeFileSync(file, Object.entries(values).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+    chmodSync(file, 0o600);
+    return file;
+  }
+
+  function run(args: string[], env: Record<string, string> = {}) {
+    const r = spawnSync("bash", [sms, ...args], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: dir,
+        MAESTRO_ROOT: repo,
+        MAESTRO_ENV_FILE: join(dir, ".env"),
+        MAESTRO_STATE_DIR: join(dir, "state"),
+        MAESTRO_BACKUP_DIR: join(dir, "backups"),
+        MAESTRO_PROJECT: "sms-test-never-running",
+        ...env,
+      },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  }
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sms-tool-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("accepts a complete settings file", () => {
+    envFile();
+    const r = run(["env-check"]);
+    expect(r.out).toMatch(/Settings look right/);
+    expect(r.status).toBe(0);
+  });
+
+  it("refuses an encryption key published in this repository", () => {
+    const published = readFileSync(join(repo, "apps/api/src/auth/published-secrets.ts"), "utf8").match(
+      /"([A-Za-z0-9+/]{43}=)"/,
+    )?.[1];
+    expect(published).toBeTruthy(); // the list must still hold one, or this proves nothing
+    envFile({ DATA_ENCRYPTION_KEY: published! });
+    const r = run(["env-check"]);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toMatch(/DATA_ENCRYPTION_KEY is a key PUBLISHED/);
+  });
+
+  it("refuses a key that is not 32 bytes, a missing tunnel token, http, demo data and a world-readable file", () => {
+    envFile({ DATA_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString("base64") });
+    expect(run(["env-check"]).out).toMatch(/must be 32 random bytes/);
+    envFile({ CLOUDFLARE_TUNNEL_TOKEN: "" });
+    expect(run(["env-check"]).out).toMatch(/CLOUDFLARE_TUNNEL_TOKEN is empty/);
+    envFile({ PUBLIC_WEB_URL: "http://app.school-platform.test" });
+    expect(run(["env-check"]).out).toMatch(/must start with https/);
+    envFile({ SEED_DEMO_DATA: "true" });
+    expect(run(["env-check"]).out).toMatch(/SEED_DEMO_DATA=true/);
+    chmodSync(envFile(), 0o644);
+    expect(run(["env-check"]).out).toMatch(/file mode is 644/);
+  });
+
+  it("warns while the owner's bootstrap password is still set", () => {
+    envFile({ PLATFORM_OWNER_PASSWORD: "x" });
+    expect(run(["env-check"]).out).toMatch(/PLATFORM_OWNER_PASSWORD is set/);
+  });
+
+  it("computes the same key fingerprint the application does", () => {
+    envFile();
+    const r = run(["key-fingerprint"]);
+    const shell = r.out.match(/settings file\s+([0-9a-f]{64})/)?.[1];
+    // The app's own definition (foundation/field-crypto.ts keyFingerprint).
+    const app = require("node:crypto").createHmac("sha256", Buffer.from(goodKey, "base64")).update("sms-field-key-check-v1").digest("hex");
+    expect(shell).toBe(app);
+  });
+
+  it("always runs compose with BOTH files, the project and the recorded version", () => {
+    envFile();
+    mkdirSync(join(dir, "state"));
+    writeFileSync(join(dir, "state", "current-tag"), "abc123def456\n");
+    const r = run(["compose", "ps"], { DRY_RUN: "1" });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain(`-f ${join(infra, "docker-compose.yml")} -f ${join(infra, "docker-compose.prod.yml")}`);
+    expect(r.out).toContain("--project-name sms-test-never-running");
+    expect(r.out).toContain(`--env-file ${join(dir, ".env")}`);
+  });
+
+  it("prints its commands on `help` (it printed nothing once: the header has two separator lines)", () => {
+    const r = run(["help"]);
+    for (const c of ["env-check", "deploy <tag>", "rollback", "status", "backup", "drill", "maintenance"]) expect(r.out).toContain(`sms ${c}`);
+  });
+
+    it("refuses ':latest' and a version that is not a tag", () => {
+    envFile();
+    expect(run(["deploy", "latest"]).out).toMatch(/refusing ':latest'/);
+    expect(run(["deploy", "a;rm -rf /"]).out).toMatch(/is not an image tag/);
+  });
+});
+
+describe("the runbooks name only files that exist", () => {
+  it.each(["docs/RUNBOOK-SINGLE-SERVER.md", "docs/RUNBOOK-AWS-MIGRATION.md"])("%s", (doc) => {
+    const text = read(doc);
+    const paths = [...new Set([...text.matchAll(/`((?:infrastructure|scripts|\.github|apps|packages)\/[A-Za-z0-9_./-]+)`/g)].map((m) => m[1]))];
+    expect(paths.length).toBeGreaterThan(3); // a walk that finds nothing must not pass
+    const missing = paths.filter((p) => !existsSync(join(repo, p.replace(/\/$/, ""))));
+    expect(missing).toEqual([]);
+  });
+
+  it("the Terraform carries the variables the AWS runbook tells you to set", () => {
+    const vars = read("infrastructure/terraform/variables.tf");
+    const secrets = code(read("infrastructure/terraform/secrets.tf"));
+    for (const v of ["existing_data_encryption_key", "existing_auth_secret", "enable_migration_bastion"]) {
+      expect(vars).toContain(`variable "${v}"`);
+      expect(read("docs/RUNBOOK-AWS-MIGRATION.md")).toContain(v);
+    }
+    // …and the key the tasks receive really is the carried one when it is set.
+    expect(secrets).toMatch(/"data-encryption-key"\s*=\s*var\.existing_data_encryption_key != "" \? var\.existing_data_encryption_key : random_id\.data_encryption_key\.b64_std/);
+    // The generated key must keep its protection.
+    expect(code(read("infrastructure/terraform/secrets.tf"))).toMatch(/prevent_destroy\s*=\s*true/);
+  });
+
+    it("the timers run scripts that exist", () => {
+    const units = readdirSync(join(infra, "server", "systemd")).filter((f) => f.endsWith(".service"));
+    expect(units.length).toBeGreaterThanOrEqual(2);
+    for (const u of units) {
+      const exec = readFileSync(join(infra, "server", "systemd", u), "utf8").match(/^ExecStart=@ROOT@\/(\S+)/m)?.[1];
+      expect(exec && existsSync(join(repo, exec))).toBe(true);
+    }
+  });
+});

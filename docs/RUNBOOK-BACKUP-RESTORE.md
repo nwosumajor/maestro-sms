@@ -23,12 +23,13 @@
 | Postgres (all tenant data) | RDS automated backups → point-in-time recovery | **14 days** | `infrastructure/terraform/rds.tf` (`backup_retention_period`) |
 | Postgres (archival) | AWS Backup plan — weekly + monthly snapshots | **90 / 365 days** | `infrastructure/terraform/backup.tf` |
 | Document Vault (S3: report cards, receipts, certificates) | Bucket **versioning** (undelete/overwrite recovery) + AWS Backup | versioning: indefinite; plan: 90 / 365 days | `s3.tf`, `backup.tf` |
-| Postgres (self-hosted / compose) | `infrastructure/scripts/backup.sh` (logical `pg_dump`) | `BACKUP_RETENTION_DAYS`, default 14 | run it from cron |
+| Postgres (self-hosted / compose) | `infrastructure/scripts/backup.sh` (logical `pg_dump`, **with grants**) | `BACKUP_RETENTION_DAYS`, default 14 | the single server runs it every 6 h and ships an encrypted copy off-site — see the single-server runbook §13 |
 | Deletion safety | RDS `deletion_protection = true`, final snapshot on destroy | — | `rds.tf` |
 
 Encryption: RDS storage and the S3 vault use the customer-managed KMS key; the
 AWS Backup vault uses the same key. Logical dumps are **not** encrypted at rest
-by the script — store them on an encrypted volume or pipe through `age`/`gpg`.
+by `backup.sh` itself — on the single server, `server/backup-offsite.sh` encrypts
+each one with `age` before it leaves the machine.
 
 ## 2. Taking a backup
 
@@ -75,10 +76,31 @@ Restore the recovery point from the vault (console or `aws backup
 start-restore-job`), then verify before cutting over.
 
 ### 3c. Logical dump
+The application's database role is a **server-level** object, not part of any
+dump: create it FIRST, or every grant in the dump fails and the application can
+read nothing. Then restore **with** the dump's grants (no `--no-privileges`):
+
 ```bash
+psql "$TARGET_ADMIN_URL" -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='major_user')
+  THEN EXECUTE format('CREATE ROLE major_user LOGIN PASSWORD %L', '$APP_DB_PASSWORD'); END IF; END \$\$;"
+psql "$TARGET_ADMIN_URL" -c "GRANT CONNECT ON DATABASE sms TO major_user"
 PG_CONTAINER=sms-postgres-1 \
-  pg_restore --no-owner --no-privileges --dbname="$TARGET_URL" sms-….dump
+  pg_restore --no-owner --dbname="$TARGET_URL" sms-….dump
 ```
+
+> **This section used to say `--no-privileges`, and `backup.sh` dumped that way.**
+> The result restored every table and every row-level-security policy and none
+> of the 686 table grants the app role runs on: the first read was "permission
+> denied for table invoice", and the API's start-up could not repair it, because
+> it re-applies an RLS file only when that file's marker policy is missing — and
+> the policies had come back. Measured on the local database: 686 / 7,156 / 5
+> table / column / function grants live, 0 after the documented restore. Dumps
+> taken before the fix carry no grants; the drill now FAILS them by name.
+
+Then prove it with `infrastructure/scripts/migration-verify.sh` (source =
+where the dump came from, if it still exists) — it compares row counts,
+migrations, policies, grants, functions, triggers and the encryption-key
+fingerprint, and fails on any difference.
 
 ### 3d. Document Vault object
 Versioning is on: recover a deleted/overwritten object by restoring the prior
@@ -87,7 +109,7 @@ version (`aws s3api list-object-versions` → `copy-object` from the version id)
 ## 4. The drill — proving a backup is restorable
 
 `infrastructure/scripts/restore-drill.sh` restores a dump into a **throwaway
-scratch database** and asserts four things, failing loudly on any:
+scratch database** and asserts five things, failing loudly on any:
 
 1. `pg_restore` completes with **no errors** (catches the version trap above).
 2. The expected tables exist and carry rows (`school` is non-empty).
@@ -95,7 +117,11 @@ scratch database** and asserts four things, failing loudly on any:
    that silently lost RLS would be a catastrophic, invisible regression.
    (`ultimate_participant` is the one documented exemption — cross-tenant by
    design, no PII.)
-4. **Tenant isolation actually holds in the restored copy**: the app role, with
+4. **The app role's grants came back with the data** (the drill restores with
+   them and no longer grants anything itself — a drill that granted the access
+   it then tested is how a grant-less restore passed), and the app role **can
+   read its own school's rows**.
+5. **Tenant isolation actually holds in the restored copy**: the app role, with
    tenant A's GUC set, sees zero of tenant B's rows.
 
 ```bash

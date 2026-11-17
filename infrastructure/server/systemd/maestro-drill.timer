@@ -1,0 +1,9 @@
+[Unit]
+Description=MAESTRO-SMS: weekly restore drill (Sunday, after the 00:15 backup)
+
+[Timer]
+OnCalendar=Sun *-*-* 02:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
