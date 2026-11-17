@@ -29,7 +29,7 @@ jest.setTimeout(60_000);
 
 const webRoot = join(__dirname, "..", "..");
 const docs = join(webRoot, "..", "..", "docs");
-const RUNBOOKS = ["RUNBOOK-INCIDENT-RESPONSE.md", "RUNBOOK-BACKUP-RESTORE.md", "RUNBOOK-SCHOOL-MIGRATION.md"];
+const RUNBOOKS = ["RUNBOOK-INCIDENT-RESPONSE.md", "RUNBOOK-BACKUP-RESTORE.md", "RUNBOOK-SCHOOL-MIGRATION.md", "RUNBOOK-SINGLE-SERVER.md", "RUNBOOK-AWS-MIGRATION.md"];
 
 type Block =
   | { type: "list"; ordered: boolean; start: number; items: string[] }

@@ -67,15 +67,34 @@ psql_run() { # psql_run <url> <args...>
 echo "[drill] creating scratch database $SCRATCH"
 psql_run "$ADMIN_URL" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE \"${SCRATCH}\";"
 
+# The app role is a CLUSTER object, not part of any dump: a real restore needs it
+# to exist BEFORE pg_restore, or every GRANT in the dump fails. Create it here the
+# same way, so the drill restores exactly as a real recovery would.
+if [ -n "${APP_ROLE_PASSWORD:-}" ]; then
+  psql_run "$ADMIN_URL" -v ON_ERROR_STOP=1 -q \
+    -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='${APP_ROLE}') THEN
+          EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', '${APP_ROLE}', '${APP_ROLE_PASSWORD}'); END IF; END \$\$;"
+fi
+APP_ROLE_EXISTS=$(psql_run "$ADMIN_URL" -tAc "SELECT count(*) FROM pg_roles WHERE rolname='${APP_ROLE}';")
+# WITH the dump's grants whenever the role exists — they are what the
+# application runs on, and the drill must prove THEY come back, not grant its
+# own. Without the role (a bare scratch server), restore without them and say so.
+PRIV_FLAG=""
+if [ "$APP_ROLE_EXISTS" != "1" ]; then
+  PRIV_FLAG="--no-privileges"
+  echo "[drill] note: role ${APP_ROLE} does not exist here — restoring WITHOUT grants (set APP_ROLE_PASSWORD to drill them)"
+fi
+
 echo "[drill] restoring $DUMP"
 # --no-owner: the dump may reference roles that differ per environment.
 RESTORE_LOG=$(mktemp)
 if [ -n "${PG_CONTAINER:-}" ]; then
-  docker exec -i "$PG_CONTAINER" pg_restore --no-owner --no-privileges \
+  docker exec -i "$PG_CONTAINER" pg_restore --no-owner $PRIV_FLAG \
     --dbname="$SCRATCH_URL" < "$DUMP" >"$RESTORE_LOG" 2>&1 || true
 else
-  pg_restore --no-owner --no-privileges --dbname="$SCRATCH_URL" "$DUMP" >"$RESTORE_LOG" 2>&1 || true
+  pg_restore --no-owner $PRIV_FLAG --dbname="$SCRATCH_URL" "$DUMP" >"$RESTORE_LOG" 2>&1 || true
 fi
+
 # pg_restore exits non-zero for ignorable warnings too, so judge by ERRORS in
 # the log — but a genuine error (including a version-mismatch SET it could not
 # execute) still fails the drill.
@@ -115,22 +134,31 @@ echo "[drill] ok: row-level security intact on every tenant table"
 
 # --- 4. tenant isolation actually holds in the restored copy -----------------
 # Needs two schools and the app role; skipped (with a warning) otherwise.
-if [ "$SCHOOLS" -ge 2 ] && [ -n "${APP_ROLE_PASSWORD:-}" ]; then
-  psql_run "$ADMIN_URL" -v ON_ERROR_STOP=1 -q \
-    -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='${APP_ROLE}') THEN
-          EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', '${APP_ROLE}', '${APP_ROLE_PASSWORD}'); END IF; END \$\$;"
+if [ "$SCHOOLS" -ge 2 ] && [ -n "${APP_ROLE_PASSWORD:-}" ] && [ -z "$PRIV_FLAG" ]; then
+  # --- 4a. the app role's GRANTS came back with the data --------------------
+  # Not granted here. A drill that grants the access it then tests proves only
+  # that it can grant: that is how a restore with NO grants passed this drill.
+  GRANTS=$(psql_run "$SCRATCH_URL" -tAc "SELECT count(*) FROM information_schema.role_table_grants WHERE grantee='${APP_ROLE}';")
+  [ "$GRANTS" -gt 0 ] || fail "the restored database grants ${APP_ROLE} NOTHING — the app could not read a single table. Was this dump taken with --no-privileges (before the fix)? Take a new backup."
+  echo "[drill] ok: $GRANTS table grants for ${APP_ROLE} restored"
   psql_run "$ADMIN_URL" -v ON_ERROR_STOP=1 -q -c "GRANT CONNECT ON DATABASE \"${SCRATCH}\" TO ${APP_ROLE};"
-  psql_run "$SCRATCH_URL" -v ON_ERROR_STOP=1 -q -c "GRANT USAGE ON SCHEMA public TO ${APP_ROLE};"
-  psql_run "$SCRATCH_URL" -v ON_ERROR_STOP=1 -q -c "GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${APP_ROLE};"
-  A=$(psql_run "$SCRATCH_URL" -tAc "SELECT id FROM school ORDER BY \"createdAt\" LIMIT 1;")
+
+  A=$(psql_run "$SCRATCH_URL" -tAc "SELECT \"schoolId\" FROM \"user\" GROUP BY 1 ORDER BY count(*) DESC LIMIT 1;")
   APP_URL="$(echo "$SCRATCH_URL" | sed -E "s#://[^@]+@#://${APP_ROLE}:${APP_ROLE_PASSWORD}@#")"
+  # --- 4b. the app role can READ its own school (the grants WORK) ------------
+  OWN=$(psql_run "$APP_URL" -tAc "
+    SELECT set_config('app.current_school_id','${A}',false);
+    SELECT count(*) FROM \"user\" WHERE \"schoolId\" = '${A}';" | tail -1)
+  [ "$OWN" -gt 0 ] 2>/dev/null || fail "the app role could not read its own school's users in the restore (got '${OWN}')"
+  echo "[drill] ok: the app role reads its own school ($OWN users)"
+  # --- 4c. and nothing of anybody else's ---------------------------------------
   LEAK=$(psql_run "$APP_URL" -tAc "
     SELECT set_config('app.current_school_id','${A}',false);
     SELECT count(*) FROM \"user\" WHERE \"schoolId\" <> '${A}';" | tail -1)
   [ "$LEAK" = "0" ] || fail "tenant isolation BROKEN in the restore: saw $LEAK foreign-tenant user rows"
   echo "[drill] ok: tenant isolation holds in the restored database"
 else
-  echo "[drill] note: cross-tenant check skipped (needs >=2 schools + APP_ROLE_PASSWORD)"
+  echo "[drill] note: grant + isolation checks skipped (need >=2 schools, APP_ROLE_PASSWORD, and the role present)"
 fi
 
 echo "[drill] PASS — this backup is restorable and safe."

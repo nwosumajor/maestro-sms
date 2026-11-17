@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# =============================================================================
+# sms — the ONE way to operate the single production server
+# =============================================================================
+# Every action an operator takes on the server goes through this script, so the
+# compose command, the image tag and the settings file are the same every time.
+# Typing `docker compose …` by hand is how a deploy ends up running the local
+# file without the production override — demo key, no TLS, files on the disk.
+#
+#   sms env-check              validate the settings file (run before anything)
+#   sms deploy <tag>           back up, pull <tag>, start it, wait for health
+#   sms rollback               redeploy the previous tag (read the runbook first)
+#   sms status                 what is running, is it healthy, when was the backup
+#   sms logs [service]         follow logs (backend | worker | frontend | nginx | …)
+#   sms restart [service]      restart one service, or all
+#   sms backup                 take an off-site backup now
+#   sms drill [dump]           prove the latest (or a given) local dump restores
+#   sms maintenance on|off     show / stop showing the maintenance page
+#   sms key-fingerprint        the encryption key's fingerprint, to compare with escrow
+#   sms psql                   a database shell (superuser) — read the runbook first
+#   sms prune                  remove container images no deploy can roll back to
+#   sms help
+#
+# Paths: the repository is checked out at MAESTRO_ROOT (default /opt/maestro).
+# Set DRY_RUN=1 to print the commands instead of running them.
+# =============================================================================
+set -Eeuo pipefail
+
+ROOT="${MAESTRO_ROOT:-/opt/maestro}"
+INFRA="$ROOT/infrastructure"
+ENV_FILE="${MAESTRO_ENV_FILE:-$INFRA/.env}"
+STATE="${MAESTRO_STATE_DIR:-/var/lib/maestro}"
+BACKUP_DIR="${MAESTRO_BACKUP_DIR:-/var/backups/maestro}"
+PROJECT="${MAESTRO_PROJECT:-sms}"
+DRY_RUN="${DRY_RUN:-0}"
+HEALTH_TIMEOUT_S="${HEALTH_TIMEOUT_S:-300}"
+
+# shellcheck source=lib.sh
+. "$(dirname "$(readlink -f "$0")")/lib.sh"
+
+# --- env-check ---------------------------------------------------------------
+fingerprint() { # the app's key fingerprint (field-crypto keyFingerprint), in shell
+  local key="$1"
+  printf '%s' sms-field-key-check-v1 |
+    openssl dgst -sha256 -mac HMAC -macopt "hexkey:$(printf '%s' "$key" | base64 -d | od -An -tx1 -v | tr -d ' \n')" |
+    awk '{print $NF}'
+}
+
+cmd_env_check() {
+  local errors=0 warns=0
+  bad()  { red  "  FAIL  $*"; errors=$((errors + 1)); }
+  warn() { yel  "  WARN  $*"; warns=$((warns + 1)); }
+  ok()   { echo "  ok    $*"; }
+
+  echo "Checking $ENV_FILE"
+  [ -f "$ENV_FILE" ] || die "$ENV_FILE does not exist. Create it with: cp -n $INFRA/.env.production.example $ENV_FILE && chmod 600 $ENV_FILE"
+  local mode; mode="$(stat -c %a "$ENV_FILE")"
+  [ "$mode" = "600" ] && ok "file is private (600)" || bad "file mode is $mode — run: chmod 600 $ENV_FILE"
+
+  for k in PUBLIC_WEB_URL POSTGRES_PASSWORD APP_DB_PASSWORD DATABASE_RETENTION_URL AUTH_SECRET DATA_ENCRYPTION_KEY \
+           REDIS_PASSWORD METRICS_TOKEN DOCUMENTS_BUCKET S3_ENDPOINT STORAGE_ACCESS_KEY_ID STORAGE_SECRET_ACCESS_KEY; do
+    [ -n "$(envget "$k")" ] && ok "$k is set" || bad "$k is empty"
+  done
+
+  local url; url="$(envget PUBLIC_WEB_URL)"
+  case "$url" in https://*) ok "PUBLIC_WEB_URL is https" ;; *) bad "PUBLIC_WEB_URL must start with https:// (got '${url}')" ;; esac
+  case "$url" in *example.com*) bad "PUBLIC_WEB_URL is still the template's example.com" ;; esac
+
+  local key; key="$(envget DATA_ENCRYPTION_KEY)"
+  if [ -n "$key" ]; then
+    local n; n="$(printf '%s' "$key" | base64 -d 2>/dev/null | wc -c || echo 0)"
+    [ "$n" = "32" ] && ok "DATA_ENCRYPTION_KEY decodes to 32 bytes" || bad "DATA_ENCRYPTION_KEY must be 32 random bytes, base64 (decodes to $n)"
+    if grep -qF -- "$key" "$ROOT/apps/api/src/auth/published-secrets.ts" 2>/dev/null; then
+      bad "DATA_ENCRYPTION_KEY is a key PUBLISHED in this repository — generate a new one"
+    fi
+    echo "        fingerprint $(fingerprint "$key" | cut -c1-16)…  (compare with the escrow record)"
+  fi
+  local auth; auth="$(envget AUTH_SECRET)"
+  [ "${#auth}" -ge 32 ] && ok "AUTH_SECRET is at least 32 characters" || bad "AUTH_SECRET is shorter than 32 characters"
+  if [ -n "$auth" ] && grep -qF -- "$auth" "$ROOT/apps/api/src/auth/published-secrets.ts" 2>/dev/null; then
+    bad "AUTH_SECRET is a value PUBLISHED in this repository"
+  fi
+  case "$(envget DATABASE_RETENTION_URL)" in *"<POSTGRES_PASSWORD>"*) bad "DATABASE_RETENTION_URL still contains the <POSTGRES_PASSWORD> placeholder" ;; esac
+  [ "$(envget SEED_DEMO_DATA)" = "true" ] && bad "SEED_DEMO_DATA=true would create public demo logins — remove it"
+
+  [ -n "$(envget PLATFORM_OWNER_PASSWORD)" ] && warn "PLATFORM_OWNER_PASSWORD is set: every deploy resets the owner's password to it. Delete it after the first sign-in."
+  for k in BACKUP_BUCKET BACKUP_ACCESS_KEY_ID BACKUP_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT; do
+    [ -n "$(envget "$k")" ] || warn "$k is empty — off-site backups will not run"
+  done
+  [ -n "$(envget HEALTHCHECK_BACKUP_URL)" ] || warn "HEALTHCHECK_BACKUP_URL is empty — nobody is told if backups stop"
+  [ -n "$(envget EMAIL_API_KEY)" ] || warn "EMAIL_API_KEY is empty — no email (receipts, invites, password resets) will be sent"
+
+  [ -n "$(envget CLOUDFLARE_TUNNEL_TOKEN)" ] && ok "CLOUDFLARE_TUNNEL_TOKEN is set" || bad "CLOUDFLARE_TUNNEL_TOKEN is empty — the public cannot reach the site"
+
+  echo
+  if [ "$errors" -gt 0 ]; then red "$errors problem(s), $warns warning(s). Fix the FAILs before deploying."; return 1; fi
+  grn "Settings look right ($warns warning(s))."
+}
+
+# --- health -------------------------------------------------------------------
+# Asked from INSIDE the web container, because nothing is published on the host.
+# /api/public/plan-pricing goes web -> API -> database, so a 200 means all three
+# answer. NOT /api/health: that is the web tier's own liveness and answers 200
+# with the API down. Deliberately not through nginx's maintenance switch, so a
+# deploy during a cutover can still tell whether the new version is healthy.
+health_code() {
+  compose exec -T frontend node -e \
+    "fetch('http://127.0.0.1:3000/api/public/plan-pricing',{signal:AbortSignal.timeout(10000)}).then(r=>console.log(r.status)).catch(()=>console.log('000'))" \
+    2>/dev/null | tr -dc 0-9 || echo 000
+}
+nginx_ok() {
+  compose exec -T nginx wget -q -O /dev/null http://127.0.0.1/__nginx_ok >/dev/null 2>&1
+}
+
+wait_healthy() {
+  local deadline=$(( $(date +%s) + HEALTH_TIMEOUT_S ))
+  echo "Waiting up to ${HEALTH_TIMEOUT_S}s for web, API and database to answer…"
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if [ "$(health_code)" = "200" ] && nginx_ok; then grn "  Web, API and database answering; nginx up."; return 0; fi
+    # A key that is not the database's makes the API and worker EXIT on purpose.
+    if compose logs --no-color --tail=50 backend worker 2>/dev/null | grep -q "not the key this database was encrypted with"; then
+      red "  The API refused DATA_ENCRYPTION_KEY: it is not the key this database was written with."
+      red "  Restore the ESCROWED key into $ENV_FILE. Do NOT generate a new one. (Runbook: 'The encryption key'.)"
+      return 1
+    fi
+    sleep 5
+  done
+  red "  Not healthy after ${HEALTH_TIMEOUT_S}s (last answer: $(health_code))."
+  return 1
+}
+
+# --- deploy / rollback ----------------------------------------------------------
+cmd_deploy() {
+  local tag="${1:-}"
+  [ -n "$tag" ] || die "usage: sms deploy <image tag>   (a git SHA from CI — see the runbook, 'Deploying')"
+  [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || die "'$tag' is not an image tag"
+  [ "$tag" = "latest" ] && die "refusing ':latest' — deploy an exact tag, so a rollback has something to go back to"
+  cmd_env_check || die "settings check failed; nothing was changed"
+
+  local free; free="$(df -BG --output=avail /var/lib/docker 2>/dev/null | tail -1 | tr -dc 0-9 || echo 99)"
+  [ "${free:-0}" -ge 5 ] || die "only ${free} GB free on /var/lib/docker — run 'sms prune' first"
+
+  # EVERY image first — the database, Redis, nginx and the tunnel too — so a
+  # network failure happens here, while nothing has changed, and not half-way
+  # through starting the new version.
+  if [ "${MAESTRO_SKIP_PULL:-0}" = "1" ]; then
+    yel "MAESTRO_SKIP_PULL=1: using images already on this machine (rehearsal only)."
+  else
+    echo "Pulling every image for $tag…"
+    COMPOSE_TAG="$tag" compose pull --quiet || die "could not pull the images for $tag — is it built (Actions > Server images), and is this server logged in to the registry? Nothing was changed."
+  fi
+
+  if [ -n "$(pg_container)" ]; then
+    echo "Taking a pre-deploy backup (a migration may run)…"
+    run "$INFRA/server/backup-offsite.sh" --local-only --label pre-deploy || die "pre-deploy backup failed; nothing was changed"
+  fi
+
+  local was; was="$(current_tag)"
+  run mkdir -p "$STATE"
+  log_deploy() { [ "$DRY_RUN" = "1" ] || echo "$(date -u +%FT%TZ) $1 $tag (was ${was:-none}) by ${SUDO_USER:-${USER:-?}}" >> "$STATE/deploys.log"; }
+  fail_deploy() {
+    log_deploy FAILED
+    red "Deploy of $tag FAILED: $1"
+    red "The recorded version is still ${was:-<none>}, but containers may now be a MIX of the two."
+    red "Read: sms logs backend   — then either fix forward (sms deploy <fixed tag>),"
+    red "or put the previous version back:  sms deploy ${was:-<previous tag>}"
+    red "If this deploy ran a database migration, read the runbook's 'Rolling back' section first."
+    exit 1
+  }
+
+  echo "Starting $tag…"
+  COMPOSE_TAG="$tag" compose up -d --remove-orphans || fail_deploy "the containers did not start"
+  if [ "$DRY_RUN" = "1" ]; then grn "Deployed $tag (dry run)."; return 0; fi
+  COMPOSE_TAG="$tag" wait_healthy || fail_deploy "it did not become healthy"
+
+  # Recorded only now: 'current' always means a version that WAS healthy here.
+  [ -n "$was" ] && [ "$was" != "$tag" ] && echo "$was" > "$STATE/previous-tag"
+  echo "$tag" > "$STATE/current-tag"
+  log_deploy deployed
+  grn "Deployed $tag."
+}
+
+cmd_rollback() {
+  local prev; prev="$(previous_tag)"
+  [ -n "$prev" ] || die "no previous tag recorded — nothing to roll back to"
+  yel "Roll back from $(current_tag) to $prev."
+  yel "Code goes back; the DATABASE does not. If $(current_tag) applied a migration the old code cannot read, rolling back is the WRONG move — restore instead (runbook: 'Rolling back')."
+  if [ "${1:-}" != "--yes" ]; then
+    read -r -p "Type the tag to confirm ($prev): " answer
+    [ "$answer" = "$prev" ] || die "not confirmed; nothing changed"
+  fi
+  cmd_deploy "$prev"
+}
+
+# --- status ---------------------------------------------------------------------
+cmd_status() {
+  echo "Version        $(current_tag || true)   (previous: $(previous_tag || echo none))"
+  local code; code="$(health_code)"
+  [ "$code" = "200" ] && grn "Web+API+DB     healthy (200)" || red "Web+API+DB     NOT healthy (answered $code)"
+  nginx_ok && echo "nginx          up" || red "nginx          NOT answering"
+  [ -n "$(docker ps -q --filter label=com.docker.compose.project=$PROJECT --filter label=com.docker.compose.service=cloudflared --filter status=running)" ] \
+    && echo "Tunnel         running (check the public site too: the tunnel can run and still be unrouted)" || red "Tunnel         cloudflared is NOT running — the public cannot reach the site"
+  [ -f "$INFRA/server/maintenance/on" ] && yel "Maintenance    ON — the public sees the maintenance page" || echo "Maintenance    off"
+  local last; last="$(ls -1t "$BACKUP_DIR"/sms-*.dump 2>/dev/null | head -1 || true)"
+  if [ -n "$last" ]; then
+    local age=$(( ( $(date +%s) - $(stat -c %Y "$last") ) / 3600 ))
+    [ "$age" -le 8 ] && echo "Last backup    $age h ago  ($(basename "$last"))" || red "Last backup    $age h ago — backups are NOT running ($(basename "$last"))"
+  else
+    red "Last backup    none found in $BACKUP_DIR"
+  fi
+  [ -f "$STATE/last-offsite" ] && echo "Last off-site  $(cat "$STATE/last-offsite")" || yel "Last off-site  never"
+  [ -f "$STATE/last-drill" ] && echo "Last drill     $(cat "$STATE/last-drill")" || yel "Last drill     never"
+  echo "Disk           $(df -h --output=used,size,pcent / | tail -1 | awk '{print $1" of "$2" ("$3")"}')"
+  echo "Memory         $(free -h | awk '/^Mem:/ {print $3" of "$2" used"}')"
+  echo
+  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' || true
+}
+
+# --- backup / drill ------------------------------------------------------------
+cmd_backup() { run "$INFRA/server/backup-offsite.sh" "$@"; }
+
+cmd_drill() {
+  local dump="${1:-$(ls -1t "$BACKUP_DIR"/sms-*.dump 2>/dev/null | head -1 || true)}"
+  [ -n "$dump" ] && [ -f "$dump" ] || die "no dump to drill — run 'sms backup' first"
+  local pc; pc="$(pg_container)"; [ -n "$pc" ] || die "the postgres container is not running"
+  local u; u="$(envget POSTGRES_USER)"; u="${u:-postgres}"
+  echo "Drilling $(basename "$dump")…"
+  if PG_CONTAINER="$pc" ADMIN_URL="postgresql://$u:$(envget POSTGRES_PASSWORD)@localhost:5432/postgres" \
+     APP_ROLE_PASSWORD="$(envget APP_DB_PASSWORD)" run "$INFRA/scripts/restore-drill.sh" "$dump"; then
+    [ "$DRY_RUN" = "1" ] || echo "$(date -u +%FT%TZ) PASS $(basename "$dump")" > "$STATE/last-drill"
+    ping_hc "$(envget HEALTHCHECK_DRILL_URL)" ""
+  else
+    [ "$DRY_RUN" = "1" ] || echo "$(date -u +%FT%TZ) FAIL $(basename "$dump")" > "$STATE/last-drill"
+    ping_hc "$(envget HEALTHCHECK_DRILL_URL)" "/fail"
+    die "the restore drill FAILED — the latest backup may not be restorable. Treat as SEV-2."
+  fi
+}
+
+# --- maintenance ---------------------------------------------------------------
+cmd_maintenance() {
+  case "${1:-status}" in
+    on)  run touch "$INFRA/server/maintenance/on"; yel "Maintenance page ON. Every request now answers 503 (payment gateways will retry later)." ;;
+    off) run rm -f "$INFRA/server/maintenance/on"; grn "Maintenance page OFF." ;;
+    status) [ -f "$INFRA/server/maintenance/on" ] && echo on || echo off ;;
+    *) die "usage: sms maintenance on|off|status" ;;
+  esac
+}
+
+cmd_key_fingerprint() {
+  local key; key="$(envget DATA_ENCRYPTION_KEY)"; [ -n "$key" ] || die "DATA_ENCRYPTION_KEY is empty"
+  echo "settings file   $(fingerprint "$key")"
+  local pc; pc="$(pg_container)"
+  if [ -n "$pc" ]; then
+    local u; u="$(envget POSTGRES_USER)"; u="${u:-postgres}"
+    local stored; stored="$(docker exec "$pc" psql -U "$u" -d "$(envget POSTGRES_DB)" -tAc "SELECT fingerprint FROM encryption_key_check WHERE id='field'" 2>/dev/null || true)"
+    echo "database        ${stored:-<not recorded yet>}"
+    [ -n "$stored" ] && [ "$stored" != "$(fingerprint "$key")" ] && red "MISMATCH — the settings file does not hold this database's key."
+  fi
+  return 0
+}
+
+cmd_psql() {
+  local pc; pc="$(pg_container)"; [ -n "$pc" ] || die "the postgres container is not running"
+  yel "You are the database SUPERUSER: row-level security does not apply to you. Read before you write."
+  local u; u="$(envget POSTGRES_USER)"
+  exec docker exec -it "$pc" psql -U "${u:-postgres}" -d "$(envget POSTGRES_DB)"
+}
+
+cmd_prune() {
+  # Keep the images of the current and previous tags (the rollback target).
+  local keep=(); for t in "$(current_tag)" "$(previous_tag)"; do [ -n "$t" ] && keep+=("$t"); done
+  echo "Keeping tags: ${keep[*]:-none}"
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep '/maestro-sms-' | while read -r img; do
+    local t="${img##*:}" k=0
+    for x in "${keep[@]:-}"; do [ "$t" = "$x" ] && k=1; done
+    [ "$k" = "1" ] || run docker rmi "$img" || true
+  done
+  run docker image prune -f
+}
+
+main() {
+  local cmd="${1:-help}"; shift || true
+  case "$cmd" in
+    env-check)       cmd_env_check ;;
+    deploy)          cmd_deploy "$@" ;;
+    rollback)        cmd_rollback "$@" ;;
+    status)          cmd_status ;;
+    logs)            compose logs -f --tail=200 "$@" ;;
+    restart)         compose restart "$@" ;;
+    backup)          cmd_backup "$@" ;;
+    drill)           cmd_drill "$@" ;;
+    maintenance)     cmd_maintenance "$@" ;;
+    key-fingerprint) cmd_key_fingerprint ;;
+    psql)            cmd_psql ;;
+    prune)           cmd_prune ;;
+    compose)         compose "$@" ;;
+    help|-h|--help)  awk '/^#   sms env-check/{on=1} on && /^# ====/{exit} on{sub(/^# ?/,""); print}' "$0" ;;
+    *) die "unknown command '$cmd' — try: sms help" ;;
+  esac
+}
+main "$@"

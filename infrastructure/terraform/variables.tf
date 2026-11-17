@@ -233,6 +233,39 @@ variable "paystack_secret_key" {
   sensitive   = true
 }
 
+variable "existing_data_encryption_key" {
+  description = "MOVING AN EXISTING DATABASE INTO AWS: the DATA_ENCRYPTION_KEY that database was written with (32 bytes, base64 — the ESCROWED key from the single server). When set, the tasks receive it instead of the key Terraform generated. Empty for a brand-new database. Once set for a migrated database it must STAY set: clearing it hands the tasks the generated key and the application refuses to start. See docs/RUNBOOK-AWS-MIGRATION.md."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    # The ENCODED form, not base64decode(): Terraform decodes only to UTF-8 text,
+    # and 32 random bytes are not text, so a decode-and-count check refused
+    # EVERY real key. 32 bytes are always exactly 43 base64 characters + "=".
+    condition     = var.existing_data_encryption_key == "" || can(regex("^[A-Za-z0-9+/]{43}=$", var.existing_data_encryption_key))
+    error_message = "existing_data_encryption_key must be empty or 32 bytes encoded as base64 (what `openssl rand -base64 32` produces)."
+  }
+}
+
+variable "existing_auth_secret" {
+  description = "MOVING AN EXISTING DEPLOYMENT INTO AWS: the AUTH_SECRET the single server used. Optional — set, sessions and unexpired invite / password-reset links survive the move; empty, everybody signs in again. At least 32 characters."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = var.existing_auth_secret == "" || length(var.existing_auth_secret) >= 32
+    error_message = "existing_auth_secret must be empty or at least 32 characters."
+  }
+}
+
+variable "enable_migration_bastion" {
+  description = "A TEMPORARY, SSM-only instance for reaching the private database while moving data in (docs/RUNBOOK-AWS-MIGRATION.md). No SSH, no inbound rule. On for the move, OFF afterwards."
+  type        = bool
+  default     = false
+}
+
 variable "auth_secret_previous" {
   description = "PREVIOUS auth secret, accepted for token VERIFICATION only, during a graceful AUTH_SECRET rotation. Rotation: copy the current secret's value here, run `terraform apply -replace=random_password.auth_secret`, then clear this after 30 days (longest-lived token = 7d invites). Empty = no rotation window."
   type        = string

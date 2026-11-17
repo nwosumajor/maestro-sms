@@ -1,0 +1,724 @@
+# Runbook — running MAESTRO-SMS on one server
+
+> **Who this is for.** Whoever runs the platform while it lives on a single rented
+> server, before the move to AWS. It assumes you can use a terminal and SSH; it
+> does not assume you know Docker, Postgres or Cloudflare. Every command is meant
+> to be copied exactly.
+>
+> **The one rule above all others.** The database is encrypted with
+> `DATA_ENCRYPTION_KEY`. Lose that key and every salary, payslip, bank detail and
+> medical record in the database is gone for good — and every backup with it,
+> because backups hold the same encrypted values. §3 is not optional, and it
+> comes before anything is switched on.
+
+## 1. What you are building
+
+One server runs the whole platform in containers, exactly as the local
+development stack does, with production settings layered on top:
+
+| Piece | Where it runs | What it does |
+|---|---|---|
+| Cloudflare | Cloudflare's network | Holds the HTTPS certificate, absorbs attacks, hides the server's address |
+| Cloudflare Tunnel (`cloudflared`) | A container on the server | Connects **outward** to Cloudflare; the only way in from the internet |
+| nginx | A container | Routes requests, restores each visitor's real IP, serves the maintenance page |
+| Web (Next.js) | A container | The pages people see |
+| API (NestJS) | A container | The application; runs database migrations when it starts |
+| Worker | A container | Every scheduled job and every privileged operation |
+| Postgres 16 | A container, data on the server's disk | The database |
+| Redis 7 | A container | Queues, caches, rate limits |
+| Cloudflare R2 | Cloudflare | Uploaded files: report cards, documents, logos, recordings |
+| Cloudflare R2 (second bucket) | Cloudflare | Encrypted database backups |
+
+**No web port is open on the server.** Docker writes the ports it publishes
+straight into the kernel's firewall tables *ahead of* Ubuntu's own firewall, so a
+rule like "allow 443 only from Cloudflare" silently allows it from everyone. The
+tunnel removes the question: nothing is published, so there is nothing to
+misconfigure. The only open port is SSH.
+
+**The same code runs here and on AWS.** The images are built by CI from a commit
+on `main` (`.github/workflows/images.yml`) and the server only ever runs an image
+tagged with that commit. When you move to AWS (see the AWS migration runbook) the
+database and files are copied across and nothing about the application changes.
+
+### What this costs, roughly
+
+Check current prices before you buy; they change.
+
+| Item | Typical choice | Approx. per month |
+|---|---|---|
+| Server, 4 vCPU / 8 GB RAM / 80+ GB SSD | Hetzner CPX31 or CCX13, DigitalOcean, Vultr | $15–50 |
+| Cloudflare (DNS, tunnel, protection) | Free plan | $0 |
+| Cloudflare R2 storage | ~10 GB of files and backups | $0–2 (first 10 GB free) |
+| Uptime and backup alerts | healthchecks.io free plan + an uptime monitor | $0 |
+| Email sending | Resend or Postmark | $0–20 |
+| **Total** | | **about $20–75** |
+
+Compare roughly $150–300 a month for the AWS setup before any school signs up.
+
+### When to stop and move to AWS
+
+Move when any of these is true for more than a few weeks (§17 has the detail):
+CPU above 70% at school hours; the database larger than half the disk; more than
+about 40–60 active schools; a school's contract asks for high availability; or a
+single server's downtime during an outage has become commercially unacceptable.
+
+## 2. Accounts to have ready
+
+Collect these before you start. Use the company's email, not a personal one, and
+turn on two-factor authentication everywhere.
+
+1. **A server provider account** (Hetzner, DigitalOcean or Vultr).
+2. **Cloudflare**, with your domain added and its nameservers switched to
+   Cloudflare. Wait until the dashboard says the domain is **Active**.
+3. **Cloudflare R2** enabled on that account (it asks for a payment card even on
+   the free tier).
+4. **GitHub** access to the repository, to create a read-only package token.
+5. **healthchecks.io** (free), for backup alerts.
+6. **An email provider** (Resend or Postmark) with your sending domain verified
+   (SPF, DKIM and DMARC records added in Cloudflare DNS).
+7. **A password manager** the company controls (1Password, Bitwarden), for the
+   escrow in §3.
+
+## 3. Secrets and the escrow — do this first
+
+### 3.1 Generate the secrets
+
+On your own laptop (not the server), generate each value once:
+
+```bash
+openssl rand -base64 32   # DATA_ENCRYPTION_KEY  — never changes, ever
+openssl rand -base64 48   # AUTH_SECRET
+openssl rand -hex 24      # POSTGRES_PASSWORD
+openssl rand -hex 24      # APP_DB_PASSWORD
+openssl rand -hex 24      # REDIS_PASSWORD
+openssl rand -hex 24      # METRICS_TOKEN
+age-keygen -o backup-key.txt   # the backup encryption key pair
+```
+
+`age-keygen` prints a **public key** (`age1…`) — that goes on the server as
+`BACKUP_AGE_RECIPIENT`. The file `backup-key.txt` holds the **private key** and
+must never be put on the server: it is what decrypts backups, and keeping it off
+the server means a stolen backup reveals nothing.
+
+### 3.2 Escrow them — two places, before first start
+
+Put these in **two** places that do not share a failure:
+
+1. The company password manager: one secure note named **"MAESTRO-SMS production
+   secrets"** holding `DATA_ENCRYPTION_KEY`, `AUTH_SECRET`, all the passwords, and
+   the full contents of `backup-key.txt`.
+2. An offline copy: printed and sealed in an envelope kept somewhere physically
+   secure (a safe, a bank deposit box), or an encrypted USB stick kept likewise.
+
+Also record the key's **fingerprint** — a value derived from the key that
+identifies it without revealing it. Once the server is set up, `sms
+key-fingerprint` prints it; write the first 16 characters on the escrow note.
+Every quarter you compare (§11.4): if the fingerprint in the escrow and on the
+server ever differ, stop and find out why before anything else happens.
+
+### 3.3 What must never happen
+
+- **Never generate a new `DATA_ENCRYPTION_KEY` for an existing database.** The
+  application refuses to start with a key that is not the one the database was
+  written with — the refusal is the protection, not a bug to work around.
+- **Never overwrite the settings file.** Always `cp -n` (no clobber); copy it aside
+  before any edit (§7.3).
+- **Never paste a secret into a chat, a ticket, an email or a commit.**
+- **Never set `SEED_DEMO_DATA=true`.** It creates public demo logins with a
+  published password. `sms env-check` refuses it.
+
+## 4. Setting up the server
+
+### 4.1 Create it
+
+1. In your provider, create a server: **Ubuntu 24.04 LTS**, 4 vCPU / 8 GB RAM,
+   at least 80 GB SSD, in the region nearest your schools that the provider
+   offers (Frankfurt, Amsterdam or London for West Africa; Johannesburg where
+   available).
+2. Add **your SSH public key** during creation (`cat ~/.ssh/id_ed25519.pub` on
+   your laptop; create one with `ssh-keygen -t ed25519` if you have none). Do not
+   choose password login.
+3. Turn on the provider's **automatic server snapshots / backups** if offered
+   (usually +20% of the price). It is a second, independent safety net.
+4. Note the server's IP address.
+
+### 4.2 Get the code onto it
+
+Log in as root the first time:
+
+```bash
+ssh root@SERVER_IP
+apt-get update && apt-get install -y git
+git clone https://github.com/nwosumajor/maestro-sms.git /opt/maestro
+```
+
+The repository is private, so `git clone` will ask for credentials: use your
+GitHub username and a **fine-grained personal access token** with *read-only*
+access to this one repository (GitHub → Settings → Developer settings →
+Fine-grained tokens). Do not store it on the server afterwards.
+
+### 4.3 Run the bootstrap
+
+Still as root, with **your** public key in the variable:
+
+```bash
+cd /opt/maestro/infrastructure/server
+ADMIN_SSH_KEY="ssh-ed25519 AAAA…your key… you@laptop" ./bootstrap.sh
+```
+
+It creates the `maestro` operator account, turns off root login and password
+login, enables the firewall (SSH only), fail2ban and automatic security updates,
+adds swap, installs Docker, `age` and the `sms` command, and installs the backup
+and drill timers (not yet started). Read its output; it stops with an explanation
+if anything is wrong.
+
+### 4.4 Log in as the operator from now on
+
+Open a **new** terminal before closing the root one, and check you can get in:
+
+```bash
+ssh maestro@SERVER_IP
+sms help
+```
+
+If that works, close the root session. From here on you never log in as root;
+`sms` and `sudo` cover everything.
+
+## 5. Cloudflare
+
+### 5.1 Create the tunnel
+
+1. Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels** → **Create a
+   tunnel** → **Cloudflared** → name it `maestro-prod`.
+2. On the install screen, choose **Docker** and copy only the **token** (the long
+   string after `--token`). That is `CLOUDFLARE_TUNNEL_TOKEN`. Do not run the
+   command it shows — the stack runs `cloudflared` itself.
+3. **Public hostname**: subdomain `app` (or whatever you chose), your domain,
+   **Type** `HTTP`, **URL** `nginx:80`. Save.
+
+The public hostname creates the DNS record for you. It will show as down until
+the first deploy (§9).
+
+### 5.2 Settings that matter
+
+In the Cloudflare dashboard for your domain:
+
+| Setting | Value | Why |
+|---|---|---|
+| SSL/TLS → Edge Certificates → **Always Use HTTPS** | On | Nobody reaches the site over plain HTTP |
+| SSL/TLS → Edge Certificates → **Minimum TLS Version** | 1.2 | Old, broken protocols refused |
+| Security → Bots → **Bot Fight Mode** | **Off** | It blocks payment webhooks (Paystack, Stripe) and the mobile-money callbacks, and nothing tells you |
+| Caching → Configuration → Caching Level | Standard | |
+| Rules → Cache Rules | Add: if URI path starts with `/api/` → **Bypass cache** | Account data must never be cached |
+| Security → WAF → Rate limiting (free: one rule) | `/api/auth/` paths, 30 requests per 10 seconds per IP → Block | An extra layer in front of the app's own login limit |
+
+**The 100-second limit.** Cloudflare's free plan stops waiting for an answer after
+100 seconds and shows the visitor an error page (status 524). One action can take
+longer: generating the timetable for a very large school (about 110 seconds was
+measured for 60 classes). If it happens, the generation still finishes on the
+server — tell the school to reload the timetable page rather than press Generate
+again. For the largest schools, generate it class group by class group.
+
+## 6. Cloudflare R2 — files and backups
+
+### 6.1 Two buckets
+
+R2 → **Create bucket**, twice:
+
+- `maestro-documents` — every uploaded file. Location: Automatic.
+- `maestro-backups` — encrypted database backups only.
+
+### 6.2 Two tokens, each for one bucket
+
+R2 → **Manage R2 API tokens** → **Create API token**:
+
+1. Name `maestro-documents-rw`, permission **Object Read & Write**, *apply to
+   specific bucket*: `maestro-documents`. Copy the **Access Key ID** and **Secret
+   Access Key** into `STORAGE_ACCESS_KEY_ID` / `STORAGE_SECRET_ACCESS_KEY`.
+2. Name `maestro-backups-rw`, **Object Read & Write**, bucket `maestro-backups`
+   only. Copy into `BACKUP_ACCESS_KEY_ID` / `BACKUP_SECRET_ACCESS_KEY`.
+
+Two tokens because the application's credentials must never be able to delete a
+backup: if the application were compromised, the backups would survive.
+
+Copy the **S3 endpoint** shown on the token page
+(`https://<account id>.r2.cloudflarestorage.com`) into `S3_ENDPOINT`.
+
+### 6.3 Let browsers upload to the documents bucket (CORS)
+
+Parents and teachers upload straight from the browser to the bucket. Without
+this rule every upload fails, and only in the browser. `maestro-documents` →
+**Settings** → **CORS Policy** → **Add CORS policy**:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://app.yourdomain.com"],
+    "AllowedMethods": ["GET", "PUT"],
+    "AllowedHeaders": ["*"],
+    "MaxAgeSeconds": 3000
+  }
+]
+```
+
+Use your real `PUBLIC_WEB_URL`, exactly (scheme included, no trailing slash).
+
+### 6.4 How long backups are kept off-site
+
+`maestro-backups` → **Settings** → **Object lifecycle rules** → add: prefix
+`postgres/`, delete objects after **90 days**. Add a second rule: prefix
+`config/`, after **90 days**. Ninety days of backups every six hours is about
+360 files; at a few hundred MB each early on that stays within a few dollars.
+
+## 7. The settings file
+
+### 7.1 Create it
+
+As `maestro`:
+
+```bash
+cd /opt/maestro/infrastructure
+cp -n .env.production.example .env
+chmod 600 .env
+nano .env
+```
+
+Fill in every value. The template explains each one. The values that are easy to
+get wrong:
+
+- `PUBLIC_WEB_URL` — the exact address families use, `https://` and no trailing
+  slash. Payment returns and every emailed link are built from it.
+- `DATABASE_RETENTION_URL` — replace `<POSTGRES_PASSWORD>` with the real
+  password. Left blank, every privileged background job silently does nothing.
+- `PLATFORM_OWNER_PASSWORD` — set it for the **first** start only (§9.3).
+
+### 7.2 Check it
+
+```bash
+sms env-check
+```
+
+Fix every `FAIL`. Read every `WARN`. It checks, among other things, that the file
+is private, that the encryption key really is 32 bytes, that neither the key nor
+the auth secret is one of the values published in this repository, and that the
+tunnel token is present. It prints the key's fingerprint — compare it with the
+one in the escrow.
+
+### 7.3 Changing it later
+
+```bash
+cp /opt/maestro/infrastructure/.env ~/env-before-$(date +%F)   # always, first
+nano /opt/maestro/infrastructure/.env
+sms env-check
+sms deploy "$(cat /var/lib/maestro/current-tag)"              # applies the change
+```
+
+A deploy of the same tag recreates only the containers whose settings changed.
+
+## 8. Letting the server pull images
+
+The images live in GitHub's container registry and the repository is private, so
+the server needs a token that can **only read packages**:
+
+1. GitHub → Settings → Developer settings → **Personal access tokens (classic)** →
+   new token, scope **`read:packages`** only, expiry one year (put the renewal in
+   the calendar).
+2. On the server, as `maestro`:
+
+```bash
+echo "THE_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
+```
+
+It is stored in `~/.docker/config.json`, readable only by `maestro`.
+
+## 9. The first deploy
+
+### 9.1 Find the version to deploy
+
+GitHub → **Actions** → **Server images**. The newest green run's summary says
+`sms deploy <tag>` — the tag is the first 12 characters of the commit. If there
+is no run yet, start one: **Run workflow** on `main`.
+
+### 9.2 Deploy
+
+```bash
+sms deploy 32b1ab93c4d5     # the tag from the run summary
+```
+
+What happens, in order: the settings are checked; **every** image is pulled
+before anything changes (a network failure here changes nothing); the containers
+start; the API applies all database migrations and the seed (roles, permissions,
+the platform organisation — never demo accounts); the worker records the
+encryption key's fingerprint the first time; and the command waits until web,
+API and database all answer. It prints `Deployed <tag>.` or explains what failed.
+
+### 9.3 Secure the owner account
+
+1. Open `PUBLIC_WEB_URL` in a browser. Sign in as `owner@sms.platform` with the
+   `PLATFORM_OWNER_PASSWORD` you set.
+2. **Account** → change the password to a new one from the password manager;
+   enrol **two-factor authentication**.
+3. On the server, remove the password from the settings file, then apply it:
+
+```bash
+cp /opt/maestro/infrastructure/.env ~/env-before-$(date +%F)
+sed -i 's/^PLATFORM_OWNER_PASSWORD=.*/PLATFORM_OWNER_PASSWORD=/' /opt/maestro/infrastructure/.env
+sms deploy "$(cat /var/lib/maestro/current-tag)"
+```
+
+While it is set, **every** deploy resets the owner's password to it.
+
+### 9.4 Start the backups
+
+```bash
+sms backup                                   # the first one, now, watched
+sudo systemctl start maestro-backup.timer maestro-drill.timer
+systemctl list-timers 'maestro-*'            # both listed with a next run time
+sms drill                                    # prove the first backup restores
+```
+
+In healthchecks.io create two checks — **backup** with period 6 hours and grace 1
+hour, **drill** with period 7 days and grace 1 day — and put their ping URLs in
+`HEALTHCHECK_BACKUP_URL` and `HEALTHCHECK_DRILL_URL` (then redeploy the same tag,
+§7.3). Set each check to email you and one other person.
+
+### 9.5 Record the fingerprint
+
+```bash
+sms key-fingerprint
+```
+
+The `settings file` and `database` lines must be identical. Write the first 16
+characters on the escrow note (§3.2).
+
+## 10. Go-live checklist
+
+Tick every line before the first school is invited. Each one has caught a real
+failure somewhere.
+
+- [ ] `sms status` — everything green, tunnel running, backup under 8 hours old,
+      drill passed.
+- [ ] The public site loads over HTTPS from a phone on mobile data (not your
+      office network).
+- [ ] Sign-in works; a wrong password five times is refused (rate limiting sees
+      real IPs, not the tunnel's).
+- [ ] **Upload** a document, then download it (proves R2 and the CORS rule).
+- [ ] Request a **password reset** for a test account; the email arrives and its
+      link opens `PUBLIC_WEB_URL` (proves email and the public URL).
+- [ ] In Paystack's dashboard (Settings → API Keys & Webhooks), the webhook URL
+      is `https://<your domain>/api/webhooks/paystack` — **not** `/api/sms/…`,
+      which needs a signed-in session a gateway never has. A **test** payment on a
+      test invoice is recorded (test keys first). Stripe, if used:
+      `https://<your domain>/api/webhooks/stripe`. The full list of gateway URLs is
+      in the production deployment guide, step 7.
+- [ ] An outside uptime monitor (healthchecks.io, UptimeRobot or Better Stack)
+      requests `https://<your domain>/api/public/plan-pricing` every 5 minutes and
+      alerts two people. **Not** `/api/health`, which answers 200 with the API down.
+- [ ] `sms maintenance on`, see the maintenance page from your phone,
+      `sms maintenance off`.
+- [ ] The escrow exists in two places and its fingerprint matches.
+
+## 11. Routine operation
+
+### 11.1 Every day (two minutes)
+
+```bash
+sms status
+```
+
+Look for anything red. Read any email from healthchecks.io or the uptime monitor
+the moment it arrives. The operator console's **Background jobs** page shows any
+scheduled job that has not run or reported failures.
+
+### 11.2 Every week
+
+- Read the drill result (`sms status` → *Last drill*). A failed drill is a SEV-2:
+  the latest backup may not restore.
+- `df -h /` — keep at least 25% free. If not, see §15 "Disk full".
+
+### 11.3 Every month
+
+1. Pick a quiet hour (Sunday evening).
+2. `cat /var/run/reboot-required 2>/dev/null` — if it prints anything, security
+   updates are waiting for a reboot: `sudo reboot`, wait two minutes, then
+   `sms status`. The containers restart on their own.
+3. `sms prune` — removes old images, keeping the current and previous versions.
+4. Check the R2 backups bucket lists files from the last few days.
+
+### 11.4 Every quarter
+
+1. **A full off-site restore test** (§13.4) on a throwaway server: the only test
+   that proves the escrow, the backup key and the off-site copy all work together.
+2. **Compare the key fingerprint** on the server (`sms key-fingerprint`) with the
+   escrow note.
+3. Review who has SSH access (`cat ~maestro/.ssh/authorized_keys`), the GitHub
+   package token's expiry, and the R2 tokens.
+
+## 12. Deploying a new version
+
+```bash
+sms deploy <new tag>
+```
+
+The command takes a backup before it changes anything (a new version may migrate
+the database), pulls every image first, starts the new version and waits for it
+to be healthy. Only then is it recorded as the current version; the old one
+becomes the *previous* version.
+
+If it fails, it says so and prints what to do. The recorded version is
+unchanged, though some containers may already be on the new one. Read
+`sms logs backend`, then either deploy a fixed version or put the previous one
+back with `sms deploy <previous tag>`.
+
+`sms deploy latest` is refused: a rollback needs an exact version to go back to.
+
+### 12.1 Rolling back
+
+```bash
+sms rollback
+```
+
+It asks you to type the previous tag to confirm, then deploys it.
+
+**When rolling back is the wrong move.** Rolling back returns the *code*; it does
+not undo database changes. If the bad version ran a migration that the old code
+cannot work with (a removed or renamed column), the old code will fail too.
+Check the release notes or `git log` for files under
+`packages/db/prisma/migrations/`. If there is one:
+
+1. Do not roll back blindly. Prefer **fixing forward**: deploy a corrected version.
+2. If you must go back in time, restore the pre-deploy backup the deploy took
+   (§13.2) — it is in `/var/backups/maestro/` named `…-pre-deploy.dump` — and
+   then deploy the previous tag. Anything written since that backup is lost, so
+   this is a decision for the owner, not a reflex.
+
+## 13. Backups and restores
+
+### 13.1 What is protected, and where
+
+| What | How | Where | Kept |
+|---|---|---|---|
+| The database | `pg_dump` every 6 hours, and before every deploy | `/var/backups/maestro` on the server | 7 days (`BACKUP_RETENTION_DAYS`) |
+| The database, encrypted | Each 6-hourly dump, encrypted with `age` | R2 `maestro-backups/postgres/` | 90 days (lifecycle rule) |
+| The settings file, encrypted | With each 6-hourly backup | R2 `maestro-backups/config/` | 90 days |
+| Uploaded files | R2 stores them redundantly | R2 `maestro-documents` | until deleted |
+| The whole server | Provider snapshots, if you turned them on | The provider | Their schedule |
+| The keys | The escrow | Password manager + offline | For ever |
+
+Redis is not backed up and does not need to be: it holds queues and caches, and
+every scheduled job registers itself again when the worker starts.
+
+**Backups include the database grants.** A backup taken without them restores
+every table and policy but leaves the application's database user unable to read
+any of it — the first page load fails with "permission denied". That was this
+platform's documented behaviour until it was found and fixed, so the drill now
+checks that the grants come back and that the application user can read its own
+school's rows and none of another's.
+
+### 13.2 Restoring on the same server (data damaged, server fine)
+
+Use this when data was damaged or deleted and you need to go back to a backup.
+Everything written after the backup is lost — decide that consciously.
+
+```bash
+sms maintenance on
+ls -lt /var/backups/maestro | head              # pick the dump
+DUMP=/var/backups/maestro/sms-YYYYMMDDTHHMMSSZ.dump
+sms backup --local-only --label before-restore  # keep what you are replacing
+PG=$(docker ps -q --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.project=sms)
+sms compose stop backend worker frontend
+docker exec $PG psql -U postgres -c "ALTER DATABASE sms RENAME TO sms_replaced_$(date +%Y%m%d)"
+docker exec $PG psql -U postgres -c "CREATE DATABASE sms"
+docker exec $PG psql -U postgres -d sms -c "GRANT CONNECT ON DATABASE sms TO major_user"
+docker exec -i $PG pg_restore --no-owner -U postgres -d sms < "$DUMP"
+sms deploy "$(cat /var/lib/maestro/current-tag)"
+sms key-fingerprint                              # must match
+```
+
+Then check the data, and only then `sms maintenance off`. Keep
+`sms_replaced_…` for a week, then drop it
+(`docker exec $PG psql -U postgres -c "DROP DATABASE sms_replaced_…"`).
+
+`pg_restore` must report no lines beginning `pg_restore: error:`. The role
+`major_user` already exists on this server (roles belong to the database server,
+not to one database), which is what lets the dump's grants apply.
+
+### 13.3 Rebuilding after losing the server
+
+Use this when the server is gone, corrupted or compromised.
+
+1. Create a new server and complete §4 (create, clone, bootstrap).
+2. On **your laptop**, download the newest backup and the newest settings file
+   from R2 (Cloudflare dashboard → R2 → `maestro-backups` → download), and the
+   `backup-key.txt` from the escrow. Decrypt:
+
+```bash
+age -d -i backup-key.txt -o sms.dump sms-YYYYMMDDTHHMMSSZ.dump.age
+age -d -i backup-key.txt -o env     env-YYYYMMDDTHHMMSSZ.age
+```
+
+3. Compare the decrypted `env`'s `DATA_ENCRYPTION_KEY` with the escrow. They must
+   be identical. If they are not, stop: use the escrow's.
+4. Copy both to the new server, **delete them from your laptop**, and on the
+   server:
+
+```bash
+scp sms.dump env maestro@NEW_SERVER_IP:/tmp/
+ssh maestro@NEW_SERVER_IP
+install -m 600 /tmp/env /opt/maestro/infrastructure/.env && shred -u /tmp/env
+sms env-check
+docker login ghcr.io -u YOUR_GITHUB_USERNAME     # §8
+```
+
+Choose the version to run: the one that was running on the old server if you
+know it, otherwise the newest green **Server images** run (it can read any
+database an older version wrote).
+
+Because nothing is recorded yet, start only the database first:
+
+```bash
+TAG=<the version chosen above>
+cd /opt/maestro/infrastructure
+API_IMAGE=ghcr.io/nwosumajor/maestro-sms-api:$TAG WEB_IMAGE=ghcr.io/nwosumajor/maestro-sms-web:$TAG \
+  docker compose --project-name sms --env-file .env -f docker-compose.yml -f docker-compose.prod.yml up -d postgres
+PG=$(docker ps -q --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.project=sms)
+docker exec -i $PG pg_restore --no-owner -U postgres -d sms < /tmp/sms.dump && shred -u /tmp/sms.dump
+sms deploy $TAG
+sms key-fingerprint
+```
+
+The database container creates the `major_user` role on its first start (from
+`APP_DB_PASSWORD`), which is why the dump's grants apply. Then point the tunnel at
+the new server: the token in the settings file already belongs to the tunnel, so
+starting `cloudflared` on the new server is enough — **stop the old server first**
+if it is still running anywhere, or two servers will share the tunnel.
+
+Finally restart the timers (§9.4) and run `sms drill`.
+
+### 13.4 The quarterly off-site restore test
+
+Rent the cheapest server your provider has for an hour and follow §13.3 to the
+point where `sms deploy` is healthy — but **without** the tunnel token (leave
+`CLOUDFLARE_TUNNEL_TOKEN` as a dummy value so it cannot take over the real site).
+Check with `sms status` and `sms key-fingerprint`, write down how long it took,
+then delete the server. That time is your real recovery time. If any step failed,
+fix the step or this runbook the same day.
+
+## 14. Maintenance mode
+
+```bash
+sms maintenance on     # everyone sees "We'll be back shortly" (HTTP 503)
+sms maintenance off
+```
+
+Use it for restores, the AWS cutover, and anything that must not take writes
+half-way through. Payment gateways receiving a 503 retry later, so a webhook that
+arrives during maintenance is delivered again afterwards. `sms deploy` still
+works while it is on, and checks health without going through it.
+
+## 15. When something is wrong
+
+Start with `sms status`, then `sms logs <service>`. Ctrl-C stops following logs.
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| Site unreachable, `sms status` all green | The tunnel's public hostname or DNS | Cloudflare → Zero Trust → Tunnels: the tunnel shows **Healthy**? The public hostname points to `nginx:80`? |
+| `Tunnel … NOT running` | Bad or revoked token | `sms logs cloudflared`. Re-copy the token from the dashboard into the settings file, redeploy the same tag |
+| Cloudflare error 1033 | The tunnel is not connected | As above |
+| Cloudflare error 502 | nginx up, web or API down | `sms logs frontend`, `sms logs backend`; `sms restart` |
+| Cloudflare error 524 | A request took over 100 s | Usually timetable generation (§5.2): the work finished; reload |
+| Deploy says the key was refused | `DATA_ENCRYPTION_KEY` is not this database's | Put the **escrowed** key back. Never generate a new one |
+| Every login says "too many attempts" | Real client IPs not restored | Check `nginx.prod.conf` is mounted (`sms compose config | grep nginx.prod`) |
+| Uploads fail in the browser only | R2 CORS rule | §6.3 — the origin must equal `PUBLIC_WEB_URL` exactly |
+| No emails arrive | Provider key or sending domain | `sms logs worker | grep -i email`; check the provider's dashboard |
+| Backup alert email | Backup failed | `journalctl -u maestro-backup -n 100`; the last line says why |
+| Drill failed | The latest dump does not restore safely | `journalctl -u maestro-drill -n 100`. SEV-2: take a new backup, drill it, find out why |
+| Disk above 80% | Images, logs or local dumps | `sms prune`; `du -sh /var/backups/maestro`; lower `BACKUP_RETENTION_DAYS`; resize the disk (§17) |
+| A container restarts again and again | Out of memory or a crash | `docker stats --no-stream`; `sms logs <service>`; raise its memory limit or resize (§17) |
+| Background jobs not running | Worker down | `sms logs worker`; operator console → Background jobs |
+| Lost SSH access | Key lost | Provider's web console → log in → add a new key to `~maestro/.ssh/authorized_keys` |
+
+For anything that affects schools, follow the incident runbook as well: decide
+severity, tell people, and write the post-mortem afterwards.
+
+## 16. Security
+
+- **Who has access.** Only named people have keys in `authorized_keys`. Remove a
+  key the day someone leaves. There is no shared login.
+- **Root** cannot log in; passwords cannot be used; three failed key attempts end
+  the connection; fail2ban blocks repeated attempts.
+- **Updates.** Security updates install themselves daily; reboots are monthly
+  (§11.3). Application updates are deploys (§12).
+- **Rotating `AUTH_SECRET`** (if it may have leaked): put the current value in
+  `AUTH_SECRET_PREVIOUS`, a new one in `AUTH_SECRET`, redeploy, and clear
+  `AUTH_SECRET_PREVIOUS` after 30 days. Update the escrow. Everyone keeps their
+  session during the overlap.
+- **Rotating database, Redis and R2 credentials** is safe at any time: change
+  them at the source (R2 dashboard; `ALTER ROLE` for database roles), update the
+  settings file, redeploy. Update the escrow.
+- **`DATA_ENCRYPTION_KEY` is never rotated** on this platform; there is no
+  in-place re-encryption. If it may have leaked, treat it as a security incident
+  and read the backup runbook's section on the encryption key.
+- **The database superuser** (`sms psql`) bypasses row-level security entirely.
+  Use it to read, rarely; never to "quickly fix" a row a school can see.
+
+## 17. Growing — and knowing when to stop
+
+### 17.1 Resizing the server
+
+Most providers resize in place in a few minutes (with a reboot). Afterwards,
+raise Postgres's memory to match in the settings file, then redeploy the same tag:
+
+| Server RAM | `PG_SHARED_BUFFERS` | `PG_EFFECTIVE_CACHE_SIZE` | `PG_MEMORY_LIMIT` | `API_MEMORY_LIMIT` |
+|---|---|---|---|---|
+| 8 GB | 1GB | 3GB | 3g | 1536m |
+| 16 GB | 3GB | 8GB | 6g | 2g |
+| 32 GB | 6GB | 18GB | 12g | 3g |
+
+Take a backup before resizing (`sms backup`).
+
+### 17.2 Signs you have outgrown one server
+
+- CPU above 70% for most of the school day (`top`, or the provider's graphs).
+- The database (`sms psql`, then `SELECT pg_size_pretty(pg_database_size('sms'));`)
+  above half the disk.
+- Pages slower than a second at peak, with the server busy.
+- Schools whose contracts require an uptime figure a single server cannot honestly
+  promise.
+
+When two of these hold, plan the move: the **AWS migration** runbook.
+
+## 18. Command reference
+
+| Command | What it does |
+|---|---|
+| `sms env-check` | Validate the settings file |
+| `sms deploy <tag>` | Back up, pull, start `<tag>`, wait until healthy |
+| `sms rollback` | Deploy the previous version (asks for confirmation) |
+| `sms status` | Version, health, tunnel, maintenance, backup and drill age, disk, memory |
+| `sms logs [service]` | Follow logs: `backend`, `worker`, `frontend`, `nginx`, `cloudflared`, `postgres`, `redis` |
+| `sms restart [service]` | Restart one service, or everything |
+| `sms backup` | Back up now (local + encrypted off-site), verified |
+| `sms backup --local-only --label X` | A local dump only, named with `X` |
+| `sms drill [dump]` | Prove the newest (or a given) local dump restores safely |
+| `sms maintenance on/off/status` | The maintenance page |
+| `sms key-fingerprint` | The key's fingerprint, from the settings file and the database |
+| `sms psql` | A database shell as superuser (read §16 first) |
+| `sms prune` | Remove images no rollback can use |
+| `sms compose …` | Any compose command, with the right files and version |
+
+The files behind it, all in the repository:
+
+| File | Purpose |
+|---|---|
+| `infrastructure/docker-compose.prod.yml` | The production settings layered on `docker-compose.yml` |
+| `infrastructure/nginx/nginx.prod.conf` | nginx for production (tunnel, real IP, maintenance) |
+| `infrastructure/.env.production.example` | The settings template |
+| `infrastructure/server/sms` | The command above |
+| `infrastructure/server/bootstrap.sh` | One-time server preparation |
+| `infrastructure/server/backup-offsite.sh` | The backup job |
+| `infrastructure/server/systemd/` | The backup and drill timers |
+| `infrastructure/scripts/backup.sh` | The single dump command everything uses |
+| `infrastructure/scripts/restore-drill.sh` | The drill |
+| `infrastructure/scripts/migration-verify.sh` | Proves two databases are identical (used for the AWS move) |
+| `.github/workflows/images.yml` | Builds the images the server runs |

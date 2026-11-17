@@ -16,7 +16,7 @@ evidence live beside it, and are worth opening rather than re-deriving:
 
 | Document | What it answers |
 |---|---|
-| `docs/ENGINEERING-LOG.md` | **511 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
+| `docs/ENGINEERING-LOG.md` | **512 written-up fixes** — what was wrong, how it was measured, what was decided and why, and the `// GOTCHA` lines. Distilled into "Defect classes that keep recurring" below. **Grep it for a defect's shape before fixing one.** |
 | `API.md` | Every route the API declares — GENERATED (`pnpm --filter @sms/api build:api-doc`), gated by `api-doc-is-current.spec.ts`. The same command feeds the staff page `/reference`, whose written per-module flows (`apps/web/lib/reference/guides-*.ts`) are gated by `module-reference-is-complete`. |
 | `docs/RUNBOOK-INCIDENT-RESPONSE.md` | On-call: triage, per-symptom playbooks, rollback, the isolation/scope/permission probes. |
 | `docs/RUNBOOK-BACKUP-RESTORE.md` | Backups, PITR and the verified restore drill. |
@@ -923,7 +923,7 @@ Auth is JWT-only — the dev `x-dev-principal` guard bypass has been removed; th
 API verifies HS256 with `algorithms: ["HS256"]` pinned.
 
 ## Defect classes that keep recurring
-Distilled from **511 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
+Distilled from **512 written-up fixes in `docs/ENGINEERING-LOG.md`** — the case
 law behind every rule below, with the measurement, the alternatives rejected and
 the `// GOTCHA` lines. **Grep the log for a defect's SHAPE before fixing it**:
 most defects here are the second or third instance of a class already recorded.
@@ -1249,7 +1249,7 @@ These are the rules; the log is why each one exists.
   runs with `NODE_ENV=production` and the variable is legitimately absent then.
 - **A secret's SHAPE is not its PROVENANCE** — a well-formed key published in this
   repo is compromised for ever (`PUBLISHED_SECRETS`). Never seed a demo account
-  into production (`SEED_DEMO_DATA`, fail-closed). **THE ENCRYPTION KEY MUST BE THE ONE THE DATABASE WAS WRITTEN WITH.** `assertFieldCryptoConfigured` asks whether a key is SET; a DIFFERENT key is a well-formed key, and the app started with one — old values unreadable, new ones written under a key the old data cannot be opened with, and **a database backup holds the same ciphertext**. `encryption_key_check` (GLOBAL, rls/132: app SELECT-only, privileged write) stores a FINGERPRINT (`keyFingerprint`, an HMAC — never the key). `foundation/key-check.ts`: the WORKER stamps it once, **only after proving the key reads data already stored** (a first run must not enshrine a wrong key), before the module graph starts any queue; both processes compare at every start and EXIT on a mismatch. The API is lenient about "could not ask"; the worker fails closed. **`decryptField` THROWS** (`FieldDecryptionError`): it returned `""`, and `Number("")` is 0 — a salary read with the wrong key was a salary of nothing. Terraform: `prevent_destroy` on the key. Escrow, the quarterly check (`key-fingerprint.mjs`, key on STDIN), recovery: `RUNBOOK-BACKUP-RESTORE.md` §6. NO in-place rotation. // GOTCHA: `cp .env.example .env` OVERWRITES the file holding the local database's key — a local database lost 91 values that way. `cp -n`.
+  into production (`SEED_DEMO_DATA`, fail-closed). **THE ENCRYPTION KEY MUST BE THE ONE THE DATABASE WAS WRITTEN WITH.** `assertFieldCryptoConfigured` asks whether a key is SET; a DIFFERENT key is a well-formed key, and the app started with one — old values unreadable, new ones written under a key the old data cannot be opened with, and **a database backup holds the same ciphertext**. `encryption_key_check` (GLOBAL, rls/132: app SELECT-only, privileged write) stores a FINGERPRINT (`keyFingerprint`, an HMAC — never the key). `foundation/key-check.ts`: the WORKER stamps it once, **only after proving the key reads data already stored** (a first run must not enshrine a wrong key), before the module graph starts any queue; both processes compare at every start and EXIT on a mismatch. The API is lenient about "could not ask"; the worker fails closed. **`decryptField` THROWS** (`FieldDecryptionError`): it returned `""`, and `Number("")` is 0 — a salary read with the wrong key was a salary of nothing. Terraform: `prevent_destroy` on the key. Escrow, the quarterly check (`key-fingerprint.mjs`, key on STDIN), recovery: `RUNBOOK-BACKUP-RESTORE.md` §6. NO in-place rotation. // GOTCHA: `cp .env.example .env` OVERWRITES the file holding the local database's key — a local database lost 91 values that way. `cp -n`. **A BACKUP KEEPS ITS GRANTS** (`backup.sh` has no `--no-privileges`): restored without them, the app role read nothing and the drill hid it by granting SELECT itself. Create `major_user` BEFORE `pg_restore`; prove a move with `migration-verify.sh`. Single-server hosting (Cloudflare Tunnel, no published ports, `infrastructure/server/sms`) and the move to AWS: `docs/RUNBOOK-SINGLE-SERVER.md`, `docs/RUNBOOK-AWS-MIGRATION.md`.
 - **One school's failure must not end the fleet's sweep.** Catch per school, NAME
   it, and COUNT it into the result the operator console reads.
 - **Probe hygiene:** never overwrite a real user's password (mint a token);

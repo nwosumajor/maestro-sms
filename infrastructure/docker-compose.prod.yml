@@ -1,0 +1,213 @@
+# =============================================================================
+# SMS — SINGLE-SERVER PRODUCTION (an override of docker-compose.yml)
+# =============================================================================
+# The interim home before AWS: one server running the SAME images and the SAME
+# compose file as local development, with these differences layered on top.
+# Never run it by hand — `server/sms` passes both files and the image tag every
+# time, so the command cannot be typed half-right:
+#
+#     docker compose -f docker-compose.yml -f docker-compose.prod.yml …
+#
+# What this file changes, and why each matters on a live server:
+#  - IMAGES, NOT BUILDS. The API and web run a pinned, CI-built image
+#    (`API_IMAGE` / `WEB_IMAGE`, a git SHA tag). Building on the production box
+#    competes with live traffic and makes "what is running" unanswerable.
+#  - NO DEFAULTS FOR SECRETS. The base file falls back to a published demo
+#    encryption key and empty secrets so the local stack starts with no setup.
+#    Here every secret is REQUIRED (`:?`), so a missing one stops `compose` before
+#    anything starts rather than starting a server on a key the whole internet
+#    has. (The API also refuses a published key at boot; this is the earlier,
+#    louder refusal.)
+#  - REAL OBJECT STORAGE (Cloudflare R2 / any S3). The local stub writes files to
+#    a volume on this one disk — lose the disk, lose every report card.
+#  - NO DEMO DATA, EVER (`SEED_DEMO_DATA` is pinned false).
+#  - NO OPEN WEB PORTS: the public reaches nginx only through a Cloudflare
+#    Tunnel (TLS, DDoS protection and the firewall live at Cloudflare). nginx
+#    restores the real client IP from Cloudflare's header and has a
+#    maintenance switch.
+#  - RESTART, LOG ROTATION AND MEMORY LIMITS on every service, so one runaway
+#    process cannot take the box down and logs cannot fill the disk.
+#
+# Requires Docker Compose v2.24+ (for `!reset`).
+# =============================================================================
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+# Everything the API and the worker share in production, on top of the base
+# file's `backend-env`. Compose merges `environment` maps key by key, so a key
+# set here REPLACES the base file's value and every other key is kept.
+x-prod-backend-env: &prod-backend-env
+  WEB_ORIGIN: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required (e.g. https://app.majormaestro.com)}
+  PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+  AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required - see the single-server runbook, "Secrets"}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?DATA_ENCRYPTION_KEY is required and must be the ESCROWED key - see the single-server runbook}
+  SEED_DEMO_DATA: "false"
+  # ALWAYS, on every start: the seed is what puts a NEW permission into a live
+  # database (role -> permission rows are reconciled by it), and it is safe in
+  # production — SEED_DEMO_DATA is pinned false above, so it writes roles,
+  # permissions and the platform org, never a demo account. The cloud's migrate
+  # task seeds on every deploy for the same reason.
+  SEED_ON_START: "true"
+  # Read by the seed. Set it for the FIRST start only: while it is set, every
+  # start REWRITES the owner's password to this value (the documented recovery
+  # path). `sms env-check` warns while it is present.
+  PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:-}
+  PLATFORM_MANAGER_PASSWORD: ${PLATFORM_MANAGER_PASSWORD:-}
+  REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+  # Object storage. R2 speaks the S3 API; AWS_REGION must be "auto" for R2.
+  STORAGE_PROVIDER: s3
+  DOCUMENTS_BUCKET: ${DOCUMENTS_BUCKET:?DOCUMENTS_BUCKET is required}
+  S3_ENDPOINT: ${S3_ENDPOINT:-}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  AWS_REGION: ${AWS_REGION:-auto}
+  AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID is required}
+  AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY is required}
+  # Email and SMS. Unset email = the logging provider (nothing is sent).
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
+  EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
+  SMS_PROVIDER: ${SMS_PROVIDER:-}
+  TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+  TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+  TWILIO_FROM: ${TWILIO_FROM:-}
+  TWILIO_WHATSAPP_FROM: ${TWILIO_WHATSAPP_FROM:-}
+  REDIRECT_ALLOWED_HOSTS: ${REDIRECT_ALLOWED_HOSTS:-}
+  METRICS_TOKEN: ${METRICS_TOKEN:?METRICS_TOKEN is required (the /metrics endpoint is open without one)}
+  SENTRY_DSN: ${SENTRY_DSN:-}
+  APP_RELEASE: ${IMAGE_TAG:-unknown}
+  # The local storage stub is not used here; nothing should write to the disk.
+  LOCAL_STORAGE_DIR: !reset null
+
+services:
+  postgres:
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
+    # Sized for a 4 vCPU / 8 GB server; raise with the server (see the runbook,
+    # "Resizing"). Every value is overridable from .env.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      - -c
+      - work_mem=${PG_WORK_MEM:-16MB}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:-256MB}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-150}
+      - -c
+      - log_min_duration_statement=${PG_LOG_SLOW_MS:-1000}
+    deploy:
+      resources:
+        limits:
+          memory: ${PG_MEMORY_LIMIT:-3g}
+
+  redis:
+    restart: unless-stopped
+    logging: *logging
+    command:
+      - redis-server
+      - --save
+      - "60"
+      - "1"
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    deploy:
+      resources:
+        limits:
+          memory: ${REDIS_MEMORY_LIMIT:-512m}
+
+  backend:
+    build: !reset null
+    image: ${API_IMAGE:?API_IMAGE is required - deploy with server/sms deploy <tag>}
+    pull_policy: missing
+    restart: unless-stopped
+    logging: *logging
+    environment: *prod-backend-env
+    volumes: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: ${API_MEMORY_LIMIT:-1536m}
+
+  worker:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    pull_policy: missing
+    logging: *logging
+    environment: *prod-backend-env
+    volumes: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: ${WORKER_MEMORY_LIMIT:-1g}
+
+  frontend:
+    build: !reset null
+    image: ${WEB_IMAGE:?WEB_IMAGE is required - deploy with server/sms deploy <tag>}
+    pull_policy: missing
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+      NEXT_PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
+      REDIRECT_ALLOWED_HOSTS: ${REDIRECT_ALLOWED_HOSTS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    deploy:
+      resources:
+        limits:
+          memory: ${WEB_MEMORY_LIMIT:-1g}
+
+  nginx:
+    restart: unless-stopped
+    logging: *logging
+    # NO PUBLISHED PORTS. The only way in from the internet is the Cloudflare
+    # Tunnel below, which connects OUTWARD. Docker's published ports are written
+    # straight into iptables AHEAD of the host firewall (ufw), so "allow 443 from
+    # Cloudflare only" on the host would silently allow 443 from everyone. With
+    # nothing published there is no such rule to get wrong.
+    ports: !reset []
+    volumes: !override
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      # The maintenance switch: `server/sms maintenance on` creates a file here.
+      - ./server/maintenance:/etc/nginx/maintenance:ro
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  # The front door. Cloudflare terminates TLS for the public hostname and
+  # carries each request down this tunnel to nginx. Configure the hostname ->
+  # http://nginx:80 route in the Cloudflare dashboard (Zero Trust > Networks >
+  # Tunnels); the token is the only secret this server needs for it.
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2024.12.2}
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN is required - see the single-server runbook, "Cloudflare"}
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - nginx
+    networks: [appnet]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+# The local storage stub's volume is not used in production. It is left
+# DECLARED (so the base file stays valid) and simply never mounted.

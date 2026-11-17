@@ -62,9 +62,13 @@ locals {
   # Base secrets, plus the Redis auth token only when transit encryption is on.
   secret_values = merge(
     {
-      "auth-secret"           = random_password.auth_secret.result
+      # A migrated deployment brings its OWN secrets (variables.tf,
+      # existing_*): its data was written with the escrowed key, and a key
+      # generated here would open none of it. The generated values stay in the
+      # state, untouched (prevent_destroy); a fresh database leaves these empty.
+      "auth-secret"           = var.existing_auth_secret != "" ? var.existing_auth_secret : random_password.auth_secret.result
       "auth-secret-previous"  = var.auth_secret_previous
-      "data-encryption-key"   = random_id.data_encryption_key.b64_std
+      "data-encryption-key"   = var.existing_data_encryption_key != "" ? var.existing_data_encryption_key : random_id.data_encryption_key.b64_std
       "db-app-url"            = local.db_app_url
       "db-migrate-url"        = local.db_migrate_url
       "db-replica-url"        = local.db_replica_url
