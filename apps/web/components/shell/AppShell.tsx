@@ -127,6 +127,7 @@ type NavKey =
   | "operator"
   | "operatorattention"
   | "operatorpricing"
+  | "operatorfinance"
   | "operatorgroups"
   | "operatortenants"
   | "operatorjobs"
@@ -167,6 +168,7 @@ const NAV: {
   { key: "operator", label: "Operator", icon: Building2Icon, href: "/operator", perm: "platform.tenants.read" },
   { key: "operatorattention", label: "Needs a decision", icon: TriangleAlertIcon, href: "/operator/attention", perm: "platform.tenants.read" },
   { key: "operatorpricing", label: "Pricing & growth", icon: TagIcon, href: "/operator/pricing", perm: "platform.pricing.manage" },
+  { key: "operatorfinance", label: "Revenue & cost", icon: WalletIcon, href: "/operator/finance", perm: "platform.pricing.manage" },
   { key: "operatorgroups", label: "School groups", icon: NetworkIcon, href: "/operator/groups", perm: "platform.subscription.manage" },
   { key: "operatortenants", label: "Tenant registry", icon: ServerIcon, href: "/operator/tenants", perm: "platform.tenants.read" },
   { key: "operatorjobs", label: "Background jobs", icon: ClockIcon, href: "/operator/jobs", perm: "platform.tenants.read" },
@@ -305,6 +307,7 @@ const PLATFORM_OWNER_NAV = new Set<NavKey>([
   "operator",
   "operatorattention",
   "operatorpricing",
+  "operatorfinance",
   "operatorgroups",
   "operatortenants",
   "runbooks",
@@ -350,7 +353,7 @@ const NAV_GROUP: Record<NavKey, string> = {
   workflows: "operations", tasks: "operations", scholarships: "operations",
   discussion: "community", polls: "community", forms: "community", discipline: "community",
   games: "community", ultimate: "community",
-  operator: "platform", operatorattention: "platform", operatorpricing: "platform", operatorgroups: "platform", operatortenants: "platform", operatorjobs: "platform", operatorstorage: "platform", operatorscholarships: "platform", operatorquestionbanks: "platform",
+  operator: "platform", operatorattention: "platform", operatorpricing: "platform", operatorfinance: "platform", operatorgroups: "platform", operatortenants: "platform", operatorjobs: "platform", operatorstorage: "platform", operatorscholarships: "platform", operatorquestionbanks: "platform",
   operatoraudit: "platform", runbooks: "platform", directory: "platform", admin: "platform", account: "platform",
   feedback: "platform", operatorfeedback: "platform",
   help: "platform",

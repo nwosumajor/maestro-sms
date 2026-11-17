@@ -1349,6 +1349,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /operator/finance": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/operator/finance/page.tsx"
+    },
     "GET /operator/games-analytics": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3153,6 +3157,10 @@
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
     },
+    "POST /operator/finance/rollup/run": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "POST /operator/games/stale/run": {
       "kind": "system",
       "note": "manual trigger for a SCHEDULED job \u2014 ops/runbook surface, not day-to-day UI"
@@ -4034,6 +4042,10 @@
       "note": "operator sets add-on prices \u2014 AddonPricingManager on /operator/pricing"
     },
     "PUT /operator/agents/:p/active": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
+    "PUT /operator/finance/rates": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },

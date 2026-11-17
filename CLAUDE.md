@@ -1845,7 +1845,7 @@ its own history. Both are SQL aggregates now; analytics got FASTER (267 -> 227ms
 while the money was home-currency only — a count and a total describing different
 populations under one heading. // GOTCHA: the spec's `$queryRaw` double filtered
 currency ITSELF, so dropping `AND currency = …` passed the mutation. A double
-must honour the query's own predicate.
+must honour the query's own predicate. **REVENUE BESIDE COST is a ROLLUP, never a live report** (`/operator/finance`, `platform-finance.service.ts`, `finance-math.ts`, rls/133 DENY-ALL, migration `20270710000000`): the nightly worker job `operator.financeRollup` writes `platform_finance_month` (school x month x currency), so the page reads at most 12 months of small rows however old the ledgers are. A month that has ENDED is frozen at the operator's rate card as it then stood (`platform_cost_config`; unset = ZERO and the page says so), except one closed before any card existed, restated once. No FX: margin is home-currency only, other currencies are shown apart. Hosting is ALLOCATED by pupils on roll to the exact unit (`allocateByWeight`), and labelled an estimate. Owner-only (`platform.pricing.manage`).
 
 ## Correcting a school's region — where it lives, and what follows
 `/operator/tenants` (or the directory) -> a school -> **Profile & region** ->

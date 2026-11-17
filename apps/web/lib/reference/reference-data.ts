@@ -10170,6 +10170,45 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/operator/finance",
+  "dir": "operator",
+  "section": "Super-admin operator console (platform owner)",
+  "permissions": [
+   "platform.pricing.manage"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Income, cost and margin per school over the last 1–12 months."
+ },
+ {
+  "method": "PUT",
+  "path": "/operator/finance/rates",
+  "dir": "operator",
+  "section": "Super-admin operator console (platform owner)",
+  "permissions": [
+   "platform.pricing.manage"
+  ],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "Set the rate card."
+ },
+ {
+  "method": "POST",
+  "path": "/operator/finance/rollup/run",
+  "dir": "operator",
+  "section": "Super-admin operator console (platform owner)",
+  "permissions": [
+   "platform.pricing.manage"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Recalculate now."
+ },
+ {
+  "method": "GET",
   "path": "/operator/games-analytics",
   "dir": "operator",
   "section": "Super-admin operator console (platform owner)",

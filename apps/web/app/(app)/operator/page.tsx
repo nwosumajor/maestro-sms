@@ -99,6 +99,9 @@ export default async function OperatorPage({
           {canManagePricing && (
             <Link href="/operator/pricing"><Button variant="outline" size="sm">Pricing &amp; growth →</Button></Link>
           )}
+          {canManagePricing && (
+            <Link href="/operator/finance"><Button variant="outline" size="sm">Revenue &amp; cost →</Button></Link>
+          )}
           {canManageSubscription && (
             <Link href="/operator/groups"><Button variant="outline" size="sm">School groups →</Button></Link>
           )}

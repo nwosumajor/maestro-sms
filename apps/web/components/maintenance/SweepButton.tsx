@@ -105,6 +105,21 @@ const DESCRIBE: Record<string, (r: unknown) => string> = {
           .join(" "),
   ),
 
+  "operator/finance/rollup/run": fmt<{ months: number; skipped: number; rows: number; failed: number }>((r) =>
+    [
+      r.months === 0
+        ? "Nothing needed recalculating."
+        : `Recalculated ${r.months} ${plural(r.months, "month")} (${r.rows.toLocaleString()} school figures).`,
+      // SAID, so an unchanged closed month is not read as a recalculation that
+      // did not take: closed months are frozen at the rates they closed with.
+      r.skipped > 0 ? `${r.skipped} closed ${plural(r.skipped, "month")} left as they were.` : "",
+      r.failed > 0 ? `${r.failed} ${plural(r.failed, "month")} could not be calculated and still show their previous figures.` : "",
+      r.months > 0 ? "Reload to see the new figures." : "",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  ),
+
   "documents/retention/run": fmt<{
     applications: number;
     filesPurged: number;
