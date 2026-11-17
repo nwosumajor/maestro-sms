@@ -134,6 +134,7 @@ describe("the catalogue matches the cron the code actually uses", () => {
     ["DEFAULT_LMS_REMINDER_CRON", "lms/lms-reminder.constants.ts", "lms.reminders"],
     ["DEFAULT_RECONCILE_CRON", "fees/reconciliation.service.ts", "fees.reconciliation"],
     ["DEFAULT_LEDGER_INTEGRITY_CRON", "fees/ledger-integrity.service.ts", "fees.ledgerIntegrity"],
+    ["DEFAULT_FINANCE_ROLLUP_CRON", "operator/platform-finance.service.ts", "operator.financeRollup"],
     ["DEFAULT_TERM_ARCHIVE_CRON", "privacy/archive.service.ts", "privacy.archive"],
     ["DEFAULT_AUDIT_PARTITION_CRON", "maintenance/maintenance.constants.ts", "maintenance.auditPartition"],
     ["DEFAULT_LATE_FEE_CRON", "fees/fee-ops.service.ts", "fees.ops"],

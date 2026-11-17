@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1049 routes across 106 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1052 routes across 106 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -97,6 +97,9 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1049 routes across 1
 | POST | `/operator/commissions/:id/paid` | 🔑 `platform.pricing.manage` · ⬆️ step-up | Mark a commission settled to the agent (money moved outside the system). |
 | GET | `/operator/countries` | 🔑 `platform.tenants.read` | The countries the platform is set up to serve, with their defaults. |
 | GET | `/operator/directory` | 🔑 `platform.tenants.read` | Searchable school directory: proprietor + admin/principal contacts, onboarding date, subscription posture, last payment, seat arrears. |
+| GET | `/operator/finance` | 🔑 `platform.pricing.manage` | Income, cost and margin per school over the last 1–12 months. |
+| PUT | `/operator/finance/rates` | 🔑 `platform.pricing.manage` · ⬆️ step-up | Set the rate card. |
+| POST | `/operator/finance/rollup/run` | 🔑 `platform.pricing.manage` | Recalculate now. |
 | GET | `/operator/games-analytics` | 🔑 `platform.tenants.read` | Fleet-wide GAMES adoption/engagement — aggregate counts only, PII-free. |
 | GET | `/operator/groups` | 🔑 `platform.tenants.read` | List Groups |
 | POST | `/operator/groups` | 🔑 `platform.subscription.manage` · ⬆️ step-up | Create Group |

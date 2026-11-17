@@ -367,6 +367,7 @@ model School {
   // tenant table now has a real FK to school (ON DELETE RESTRICT, Prisma's
   // default for a required relation), so a row can never outlive its school.
   agentCommission          AgentCommission?
+  platformFinanceMonths    PlatformFinanceMonth[]
   alumni                   Alumnus[]
   applicants               Applicant[]
   appraisals               Appraisal[]
@@ -597,6 +598,80 @@ model EncryptionKeyCheck {
   createdAt   DateTime @default(now())
 
   @@map("encryption_key_check")
+}
+
+/// WHAT IT COSTS THE PLATFORM TO SERVE A SCHOOL — the operator's own unit costs.
+/// One row (id "costs"). GLOBAL and DENY-ALL to the app role (rls/133): these
+/// are the company's supplier prices, read and written only through the
+/// privileged client, on the worker. Every figure is in the platform's HOME
+/// currency except `gatewayFees`, which is a list per CHARGE currency because a
+/// gateway takes its fee in the currency it charged.
+model PlatformCostConfig {
+  id                     String   @id
+  /// What a provider charges the platform per 1,000 messages, minor units.
+  /// Per THOUSAND because one email costs less than one minor unit.
+  smsPer1000Minor        Int      @default(0)
+  whatsappPer1000Minor   Int      @default(0)
+  emailPer1000Minor      Int      @default(0)
+  /// One gigabyte held for one month, minor units.
+  storagePerGbMonthMinor Int      @default(0)
+  /// The whole monthly hosting bill (compute, database, cache, bandwidth),
+  /// shared across schools by pupils on roll.
+  infraMonthlyMinor      BigInt   @default(0)
+  /// [{ currency, percentBp, flatMinor, capMinor|null }] — what the gateway
+  /// keeps of a charge on the PLATFORM's own account (subscriptions and
+  /// message-credit bundles; a parent's fee payment is borne by the school).
+  gatewayFees            Json     @default("[]")
+  updatedAt              DateTime @updatedAt
+
+  @@map("platform_cost_config")
+}
+
+/// One row per calendar month the finance rollup has computed. `closedAt` set
+/// = the month has ended and its rows are FROZEN at the rates then in force
+/// (`ratesAt`, the rate card's own updatedAt). A month closed with NO rate card
+/// (`ratesAt` null) is recomputed once one exists, then freezes.
+model PlatformFinanceMonthState {
+  month      DateTime  @id @db.Date
+  computedAt DateTime
+  closedAt   DateTime?
+  ratesAt    DateTime?
+  schools    Int       @default(0)
+
+  @@map("platform_finance_month_state")
+}
+
+/// INCOME AND COST PER SCHOOL PER MONTH, one row per currency. Written by the
+/// nightly rollup (worker, privileged), read by /operator/finance. DENY-ALL to
+/// the app role (rls/133): a school must never read what it costs to serve.
+/// Every money column is in the ROW's `currency`. Usage and the home-currency
+/// costs (messages, storage, hosting) sit only on the home-currency row.
+model PlatformFinanceMonth {
+  schoolId             String   @db.Uuid
+  month                DateTime @db.Date
+  currency             String
+  pupils               Int      @default(0)
+  subscriptionMinor    BigInt   @default(0)
+  subscriptionPayments Int      @default(0)
+  takeRateMinor        BigInt   @default(0)
+  takeRatePayments     Int      @default(0)
+  creditSalesMinor     BigInt   @default(0)
+  creditPurchases      Int      @default(0)
+  gatewayFeeMinor      BigInt   @default(0)
+  commissionMinor      BigInt   @default(0)
+  smsCount             Int      @default(0)
+  whatsappCount        Int      @default(0)
+  emailCount           Int      @default(0)
+  messagingCostMinor   BigInt   @default(0)
+  storageBytes         BigInt   @default(0)
+  storageCostMinor     BigInt   @default(0)
+  infraCostMinor       BigInt   @default(0)
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@id([schoolId, month, currency])
+  @@index([month, currency])
+  @@map("platform_finance_month")
 }
 
 /// Which payment rails the platform is currently willing to CHARGE on.

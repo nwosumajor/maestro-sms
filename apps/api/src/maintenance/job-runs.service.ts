@@ -97,6 +97,15 @@ export const SCHEDULED_JOBS = [
     manual: { path: "operator/ledger-integrity/run", permission: "fee.reconcile.run", scope: "PLATFORM" },
   },
   {
+    key: "operator.financeRollup",
+    label: "Revenue & cost rollup",
+    // DAILY at 05:10 (`DEFAULT_FINANCE_ROLLUP_CRON`). Aggregates the running
+    // month's income, usage and cost per school for /operator/finance, and
+    // closes a month that has ended. Reports only; moves no money.
+    everyMinutes: 1440,
+    manual: { path: "operator/finance/rollup/run", permission: "platform.pricing.manage", scope: "PLATFORM" },
+  },
+  {
     key: "fees.settlementSync",
     label: "Paystack settlements pulled",
     // DAILY at 05:40 (`DEFAULT_SETTLEMENT_SYNC_CRON`). Does nothing unless

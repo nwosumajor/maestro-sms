@@ -14,6 +14,8 @@ import {
 } from "@sms/types";
 import type { LedgerIntegrityResult, LedgerMismatchPageDto, LedgerRederiveResultDto } from "@sms/types";
 import { LedgerIntegrityService } from "../fees/ledger-integrity.service";
+import type { FinanceRollupResult, PlatformCostRatesDto, PlatformFinanceDto } from "@sms/types";
+import { PlatformFinanceService, narrowFinanceSort, narrowFinanceWindow } from "./platform-finance.service";
 import { z } from "zod";
 import {
   COUNTRIES,
@@ -195,6 +197,26 @@ const groupSchema = z.object({ name: z.string().min(1).max(160) });
 const groupMembersSchema = z.object({ schoolIds: z.array(z.string().uuid()).max(50) });
 const groupDirectorsSchema = z.object({ emails: z.array(z.string().email()).max(10) });
 
+/** The operator's own unit costs. Whole minor units; the service re-validates
+ *  the ranges and that each gateway currency is one the platform charges in. */
+const platformCostSchema = z.object({
+  smsPer1000Minor: z.number().int().min(0),
+  whatsappPer1000Minor: z.number().int().min(0),
+  emailPer1000Minor: z.number().int().min(0),
+  storagePerGbMonthMinor: z.number().int().min(0),
+  infraMonthlyMinor: z.number().int().min(0),
+  gatewayFees: z
+    .array(
+      z.object({
+        currency: z.string().trim().length(3),
+        percentBp: z.number().int().min(0),
+        flatMinor: z.number().int().min(0),
+        capMinor: z.number().int().min(0).nullable(),
+      }),
+    )
+    .max(30),
+});
+
 const platformFeeSchema = z.object({
   // The currency these figures are denominated in. Omitted = the platform's
   // home currency, which is what the historical singleton held.
@@ -290,6 +312,7 @@ export class OperatorController {
     private readonly growth: GrowthService,
     private readonly groups: GroupService,
     private readonly ledgerIntegrity: LedgerIntegrityService,
+    private readonly finance: PlatformFinanceService,
     private readonly credits: OperatorCreditsService,
     private readonly settlementRelease: SettlementReleaseService,
     private readonly currencyCoverageService: CurrencyCoverageService,
@@ -1043,6 +1066,47 @@ export class OperatorController {
   @RequireStepUp()
   markCommissionPaid(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
     return this.growth.markCommissionPaid(p, id);
+  }
+
+  // --- platform finance: what each school pays beside what it costs -----------
+  // `platform.pricing.manage` throughout — the owner's commercial permission,
+  // held by nobody else and lendable to nobody: this is every school's margin
+  // and the company's supplier prices.
+
+  /** Income, cost and margin per school over the last 1–12 months. */
+  @Get("finance")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_PRICING_MANAGE)
+  financeOverview(
+    @CurrentPrincipal() p: Principal,
+    @Query("window") window?: string,
+    @Query("q") q?: string,
+    @Query("page") page?: string,
+    @Query("sort") sort?: string,
+  ): Promise<PlatformFinanceDto> {
+    return this.finance.overview(p, {
+      window: narrowFinanceWindow(window),
+      sort: narrowFinanceSort(sort),
+      page: pageNumber(page) ?? 1,
+      q: typeof q === "string" ? q : undefined,
+    });
+  }
+
+  /** Set the rate card. Same posture as pricing: owner-only, step-up, audited. */
+  @Put("finance/rates")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_PRICING_MANAGE)
+  @RequireStepUp()
+  setFinanceRates(
+    @CurrentPrincipal() p: Principal,
+    @Body(new ZodValidationPipe(platformCostSchema)) body: z.infer<typeof platformCostSchema>,
+  ): Promise<PlatformCostRatesDto> {
+    return this.finance.setRates(p, body);
+  }
+
+  /** Recalculate now. Recorded on the jobs console like the timer's run. */
+  @Post("finance/rollup/run")
+  @RequirePermission(OPERATOR_PERMISSIONS.PLATFORM_PRICING_MANAGE)
+  runFinanceRollup(@CurrentPrincipal() p: Principal): Promise<FinanceRollupResult> {
+    return this.jobRuns.record("operator.financeRollup", "MANUAL", () => this.finance.runManual(p));
   }
 
   // --- ledger integrity: invoice status vs its payments -------------------------

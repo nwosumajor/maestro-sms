@@ -170,6 +170,22 @@ function usageSql(onlySchool: string | null): Prisma.Sql {
   `;
 }
 
+/**
+ * Bytes held per school, across every object-bearing table — the SAME inventory
+ * the storage page reports, summed. Exported for the finance rollup so "what a
+ * school stores" has one definition: a second list of tables would be right
+ * until somebody added a ninth kind of upload to only one of them.
+ */
+export async function storageBytesBySchool(
+  client: { $queryRaw<T = unknown>(q: Prisma.Sql): Promise<T> },
+): Promise<Map<string, number>> {
+  const rows = await client.$queryRaw<Array<{ schoolId: string; bytes: number }>>(Prisma.sql`
+    SELECT u."schoolId", coalesce(sum(u.bytes), 0)::float8 AS bytes
+      FROM (${usageSql(null)}) u
+     GROUP BY u."schoolId"`);
+  return new Map(rows.map((r) => [r.schoolId, Number(r.bytes)]));
+}
+
 const usd = (bytes: number) => Math.round((bytes / 1024 ** 3) * STORAGE_LIST_PRICE_USD_PER_GB_MONTH * 100) / 100;
 
 function summarise(rows: Row[]): Omit<SchoolStorageDto, "schoolId" | "schoolName"> {

@@ -54,6 +54,8 @@ const ALLOWED: Record<string, string> = {
     "Takes a publication back. Re-authenticating to WITHDRAW something is the restrictive direction made harder, which this list exists to keep straight.",
   "POST /students/:studentId/profile/approve": "Approving a submitted profile is routine records work, not a change of authority.",
   "POST /admin/sis/nudge/run": "Sends reminders; changes no authority and moves no money.",
+  "POST /operator/finance/rollup/run":
+    "Recounts derived figures from the payment and message records; moves no money, changes no price and grants nothing. The rate card beside it IS gated, because that is what decides the figures.",
   "POST /admin/users": "Creating an account grants nothing on its own — roles carry the authority, and those are now gated.",
   "POST /billing/referral/code": "Generates the school's own shareable code; grants nothing to anyone else.",
   "POST /legal/acceptance": "Records that terms were accepted. Re-authenticating to agree to terms is theatre.",

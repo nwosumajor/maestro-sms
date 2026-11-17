@@ -1809,7 +1809,7 @@ const documentSubmissionA = randomUUID();
   // school_group_member): the app role holds NO grant and NO policy at all, so
   // even a school's OWN tenant context is refused — stronger than cross-tenant
   // deny. Only the privileged operator client may touch them.
-  it.each([["agent_commission"], ["school_group_member"]])(
+  it.each([["agent_commission"], ["school_group_member"], ["platform_finance_month"], ["platform_finance_month_state"], ["platform_cost_config"]])(
     "the app role cannot read the platform-only %s ledger at all (deny-all)",
     async (table) => {
       await asApp(A, async (c) => {
@@ -1849,6 +1849,7 @@ const documentSubmissionA = randomUUID();
       "workflow_audit_log", // append-only test below
       "agent_commission", // deny-all test above (app role has NO access)
       "school_group_member", // deny-all test above (app role has NO access)
+      "platform_finance_month", // deny-all test above — what a school costs to serve is not the school's to read
     ]);
     // Documented RLS-EXEMPT: cross-tenant BY DESIGN (carries no PII). It has a
     // schoolId for grouping but intentionally no RLS (see 21_ultimate_rls.sql),
@@ -2149,7 +2150,7 @@ const documentSubmissionA = randomUUID();
     // user_name_token: written only by the SECURITY DEFINER trigger on "user".
     const READ_ONLY = ["plan_price", "user_name_token"];
     // DENY_ALL: the app role holds nothing at all.
-    const DENY_ALL = ["agent_commission", "settlement_hold"];
+    const DENY_ALL = ["agent_commission", "settlement_hold", "platform_finance_month", "platform_finance_month_state", "platform_cost_config"];
 
     const { rows } = await adminPool.query<{ table_name: string; privs: string }>(`
       SELECT table_name, string_agg(privilege_type, ',' ORDER BY privilege_type) AS privs
