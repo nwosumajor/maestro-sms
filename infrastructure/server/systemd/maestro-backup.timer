@@ -1,9 +1,11 @@
 [Unit]
-Description=MAESTRO-SMS: database backup every six hours
+Description=MAESTRO-SMS: database backup every hour
 
 [Timer]
-OnCalendar=*-*-* 00,06,12,18:15:00 UTC
-RandomizedDelaySec=10m
+# Hourly, so the most a lost server can cost is about an hour of work. Every
+# sixth run is a 90-day KEEPER; backup-offsite.sh decides which.
+OnCalendar=*-*-* *:15:00 UTC
+RandomizedDelaySec=5m
 # A run missed while the server was off happens at the next boot.
 Persistent=true
 

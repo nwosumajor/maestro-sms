@@ -10,6 +10,8 @@ Environment=MAESTRO_ROOT=@ROOT@
 ExecStart=@ROOT@/infrastructure/server/backup-offsite.sh
 # A backup that hangs is a backup that did not happen; the healthcheck ping
 # reports the miss.
+# systemd never starts a second run while one is still going, so a slow dump
+# delays the next hour rather than overlapping it.
 TimeoutStartSec=2h
 Nice=10
 IOSchedulingClass=idle

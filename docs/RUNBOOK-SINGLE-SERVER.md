@@ -27,7 +27,23 @@ development stack does, with production settings layered on top:
 | Postgres 16 | A container, data on the server's disk | The database |
 | Redis 7 | A container | Queues, caches, rate limits |
 | Cloudflare R2 | Cloudflare | Uploaded files: report cards, documents, logos, recordings |
-| Cloudflare R2 (second bucket) | Cloudflare | Encrypted database backups |
+| Cloudflare R2 (second bucket) | Cloudflare | Encrypted database backups, every hour |
+| Backblaze B2 | Backblaze — a different company | A second copy of every encrypted backup |
+
+**Where the backups live, and why there are two.** The server keeps two days of
+backups on its own disk for a quick undo, and those die with it. The backups that
+matter are sent **every hour** to two places run by two different companies:
+Cloudflare R2 and Backblaze B2. If the server is lost, both survive. If the
+Cloudflare account is lost (suspended, taken over, an unpaid card), the Backblaze
+copy survives. The Backblaze key can add backups but cannot delete them, so
+neither can anyone who breaks into the server. The R2 token *can* delete:
+Cloudflare offers no add-only token, and that is the other reason for the second
+copy.
+
+**This is backup, not failover.** If the server goes down, the site is down
+until a new one is built from those backups (§13.3, about one to two hours). At
+most about an hour of work is lost. Keeping the site up through a server failure
+needs a second server running all the time; that is what the move to AWS brings.
 
 **No web port is open on the server.** Docker writes the ports it publishes
 straight into the kernel's firewall tables *ahead of* Ubuntu's own firewall, so a
@@ -49,6 +65,7 @@ Check current prices before you buy; they change.
 | Server, 4 vCPU / 8 GB RAM / 80+ GB SSD | Hetzner CPX31 or CCX13, DigitalOcean, Vultr | $15–50 |
 | Cloudflare (DNS, tunnel, protection) | Free plan | $0 |
 | Cloudflare R2 storage | ~10 GB of files and backups | $0–2 (first 10 GB free) |
+| Backblaze B2 | The second copy of the backups | $0–2 (first 10 GB free, then about $6 per TB) |
 | Uptime and backup alerts | healthchecks.io free plan + an uptime monitor | $0 |
 | Email sending | Resend or Postmark | $0–20 |
 | **Total** | | **about $20–75** |
@@ -73,10 +90,12 @@ turn on two-factor authentication everywhere.
 3. **Cloudflare R2** enabled on that account (it asks for a payment card even on
    the free tier).
 4. **GitHub** access to the repository, to create a read-only package token.
-5. **healthchecks.io** (free), for backup alerts.
-6. **An email provider** (Resend or Postmark) with your sending domain verified
+5. **Backblaze B2** (backblaze.com → B2 Cloud Storage), for the second copy of
+   the backups. A different company from Cloudflare on purpose.
+6. **healthchecks.io** (free), for backup alerts.
+7. **An email provider** (Resend or Postmark) with your sending domain verified
    (SPF, DKIM and DMARC records added in Cloudflare DNS).
-7. **A password manager** the company controls (1Password, Bitwarden), for the
+8. **A password manager** the company controls (1Password, Bitwarden), for the
    escrow in §3.
 
 ## 3. Secrets and the escrow — do this first
@@ -239,7 +258,9 @@ R2 → **Manage R2 API tokens** → **Create API token**:
    only. Copy into `BACKUP_ACCESS_KEY_ID` / `BACKUP_SECRET_ACCESS_KEY`.
 
 Two tokens because the application's credentials must never be able to delete a
-backup: if the application were compromised, the backups would survive.
+backup: if the application were compromised, the backups would survive. The
+backup token itself **can** delete (R2 has no add-only permission), which is why
+§6.5 keeps a second copy elsewhere with a key that cannot.
 
 Copy the **S3 endpoint** shown on the token page
 (`https://<account id>.r2.cloudflarestorage.com`) into `S3_ENDPOINT`.
@@ -265,10 +286,75 @@ Use your real `PUBLIC_WEB_URL`, exactly (scheme included, no trailing slash).
 
 ### 6.4 How long backups are kept off-site
 
-`maestro-backups` → **Settings** → **Object lifecycle rules** → add: prefix
-`postgres/`, delete objects after **90 days**. Add a second rule: prefix
-`config/`, after **90 days**. Ninety days of backups every six hours is about
-360 files; at a few hundred MB each early on that stays within a few dollars.
+A backup is taken every hour. Every sixth one is a **keeper**, kept for 90 days
+with an encrypted copy of the settings file beside it; the others are **hourly**
+copies, kept for 7 days. So you can go back to any hour of the last week, and to
+any six-hour point of the last three months.
+
+`maestro-backups` → **Settings** → **Object lifecycle rules** → add three rules:
+
+| Prefix | Delete objects after |
+|---|---|
+| `postgres/` | 90 days |
+| `config/` | 90 days |
+| `hourly/` | 7 days |
+
+That is about 360 keepers plus 168 hourly copies. While the database is small,
+that stays within the free tier.
+
+### 6.5 The second copy: Backblaze B2
+
+This copy is what survives if the Cloudflare account does not. It holds exactly
+the same encrypted files, under the same names.
+
+1. **Create the bucket.** Backblaze → B2 Cloud Storage → **Buckets** → **Create a
+   Bucket**. Name: something unique such as `maestro-backups-<company>` (bucket
+   names are global across all Backblaze customers). Files: **Private**. Default
+   encryption: **Enable**. Object Lock: leave off. When it is created, copy the
+   bucket's **Endpoint** (it looks like `s3.eu-central-003.backblazeb2.com`).
+   The region is fixed when the account is created. A region far from the
+   server is better.
+
+2. **How long files are kept.** On the bucket → **Lifecycle Settings** → **Use
+   custom lifecycle rules**, and add three:
+
+   | File name prefix | Days till hide | Days till delete |
+   |---|---|---|
+   | `postgres/` | 90 | 1 |
+   | `config/` | 90 | 1 |
+   | `hourly/` | 7 | 1 |
+
+3. **A key that can add files but not delete them.** The website's key form
+   cannot make exactly this key, so use Backblaze's command-line tool on **your
+   laptop**, once:
+
+   ```bash
+   pipx install b2                 # or: pip install --user b2
+   b2 account authorize            # paste the MASTER application key ID and key when asked
+   b2 key create --bucket maestro-backups-<company> maestro-server-backups \
+       listBuckets,listFiles,readFiles,writeFiles
+   b2 account clear                # forget the master key on this laptop
+   ```
+
+   It prints the new key's ID and the key itself, once. These go into
+   `BACKUP2_ACCESS_KEY_ID` and `BACKUP2_SECRET_ACCESS_KEY`. **`deleteFiles` is
+   deliberately missing.** Someone with this key (anyone who breaks into the
+   server) can add backups but cannot remove one. Older versions of the tool
+   spell the commands `b2 authorize-account` and `b2 create-key`.
+
+   The master key never goes on the server. Keep it in the password manager.
+
+4. **The settings** (§7): `BACKUP2_BUCKET` is the bucket name, and
+   `BACKUP2_ENDPOINT` is `https://` plus the endpoint from step 1. The region is
+   read from the endpoint.
+
+5. **Check it worked** after the first backup (§9.4): `sms status` shows a
+   **Second copy** line with a time, and the bucket's **Browse Files** lists a
+   `postgres/` folder.
+
+If you skip this section, `sms env-check` and every backup run warn that there is
+no second copy. Backups still go to R2, but if the Cloudflare account is lost,
+every backup is lost with it.
 
 ## 7. The settings file
 
@@ -371,14 +457,14 @@ While it is set, **every** deploy resets the owner's password to it.
 ### 9.4 Start the backups
 
 ```bash
-sms backup                                   # the first one, now, watched
+sms backup                                   # the first one, now, watched: both "copy verified" lines
 sudo systemctl start maestro-backup.timer maestro-drill.timer
 systemctl list-timers 'maestro-*'            # both listed with a next run time
 sms drill                                    # prove the first backup restores
 ```
 
-In healthchecks.io create two checks — **backup** with period 6 hours and grace 1
-hour, **drill** with period 7 days and grace 1 day — and put their ping URLs in
+In healthchecks.io create two checks — **backup** with period 1 hour and grace 30
+minutes, **drill** with period 7 days and grace 1 day — and put their ping URLs in
 `HEALTHCHECK_BACKUP_URL` and `HEALTHCHECK_DRILL_URL` (then redeploy the same tag,
 §7.3). Set each check to email you and one other person.
 
@@ -396,8 +482,8 @@ characters on the escrow note (§3.2).
 Tick every line before the first school is invited. Each one has caught a real
 failure somewhere.
 
-- [ ] `sms status` — everything green, tunnel running, backup under 8 hours old,
-      drill passed.
+- [ ] `sms status` — everything green, tunnel running, backup under 2 hours old,
+      **Off-site R2** and **Second copy** both recent, drill passed.
 - [ ] The public site loads over HTTPS from a phone on mobile data (not your
       office network).
 - [ ] Sign-in works; a wrong password five times is refused (rate limiting sees
@@ -443,7 +529,8 @@ scheduled job that has not run or reported failures.
    updates are waiting for a reboot: `sudo reboot`, wait two minutes, then
    `sms status`. The containers restart on their own.
 3. `sms prune` — removes old images, keeping the current and previous versions.
-4. Check the R2 backups bucket lists files from the last few days.
+4. Check that **both** backup buckets (R2 and Backblaze) list files from the last
+   few hours, in `hourly/` and in `postgres/`.
 
 ### 11.4 Every quarter
 
@@ -452,7 +539,8 @@ scheduled job that has not run or reported failures.
 2. **Compare the key fingerprint** on the server (`sms key-fingerprint`) with the
    escrow note.
 3. Review who has SSH access (`cat ~maestro/.ssh/authorized_keys`), the GitHub
-   package token's expiry, and the R2 tokens.
+   package token's expiry, the R2 tokens and the Backblaze key (`b2 key list
+   --long` on your laptop: it must still lack `deleteFiles`).
 
 ## 12. Deploying a new version
 
@@ -498,12 +586,18 @@ Check the release notes or `git log` for files under
 
 | What | How | Where | Kept |
 |---|---|---|---|
-| The database | `pg_dump` every 6 hours, and before every deploy | `/var/backups/maestro` on the server | 7 days (`BACKUP_RETENTION_DAYS`) |
-| The database, encrypted | Each 6-hourly dump, encrypted with `age` | R2 `maestro-backups/postgres/` | 90 days (lifecycle rule) |
-| The settings file, encrypted | With each 6-hourly backup | R2 `maestro-backups/config/` | 90 days |
+| The database | `pg_dump` every hour, and before every deploy | `/var/backups/maestro` on the server | Hourly ones 48 hours (`BACKUP_HOURLY_LOCAL_HOURS`), keepers 7 days (`BACKUP_RETENTION_DAYS`) |
+| The database, encrypted (keepers) | Every sixth hourly dump, encrypted with `age` | R2 `maestro-backups/postgres/` **and** Backblaze `postgres/` | 90 days (lifecycle rules) |
+| The database, encrypted (hourly) | Every other hourly dump | R2 `maestro-backups/hourly/` **and** Backblaze `hourly/` | 7 days |
+| The settings file, encrypted | With each keeper | R2 `maestro-backups/config/` **and** Backblaze `config/` | 90 days |
 | Uploaded files | R2 stores them redundantly | R2 `maestro-documents` | until deleted |
 | The whole server | Provider snapshots, if you turned them on | The provider | Their schedule |
 | The keys | The escrow | Password manager + offline | For ever |
+
+Each run reads back the size of every file it uploaded, at both companies. If
+either copy fails, the run reports failure (healthchecks.io emails you) and the
+next hour's run retries it as a keeper. A failure at one company does not stop
+the copy to the other.
 
 Redis is not backed up and does not need to be: it holds queues and caches, and
 every scheduled job registers itself again when the worker starts.
@@ -548,12 +642,16 @@ not to one database), which is what lets the dump's grants apply.
 Use this when the server is gone, corrupted or compromised.
 
 1. Create a new server and complete §4 (create, clone, bootstrap).
-2. On **your laptop**, download the newest backup and the newest settings file
-   from R2 (Cloudflare dashboard → R2 → `maestro-backups` → download), and the
-   `backup-key.txt` from the escrow. Decrypt:
+2. On **your laptop**, download the newest backup and the newest settings file,
+   and get the `backup-key.txt` from the escrow. The newest backup is the latest
+   file in either `hourly/` or `postgres/`; compare the dates, since the newest
+   is usually an hourly one. The settings file is the latest in `config/`. Take
+   them from R2 (Cloudflare dashboard → R2 → `maestro-backups`). If Cloudflare is
+   unavailable, take them from Backblaze (bucket → **Browse Files**, same names).
+   Decrypt:
 
 ```bash
-age -d -i backup-key.txt -o sms.dump sms-YYYYMMDDTHHMMSSZ.dump.age
+age -d -i backup-key.txt -o sms.dump sms-YYYYMMDDTHHMMSSZ[-hourly].dump.age
 age -d -i backup-key.txt -o env     env-YYYYMMDDTHHMMSSZ.age
 ```
 
@@ -631,7 +729,7 @@ Start with `sms status`, then `sms logs <service>`. Ctrl-C stops following logs.
 | Every login says "too many attempts" | Real client IPs not restored | Check `nginx.prod.conf` is mounted (`sms compose config | grep nginx.prod`) |
 | Uploads fail in the browser only | R2 CORS rule | §6.3 — the origin must equal `PUBLIC_WEB_URL` exactly |
 | No emails arrive | Provider key or sending domain | `sms logs worker | grep -i email`; check the provider's dashboard |
-| Backup alert email | Backup failed | `journalctl -u maestro-backup -n 100`; the last line says why |
+| Backup alert email | Backup failed | `journalctl -u maestro-backup -n 100`; the last line names which copy failed (`R2` or `second`). One company down only: the other still holds the backup; fix the settings or wait for the provider, and check the next hour's run |
 | Drill failed | The latest dump does not restore safely | `journalctl -u maestro-drill -n 100`. SEV-2: take a new backup, drill it, find out why |
 | Disk above 80% | Images, logs or local dumps | `sms prune`; `du -sh /var/backups/maestro`; lower `BACKUP_RETENTION_DAYS`; resize the disk (§17) |
 | A container restarts again and again | Out of memory or a crash | `docker stats --no-stream`; `sms logs <service>`; raise its memory limit or resize (§17) |
@@ -653,8 +751,9 @@ severity, tell people, and write the post-mortem afterwards.
   `AUTH_SECRET_PREVIOUS`, a new one in `AUTH_SECRET`, redeploy, and clear
   `AUTH_SECRET_PREVIOUS` after 30 days. Update the escrow. Everyone keeps their
   session during the overlap.
-- **Rotating database, Redis and R2 credentials** is safe at any time: change
-  them at the source (R2 dashboard; `ALTER ROLE` for database roles), update the
+- **Rotating database, Redis, R2 and Backblaze credentials** is safe at any
+  time: change them at the source (R2 dashboard; `b2 key create` as in §6.5,
+  then delete the old key; `ALTER ROLE` for database roles), update the
   settings file, redeploy. Update the escrow.
 - **`DATA_ENCRYPTION_KEY` is never rotated** on this platform; there is no
   in-place re-encryption. If it may have leaked, treat it as a security incident

@@ -35,7 +35,7 @@ in hand before you start (production deployment guide §3 has the estimate).
 | Auth secret | `AUTH_SECRET` in `.env` | Secrets Manager | Carried over, so nobody is signed out (optional, §4.2) |
 | Redis | A container | ElastiCache | Nothing to move: queues are empty in maintenance and jobs re-register |
 | DNS | Cloudflare, record → tunnel | Cloudflare, record → CloudFront | One record changed at cutover; changed back to undo |
-| Backups | 6-hourly dumps to R2 | RDS automated backups + AWS Backup | New regime from day one on AWS; R2 copies kept 90 days |
+| Backups | Hourly dumps to R2 and Backblaze B2 | RDS automated backups + AWS Backup | New regime from day one on AWS; the R2 and Backblaze copies are kept 90 days |
 | Email, SMS, payments | Provider keys in `.env` | Secrets Manager / tfvars | Same keys; webhook URLs unchanged (same domain) |
 
 **Both databases must be Postgres 16.** `rds.tf` pins `engine_version = "16"` and
@@ -279,7 +279,7 @@ one is small. Turn the bastion on.
 3. **Final backup** of the frozen database, kept locally and off-site:
 
 ```bash
-sms backup
+sms backup --keeper
 sms backup --local-only --label cutover
 ```
 
@@ -347,7 +347,7 @@ second migration. So:
 ### 7.3 After a week
 
 1. On the single server, take one last backup and keep it with the escrow:
-   `sms backup` (it lands in R2 for 90 days) — and also download it to the
+   `sms backup --keeper` (it lands in R2 and Backblaze for 90 days) — and also download it to the
    company's archive.
 2. Stop the server's timers and the stack, then delete the server at the provider:
 

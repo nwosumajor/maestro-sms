@@ -220,6 +220,30 @@ describe("the sms tool", () => {
     expect(run(["env-check"]).out).toMatch(/file mode is 644/);
   });
 
+  it("warns when there is no second backup copy, and refuses a half-configured one", () => {
+    envFile();
+    const none = run(["env-check"]);
+    expect(none.out).toMatch(/BACKUP2_\* is empty — no second off-site copy/);
+    expect(none.status).toBe(0); // a warning, not a refusal: the site can run before §6.5 is done
+    envFile({ BACKUP2_BUCKET: "b", BACKUP2_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "k" });
+    const half = run(["env-check"]);
+    expect(half.out).toMatch(/second backup copy is half-configured/);
+    expect(half.status).not.toBe(0);
+    envFile({ BACKUP2_BUCKET: "b", BACKUP2_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s" });
+    const full = run(["env-check"]);
+    expect(full.out).not.toMatch(/BACKUP2/);
+    expect(full.status).toBe(0);
+  });
+
+  it("`status` still reports the backups before anything is deployed (it stopped at the first line once)", () => {
+    envFile();
+    const r = run(["status"]);
+    expect(r.status).toBe(0);
+    expect(r.out).toMatch(/not deployed yet/);
+    expect(r.out).toMatch(/Off-site R2 +never/);
+    expect(r.out).toMatch(/Second copy +never/);
+  });
+
   it("warns while the owner's bootstrap password is still set", () => {
     envFile({ PLATFORM_OWNER_PASSWORD: "x" });
     expect(run(["env-check"]).out).toMatch(/PLATFORM_OWNER_PASSWORD is set/);
@@ -277,6 +301,21 @@ describe("the runbooks name only files that exist", () => {
     expect(secrets).toMatch(/"data-encryption-key"\s*=\s*var\.existing_data_encryption_key != "" \? var\.existing_data_encryption_key : random_id\.data_encryption_key\.b64_std/);
     // The generated key must keep its protection.
     expect(code(read("infrastructure/terraform/secrets.tf"))).toMatch(/prevent_destroy\s*=\s*true/);
+  });
+
+  it("backs up every hour, and ships every copy to BOTH companies", () => {
+    // Hourly: a lost server costs at most about an hour of work.
+    const timer = code(readFileSync(join(infra, "server", "systemd", "maestro-backup.timer"), "utf8"));
+    expect(timer).toMatch(/^OnCalendar=\*-\*-\* \*:\d\d:00 UTC$/m);
+    // Both targets go through the one `ship` path, so neither can skip the size check.
+    const sh = code(read("infrastructure/server/backup-offsite.sh"));
+    expect(sh).toMatch(/^\s*if ship R2 /m);
+    expect(sh).toMatch(/^\s*if ship second /m);
+    expect(sh).toMatch(/head-object[^\n]*ContentLength/);
+    // A failure on EITHER is reported, and leaves the keeper due for the next hour.
+    expect(sh).toMatch(/FAILED\+=\(R2\)/);
+    expect(sh).toMatch(/FAILED\+=\(second\)/);
+    expect(sh.indexOf('fail "off-site copy FAILED')).toBeLessThan(sh.indexOf('> "$STATE/last-keeper"'));
   });
 
     it("the timers run scripts that exist", () => {

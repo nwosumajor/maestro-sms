@@ -23,7 +23,7 @@
 | Postgres (all tenant data) | RDS automated backups → point-in-time recovery | **14 days** | `infrastructure/terraform/rds.tf` (`backup_retention_period`) |
 | Postgres (archival) | AWS Backup plan — weekly + monthly snapshots | **90 / 365 days** | `infrastructure/terraform/backup.tf` |
 | Document Vault (S3: report cards, receipts, certificates) | Bucket **versioning** (undelete/overwrite recovery) + AWS Backup | versioning: indefinite; plan: 90 / 365 days | `s3.tf`, `backup.tf` |
-| Postgres (self-hosted / compose) | `infrastructure/scripts/backup.sh` (logical `pg_dump`, **with grants**) | `BACKUP_RETENTION_DAYS`, default 14 | the single server runs it every 6 h and ships an encrypted copy off-site — see the single-server runbook §13 |
+| Postgres (self-hosted / compose) | `infrastructure/scripts/backup.sh` (logical `pg_dump`, **with grants**) | `BACKUP_RETENTION_DAYS`, default 14 | the single server runs it every hour and ships an encrypted copy to two companies (R2 and Backblaze B2) — see the single-server runbook §13 |
 | Deletion safety | RDS `deletion_protection = true`, final snapshot on destroy | — | `rds.tf` |
 
 Encryption: RDS storage and the S3 vault use the customer-managed KMS key; the
