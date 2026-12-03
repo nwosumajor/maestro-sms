@@ -120,10 +120,13 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
   it("sets a plan and derives tranche states from cumulative payments", async () => {
     // 30k already paid -> tranche 1 (30k, past due date) is PAID, tranche 2
     // (overdue date, unpaid) is OVERDUE, tranche 3 (future) is UPCOMING.
+    // The future date is computed: a literal one ("2026-12-01") turned into a
+    // past date on the calendar and failed CI on every branch from that day.
+    const nextYear = `${new Date().getUTCFullYear() + 1}-06-01`;
     const plan = await svc.setPlan(staff(), planInvoice, [
       { dueDate: "2026-06-01", amountMinor: 30_000 },
       { dueDate: "2026-07-01", amountMinor: 30_000 },
-      { dueDate: "2026-12-01", amountMinor: 30_000 },
+      { dueDate: nextYear, amountMinor: 30_000 },
     ]);
     expect(plan.tranches.map((t) => t.state)).toEqual(["PAID", "OVERDUE", "UPCOMING"]);
     // The guardian sees the same plan (scoped read), an outsider would 404.
