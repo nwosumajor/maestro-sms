@@ -13,7 +13,7 @@
 #   sms status                 what is running, is it healthy, when was the backup
 #   sms logs [service]         follow logs (backend | worker | frontend | nginx | …)
 #   sms restart [service]      restart one service, or all
-#   sms backup                 take an off-site backup now
+#   sms backup [--keeper]      take an off-site backup now (--keeper: keep it 90 days)
 #   sms drill [dump]           prove the latest (or a given) local dump restores
 #   sms maintenance on|off     show / stop showing the maintenance page
 #   sms key-fingerprint        the encryption key's fingerprint, to compare with escrow
@@ -87,6 +87,13 @@ cmd_env_check() {
   for k in BACKUP_BUCKET BACKUP_ACCESS_KEY_ID BACKUP_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT; do
     [ -n "$(envget "$k")" ] || warn "$k is empty — off-site backups will not run"
   done
+  local b2set=0 k
+  for k in BACKUP2_BUCKET BACKUP2_ENDPOINT BACKUP2_ACCESS_KEY_ID BACKUP2_SECRET_ACCESS_KEY; do [ -n "$(envget "$k")" ] && b2set=$((b2set + 1)); done
+  if [ "$b2set" = 0 ]; then
+    warn "BACKUP2_* is empty — no second off-site copy: losing the Cloudflare account would lose every backup (runbook §6.5)"
+  elif [ "$b2set" -lt 4 ]; then
+    bad "the second backup copy is half-configured: set all of BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID, BACKUP2_SECRET_ACCESS_KEY"
+  fi
   [ -n "$(envget HEALTHCHECK_BACKUP_URL)" ] || warn "HEALTHCHECK_BACKUP_URL is empty — nobody is told if backups stop"
   [ -n "$(envget EMAIL_API_KEY)" ] || warn "EMAIL_API_KEY is empty — no email (receipts, invites, password resets) will be sent"
 
@@ -195,25 +202,34 @@ cmd_rollback() {
 # --- status ---------------------------------------------------------------------
 cmd_status() {
   echo "Version        $(current_tag || true)   (previous: $(previous_tag || echo none))"
-  local code; code="$(health_code)"
-  [ "$code" = "200" ] && grn "Web+API+DB     healthy (200)" || red "Web+API+DB     NOT healthy (answered $code)"
-  nginx_ok && echo "nginx          up" || red "nginx          NOT answering"
+  # No version recorded (before the first deploy, or mid-rebuild): the compose
+  # checks cannot run — `compose` would exit the whole report on its first call,
+  # silently, and hide the backup lines below, which are what matter then.
+  if [ -z "$(current_tag || true)" ]; then
+    yel "Web+API+DB     not deployed yet (no version recorded) — sms deploy <tag>"
+  else
+    local code; code="$(health_code)"
+    [ "$code" = "200" ] && grn "Web+API+DB     healthy (200)" || red "Web+API+DB     NOT healthy (answered $code)"
+    nginx_ok && echo "nginx          up" || red "nginx          NOT answering"
+  fi
   [ -n "$(docker ps -q --filter label=com.docker.compose.project=$PROJECT --filter label=com.docker.compose.service=cloudflared --filter status=running)" ] \
     && echo "Tunnel         running (check the public site too: the tunnel can run and still be unrouted)" || red "Tunnel         cloudflared is NOT running — the public cannot reach the site"
   [ -f "$INFRA/server/maintenance/on" ] && yel "Maintenance    ON — the public sees the maintenance page" || echo "Maintenance    off"
   local last; last="$(ls -1t "$BACKUP_DIR"/sms-*.dump 2>/dev/null | head -1 || true)"
   if [ -n "$last" ]; then
     local age=$(( ( $(date +%s) - $(stat -c %Y "$last") ) / 3600 ))
-    [ "$age" -le 8 ] && echo "Last backup    $age h ago  ($(basename "$last"))" || red "Last backup    $age h ago — backups are NOT running ($(basename "$last"))"
+    [ "$age" -le 2 ] && echo "Last backup    $age h ago  ($(basename "$last"))" || red "Last backup    $age h ago — hourly backups are NOT running ($(basename "$last"))"
   else
     red "Last backup    none found in $BACKUP_DIR"
   fi
-  [ -f "$STATE/last-offsite" ] && echo "Last off-site  $(cat "$STATE/last-offsite")" || yel "Last off-site  never"
+  [ -f "$STATE/last-offsite" ] && echo "Off-site R2    $(cat "$STATE/last-offsite")" || yel "Off-site R2    never"
+  [ -f "$STATE/last-offsite-second" ] && echo "Second copy    $(cat "$STATE/last-offsite-second")" || yel "Second copy    never (BACKUP2_*, runbook §6.5)"
   [ -f "$STATE/last-drill" ] && echo "Last drill     $(cat "$STATE/last-drill")" || yel "Last drill     never"
   echo "Disk           $(df -h --output=used,size,pcent / | tail -1 | awk '{print $1" of "$2" ("$3")"}')"
   echo "Memory         $(free -h | awk '/^Mem:/ {print $3" of "$2" used"}')"
   echo
-  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' || true
+  [ -n "$(current_tag || true)" ] && { compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}' || true; }
+  return 0
 }
 
 # --- backup / drill ------------------------------------------------------------

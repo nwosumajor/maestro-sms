@@ -3,10 +3,10 @@
 # backup-offsite.sh — dump the database, keep a local copy, ship an ENCRYPTED
 # copy off the server, and SAY whether it worked.
 # =============================================================================
-# Runs every six hours from the maestro-backup timer, and before every deploy
+# Runs EVERY HOUR from the maestro-backup timer, and before every deploy
 # (`--local-only`, since a deploy may run a migration). On a single server the
 # disk is a single point of failure: a dump that only exists on that disk is
-# not a backup.
+# not a backup — and neither is one that exists only with one company.
 #
 #   1. pg_dump inside the database container (version-matched — see backup.sh)
 #      WITH grants, so a restore gives the app role back exactly what it had.
@@ -15,17 +15,22 @@
 #   3. Encrypt to the age PUBLIC key (BACKUP_AGE_RECIPIENT). The private key is
 #      NOT on this server: a stolen backup-bucket token reveals nothing, and the
 #      dump holds children's records in the clear apart from the encrypted fields.
-#   4. Upload to the BACKUP bucket with a token that can reach only that bucket,
-#      then READ BACK its size: an upload that "succeeded" and stored nothing is
-#      the failure a backup job must not be able to commit silently.
-#   5. Also ship the settings file, encrypted the same way: with the database
-#      dump it is everything needed to rebuild the server.
+#   4. Upload to R2 AND to a second company (Backblaze B2), each with a token
+#      that reaches only its bucket, then READ BACK each size: an upload that
+#      "succeeded" and stored nothing is the failure a backup job must not be
+#      able to commit silently.
+#   5. Every sixth hour is a KEEPER (90 days); the rest are HOURLY (7 days).
+#      A keeper also ships the settings file, encrypted the same way: with the
+#      database dump it is everything needed to rebuild the server.
 #   6. Ping HEALTHCHECK_BACKUP_URL (or <url>/fail). A backup nobody hears about
 #      failing has, in practice, already failed.
 #
 #   backup-offsite.sh                 full run
 #   backup-offsite.sh --local-only    dump locally only (pre-deploy)
 #   backup-offsite.sh --label NAME    tag the file name (e.g. pre-deploy)
+#   backup-offsite.sh --keeper        make THIS run a 90-day keeper whatever the
+#                                     hour (a backup somebody means to keep —
+#                                     before a restore, the AWS cutover)
 # =============================================================================
 set -Eeuo pipefail
 
@@ -40,10 +45,11 @@ AWS_CLI_IMAGE="${AWS_CLI_IMAGE:-amazon/aws-cli:2.17.0}"
 # shellcheck source=lib.sh
 . "$(dirname "$(readlink -f "$0")")/lib.sh"
 
-LOCAL_ONLY=0; LABEL=""
+LOCAL_ONLY=0; LABEL=""; FORCE_KEEPER=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --local-only) LOCAL_ONLY=1 ;;
+    --keeper) FORCE_KEEPER=1 ;;
     --label) LABEL="$2"; shift ;;
     *) die "unknown option $1" ;;
   esac
@@ -75,34 +81,101 @@ echo "[backup] local copy verified readable: $OUT"
 
 if [ "$LOCAL_ONLY" = "1" ]; then trap - ERR; exit 0; fi
 
-# 3-4. Encrypt and ship.
-RECIPIENT="$(envget BACKUP_AGE_RECIPIENT)"; BUCKET="$(envget BACKUP_BUCKET)"; ENDPOINT="$(envget S3_ENDPOINT)"
-KEY_ID="$(envget BACKUP_ACCESS_KEY_ID)"; SECRET="$(envget BACKUP_SECRET_ACCESS_KEY)"
-[ -n "$RECIPIENT" ] && [ -n "$BUCKET" ] && [ -n "$KEY_ID" ] && [ -n "$SECRET" ] || fail "off-site settings are incomplete (BACKUP_* in $ENV_FILE)"
-command -v age >/dev/null || fail "age is not installed (apt install age)"
+# 3. Which TIER is this run? Hourly runs keep the worst-case loss to an hour;
+# every sixth hour (measured from the last one, not the clock, so a run missed
+# while the server was off is made up by the next) is a KEEPER, kept 90 days
+# off-site with the settings file beside it. Hourly copies are kept 7 days
+# off-site and BACKUP_HOURLY_LOCAL_HOURS on this disk — keeping 90 days of
+# hourly dumps would cost six times as much to say nothing more useful.
+NOW="$(date +%s)"; LAST_KEEPER="$(cat "$STATE/last-keeper" 2>/dev/null | tr -dc 0-9 || true)"
+if [ "$FORCE_KEEPER" = 1 ] || [ -z "$LAST_KEEPER" ] || [ $(( NOW - LAST_KEEPER )) -ge 19800 ]; then
+  TIER=keeper; PREFIX="postgres/$(date -u +%Y/%m)"
+else
+  TIER=hourly; PREFIX="hourly/$(date -u +%Y/%m/%d)"
+  NEW="${OUT%.dump}-hourly.dump"; mv "$OUT" "$NEW"; OUT="$NEW"
+  HOURS="$(envget BACKUP_HOURLY_LOCAL_HOURS)"; HOURS="${HOURS:-48}"
+  find "$BACKUP_DIR" -name 'sms-*-hourly.dump' -type f -mmin "+$(( HOURS * 60 ))" -print -delete | sed 's/^/[backup] pruned /' || true
+fi
+echo "[backup] tier: $TIER"
 
+# 4. Encrypt once.
+RECIPIENT="$(envget BACKUP_AGE_RECIPIENT)"
+[ -n "$RECIPIENT" ] || fail "BACKUP_AGE_RECIPIENT is empty in $ENV_FILE"
+command -v age >/dev/null || fail "age is not installed (apt install age)"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 NAME="$(basename "$OUT").age"
 age -r "$RECIPIENT" -o "$STAGE/$NAME" "$OUT"
-cp "$ENV_FILE" "$STAGE/env"; ENVNAME="env-$(date -u +%Y%m%dT%H%M%SZ).age"
-age -r "$RECIPIENT" -o "$STAGE/$ENVNAME" "$STAGE/env"; rm -f "$STAGE/env"
-
-s3() {
-  # AWS_CLI_NETWORK: only for a rehearsal whose stand-in bucket lives on a
-  # compose network. On a server the endpoint is R2, on the public internet.
-  docker run --rm -v "$STAGE:/data:ro" ${AWS_CLI_NETWORK:+--network "$AWS_CLI_NETWORK"} \
-    -e AWS_ACCESS_KEY_ID="$KEY_ID" -e AWS_SECRET_ACCESS_KEY="$SECRET" -e AWS_DEFAULT_REGION=auto \
-    "$AWS_CLI_IMAGE" --endpoint-url "$ENDPOINT" "$@"
-}
-PREFIX="postgres/$(date -u +%Y/%m)"
-s3 s3 cp "/data/$NAME" "s3://$BUCKET/$PREFIX/$NAME" --only-show-errors
-s3 s3 cp "/data/$ENVNAME" "s3://$BUCKET/config/$ENVNAME" --only-show-errors
-
+ENVNAME=""
+if [ "$TIER" = keeper ]; then
+  cp "$ENV_FILE" "$STAGE/env"; ENVNAME="env-$(date -u +%Y%m%dT%H%M%SZ).age"
+  age -r "$RECIPIENT" -o "$STAGE/$ENVNAME" "$STAGE/env"; rm -f "$STAGE/env"
+fi
 LOCAL_SIZE="$(stat -c %s "$STAGE/$NAME")"
-REMOTE_SIZE="$(s3 s3api head-object --bucket "$BUCKET" --key "$PREFIX/$NAME" --query ContentLength --output text | tr -dc 0-9)"
-[ "$LOCAL_SIZE" = "$REMOTE_SIZE" ] || fail "uploaded size $REMOTE_SIZE does not match local $LOCAL_SIZE"
 
-trap - ERR
-echo "$(date -u +%FT%TZ) $PREFIX/$NAME ($LOCAL_SIZE bytes)" > "$STATE/last-offsite"
+# 5. Ship to EVERY off-site target, and verify each by reading its size back.
+#   R2        (BACKUP_*)   — required.
+#   SECOND    (BACKUP2_*)  — a different COMPANY (Backblaze B2), so that losing
+#                            the Cloudflare account — suspended, taken over,
+#                            billing lapsed — does not take every backup with
+#                            it. Its key can write but NOT delete (runbook §6.5),
+#                            so neither can anybody who breaks into this server.
+# A target that fails does not stop the other: one good copy is worth having,
+# and the run still reports FAILURE so somebody is told.
+#
+# No `set -e` inside `ship`: a function called from `if` runs with errexit OFF,
+# so every step checks itself and returns non-zero.
+ship() { # label endpoint region bucket key-id secret
+  local label="$1" endpoint="$2" region="$3" bucket="$4" kid="$5" sec="$6" remote
+  s3() {
+    # AWS_CLI_NETWORK: only for a rehearsal whose stand-in bucket lives on a
+    # compose network. On a server the endpoints are on the public internet.
+    docker run --rm -v "$STAGE:/data:ro" ${AWS_CLI_NETWORK:+--network "$AWS_CLI_NETWORK"} \
+      -e AWS_ACCESS_KEY_ID="$kid" -e AWS_SECRET_ACCESS_KEY="$sec" -e AWS_DEFAULT_REGION="$region" \
+      "$AWS_CLI_IMAGE" --endpoint-url "$endpoint" "$@"
+  }
+  s3 s3 cp "/data/$NAME" "s3://$bucket/$PREFIX/$NAME" --only-show-errors || { red "[backup] $label: upload failed"; return 1; }
+  if [ -n "$ENVNAME" ]; then
+    s3 s3 cp "/data/$ENVNAME" "s3://$bucket/config/$ENVNAME" --only-show-errors || { red "[backup] $label: settings upload failed"; return 1; }
+  fi
+  remote="$(s3 s3api head-object --bucket "$bucket" --key "$PREFIX/$NAME" --query ContentLength --output text | tr -dc 0-9)"
+  [ "$LOCAL_SIZE" = "$remote" ] || { red "[backup] $label: stored size '${remote:-none}' does not match local $LOCAL_SIZE"; return 1; }
+  grn "[backup] $label copy verified: s3://$bucket/$PREFIX/$NAME ($LOCAL_SIZE bytes)"
+}
+
+trap - ERR   # from here every failure is collected and reported together
+FAILED=()
+
+BUCKET="$(envget BACKUP_BUCKET)"; ENDPOINT="$(envget S3_ENDPOINT)"
+KEY_ID="$(envget BACKUP_ACCESS_KEY_ID)"; SECRET="$(envget BACKUP_SECRET_ACCESS_KEY)"
+if [ -n "$BUCKET" ] && [ -n "$ENDPOINT" ] && [ -n "$KEY_ID" ] && [ -n "$SECRET" ]; then
+  if ship R2 "$ENDPOINT" auto "$BUCKET" "$KEY_ID" "$SECRET"; then
+    echo "$(date -u +%FT%TZ) $PREFIX/$NAME ($LOCAL_SIZE bytes)" > "$STATE/last-offsite"
+  else FAILED+=(R2); fi
+else
+  red "[backup] R2 settings are incomplete (BACKUP_BUCKET, S3_ENDPOINT, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY)"; FAILED+=(R2)
+fi
+
+B2_BUCKET="$(envget BACKUP2_BUCKET)"; B2_ENDPOINT="$(envget BACKUP2_ENDPOINT)"; B2_REGION="$(envget BACKUP2_REGION)"
+B2_KEY_ID="$(envget BACKUP2_ACCESS_KEY_ID)"; B2_SECRET="$(envget BACKUP2_SECRET_ACCESS_KEY)"
+# Backblaze's endpoint names its region (s3.<region>.backblazeb2.com) and it
+# signs requests with it, so derive it rather than ask for it twice.
+[ -n "$B2_REGION" ] || B2_REGION="$(printf '%s' "$B2_ENDPOINT" | sed -n 's#^https\?://s3\.\([a-z0-9-]*\)\.backblazeb2\.com.*#\1#p')"
+if [ -z "$B2_BUCKET$B2_ENDPOINT$B2_KEY_ID$B2_SECRET" ]; then
+  yel "[backup] no second copy: BACKUP2_* is not set (runbook §6.5). Losing the Cloudflare account would lose every backup."
+elif [ -n "$B2_BUCKET" ] && [ -n "$B2_ENDPOINT" ] && [ -n "$B2_REGION" ] && [ -n "$B2_KEY_ID" ] && [ -n "$B2_SECRET" ]; then
+  if ship second "$B2_ENDPOINT" "$B2_REGION" "$B2_BUCKET" "$B2_KEY_ID" "$B2_SECRET"; then
+    echo "$(date -u +%FT%TZ) $PREFIX/$NAME ($LOCAL_SIZE bytes)" > "$STATE/last-offsite-second"
+  else FAILED+=(second); fi
+else
+  red "[backup] the second copy is half-configured: BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID and BACKUP2_SECRET_ACCESS_KEY are all needed (and BACKUP2_REGION when the endpoint does not name one)"
+  FAILED+=(second)
+fi
+
+if [ "${#FAILED[@]}" -gt 0 ]; then
+  # A keeper that did not reach every target stays DUE, so the next hour retries
+  # it rather than waiting six.
+  fail "off-site copy FAILED for: ${FAILED[*]}"
+fi
+[ "$TIER" = keeper ] && echo "$NOW" > "$STATE/last-keeper"
 ping_hc "$HC_URL" ""
-grn "[backup] off-site copy verified: s3://$BUCKET/$PREFIX/$NAME ($LOCAL_SIZE bytes)"
+grn "[backup] $TIER backup complete"
