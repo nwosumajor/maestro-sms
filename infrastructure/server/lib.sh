@@ -46,5 +46,23 @@ compose() {
 pg_container() { docker ps -q --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=postgres" | head -1; }
 
 
+# Which LONG-TERM copies does a keeper taken at epoch $1 owe? One prefix per
+# line: `monthly/YYYY/MM` for the first keeper of each month, `yearly/YYYY` for
+# the first of each year. The 90-day keepers alone leave a gap a school feels:
+# a mistake nobody notices for a term — a wiped fee ledger, an import that
+# overwrote pupils' records — has outlived every backup that could undo it.
+# "Due" is read from what was last RECORDED, and that is written only once
+# every target has the copy (longterm_record), so a failed copy stays due.
+longterm_due() {
+  local m y
+  m="$(date -u -d "@$1" +%Y/%m)"; y="$(date -u -d "@$1" +%Y)"
+  [ "$(cat "$STATE/last-monthly" 2>/dev/null || true)" = "$m" ] || echo "monthly/$m"
+  [ "$(cat "$STATE/last-yearly" 2>/dev/null || true)" = "$y" ] || echo "yearly/$y"
+}
+longterm_record() {
+  date -u -d "@$1" +%Y/%m > "$STATE/last-monthly"
+  date -u -d "@$1" +%Y > "$STATE/last-yearly"
+}
+
 # A healthchecks.io-style ping: <url> on success, <url>/fail on failure.
 ping_hc() { [ -n "$1" ] && curl -fsS -m 10 --retry 3 "$1$2" >/dev/null 2>&1 || true; }

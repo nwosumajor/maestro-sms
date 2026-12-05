@@ -17,7 +17,8 @@
 #   5. a swap file (a memory spike becomes slow, not an out-of-memory kill)
 #   6. Docker Engine + Compose plugin from Docker's own repository
 #   7. age (backup encryption), the directories, and the `sms` command
-#   8. the systemd timers: backups every 6 h, the restore drill weekly
+#   8. the systemd timers, installed but NOT started (the first deploy starts
+#      them): backups hourly, uploaded files copied nightly, the drill weekly
 #   9. UTC clock (the application decides each SCHOOL's local day itself)
 # It does NOT create the settings file or start anything — that is the runbook's
 # next step, done deliberately by a person.
@@ -124,9 +125,11 @@ for u in "$ROOT"/infrastructure/server/systemd/*.service "$ROOT"/infrastructure/
   sed -e "s#@ROOT@#$ROOT#g" -e "s#@OPERATOR@#$OPERATOR#g" "$u" > "/etc/systemd/system/$(basename "$u")"
 done
 systemctl daemon-reload
-systemctl enable maestro-backup.timer maestro-drill.timer >/dev/null
-# Started only once the stack is up (the runbook's first deploy enables them):
-# a timer firing before there is a database fails, and pages you, for nothing.
+# INSTALLED, not enabled: an enabled timer starts at the next boot, and one
+# firing before there is a database fails, and pages you, for nothing. The
+# runbook's first deploy (§9.4) enables and starts them, once, by hand.
+# (Before this, bootstrap enabled them — a reboot before the first deploy
+# started them anyway.)
 
 step "9. clock"
 timedatectl set-timezone UTC

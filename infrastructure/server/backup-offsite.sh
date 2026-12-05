@@ -21,7 +21,10 @@
 #      able to commit silently.
 #   5. Every sixth hour is a KEEPER (90 days); the rest are HOURLY (7 days).
 #      A keeper also ships the settings file, encrypted the same way: with the
-#      database dump it is everything needed to rebuild the server.
+#      database dump it is everything needed to rebuild the server. The first
+#      keeper of each month is ALSO stored under monthly/ (kept 2 years) and the
+#      first of each year under yearly/ (kept 7 years) — the bucket's lifecycle
+#      rules decide how long, this script only decides which copies are owed.
 #   6. Ping HEALTHCHECK_BACKUP_URL (or <url>/fail). A backup nobody hears about
 #      failing has, in practice, already failed.
 #
@@ -97,6 +100,10 @@ else
   find "$BACKUP_DIR" -name 'sms-*-hourly.dump' -type f -mmin "+$(( HOURS * 60 ))" -print -delete | sed 's/^/[backup] pruned /' || true
 fi
 echo "[backup] tier: $TIER"
+# Every key this run's dump is stored under, at EVERY target.
+LONGTERM=()
+[ "$TIER" = keeper ] && mapfile -t LONGTERM < <(longterm_due "$NOW")
+[ "${#LONGTERM[@]}" -gt 0 ] && echo "[backup] also owed: ${LONGTERM[*]}"
 
 # 4. Encrypt once.
 RECIPIENT="$(envget BACKUP_AGE_RECIPIENT)"
@@ -111,6 +118,8 @@ if [ "$TIER" = keeper ]; then
   age -r "$RECIPIENT" -o "$STAGE/$ENVNAME" "$STAGE/env"; rm -f "$STAGE/env"
 fi
 LOCAL_SIZE="$(stat -c %s "$STAGE/$NAME")"
+KEYS=("$PREFIX/$NAME")
+for p in "${LONGTERM[@]}"; do KEYS+=("$p/$NAME"); done
 
 # 5. Ship to EVERY off-site target, and verify each by reading its size back.
 #   R2        (BACKUP_*)   — required.
@@ -129,17 +138,23 @@ ship() { # label endpoint region bucket key-id secret
   s3() {
     # AWS_CLI_NETWORK: only for a rehearsal whose stand-in bucket lives on a
     # compose network. On a server the endpoints are on the public internet.
+    # The keys go to the container BY NAME (`-e NAME`, value from this
+    # environment): a value on the command line is readable in the process list.
+    AWS_ACCESS_KEY_ID="$kid" AWS_SECRET_ACCESS_KEY="$sec" AWS_DEFAULT_REGION="$region" \
     docker run --rm -v "$STAGE:/data:ro" ${AWS_CLI_NETWORK:+--network "$AWS_CLI_NETWORK"} \
-      -e AWS_ACCESS_KEY_ID="$kid" -e AWS_SECRET_ACCESS_KEY="$sec" -e AWS_DEFAULT_REGION="$region" \
+      -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
       "$AWS_CLI_IMAGE" --endpoint-url "$endpoint" "$@"
   }
-  s3 s3 cp "/data/$NAME" "s3://$bucket/$PREFIX/$NAME" --only-show-errors || { red "[backup] $label: upload failed"; return 1; }
   if [ -n "$ENVNAME" ]; then
     s3 s3 cp "/data/$ENVNAME" "s3://$bucket/config/$ENVNAME" --only-show-errors || { red "[backup] $label: settings upload failed"; return 1; }
   fi
-  remote="$(s3 s3api head-object --bucket "$bucket" --key "$PREFIX/$NAME" --query ContentLength --output text | tr -dc 0-9)"
-  [ "$LOCAL_SIZE" = "$remote" ] || { red "[backup] $label: stored size '${remote:-none}' does not match local $LOCAL_SIZE"; return 1; }
-  grn "[backup] $label copy verified: s3://$bucket/$PREFIX/$NAME ($LOCAL_SIZE bytes)"
+  local key
+  for key in "${KEYS[@]}"; do
+    s3 s3 cp "/data/$NAME" "s3://$bucket/$key" --only-show-errors || { red "[backup] $label: upload of $key failed"; return 1; }
+    remote="$(s3 s3api head-object --bucket "$bucket" --key "$key" --query ContentLength --output text | tr -dc 0-9)"
+    [ "$LOCAL_SIZE" = "$remote" ] || { red "[backup] $label: $key stored size '${remote:-none}' does not match local $LOCAL_SIZE"; return 1; }
+    grn "[backup] $label copy verified: s3://$bucket/$key ($LOCAL_SIZE bytes)"
+  done
 }
 
 trap - ERR   # from here every failure is collected and reported together
@@ -176,6 +191,9 @@ if [ "${#FAILED[@]}" -gt 0 ]; then
   # it rather than waiting six.
   fail "off-site copy FAILED for: ${FAILED[*]}"
 fi
-[ "$TIER" = keeper ] && echo "$NOW" > "$STATE/last-keeper"
+if [ "$TIER" = keeper ]; then
+  echo "$NOW" > "$STATE/last-keeper"
+  longterm_record "$NOW"
+fi
 ping_hc "$HC_URL" ""
 grn "[backup] $TIER backup complete"

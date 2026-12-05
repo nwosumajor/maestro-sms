@@ -14,6 +14,7 @@
 #   sms logs [service]         follow logs (backend | worker | frontend | nginx | …)
 #   sms restart [service]      restart one service, or all
 #   sms backup [--keeper]      take an off-site backup now (--keeper: keep it 90 days)
+#   sms copy-documents         copy uploaded files to the second company now
 #   sms drill [dump]           prove the latest (or a given) local dump restores
 #   sms maintenance on|off     show / stop showing the maintenance page
 #   sms key-fingerprint        the encryption key's fingerprint, to compare with escrow
@@ -95,6 +96,7 @@ cmd_env_check() {
     bad "the second backup copy is half-configured: set all of BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID, BACKUP2_SECRET_ACCESS_KEY"
   fi
   [ -n "$(envget HEALTHCHECK_BACKUP_URL)" ] || warn "HEALTHCHECK_BACKUP_URL is empty — nobody is told if backups stop"
+  [ -n "$(envget HEALTHCHECK_DOCUMENTS_URL)" ] || warn "HEALTHCHECK_DOCUMENTS_URL is empty — nobody is told if the nightly copy of uploaded files stops"
   [ -n "$(envget EMAIL_API_KEY)" ] || warn "EMAIL_API_KEY is empty — no email (receipts, invites, password resets) will be sent"
 
   [ -n "$(envget CLOUDFLARE_TUNNEL_TOKEN)" ] && ok "CLOUDFLARE_TUNNEL_TOKEN is set" || bad "CLOUDFLARE_TUNNEL_TOKEN is empty — the public cannot reach the site"
@@ -224,6 +226,8 @@ cmd_status() {
   fi
   [ -f "$STATE/last-offsite" ] && echo "Off-site R2    $(cat "$STATE/last-offsite")" || yel "Off-site R2    never"
   [ -f "$STATE/last-offsite-second" ] && echo "Second copy    $(cat "$STATE/last-offsite-second")" || yel "Second copy    never (BACKUP2_*, runbook §6.5)"
+  [ -f "$STATE/last-documents-copy" ] && echo "Files copy     $(cat "$STATE/last-documents-copy")" || yel "Files copy     never (uploaded files have ONE copy until it runs — runbook §6.6)"
+  [ -f "$STATE/last-monthly" ] && echo "Long-term      monthly $(cat "$STATE/last-monthly"), yearly $(cat "$STATE/last-yearly" 2>/dev/null || echo none)" || yel "Long-term      none yet (the first keeper makes one)"
   [ -f "$STATE/last-drill" ] && echo "Last drill     $(cat "$STATE/last-drill")" || yel "Last drill     never"
   echo "Disk           $(df -h --output=used,size,pcent / | tail -1 | awk '{print $1" of "$2" ("$3")"}')"
   echo "Memory         $(free -h | awk '/^Mem:/ {print $3" of "$2" used"}')"
@@ -234,6 +238,7 @@ cmd_status() {
 
 # --- backup / drill ------------------------------------------------------------
 cmd_backup() { run "$INFRA/server/backup-offsite.sh" "$@"; }
+cmd_copy_documents() { "$INFRA/server/copy-documents.sh"; }
 
 cmd_drill() {
   local dump="${1:-$(ls -1t "$BACKUP_DIR"/sms-*.dump 2>/dev/null | head -1 || true)}"
@@ -304,6 +309,7 @@ main() {
     logs)            compose logs -f --tail=200 "$@" ;;
     restart)         compose restart "$@" ;;
     backup)          cmd_backup "$@" ;;
+    copy-documents)  cmd_copy_documents ;;
     drill)           cmd_drill "$@" ;;
     maintenance)     cmd_maintenance "$@" ;;
     key-fingerprint) cmd_key_fingerprint ;;
