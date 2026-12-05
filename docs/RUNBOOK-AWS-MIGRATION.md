@@ -352,7 +352,7 @@ second migration. So:
 2. Stop the server's timers and the stack, then delete the server at the provider:
 
 ```bash
-sudo systemctl disable --now maestro-backup.timer maestro-drill.timer
+sudo systemctl disable --now maestro-backup.timer maestro-drill.timer maestro-documents.timer
 sms compose down        # NOT 'down -v' until the last backup is confirmed elsewhere
 ```
 

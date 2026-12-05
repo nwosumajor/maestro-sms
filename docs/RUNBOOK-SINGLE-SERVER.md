@@ -28,17 +28,24 @@ development stack does, with production settings layered on top:
 | Redis 7 | A container | Queues, caches, rate limits |
 | Cloudflare R2 | Cloudflare | Uploaded files: report cards, documents, logos, recordings |
 | Cloudflare R2 (second bucket) | Cloudflare | Encrypted database backups, every hour |
-| Backblaze B2 | Backblaze — a different company | A second copy of every encrypted backup |
+| Backblaze B2 | Backblaze — a different company | A second copy of every encrypted backup, and every uploaded file (nightly) |
 
 **Where the backups live, and why there are two.** The server keeps two days of
 backups on its own disk for a quick undo, and those die with it. The backups that
 matter are sent **every hour** to two places run by two different companies:
 Cloudflare R2 and Backblaze B2. If the server is lost, both survive. If the
 Cloudflare account is lost (suspended, taken over, an unpaid card), the Backblaze
-copy survives. The Backblaze key can add backups but cannot delete them, so
-neither can anyone who breaks into the server. The R2 token *can* delete:
-Cloudflare offers no add-only token, and that is the other reason for the second
-copy.
+copy survives. The Backblaze key can add files but cannot delete them, so
+neither can anyone who breaks into the server. It *can* hide a file, and
+Backblaze keeps a hidden file for 30 days before removing it, so a hide is undone
+within that month (§15). The R2 token *can* delete: Cloudflare offers no add-only
+token, and that is the other reason for the second copy.
+
+**How far back you can go.** Any hour of the last 7 days; any six-hour point of
+the last 90 days; the start of any month of the last 2 years; the start of any
+year of the last 7. A mistake nobody notices for a whole term (a wiped fee
+ledger, an import that overwrote pupils' records) can still be undone. Uploaded
+files are copied to Backblaze every night, so they too are at two companies.
 
 **This is backup, not failover.** If the server goes down, the site is down
 until a new one is built from those backups (§13.3, about one to two hours). At
@@ -65,7 +72,7 @@ Check current prices before you buy; they change.
 | Server, 4 vCPU / 8 GB RAM / 80+ GB SSD | Hetzner CPX31 or CCX13, DigitalOcean, Vultr | $15–50 |
 | Cloudflare (DNS, tunnel, protection) | Free plan | $0 |
 | Cloudflare R2 storage | ~10 GB of files and backups | $0–2 (first 10 GB free) |
-| Backblaze B2 | The second copy of the backups | $0–2 (first 10 GB free, then about $6 per TB) |
+| Backblaze B2 | The second copy of the backups and of uploaded files | $0–2 (first 10 GB free, then about $6 per TB) |
 | Uptime and backup alerts | healthchecks.io free plan + an uptime monitor | $0 |
 | Email sending | Resend or Postmark | $0–20 |
 | **Total** | | **about $20–75** |
@@ -91,6 +98,7 @@ turn on two-factor authentication everywhere.
    the free tier).
 4. **GitHub** access to the repository, to create a read-only package token.
 5. **Backblaze B2** (backblaze.com → B2 Cloud Storage), for the second copy of
+   the uploaded files and
    the backups. A different company from Cloudflare on purpose.
 6. **healthchecks.io** (free), for backup alerts.
 7. **An email provider** (Resend or Postmark) with your sending domain verified
@@ -288,19 +296,36 @@ Use your real `PUBLIC_WEB_URL`, exactly (scheme included, no trailing slash).
 
 A backup is taken every hour. Every sixth one is a **keeper**, kept for 90 days
 with an encrypted copy of the settings file beside it; the others are **hourly**
-copies, kept for 7 days. So you can go back to any hour of the last week, and to
-any six-hour point of the last three months.
+copies, kept for 7 days. The first keeper of each month is also stored under
+`monthly/` (kept 2 years) and the first of each year under `yearly/` (kept 7
+years: about how long financial and payroll records must be kept). So you can go
+back to any hour of the last week, any six-hour point of the last three months,
+the start of any month of the last two years, and the start of any year of the
+last seven.
 
-`maestro-backups` → **Settings** → **Object lifecycle rules** → add three rules:
+`maestro-backups` → **Settings** → **Object lifecycle rules** → add five rules:
 
 | Prefix | Delete objects after |
 |---|---|
 | `postgres/` | 90 days |
 | `config/` | 90 days |
 | `hourly/` | 7 days |
+| `monthly/` | 730 days |
+| `yearly/` | 2555 days |
 
-That is about 360 keepers plus 168 hourly copies. While the database is small,
-that stays within the free tier.
+That is about 360 keepers, 168 hourly copies, 24 monthly and 7 yearly. While the
+database is small, that stays within the free tier.
+
+**Never add a lifecycle rule to `maestro-documents`.** It would delete schools'
+files.
+
+**The long-term copies hold personal data for years**, including about pupils
+whose records a school later erases. That is lawful as a backup kept for a
+stated purpose (restoring after a loss; financial records the law requires), but
+it must be in the privacy notice schools are given, and a restore from an old
+backup must re-apply every erasure made since (§13.2). If your legal advice is
+to keep them for less, shorten the `monthly/` and `yearly/` rules here and in
+§6.5; nothing on the server needs to change.
 
 ### 6.5 The second copy: Backblaze B2
 
@@ -316,13 +341,22 @@ the same encrypted files, under the same names.
    server is better.
 
 2. **How long files are kept.** On the bucket → **Lifecycle Settings** → **Use
-   custom lifecycle rules**, and add three:
+   custom lifecycle rules**, and add six:
 
    | File name prefix | Days till hide | Days till delete |
    |---|---|---|
-   | `postgres/` | 90 | 1 |
-   | `config/` | 90 | 1 |
-   | `hourly/` | 7 | 1 |
+   | `postgres/` | 90 | 30 |
+   | `config/` | 90 | 30 |
+   | `hourly/` | 7 | 30 |
+   | `monthly/` | 730 | 30 |
+   | `yearly/` | 2555 | 30 |
+   | `documents/` | *(leave empty)* | 30 |
+
+   *Days till delete* is counted from when a file is **hidden**, and it is 30, not
+   1, on purpose: the server's key cannot delete a file but it can hide one, so
+   30 days is how long a hide done by someone who broke in can still be undone.
+   `documents/` is never hidden by age; its rule only clears away a file 30 days
+   after it is hidden (an erasure, §6.6) or replaced.
 
 3. **A key that can add files but not delete them.** The website's key form
    cannot make exactly this key, so use Backblaze's command-line tool on **your
@@ -339,7 +373,8 @@ the same encrypted files, under the same names.
    It prints the new key's ID and the key itself, once. These go into
    `BACKUP2_ACCESS_KEY_ID` and `BACKUP2_SECRET_ACCESS_KEY`. **`deleteFiles` is
    deliberately missing.** Someone with this key (anyone who breaks into the
-   server) can add backups but cannot remove one. Older versions of the tool
+   server) can add files but cannot remove one. They can hide one, which the
+   30-day rule in step 2 makes recoverable (§15). Older versions of the tool
    spell the commands `b2 authorize-account` and `b2 create-key`.
 
    The master key never goes on the server. Keep it in the password manager.
@@ -349,12 +384,52 @@ the same encrypted files, under the same names.
    read from the endpoint.
 
 5. **Check it worked** after the first backup (§9.4): `sms status` shows a
-   **Second copy** line with a time, and the bucket's **Browse Files** lists a
-   `postgres/` folder.
+   **Second copy** line with a time, and the bucket's **Browse Files** lists
+   `postgres/`, `monthly/` and `yearly/` folders. After the first nightly copy
+   of uploaded files, `documents/` appears too.
 
 If you skip this section, `sms env-check` and every backup run warn that there is
 no second copy. Backups still go to R2, but if the Cloudflare account is lost,
-every backup is lost with it.
+every backup and every uploaded file is lost with it.
+
+### 6.6 Uploaded files: the nightly second copy
+
+The files people upload (birth certificates, assignments, CVs, lesson
+recordings) live in `maestro-documents`. Every night at about 03:40 UTC,
+`copy-documents.sh` copies any file not yet copied to the Backblaze bucket
+under `documents/`, using the same add-only key as the backups, then checks that
+every file in R2 is in the copy at the same size. Nothing is ever removed from
+the copy by the server. A file hidden in the copy is simply copied again the
+next night.
+
+The first run copies everything and can take hours; after that each night sends
+only the day's new files. `sms copy-documents` runs it now. healthchecks.io: a
+check called **documents**, period 1 day, grace 6 hours, its URL in
+`HEALTHCHECK_DOCUMENTS_URL`.
+
+**A file a school erases stays in the copy** until you remove it, because the
+server's key cannot delete. Twice a year, and whenever a school's erasure must
+be complete (a regulator's request, a parent's complaint), remove erased files
+from the copy on **your laptop**, with Backblaze's master key and the R2
+documents token (both from the escrow), using `rclone`:
+
+```bash
+# remotes defined only in this shell; nothing is saved to disk
+export RCLONE_CONFIG_SRC_TYPE=s3 RCLONE_CONFIG_SRC_PROVIDER=Cloudflare RCLONE_CONFIG_SRC_REGION=auto
+export RCLONE_CONFIG_SRC_ENDPOINT=https://<account id>.r2.cloudflarestorage.com
+read -rs RCLONE_CONFIG_SRC_ACCESS_KEY_ID; read -rs RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY
+export RCLONE_CONFIG_SRC_ACCESS_KEY_ID RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY
+export RCLONE_CONFIG_DST_TYPE=s3 RCLONE_CONFIG_DST_PROVIDER=Other
+export RCLONE_CONFIG_DST_ENDPOINT=https://s3.<region>.backblazeb2.com RCLONE_CONFIG_DST_REGION=<region>
+read -rs RCLONE_CONFIG_DST_ACCESS_KEY_ID; read -rs RCLONE_CONFIG_DST_SECRET_ACCESS_KEY   # the MASTER key
+export RCLONE_CONFIG_DST_ACCESS_KEY_ID RCLONE_CONFIG_DST_SECRET_ACCESS_KEY
+rclone sync src:maestro-documents dst:<bucket>/documents --size-only --dry-run   # lists what would go
+rclone sync src:maestro-documents dst:<bucket>/documents --size-only             # removes it
+```
+
+The dry run must list only files that are gone from R2; if it lists anything
+else, stop. Removed files are hidden, and deleted by the `documents/` rule 30
+days later. Write the date in the privacy log.
 
 ## 7. The settings file
 
@@ -457,16 +532,22 @@ While it is set, **every** deploy resets the owner's password to it.
 ### 9.4 Start the backups
 
 ```bash
-sms backup                                   # the first one, now, watched: both "copy verified" lines
-sudo systemctl start maestro-backup.timer maestro-drill.timer
-systemctl list-timers 'maestro-*'            # both listed with a next run time
+sms backup                                   # the first one, now, watched: every "copy verified" line
+sms copy-documents                           # the first copy of uploaded files
+sudo systemctl enable --now maestro-backup.timer maestro-drill.timer maestro-documents.timer
+systemctl list-timers 'maestro-*'            # all three listed with a next run time
 sms drill                                    # prove the first backup restores
 ```
 
-In healthchecks.io create two checks — **backup** with period 1 hour and grace 30
-minutes, **drill** with period 7 days and grace 1 day — and put their ping URLs in
-`HEALTHCHECK_BACKUP_URL` and `HEALTHCHECK_DRILL_URL` (then redeploy the same tag,
-§7.3). Set each check to email you and one other person.
+The setup script installs the timers but does not switch them on: one that ran
+before the database existed would only fail and alert you. This step is what
+starts them, and keeps them on after every reboot.
+
+In healthchecks.io create three checks: **backup** with period 1 hour and grace
+30 minutes, **drill** with period 7 days and grace 1 day, and **documents** with
+period 1 day and grace 6 hours. Put their ping URLs in `HEALTHCHECK_BACKUP_URL`,
+`HEALTHCHECK_DRILL_URL` and `HEALTHCHECK_DOCUMENTS_URL` (then redeploy the same
+tag, §7.3). Set each check to email you and one other person.
 
 ### 9.5 Record the fingerprint
 
@@ -483,7 +564,8 @@ Tick every line before the first school is invited. Each one has caught a real
 failure somewhere.
 
 - [ ] `sms status` — everything green, tunnel running, backup under 2 hours old,
-      **Off-site R2** and **Second copy** both recent, drill passed.
+      **Off-site R2** and **Second copy** both recent, **Files copy** and
+      **Long-term** recorded, drill passed.
 - [ ] The public site loads over HTTPS from a phone on mobile data (not your
       office network).
 - [ ] Sign-in works; a wrong password five times is refused (rate limiting sees
@@ -530,7 +612,9 @@ scheduled job that has not run or reported failures.
    `sms status`. The containers restart on their own.
 3. `sms prune` — removes old images, keeping the current and previous versions.
 4. Check that **both** backup buckets (R2 and Backblaze) list files from the last
-   few hours, in `hourly/` and in `postgres/`.
+   few hours, in `hourly/` and in `postgres/`, and this month's file in
+   `monthly/`. In Backblaze, turn on **Show hidden files** once: nothing should be
+   hidden apart from files past their age (§15 if anything else is).
 
 ### 11.4 Every quarter
 
@@ -589,8 +673,10 @@ Check the release notes or `git log` for files under
 | The database | `pg_dump` every hour, and before every deploy | `/var/backups/maestro` on the server | Hourly ones 48 hours (`BACKUP_HOURLY_LOCAL_HOURS`), keepers 7 days (`BACKUP_RETENTION_DAYS`) |
 | The database, encrypted (keepers) | Every sixth hourly dump, encrypted with `age` | R2 `maestro-backups/postgres/` **and** Backblaze `postgres/` | 90 days (lifecycle rules) |
 | The database, encrypted (hourly) | Every other hourly dump | R2 `maestro-backups/hourly/` **and** Backblaze `hourly/` | 7 days |
+| The database, encrypted (long-term) | The first keeper of each month, and of each year | R2 `maestro-backups/monthly/`, `yearly/` **and** Backblaze, same names | 2 years, 7 years |
 | The settings file, encrypted | With each keeper | R2 `maestro-backups/config/` **and** Backblaze `config/` | 90 days |
 | Uploaded files | R2 stores them redundantly | R2 `maestro-documents` | until deleted |
+| Uploaded files, second copy | `copy-documents.sh` every night, checked file by file | Backblaze `documents/` | until removed by hand (§6.6) |
 | The whole server | Provider snapshots, if you turned them on | The provider | Their schedule |
 | The keys | The escrow | Password manager + offline | For ever |
 
@@ -610,6 +696,12 @@ checks that the grants come back and that the application user can read its own
 school's rows and none of another's.
 
 ### 13.2 Restoring on the same server (data damaged, server fine)
+
+**Before restoring an OLD backup** (a monthly or yearly one, or any taken before
+an erasure was carried out): list the erasures the platform has completed since
+that backup's date (the privacy screen, `/admin/privacy`, and the audit log), and
+carry each one out again once the restore is done. A restore must not bring back
+a child's records that a school erased.
 
 Use this when data was damaged or deleted and you need to go back to a backup.
 Everything written after the backup is lost — decide that consciously.
@@ -691,7 +783,12 @@ the new server: the token in the settings file already belongs to the tunnel, so
 starting `cloudflared` on the new server is enough — **stop the old server first**
 if it is still running anywhere, or two servers will share the tunnel.
 
-Finally restart the timers (§9.4) and run `sms drill`.
+If the **Cloudflare account** was lost too, the uploaded files must come back
+from Backblaze: create a new `maestro-documents` bucket and token (§6.1–6.3),
+then copy `documents/` back into it with `rclone copy` as in §6.6, with source
+and destination swapped (Backblaze to R2) and the copy's own key, which can read.
+
+Finally start the timers (§9.4) and run `sms drill`.
 
 ### 13.4 The quarterly off-site restore test
 
@@ -730,6 +827,8 @@ Start with `sms status`, then `sms logs <service>`. Ctrl-C stops following logs.
 | Uploads fail in the browser only | R2 CORS rule | §6.3 — the origin must equal `PUBLIC_WEB_URL` exactly |
 | No emails arrive | Provider key or sending domain | `sms logs worker | grep -i email`; check the provider's dashboard |
 | Backup alert email | Backup failed | `journalctl -u maestro-backup -n 100`; the last line names which copy failed (`R2` or `second`). One company down only: the other still holds the backup; fix the settings or wait for the provider, and check the next hour's run |
+| Documents alert email | The nightly copy of uploaded files failed or is short | `journalctl -u maestro-documents -n 100`. The files are still in R2; the next night retries, or run `sms copy-documents` |
+| Files missing in Backblaze's **Browse Files** | Hidden, by mistake or by someone with the server's key | Turn on **Show hidden files**; a hidden file can be restored (**Unhide**) for 30 days. Treat an unexplained hide as a security incident: rotate the Backblaze key (§16) |
 | Drill failed | The latest dump does not restore safely | `journalctl -u maestro-drill -n 100`. SEV-2: take a new backup, drill it, find out why |
 | Disk above 80% | Images, logs or local dumps | `sms prune`; `du -sh /var/backups/maestro`; lower `BACKUP_RETENTION_DAYS`; resize the disk (§17) |
 | A container restarts again and again | Out of memory or a crash | `docker stats --no-stream`; `sms logs <service>`; raise its memory limit or resize (§17) |
@@ -798,6 +897,7 @@ When two of these hold, plan the move: the **AWS migration** runbook.
 | `sms logs [service]` | Follow logs: `backend`, `worker`, `frontend`, `nginx`, `cloudflared`, `postgres`, `redis` |
 | `sms restart [service]` | Restart one service, or everything |
 | `sms backup` | Back up now (local + encrypted off-site), verified |
+| `sms copy-documents` | Copy uploaded files to Backblaze now, verified file by file |
 | `sms backup --local-only --label X` | A local dump only, named with `X` |
 | `sms drill [dump]` | Prove the newest (or a given) local dump restores safely |
 | `sms maintenance on/off/status` | The maintenance page |
@@ -816,7 +916,8 @@ The files behind it, all in the repository:
 | `infrastructure/server/sms` | The command above |
 | `infrastructure/server/bootstrap.sh` | One-time server preparation |
 | `infrastructure/server/backup-offsite.sh` | The backup job |
-| `infrastructure/server/systemd/` | The backup and drill timers |
+| `infrastructure/server/copy-documents.sh` | The nightly copy of uploaded files |
+| `infrastructure/server/systemd/` | The backup, uploaded-files copy and drill timers |
 | `infrastructure/scripts/backup.sh` | The single dump command everything uses |
 | `infrastructure/scripts/restore-drill.sh` | The drill |
 | `infrastructure/scripts/migration-verify.sh` | Proves two databases are identical (used for the AWS move) |

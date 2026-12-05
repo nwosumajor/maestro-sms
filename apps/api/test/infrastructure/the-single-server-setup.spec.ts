@@ -242,6 +242,8 @@ describe("the sms tool", () => {
     expect(r.out).toMatch(/not deployed yet/);
     expect(r.out).toMatch(/Off-site R2 +never/);
     expect(r.out).toMatch(/Second copy +never/);
+    expect(r.out).toMatch(/Files copy +never/);
+    expect(r.out).toMatch(/Long-term +none yet/);
   });
 
   it("warns while the owner's bootstrap password is still set", () => {
@@ -271,13 +273,103 @@ describe("the sms tool", () => {
 
   it("prints its commands on `help` (it printed nothing once: the header has two separator lines)", () => {
     const r = run(["help"]);
-    for (const c of ["env-check", "deploy <tag>", "rollback", "status", "backup", "drill", "maintenance"]) expect(r.out).toContain(`sms ${c}`);
+    for (const c of ["env-check", "deploy <tag>", "rollback", "status", "backup", "copy-documents", "drill", "maintenance"]) expect(r.out).toContain(`sms ${c}`);
   });
 
     it("refuses ':latest' and a version that is not a tag", () => {
     envFile();
     expect(run(["deploy", "latest"]).out).toMatch(/refusing ':latest'/);
     expect(run(["deploy", "a;rm -rf /"]).out).toMatch(/is not an image tag/);
+  });
+});
+
+describe("backups a school can still use after a term, and uploaded files at two companies", () => {
+  const server = join(infra, "server");
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sms-longterm-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Drive lib.sh's longterm_due at an instant, against a state directory. */
+  function due(at: string): string[] {
+    const r = spawnSync("bash", ["-c", `. "${join(server, "lib.sh")}"; STATE="${dir}"; longterm_due "$(date -u -d "${at}" +%s)"`], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    return r.stdout.split("\n").filter(Boolean);
+  }
+  function record(at: string) {
+    const r = spawnSync("bash", ["-c", `. "${join(server, "lib.sh")}"; STATE="${dir}"; longterm_record "$(date -u -d "${at}" +%s)"`], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+  }
+
+  it("owes a monthly copy once a month and a yearly copy once a year, and goes on owing one until it is recorded", () => {
+    // A 90-day keeper alone cannot undo a mistake nobody noticed for a term.
+    expect(due("2027-03-10T06:00Z")).toEqual(["monthly/2027/03", "yearly/2027"]);
+    expect(due("2027-03-10T12:00Z")).toEqual(["monthly/2027/03", "yearly/2027"]); // not recorded = still owed
+    record("2027-03-10T12:00Z");
+    expect(due("2027-03-31T23:00Z")).toEqual([]);
+    expect(due("2027-04-01T00:30Z")).toEqual(["monthly/2027/04"]);
+    expect(due("2028-01-01T00:30Z")).toEqual(["monthly/2028/01", "yearly/2028"]);
+  });
+
+  it("stores a keeper under every owed key at BOTH companies, and records it only once all of them have it", () => {
+    const sh = code(read("infrastructure/server/backup-offsite.sh"));
+    expect(sh).toMatch(/mapfile -t LONGTERM < <\(longterm_due "\$NOW"\)/);
+    // One loop inside `ship` puts and size-checks every key, so a long-term copy
+    // cannot skip the read-back that the ordinary one gets.
+    const start = sh.indexOf("ship() {");
+    const ship = sh.slice(start, sh.indexOf("\n}\n", start));
+    expect(ship.length).toBeGreaterThan(100); // a slice that found nothing must not pass
+    expect(ship).toMatch(/for key in "\$\{KEYS\[@\]\}"; do[\s\S]*s3 cp[\s\S]*head-object --bucket "\$bucket" --key "\$key"/);
+    expect(sh.indexOf('fail "off-site copy FAILED')).toBeLessThan(sh.indexOf('longterm_record "$NOW"'));
+    // Keys never travel on a command line, where the process list shows them.
+    expect(sh).not.toMatch(/-e AWS_SECRET_ACCESS_KEY=/);
+  });
+
+  function docs(env: Record<string, string>) {
+    const file = join(dir, ".env");
+    writeFileSync(file, Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+    const r = spawnSync("bash", [join(server, "copy-documents.sh")], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", MAESTRO_ROOT: repo, MAESTRO_ENV_FILE: file, MAESTRO_STATE_DIR: join(dir, "state"), DRY_RUN: "1" },
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  }
+  const R2 = { DOCUMENTS_BUCKET: "docs", S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com", STORAGE_ACCESS_KEY_ID: "kid-r2", STORAGE_SECRET_ACCESS_KEY: "SECRET-R2-VALUE" };
+  const B2 = { BACKUP2_BUCKET: "b2b", BACKUP2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "kid-b2", BACKUP2_SECRET_ACCESS_KEY: "SECRET-B2-VALUE" };
+
+  it("copies every uploaded file to the second company, never deletes from the copy, and checks every file arrived", () => {
+    const r = docs({ ...R2, ...B2 });
+    expect(r.status).toBe(0);
+    const cmds = r.out.split("\n").filter((l) => l.startsWith("+ docker run"));
+    expect(cmds).toHaveLength(2);
+    expect(cmds[0]).toMatch(/ copy src:docs dst:b2b\/documents /);
+    expect(cmds[1]).toMatch(/ check src:docs dst:b2b\/documents --one-way/);
+    expect(r.out).not.toMatch(/\bsync\b/);
+    // The keys go to the container by NAME; their values appear nowhere.
+    expect(r.out).toContain("-e RCLONE_CONFIG_DST_SECRET_ACCESS_KEY ");
+    for (const secret of ["SECRET-R2-VALUE", "SECRET-B2-VALUE", "kid-r2", "kid-b2"]) expect(r.out).not.toContain(secret);
+  });
+
+  it("says so when there is no second company, and refuses a half-configured one", () => {
+    const none = docs(R2);
+    expect(none.status).toBe(0);
+    expect(none.out).toMatch(/no second copy/);
+    expect(none.out).not.toMatch(/docker run/);
+    const { BACKUP2_SECRET_ACCESS_KEY: _omitted, ...half } = B2;
+    const h = docs({ ...R2, ...half });
+    expect(h.status).not.toBe(0);
+    expect(h.out).toMatch(/half-configured/);
+  });
+
+  it("installs every timer without starting it, and the runbook's first deploy starts every one", () => {
+    // An ENABLED timer starts at the next boot: before this, a reboot before the
+    // first deploy started the backups against a database that did not exist.
+    expect(code(read("infrastructure/server/bootstrap.sh"))).not.toMatch(/systemctl enable[^\n]*maestro-/);
+    const timers = readdirSync(join(server, "systemd")).filter((f) => f.endsWith(".timer"));
+    expect(timers.length).toBeGreaterThanOrEqual(3);
+    const start = read("docs/RUNBOOK-SINGLE-SERVER.md").match(/^sudo systemctl enable --now (.+)$/m)?.[1] ?? "";
+    for (const t of timers) expect(start.split(/\s+/)).toContain(t);
   });
 });
 
