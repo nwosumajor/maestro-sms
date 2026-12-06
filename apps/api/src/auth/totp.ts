@@ -82,7 +82,7 @@ export function verifyTotp(
 }
 
 /** otpauth:// URI an authenticator app scans (or the user pastes the secret). */
-export function otpauthUri(email: string, secretB32: string, issuer = "SMS"): string {
+export function otpauthUri(email: string, secretB32: string, issuer = "MAESTRO-SMS"): string {
   const label = encodeURIComponent(`${issuer}:${email}`);
   return `otpauth://totp/${label}?secret=${secretB32}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 }

@@ -12,6 +12,7 @@ import { isSuperAdminUser, lockActive, recordCredentialFailure } from "../auth/l
 import { holdersOf } from "../common/approvers";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import bcrypt from "bcryptjs";
+import QRCode from "qrcode";
 import {
   NON_STAFF_ROLE_NAMES,
   SECURITY_PERMISSIONS,
@@ -514,7 +515,7 @@ export class SecurityService {
    *  the user proves they can produce a code via verifyMfa. */
   async enrollMfa(p: Principal) {
     const secret = generateSecret();
-    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+    const enrolled = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const u = await tx.user.findUnique({ where: { id: p.userId }, select: { email: true, mfaEnabled: true } });
       // SECURITY (findings F5/F7): enrolling wrote `mfaEnabled: false` and a new
       // secret whatever the current state, so anybody holding the session could
@@ -530,6 +531,13 @@ export class SecurityService {
       await this.log(tx, p, "security.mfa.enroll", p.userId);
       return { secret, otpauthUri: otpauthUri(u?.email ?? "user", secret) };
     });
+    // The QR is drawn HERE, not by a QR web service and not in the browser
+    // from a third-party script: the image encodes the second factor's secret,
+    // and anybody who saw it could mint codes for this account for ever. The
+    // screen showed only the raw secret and URI, so a phone user had to type 32
+    // characters into Google Authenticator by hand.
+    const qrDataUrl = await QRCode.toDataURL(enrolled.otpauthUri, { errorCorrectionLevel: "M", margin: 2, width: 220 });
+    return { ...enrolled, qrDataUrl };
   }
 
   async verifyMfa(p: Principal, code: string) {
