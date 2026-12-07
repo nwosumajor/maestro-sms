@@ -64,5 +64,40 @@ longterm_record() {
   date -u -d "@$1" +%Y > "$STATE/last-yearly"
 }
 
+# The SECOND COPY's settings, read ONE way by the backup, the documents copy
+# and `sms env-check`. There were three copies of this rule and they disagreed:
+# env-check counted four non-empty values and passed an endpoint written
+# without https://, from which the backup could not read the region — so the
+# first real backup failed where the settings check should have.
+# Backblaze's endpoint names its region (https://s3.<region>.backblazeb2.com)
+# and requests are signed with it, so it is read from there unless stated.
+backup2_region() {
+  local r; r="$(envget BACKUP2_REGION)"
+  [ -n "$r" ] || r="$(envget BACKUP2_ENDPOINT | sed -n 's#^https://s3\.\([a-z0-9-]*\)\.backblazeb2\.com/*$#\1#p')"
+  printf '%s' "$r"
+}
+backup2_set() { [ -n "$(envget BACKUP2_BUCKET)$(envget BACKUP2_ENDPOINT)$(envget BACKUP2_ACCESS_KEY_ID)$(envget BACKUP2_SECRET_ACCESS_KEY)" ]; }
+# Prints NOTHING when the second copy is unset or usable; otherwise ONE line
+# naming what to fix. The endpoint is not a secret and is quoted back; the keys
+# never are.
+backup2_problem() {
+  local k n=0 e
+  for k in BACKUP2_BUCKET BACKUP2_ENDPOINT BACKUP2_ACCESS_KEY_ID BACKUP2_SECRET_ACCESS_KEY; do
+    [ -n "$(envget "$k")" ] && n=$((n + 1))
+  done
+  [ "$n" = 0 ] && return 0
+  if [ "$n" -lt 4 ]; then
+    echo "the second backup copy is half-configured: set all of BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID, BACKUP2_SECRET_ACCESS_KEY"
+    return 0
+  fi
+  e="$(envget BACKUP2_ENDPOINT)"
+  case "$e" in
+    https://*) ;;
+    *) echo "BACKUP2_ENDPOINT must start with https:// (got '$e') — e.g. https://s3.us-east-005.backblazeb2.com"; return 0 ;;
+  esac
+  [ -n "$(backup2_region)" ] \
+    || echo "BACKUP2_ENDPOINT names no region (got '$e', expected https://s3.<region>.backblazeb2.com) — correct it, or set BACKUP2_REGION"
+}
+
 # A healthchecks.io-style ping: <url> on success, <url>/fail on failure.
 ping_hc() { [ -n "$1" ] && curl -fsS -m 10 --retry 3 "$1$2" >/dev/null 2>&1 || true; }

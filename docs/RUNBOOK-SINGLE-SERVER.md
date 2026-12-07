@@ -380,8 +380,11 @@ the same encrypted files, under the same names.
    The master key never goes on the server. Keep it in the password manager.
 
 4. **The settings** (§7): `BACKUP2_BUCKET` is the bucket name, and
-   `BACKUP2_ENDPOINT` is `https://` plus the endpoint from step 1. The region is
-   read from the endpoint.
+   `BACKUP2_ENDPOINT` is `https://` plus the endpoint from step 1. The bucket
+   page shows it **without** `https://`; type it in, giving
+   `BACKUP2_ENDPOINT=https://s3.eu-central-003.backblazeb2.com`. The region is
+   read from the endpoint, and `sms env-check` refuses an endpoint it cannot
+   read a region from (the first production backup failed on exactly this).
 
 5. **Check it worked** after the first backup (§9.4): `sms status` shows a
    **Second copy** line with a time, and the bucket's **Browse Files** lists

@@ -88,12 +88,19 @@ cmd_env_check() {
   for k in BACKUP_BUCKET BACKUP_ACCESS_KEY_ID BACKUP_SECRET_ACCESS_KEY BACKUP_AGE_RECIPIENT; do
     [ -n "$(envget "$k")" ] || warn "$k is empty — off-site backups will not run"
   done
-  local b2set=0 k
-  for k in BACKUP2_BUCKET BACKUP2_ENDPOINT BACKUP2_ACCESS_KEY_ID BACKUP2_SECRET_ACCESS_KEY; do [ -n "$(envget "$k")" ] && b2set=$((b2set + 1)); done
-  if [ "$b2set" = 0 ]; then
+  local s3; s3="$(envget S3_ENDPOINT)"
+  if [ -n "$s3" ]; then
+    case "$s3" in https://*) ok "S3_ENDPOINT is https" ;; *) bad "S3_ENDPOINT must start with https:// (got '${s3}')" ;; esac
+  fi
+  # The second copy is judged by the SAME function the backup and the
+  # documents copy use (lib.sh), so this check cannot pass a setting they reject.
+  local b2problem; b2problem="$(backup2_problem)"
+  if ! backup2_set; then
     warn "BACKUP2_* is empty — no second off-site copy: losing the Cloudflare account would lose every backup (runbook §6.5)"
-  elif [ "$b2set" -lt 4 ]; then
-    bad "the second backup copy is half-configured: set all of BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID, BACKUP2_SECRET_ACCESS_KEY"
+  elif [ -n "$b2problem" ]; then
+    bad "$b2problem"
+  else
+    ok "second backup copy is configured (region $(backup2_region))"
   fi
   [ -n "$(envget HEALTHCHECK_BACKUP_URL)" ] || warn "HEALTHCHECK_BACKUP_URL is empty — nobody is told if backups stop"
   [ -n "$(envget HEALTHCHECK_DOCUMENTS_URL)" ] || warn "HEALTHCHECK_DOCUMENTS_URL is empty — nobody is told if the nightly copy of uploaded files stops"
