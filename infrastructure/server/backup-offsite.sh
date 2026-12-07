@@ -170,19 +170,17 @@ else
   red "[backup] R2 settings are incomplete (BACKUP_BUCKET, S3_ENDPOINT, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY)"; FAILED+=(R2)
 fi
 
-B2_BUCKET="$(envget BACKUP2_BUCKET)"; B2_ENDPOINT="$(envget BACKUP2_ENDPOINT)"; B2_REGION="$(envget BACKUP2_REGION)"
+B2_BUCKET="$(envget BACKUP2_BUCKET)"; B2_ENDPOINT="$(envget BACKUP2_ENDPOINT)"; B2_REGION="$(backup2_region)"
 B2_KEY_ID="$(envget BACKUP2_ACCESS_KEY_ID)"; B2_SECRET="$(envget BACKUP2_SECRET_ACCESS_KEY)"
-# Backblaze's endpoint names its region (s3.<region>.backblazeb2.com) and it
-# signs requests with it, so derive it rather than ask for it twice.
-[ -n "$B2_REGION" ] || B2_REGION="$(printf '%s' "$B2_ENDPOINT" | sed -n 's#^https\?://s3\.\([a-z0-9-]*\)\.backblazeb2\.com.*#\1#p')"
-if [ -z "$B2_BUCKET$B2_ENDPOINT$B2_KEY_ID$B2_SECRET" ]; then
+B2_PROBLEM="$(backup2_problem)"   # the SAME rule `sms env-check` applies (lib.sh)
+if ! backup2_set; then
   yel "[backup] no second copy: BACKUP2_* is not set (runbook §6.5). Losing the Cloudflare account would lose every backup."
-elif [ -n "$B2_BUCKET" ] && [ -n "$B2_ENDPOINT" ] && [ -n "$B2_REGION" ] && [ -n "$B2_KEY_ID" ] && [ -n "$B2_SECRET" ]; then
+elif [ -z "$B2_PROBLEM" ]; then
   if ship second "$B2_ENDPOINT" "$B2_REGION" "$B2_BUCKET" "$B2_KEY_ID" "$B2_SECRET"; then
     echo "$(date -u +%FT%TZ) $PREFIX/$NAME ($LOCAL_SIZE bytes)" > "$STATE/last-offsite-second"
   else FAILED+=(second); fi
 else
-  red "[backup] the second copy is half-configured: BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID and BACKUP2_SECRET_ACCESS_KEY are all needed (and BACKUP2_REGION when the endpoint does not name one)"
+  red "[backup] $B2_PROBLEM"
   FAILED+=(second)
 fi
 

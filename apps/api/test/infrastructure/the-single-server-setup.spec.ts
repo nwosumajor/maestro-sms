@@ -235,6 +235,26 @@ describe("the sms tool", () => {
     expect(full.status).toBe(0);
   });
 
+  it("refuses a second-copy endpoint the backup cannot use (the first real backup failed on one this check passed)", () => {
+    const b2 = { BACKUP2_BUCKET: "b", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s" };
+    // Exactly what went into the first production settings file: no scheme.
+    envFile({ ...b2, BACKUP2_ENDPOINT: "s3.us-east-005.backblazeb2.com" });
+    const noScheme = run(["env-check"]);
+    expect(noScheme.status).not.toBe(0);
+    expect(noScheme.out).toMatch(/BACKUP2_ENDPOINT must start with https:\/\/ \(got 's3\.us-east-005\.backblazeb2\.com'\)/);
+    // An endpoint that names no region, with none stated.
+    envFile({ ...b2, BACKUP2_ENDPOINT: "https://storage.example-backups.test" });
+    const noRegion = run(["env-check"]);
+    expect(noRegion.status).not.toBe(0);
+    expect(noRegion.out).toMatch(/BACKUP2_ENDPOINT names no region/);
+    // …which BACKUP2_REGION answers.
+    envFile({ ...b2, BACKUP2_ENDPOINT: "https://storage.example-backups.test", BACKUP2_REGION: "eu-1" });
+    expect(run(["env-check"]).status).toBe(0);
+    // The documents endpoint is held to https too.
+    envFile({ S3_ENDPOINT: "acct.r2.cloudflarestorage.com" });
+    expect(run(["env-check"]).out).toMatch(/S3_ENDPOINT must start with https:\/\//);
+  });
+
   it("`status` still reports the backups before anything is deployed (it stopped at the first line once)", () => {
     envFile();
     const r = run(["status"]);
@@ -360,6 +380,48 @@ describe("backups a school can still use after a term, and uploaded files at two
     const h = docs({ ...R2, ...half });
     expect(h.status).not.toBe(0);
     expect(h.out).toMatch(/half-configured/);
+  });
+
+  it("the settings check and the copy reach the SAME verdict on every second-copy setting (one rule, not three)", () => {
+    const base = { BACKUP2_BUCKET: "b2b", BACKUP2_ACCESS_KEY_ID: "kid-b2", BACKUP2_SECRET_ACCESS_KEY: "SECRET-B2-VALUE" };
+    const cases: Record<string, string>[] = [
+      { ...base, BACKUP2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com" },
+      { ...base, BACKUP2_ENDPOINT: "s3.us-east-005.backblazeb2.com" },
+      { ...base, BACKUP2_ENDPOINT: "http://s3.us-east-005.backblazeb2.com" },
+      { ...base, BACKUP2_ENDPOINT: "https://storage.example-backups.test" },
+      { ...base, BACKUP2_ENDPOINT: "https://storage.example-backups.test", BACKUP2_REGION: "eu-1" },
+      { BACKUP2_BUCKET: "b2b", BACKUP2_ENDPOINT: "https://s3.us-east-005.backblazeb2.com" },
+    ];
+    const verdicts = cases.map((b2) => {
+      const copy = docs({ ...R2, ...b2 }).status === 0;
+      // env-check needs a whole settings file; only the BACKUP2_* lines differ.
+      const full = {
+        PUBLIC_WEB_URL: "https://app.school-platform.test", POSTGRES_PASSWORD: "p", APP_DB_PASSWORD: "a",
+        DATABASE_RETENTION_URL: "postgresql://postgres:p@postgres:5432/sms", AUTH_SECRET: "x".repeat(48),
+        DATA_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"), REDIS_PASSWORD: "r", METRICS_TOKEN: "m",
+        CLOUDFLARE_TUNNEL_TOKEN: "t", ...R2, ...b2,
+      };
+      const file = join(dir, ".env");
+      writeFileSync(file, Object.entries(full).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+      chmodSync(file, 0o600);
+      const check = spawnSync("bash", [join(server, "sms"), "env-check"], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "", HOME: dir, MAESTRO_ROOT: repo, MAESTRO_ENV_FILE: file, MAESTRO_STATE_DIR: join(dir, "state") },
+      }).status === 0;
+      return { copy, check };
+    });
+    // Both outcomes must actually occur, or agreement proves nothing.
+    expect(verdicts.filter((v) => v.copy)).toHaveLength(2);
+    for (const v of verdicts) expect(v.check).toBe(v.copy);
+  });
+
+  it("the backup judges the second copy by that same rule, and keeps no copy of its own", () => {
+    for (const f of ["backup-offsite.sh", "copy-documents.sh"]) {
+      const sh = code(read(`infrastructure/server/${f}`));
+      expect(sh).toContain('B2_PROBLEM="$(backup2_problem)"');
+      expect(sh).toContain('B2_REGION="$(backup2_region)"');
+      expect(sh).not.toMatch(/backblazeb2\\\.com/); // no private region parse
+    }
   });
 
   it("installs every timer without starting it, and the runbook's first deploy starts every one", () => {

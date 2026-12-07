@@ -44,20 +44,19 @@ trap 'fail "aborted at line $LINENO"' ERR
 
 DOCS="$(envget DOCUMENTS_BUCKET)"; ENDPOINT="$(envget S3_ENDPOINT)"
 KEY_ID="$(envget STORAGE_ACCESS_KEY_ID)"; SECRET="$(envget STORAGE_SECRET_ACCESS_KEY)"
-B2_BUCKET="$(envget BACKUP2_BUCKET)"; B2_ENDPOINT="$(envget BACKUP2_ENDPOINT)"; B2_REGION="$(envget BACKUP2_REGION)"
+B2_BUCKET="$(envget BACKUP2_BUCKET)"; B2_ENDPOINT="$(envget BACKUP2_ENDPOINT)"; B2_REGION="$(backup2_region)"
 B2_KEY_ID="$(envget BACKUP2_ACCESS_KEY_ID)"; B2_SECRET="$(envget BACKUP2_SECRET_ACCESS_KEY)"
-[ -n "$B2_REGION" ] || B2_REGION="$(printf '%s' "$B2_ENDPOINT" | sed -n 's#^https\?://s3\.\([a-z0-9-]*\)\.backblazeb2\.com.*#\1#p')"
 
 [ -n "$DOCS" ] && [ -n "$ENDPOINT" ] && [ -n "$KEY_ID" ] && [ -n "$SECRET" ] \
   || fail "the documents bucket settings are incomplete (DOCUMENTS_BUCKET, S3_ENDPOINT, STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY)"
-if [ -z "$B2_BUCKET$B2_ENDPOINT$B2_KEY_ID$B2_SECRET" ]; then
+if ! backup2_set; then
   # Not configured is not the same as broken — but it is NOT a success either:
   # no ping, so a healthcheck that expects one says the copy is not happening.
   yel "[documents] no second copy: BACKUP2_* is not set (runbook §6.5). Losing the Cloudflare account would lose every uploaded file."
   trap - ERR; exit 0
 fi
-[ -n "$B2_BUCKET" ] && [ -n "$B2_ENDPOINT" ] && [ -n "$B2_REGION" ] && [ -n "$B2_KEY_ID" ] && [ -n "$B2_SECRET" ] \
-  || fail "the second copy is half-configured (BACKUP2_BUCKET, BACKUP2_ENDPOINT, BACKUP2_ACCESS_KEY_ID, BACKUP2_SECRET_ACCESS_KEY)"
+B2_PROBLEM="$(backup2_problem)"   # the SAME rule `sms env-check` applies (lib.sh)
+[ -z "$B2_PROBLEM" ] || fail "$B2_PROBLEM"
 
 # Both remotes are defined in the ENVIRONMENT, never in a config file on disk,
 # and handed to the container BY NAME (`-e NAME`, no value): a value on the
