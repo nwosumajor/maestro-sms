@@ -73,8 +73,17 @@ mkdir -p "$BACKUP_DIR" "$STATE"; chmod 700 "$BACKUP_DIR"
 
 # 1-2. Dump locally, through the ONE dump script (so its flags cannot drift).
 BACKUP_RETENTION_DAYS="$(envget BACKUP_RETENTION_DAYS)"; export BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
-OUT="$(PG_CONTAINER="$PC" DATABASE_URL="postgresql://$U@localhost:5432/$DB" \
-  "$INFRA/scripts/backup.sh" "$BACKUP_DIR" | tee /dev/stderr | sed -n 's/^\[backup\] wrote \(.*\) (.*$/\1/p' | tail -1)"
+# The dump's own output goes to a log file, is shown, and is then read for the
+# file name. NEVER `tee /dev/stderr`: under systemd stderr is the journal's
+# SOCKET, which cannot be opened by path (ENXIO), so every TIMER run died here
+# while every run typed at a terminal passed. Nor inside `$( … )`: the ERR trap
+# fires once in the subshell and again in the script — two failure pings.
+DUMP_LOG="$BACKUP_DIR/.last-dump.log"
+PG_CONTAINER="$PC" DATABASE_URL="postgresql://$U@localhost:5432/$DB" \
+  "$INFRA/scripts/backup.sh" "$BACKUP_DIR" > "$DUMP_LOG" 2>&1 \
+  || { cat "$DUMP_LOG" >&2; fail "the dump failed (output above)"; }
+cat "$DUMP_LOG"
+OUT="$(sed -n 's/^\[backup\] wrote \(.*\) (.*$/\1/p' "$DUMP_LOG" | tail -1)"
 [ -n "$OUT" ] && [ -s "$OUT" ] || fail "the dump was not written"
 if [ -n "$LABEL" ]; then NEW="${OUT%.dump}-$LABEL.dump"; mv "$OUT" "$NEW"; OUT="$NEW"; fi
 chmod 600 "$OUT"
