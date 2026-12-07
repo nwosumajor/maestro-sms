@@ -480,4 +480,17 @@ describe("the runbooks name only files that exist", () => {
       expect(exec && existsSync(join(repo, exec))).toBe(true);
     }
   });
+
+  it("no script opens /dev/stderr by path (under systemd stderr is a socket, and every TIMER backup died on it)", () => {
+    // `tee /dev/stderr` passed every run typed at a terminal and failed every
+    // hourly run: systemd hands the job the journal's socket, which open()
+    // refuses with ENXIO. Write to the descriptor (`>&2`), never the path.
+    const files = [
+      ...readdirSync(join(infra, "server")).map((f) => join(infra, "server", f)),
+      ...readdirSync(join(infra, "scripts")).map((f) => join(infra, "scripts", f)),
+    ].filter((f) => /\.sh$|\/sms$/.test(f));
+    expect(files.length).toBeGreaterThanOrEqual(5);
+    const offenders = files.filter((f) => /\/dev\/(stderr|stdout|tty)\b|\/dev\/fd\/[012]\b|\/proc\/self\/fd\/[012]\b/.test(code(readFileSync(f, "utf8"))));
+    expect(offenders).toEqual([]);
+  });
 });
