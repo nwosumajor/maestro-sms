@@ -4208,6 +4208,26 @@
     "PUT /ultimate/consent": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
+    },
+    "GET /security/recovery-email": {
+      "kind": "ui",
+      "note": "the email-address card on /account and the reminder banner \u2014 components/account/RecoveryEmailCard.tsx, components/shell/RecoveryEmailNudge.tsx"
+    },
+    "POST /security/recovery-email": {
+      "kind": "ui",
+      "note": "Save and send confirmation link on /account \u2014 components/account/RecoveryEmailCard.tsx"
+    },
+    "GET /security/recovery-email/missing": {
+      "kind": "ui",
+      "note": "members with no email address, on /admin/roles \u2014 components/admin/RecoveryEmailGaps.tsx"
+    },
+    "POST /security/recovery-email/members/:p": {
+      "kind": "ui",
+      "note": "Propose an email address, on /admin/roles \u2014 components/admin/RecoveryEmailGaps.tsx"
+    },
+    "POST /public/recovery-email/confirm": {
+      "kind": "ui",
+      "note": "the public confirmation page opened from the emailed link \u2014 components/public/ConfirmRecoveryEmail.tsx"
     }
   }
 }

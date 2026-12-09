@@ -141,10 +141,27 @@ export function deliverableEmail(user: {
   loginEmailGenerated?: boolean | null;
 }): string | null {
   const contact = user.contactEmail?.trim();
-  if (contact) return contact;
+  if (contact && !isPlatformAccountLogin(contact)) return contact;
   if (user.loginEmailGenerated) return null; // not a mailbox — do not send
   const legacy = user.email?.trim();
-  return legacy || null;
+  if (!legacy || isPlatformAccountLogin(legacy)) return null;
+  return legacy;
+}
+
+/**
+ * The domain the PLATFORM's own accounts sign in under (`owner@sms.platform`,
+ * `manager@sms.platform`, the `system@` audit actor — see the seed). It is a
+ * sign-in convention, not a mailbox: `.platform` is not a domain anybody here
+ * owns, so the owner's reset links and every owner alert (dunning, billing,
+ * operator alerts) were addressed to it and went nowhere. Those accounts reach
+ * a person through their RECOVERY email (`contactEmail`), set on /account.
+ */
+export const PLATFORM_LOGIN_DOMAIN = "sms.platform";
+
+/** Is `address` a platform-account sign-in ID (never a mailbox)? */
+export function isPlatformAccountLogin(address: string | null | undefined): boolean {
+  const a = address?.trim().toLowerCase() ?? "";
+  return a.endsWith(`@${PLATFORM_LOGIN_DOMAIN}`);
 }
 
 /**
@@ -194,7 +211,31 @@ export function foundingLoginIdentifiers(schoolSlug: string): string[] {
 export function isPlatformMintedLogin(address: string | null | undefined, schoolSlug: string): boolean {
   const a = address?.trim().toLowerCase();
   if (!a) return false;
+  if (isPlatformAccountLogin(a)) return true;
   return foundingLoginIdentifiers(schoolSlug).includes(a);
+}
+
+/**
+ * Why `address` cannot be anybody's RECOVERY email — or null when it can.
+ *
+ * The confirmation link is the real proof (an address nobody reads cannot
+ * confirm), so this refuses only what is KNOWN not to be a mailbox, early and
+ * with a reason, rather than sending a link into the void and leaving the
+ * person waiting for it.
+ */
+export function recoveryEmailProblem(
+  address: string,
+  user: { email?: string | null; loginEmailGenerated?: boolean | null },
+  schoolSlug: string,
+): string | null {
+  const a = address.trim().toLowerCase();
+  if (isPlatformMintedLogin(a, schoolSlug)) {
+    return "That is a sign-in ID, not a mailbox. Enter an address you actually read, such as your own Gmail or work email.";
+  }
+  if (user.loginEmailGenerated && a === (user.email ?? "").trim().toLowerCase()) {
+    return "That is your sign-in ID, not a mailbox. Enter an address you actually read, such as your own Gmail or work email.";
+  }
+  return null;
 }
 
 /**

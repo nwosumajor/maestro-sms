@@ -68,6 +68,10 @@ export interface OnboardingRequestDto {
   contactName: string;
   contactEmail: string;
   contactPhone: string | null;
+  /** The principal, when the requester is somebody else (null otherwise):
+   *  pre-fills the principal's real email at provisioning. */
+  principalName: string | null;
+  principalEmail: string | null;
   /** Proprietor/owner — may differ from the day-to-day contact. */
   ownerName: string | null;
   ownerPhone: string | null;

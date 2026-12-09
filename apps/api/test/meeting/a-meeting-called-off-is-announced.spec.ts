@@ -52,7 +52,7 @@ describe("a meeting that is called off is announced", () => {
   });
 
   it("reports how many were told, rather than only that it withdrew", () => {
-    expect(withdrawBody).toMatch(/return \{ withdrawn: true, told \}/);
+    expect(withdrawBody).toMatch(/return \{ withdrawn: true, told, noEmail \}/);
   });
 
   // ONE ANNOUNCER, two messages. A second copy is how a pair drifts — the
@@ -72,7 +72,7 @@ describe("a meeting that is called off is announced", () => {
   it("swallows a failed announcement rather than losing the withdrawal", () => {
     const ann = SRC.slice(SRC.indexOf("private async announce("));
     const body = ann.slice(0, ann.indexOf("\n  private "));
-    expect(body).toMatch(/catch \(err\)[\s\S]{0,400}return 0;/);
+    expect(body).toMatch(/catch \(err\)[\s\S]{0,400}return \{ told: 0, noEmail \};/);
   });
 });
 

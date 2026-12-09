@@ -58,6 +58,7 @@ import { RegionProvider } from "./RegionProvider";
 import { ImpersonationBanner } from "./ImpersonationBanner";
 import { ElevationNotice } from "./ElevationNotice";
 import { SessionIdleGuard } from "./SessionIdleGuard";
+import { RecoveryEmailNudge } from "./RecoveryEmailNudge";
 import { CredentialPromptHost } from "@/components/security/CredentialPrompt";
 import { apiGet } from "@/lib/api";
 import { ThemeToggle } from "@/components/shell/ThemeToggle";
@@ -612,7 +613,10 @@ export async function AppShell({
 
         {/* Content */}
         <main className="min-w-0 flex-1 bg-brand-wash">
-          <div className="mx-auto max-w-[1024px] animate-fade-up px-5 py-8 sm:px-8">{children}</div>
+          <div className="mx-auto max-w-[1024px] animate-fade-up px-5 py-8 sm:px-8">
+            {!impersonating && <RecoveryEmailNudge />}
+            {children}
+          </div>
         </main>
       </div>
     </div>

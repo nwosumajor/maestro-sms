@@ -22,6 +22,12 @@ model OnboardingRequest {
   contactName    String
   contactEmail   String
   contactPhone   String?
+  /// The principal / head of school, when the requester is somebody else.
+  /// Their sign-in ID is generated at provisioning and is not a mailbox, so
+  /// this real address is where their set-password link and every password
+  /// reset go. Null when the requester IS the principal (contactRole).
+  principalName  String?
+  principalEmail String?
   /// Proprietor/owner of the school — may differ from the day-to-day contact.
   /// Required on the public form; provisioning stamps these onto the School.
   ownerName      String?

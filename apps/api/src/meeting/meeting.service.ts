@@ -252,14 +252,17 @@ export class MeetingService {
     // the argument this codebase already made for `meetingWhen` and for the
     // cover-withdrawal notice.
     kind: "called" | "withdrawn" = "called",
-  ): Promise<number> {
+  ): Promise<{ told: number; noEmail: number }> {
+    // `noEmail`: told in-app only — no real mailbox on file. Reported so the
+    // host knows who to chase, rather than reading "told 120" as 120 emails.
+    let noEmail = 0;
     try {
       const recipients = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => this.resolveAudience(tx, audience, slot.id));
-      if (recipients.length === 0) return 0;
+      if (recipients.length === 0) return { told: 0, noEmail: 0 };
       const when = schoolTimeString(await this.timezoneOf(p), slot.startsAt);
       for (let i = 0; i < recipients.length; i += ANNOUNCE_CHUNK) {
         const chunk = recipients.slice(i, i + ANNOUNCE_CHUNK);
-        await this.notifications.enqueueMany(this.ctx(p), chunk, {
+        const sent = await this.notifications.enqueueMany(this.ctx(p), chunk, {
           type: "GENERIC",
           // A key, not a sentence: enqueueMany renders per RECIPIENT, so a
           // francophone parent is written to in French and an anglophone one in
@@ -274,9 +277,10 @@ export class MeetingService {
           data: { slotId: slot.id },
           channels: ["EMAIL"],
         });
+        noEmail += sent?.noEmail ?? 0;
       }
-      this.logger.log(`Meeting ${slot.id} ${kind} to ${recipients.length} guardian(s): ${label}`);
-      return recipients.length;
+      this.logger.log(`Meeting ${slot.id} ${kind} to ${recipients.length} guardian(s), ${noEmail} with no email: ${label}`);
+      return { told: recipients.length, noEmail };
     } catch (err) {
       // Deliberately swallowed and LOGGED. An announcement that fails silently
       // and invisibly is the worse outcome; the meeting still exists and is on
@@ -284,7 +288,7 @@ export class MeetingService {
       // committed by the time this runs, so losing it to a failed notice would
       // be worse than the notice.
       this.logger.error(`Meeting ${slot.id} ${kind} announcement failed: ${String(err)}`);
-      return 0;
+      return { told: 0, noEmail };
     }
   }
 
@@ -502,13 +506,14 @@ export class MeetingService {
     }
 
     if (declared && declared.kind !== "STUDENT") {
-      await this.announce(p, { id: dto.id, startsAt, endsAt, location: input.location ?? null }, audience, dto.audienceLabel);
+      const announced = await this.announce(p, { id: dto.id, startsAt, endsAt, location: input.location ?? null }, audience, dto.audienceLabel);
+      return { ...dto, announced };
     }
     return dto;
   }
 
   /** Withdraw an unbooked slot. Host / staff-wide. */
-  async withdrawSlot(p: Principal, id: string): Promise<{ withdrawn: boolean; told: number }> {
+  async withdrawSlot(p: Principal, id: string): Promise<{ withdrawn: boolean; told: number; noEmail: number }> {
     const { slot } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       // The audience is read HERE, with the slot, because the withdrawal has to
       // reach the same people the announcement did.
@@ -548,6 +553,7 @@ export class MeetingService {
     // offer nobody was told about — so a retraction for one would be the first
     // its recipient heard of any of it. Same condition, both ways.
     let told = 0;
+    let noEmail = 0;
     if (slot.audienceKind && slot.audienceKind !== "STUDENT") {
       const audience: MeetingAudience = {
         kind: slot.audienceKind as MeetingAudience["kind"],
@@ -558,15 +564,15 @@ export class MeetingService {
       // than telling nobody. A parent who joined since gets a notice about a
       // meeting they never heard of, which is noise; a parent who was told and
       // is not told again would turn up.
-      told = await this.announce(
+      ({ told, noEmail } = await this.announce(
         p,
         { id, startsAt: slot.startsAt, endsAt: slot.endsAt, location: slot.location },
         audience,
         await this.audienceLabelFor(p, audience),
         "withdrawn",
-      );
+      ));
     }
-    return { withdrawn: true, told };
+    return { withdrawn: true, told, noEmail };
   }
 
   /**

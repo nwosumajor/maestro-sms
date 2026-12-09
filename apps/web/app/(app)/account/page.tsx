@@ -6,9 +6,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { MfaSetup } from "@/components/security/MfaSetup";
 import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
 import { PhoneCard } from "@/components/account/PhoneCard";
+import { RecoveryEmailCard } from "@/components/account/RecoveryEmailCard";
 import { LanguageCard } from "@/components/account/LanguageCard";
 import { NotificationPreferences } from "@/components/account/NotificationPreferences";
-import type { NotificationPreferenceDto, Serialized } from "@sms/types";
+import type { NotificationPreferenceDto, RecoveryEmailStatusDto, Serialized } from "@sms/types";
 import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +17,10 @@ export const dynamic = "force-dynamic";
 export default async function AccountPage({ searchParams }: { searchParams: { enroll2fa?: string } }) {
   const session = await auth();
   const user = session!.user;
-  const [mfa, myPhone] = await Promise.all([
+  const [mfa, myPhone, recovery] = await Promise.all([
     apiGet<{ enabled: boolean }>("/security/mfa/status"),
     apiGet<{ phone: string | null }>("/notifications/me/phone"),
+    apiGet<Serialized<RecoveryEmailStatusDto>>("/security/recovery-email"),
   ]);
   const notifPref = await apiGet<Serialized<NotificationPreferenceDto>>("/notifications/me/preferences");
   const mustEnroll = user.mfaEnrollRequired || searchParams.enroll2fa === "1";
@@ -62,6 +64,9 @@ export default async function AccountPage({ searchParams }: { searchParams: { en
             <MfaSetup enabled={Boolean(mfa?.enabled)} />
           </CardContent>
         </Card>
+
+        {/* With the sign-in security cards: it is how a forgotten password is recovered. */}
+        <RecoveryEmailCard status={recovery} />
 
         <PhoneCard initialPhone={myPhone?.phone ?? null} />
         {/* Sits beside the phone number deliberately: both answer "how do you

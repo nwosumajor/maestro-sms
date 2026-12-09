@@ -18,6 +18,9 @@ export type ProvisionPrefill = {
   desiredSlug: string | null;
   contactName: string;
   contactEmail: string;
+  /** The principal the request named (or the requester, if they are it). */
+  principalName: string | null;
+  principalEmail: string | null;
   desiredPlan: string | null;
   desiredModules: string[] | null;
   /** Country as typed on the public form ("Ghana") — free text, not a code. */
@@ -86,8 +89,14 @@ export function Provisioning({
   const [slugTouched, setSlugTouched] = React.useState(Boolean(prefill?.desiredSlug));
   const [aName, setAName] = React.useState(prefill?.contactName ?? "");
   const [aEmail, setAEmail] = React.useState(prefill ? `admin@${initialSlug}.school` : "");
-  const [pName, setPName] = React.useState(prefill ? "Principal" : "");
+  const [pName, setPName] = React.useState(prefill ? (prefill.principalName || "Principal") : "");
   const [pEmail, setPEmail] = React.useState(prefill ? `principal@${initialSlug}.school` : "");
+  // Each founder's REAL mailbox: their set-password link and every future
+  // password reset go here. A sign-in ID like admin@<slug>.school is not a
+  // mailbox, so without this the account could never reset a forgotten
+  // password. The school admin's defaults to the requester's address.
+  const [aContact, setAContact] = React.useState(prefill?.contactEmail ?? "");
+  const [pContact, setPContact] = React.useState(prefill?.principalEmail ?? "");
   // Generated sign-in emails track the slug until the operator edits them.
   const [aEmailTouched, setAEmailTouched] = React.useState(false);
   const [pEmailTouched, setPEmailTouched] = React.useState(false);
@@ -140,6 +149,7 @@ export function Provisioning({
   const [schoolId, setSchoolId] = React.useState(tenants[0]?.id ?? "");
   const [bName, setBName] = React.useState("");
   const [bEmail, setBEmail] = React.useState("");
+  const [bContact, setBContact] = React.useState("");
   const [bRole, setBRole] = React.useState<(typeof ROLES)[number]>("school_admin");
 
   const provision = async (e: React.FormEvent) => {
@@ -152,14 +162,16 @@ export function Provisioning({
     if (!aEmail.trim()) missing.push("school admin email");
     if (pName.trim() && !pEmail.trim()) missing.push("principal email");
     if (pEmail.trim() && !pName.trim()) missing.push("principal name");
+    if (!aContact.trim()) missing.push("school admin's real email");
+    if (pName.trim() && !pContact.trim()) missing.push("principal's real email");
     if (missing.length > 0) {
       setResult(`Please fill in: ${missing.join(", ")}.`);
       return;
     }
     setBusy("provision");
     setResult(null);
-    const admins = [{ name: aName.trim(), email: aEmail.trim(), role: "school_admin" }];
-    if (pName.trim() && pEmail.trim()) admins.push({ name: pName.trim(), email: pEmail.trim(), role: "principal" });
+    const admins = [{ name: aName.trim(), email: aEmail.trim(), role: "school_admin", contactEmail: aContact.trim() }];
+    if (pName.trim() && pEmail.trim()) admins.push({ name: pName.trim(), email: pEmail.trim(), role: "principal", contactEmail: pContact.trim() });
     const res = await postWithStepUp("operator/tenants", {
       name: name.trim(),
       slug,
@@ -176,7 +188,7 @@ export function Provisioning({
       setCredentials({ school: d.school.name, plan, admins: d.admins });
       setCopied(false);
       setResult(null);
-      setName(""); setSlug(""); setSlugTouched(false); setAName(""); setAEmail(""); setPName(""); setPEmail("");
+      setName(""); setSlug(""); setSlugTouched(false); setAName(""); setAEmail(""); setPName(""); setPEmail(""); setAContact(""); setPContact("");
       setAEmailTouched(false); setPEmailTouched(false);
       setPlan(PLANS.ENTERPRISE); setExtras(new Set());
       // Drop the ?provision=<id> param so a refresh doesn't re-prefill.
@@ -203,7 +215,8 @@ export function Provisioning({
     const missing: string[] = [];
     if (!schoolId) missing.push("school");
     if (!bName.trim()) missing.push("name");
-    if (!bEmail.trim()) missing.push("email");
+    if (!bEmail.trim()) missing.push("sign-in email");
+    if (!bContact.trim()) missing.push("their real email");
     if (missing.length > 0) {
       setResult(`Please fill in: ${missing.join(", ")}.`);
       return;
@@ -211,7 +224,7 @@ export function Provisioning({
     setBusy("admin");
     setResult(null);
     const res = await postWithStepUp(`operator/tenants/${schoolId}/admins`, {
-      name: bName.trim(), email: bEmail.trim(), role: bRole,
+      name: bName.trim(), email: bEmail.trim(), role: bRole, contactEmail: bContact.trim(),
     });
     setBusy(null);
     if (res.ok) {
@@ -220,7 +233,7 @@ export function Provisioning({
       setCredentials({ school: schoolName, plan: "existing", admins: [d] });
       setCopied(false);
       setResult(null);
-      setBName(""); setBEmail("");
+      setBName(""); setBEmail(""); setBContact("");
       router.refresh();
     } else setResult(await readApiError(res));
   };
@@ -283,11 +296,18 @@ export function Provisioning({
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1.5"><Label htmlFor="pv-aname">School admin name</Label><Input id="pv-aname" value={aName} onChange={(e) => setAName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-aemail">School admin sign-in email</Label><Input id="pv-aemail" type="email" value={aEmail} onChange={(e) => { setAEmailTouched(true); setAEmail(e.target.value); }} /></div>
+            <div className="space-y-1.5"><Label htmlFor="pv-acontact">School admin&apos;s real email</Label><Input id="pv-acontact" type="email" value={aContact} onChange={(e) => setAContact(e.target.value)} placeholder="name@gmail.com" /></div>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1.5"><Label htmlFor="pv-pname">Principal name <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="pv-pname" value={pName} onChange={(e) => setPName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-pemail">Principal sign-in email</Label><Input id="pv-pemail" type="email" value={pEmail} onChange={(e) => { setPEmailTouched(true); setPEmail(e.target.value); }} /></div>
+            <div className="space-y-1.5"><Label htmlFor="pv-pcontact">Principal&apos;s real email</Label><Input id="pv-pcontact" type="email" value={pContact} onChange={(e) => setPContact(e.target.value)} placeholder="name@gmail.com" /></div>
           </div>
+          <p className="text-xs text-muted-foreground">
+            The <strong>sign-in email</strong> is what each person types to sign in; it is not a mailbox.
+            The <strong>real email</strong> is where their set-password link and any password-reset link are sent.
+            They can change it later on their Account page.
+          </p>
           {prefill && (
             <p className="text-xs text-muted-foreground">
               Sign-in emails are auto-generated from the slug (editable). On create, the requester
@@ -359,7 +379,8 @@ export function Provisioning({
               </select>
             </div>
             <div className="space-y-1.5"><Label htmlFor="ad-name">Name</Label><Input id="ad-name" value={bName} onChange={(e) => setBName(e.target.value)} /></div>
-            <div className="space-y-1.5"><Label htmlFor="ad-email">Email</Label><Input id="ad-email" type="email" value={bEmail} onChange={(e) => setBEmail(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="ad-email">Sign-in email</Label><Input id="ad-email" type="email" value={bEmail} onChange={(e) => setBEmail(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="ad-contact">Real email</Label><Input id="ad-contact" type="email" value={bContact} onChange={(e) => setBContact(e.target.value)} placeholder="name@gmail.com" /></div>
             <div className="space-y-1.5">
               <Label htmlFor="ad-role">Role</Label>
               <select id="ad-role" value={bRole} onChange={(e) => setBRole(e.target.value as (typeof ROLES)[number])} className="h-9 rounded-md border border-input bg-background px-3 text-sm">

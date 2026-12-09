@@ -7,6 +7,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { UserRolesManager } from "@/components/admin/UserRolesManager";
 import { MfaPolicyCard } from "@/components/admin/MfaPolicyCard";
+import { RecoveryEmailGaps } from "@/components/admin/RecoveryEmailGaps";
 import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export default async function RolesPage() {
           <Link href="/admin" className="text-sm text-muted-foreground hover:underline">← Admin</Link>
         </div>
         {mfaPolicy && <MfaPolicyCard initial={mfaPolicy.requireStaffMfa} />}
+        <RecoveryEmailGaps />
 
         {users === null || users.length === 0 ? (
           <Alert variant="info"><AlertTitle>No users</AlertTitle><AlertDescription>None to manage.</AlertDescription></Alert>

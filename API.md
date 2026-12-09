@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1052 routes across 106 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1057 routes across 106 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -44,6 +44,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1052 routes across 1
 | POST | `/public/password-reset/confirm` | 🌐 public | PUBLIC: apply a forgot-password reset (single-use signed token). |
 | POST | `/public/password-reset/request` | 🌐 public | PUBLIC: request a forgot-password reset email. |
 | GET | `/public/plan-pricing` | 🌐 public | Effective per-tier pricing (operator overrides merged over defaults) — the landing page derives its prices from this |
+| POST | `/public/recovery-email/confirm` | 🌐 public | PUBLIC: confirm a new RECOVERY email from the link sent to it. |
 | GET | `/public/schools` | 🌐 public | Public list of onboarded schools (parent directory; excludes the platform org) |
 | GET | `/public/schools/by-slug` | 🌐 public | PUBLIC: resolve the schools a family has CHOSEN, by slug. |
 
@@ -74,6 +75,10 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1052 routes across 1
 | GET | `/security/mfa/status` | (auth) | Current user's MFA enrolment status |
 | POST | `/security/mfa/verify` | (auth) | Confirm TOTP enrolment |
 | GET | `/security/recertification` | 🔑 `security.audit.read` | Access-recertification report |
+| GET | `/security/recovery-email` | (auth) | The caller's own sign-in ID, recovery email, and where a reset would go. |
+| POST | `/security/recovery-email` | ⬆️ step-up | Change your OWN: re-enter your password first, because whoever holds the recovery email holds the account. |
+| POST | `/security/recovery-email/members/:userId` | 🔑 `rbac.manage` · ⬆️ step-up | An administrator proposes one for a member who has NONE (never replaces one). |
+| GET | `/security/recovery-email/missing` | 🔑 `rbac.manage` | Members of this school who cannot reset a forgotten password by email. |
 | POST | `/security/stepup` | (auth) | Mint a 5-minute step-up token for sensitive actions |
 
 ---

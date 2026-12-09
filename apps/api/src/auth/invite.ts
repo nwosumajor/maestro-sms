@@ -27,6 +27,7 @@
 // clears it, so binding to it does for invites what `pca` does for resets: a
 // reset or re-issue really does supersede every earlier link.
 
+import { createHash } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { signingKey, verifyHs256 } from "./secrets";
 
@@ -126,6 +127,53 @@ export function verifyPasswordResetToken(
     const pca = payload.pca;
     if (!userId || !schoolId || typeof pca !== "number") return null;
     return { userId, schoolId, pca };
+  } catch {
+    return null;
+  }
+}
+
+// --- Recovery-email confirmation tokens -------------------------------------
+// A new recovery email takes effect only when the link sent TO it is opened,
+// so a typo cannot silently redirect every future reset link to a stranger,
+// and an address nobody reads cannot be confirmed. The pending address rides
+// the SIGNED token (no table): the token goes to that address, whose owner
+// already knows it. `prev` binds the link to the account's CURRENT recovery
+// email (a digest, not the address), so any change — including confirming a
+// different link — kills every earlier one.
+const RECOVERY_PURPOSE = "recovery";
+const RECOVERY_TTL = "24h";
+
+/** A short digest of the current recovery email ("" when there is none). */
+export function recoveryEmailDigest(current: string | null | undefined): string {
+  const v = (current ?? "").trim().toLowerCase();
+  return createHash("sha256").update(`recovery:${v}`).digest("hex").slice(0, 24);
+}
+
+export function mintRecoveryEmailToken(
+  userId: string,
+  schoolId: string,
+  newAddress: string,
+  currentRecoveryEmail: string | null,
+): string {
+  return jwt.sign(
+    { sub: userId, school_id: schoolId, purpose: RECOVERY_PURPOSE, addr: newAddress, prev: recoveryEmailDigest(currentRecoveryEmail) },
+    signingKey(),
+    { algorithm: "HS256", expiresIn: RECOVERY_TTL },
+  );
+}
+
+export function verifyRecoveryEmailToken(
+  token: string,
+): { userId: string; schoolId: string; address: string; prev: string } | null {
+  try {
+    const payload = verifyHs256(token);
+    if (payload.purpose !== RECOVERY_PURPOSE) return null;
+    const userId = payload.sub as string | undefined;
+    const schoolId = payload.school_id as string | undefined;
+    const address = payload.addr;
+    const prev = payload.prev;
+    if (!userId || !schoolId || typeof address !== "string" || !address || typeof prev !== "string") return null;
+    return { userId, schoolId, address, prev };
   } catch {
     return null;
   }

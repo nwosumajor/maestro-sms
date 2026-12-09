@@ -72,6 +72,10 @@ export default async function OperatorPage({
         desiredSlug: provisionReq.desiredSlug,
         contactName: provisionReq.contactName,
         contactEmail: provisionReq.contactEmail,
+        // A requester who IS the principal is the principal; otherwise the
+        // principal they named (either may be empty — the operator fills it).
+        principalName: provisionReq.contactRole === "PRINCIPAL" ? provisionReq.contactName : provisionReq.principalName,
+        principalEmail: provisionReq.contactRole === "PRINCIPAL" ? provisionReq.contactEmail : provisionReq.principalEmail,
         desiredPlan: provisionReq.desiredPlan,
         desiredModules: provisionReq.desiredModules,
         // Free text as the prospect typed it; the form resolves it to a code.
