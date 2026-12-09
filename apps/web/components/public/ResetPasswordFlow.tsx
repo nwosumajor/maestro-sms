@@ -1,8 +1,9 @@
 "use client";
 
 // Public forgot-password flow. Two modes on one component:
-//  - no token: ask for the account email; the API ALWAYS answers ok (no account
-//    oracle) and emails a 30-minute single-use reset link when the account exists.
+//  - no token: ask for the SIGN-IN email; the API ALWAYS answers ok (no account
+//    oracle) and emails a 30-minute single-use reset link to the account's
+//    RECOVERY email (often a different address) when it has one.
 //  - token present (from the emailed link): choose the new password.
 
 import * as React from "react";
@@ -69,16 +70,24 @@ export function ResetPasswordFlow({ token }: { token: string }) {
   if (!token) {
     if (sent) {
       return (
-        <p className="text-sm">
-          If an account exists for <span className="font-medium">{email}</span>, a reset link is on its way —
-          it works once and expires in 30 minutes. Check your spam folder too.
-        </p>
+        <div className="space-y-2 text-sm">
+          <p>
+            If <span className="font-medium">{email}</span> is a MAESTRO-SMS account with an email address on
+            file, a reset link is on its way <strong>to that email address</strong>, which may be a different
+            address from the one you sign in with. It works once and expires in 30 minutes. Check your spam
+            folder too.
+          </p>
+          <p className="text-muted-foreground">
+            Nothing arriving? Your account may have no email address on file yet. Ask your school administrator to
+            add one for you; the confirmation link they send lets you finish here.
+          </p>
+        </div>
       );
     }
     return (
       <form onSubmit={request} className="space-y-3">
         <div className="space-y-1.5">
-          <Label htmlFor="rp-email">Account email</Label>
+          <Label htmlFor="rp-email">Sign-in email</Label>
           <Input id="rp-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         </div>
         <Button type="submit" className="w-full" disabled={busy}>

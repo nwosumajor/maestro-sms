@@ -66,3 +66,39 @@ export interface AuditLogPageDto {
   entries: AuditLogRowDto[];
   nextCursor: string | null;
 }
+
+/**
+ * Where a person's mail — and above all their PASSWORD RESET link — goes.
+ *
+ * `signInId` is what they type at the sign-in box, and for most accounts it is
+ * NOT a mailbox (`admin@<slug>.school`, `adams.james@<slug>.com`,
+ * `owner@sms.platform`). `recoveryEmail` is the real address they confirmed.
+ * `resetGoesTo` is computed by the ONE rule the reset uses
+ * (`passwordResetAddress`), so the screen cannot promise a destination the
+ * reset would not use; null means a forgotten password cannot be reset by
+ * email at all.
+ */
+export interface RecoveryEmailStatusDto {
+  signInId: string;
+  recoveryEmail: string | null;
+  resetGoesTo: string | null;
+  /**
+   * Where school notices, receipts and alerts are emailed — the SAME rule the
+   * delivery worker uses (`deliverableEmail`). Usually equal to `resetGoesTo`,
+   * but not always: a reset prefers a sign-in ID that is itself a mailbox,
+   * while notices prefer the saved address. Shown separately so the screen
+   * never promises one destination for both when they differ.
+   */
+  noticesGoTo: string | null;
+  /** True for every role but student (pupils' mail goes to their guardians). */
+  needed: boolean;
+}
+
+/** A school administrator's view of whether a member can recover their own
+ *  account — the address itself is not shown, only whether one exists. */
+export interface MemberRecoveryEmailDto {
+  userId: string;
+  name: string;
+  signInId: string;
+  hasResetAddress: boolean;
+}

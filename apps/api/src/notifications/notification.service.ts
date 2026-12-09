@@ -201,9 +201,9 @@ export class NotificationService {
     actor: TenantContext,
     recipientIds: string[],
     input: Omit<NotificationInput, "recipientId">,
-  ): Promise<{ created: number; failed: number }> {
+  ): Promise<{ created: number; failed: number; noEmail: number }> {
     const uniq = [...new Set(recipientIds)].filter(Boolean);
-    if (uniq.length === 0) return { created: 0, failed: 0 };
+    if (uniq.length === 0) return { created: 0, failed: 0, noEmail: 0 };
     // CHUNKED, because an interactive transaction has a 5-SECOND cap.
     //
     // This wrote every recipient in ONE transaction, which is right for the
@@ -252,14 +252,29 @@ export class NotificationService {
       }
       // No delivery to queue: the caller asked for no external channel, which is
       // the condition this branch is chosen on.
-      return { created: bulkCreated, failed: uniq.length - bulkCreated };
+      return { created: bulkCreated, failed: uniq.length - bulkCreated, noEmail: 0 };
     }
 
     const results: Array<{ id: string; deliveries: number } | null> = [];
+    // REPORT WHO EMAIL CANNOT REACH. A send that asks for EMAIL reaches only
+    // recipients with a real mailbox on file; the rest get the in-app row and
+    // nothing else, and "told 120" hid that 40 of them were never emailed. The
+    // SAME rule the delivery worker applies (`deliverableEmail`), so the count
+    // cannot disagree with what is actually sent. One read per chunk, in the
+    // chunk's own transaction.
+    const wantsEmail = (input.channels ?? []).includes("EMAIL");
+    let noEmail = 0;
     for (let i = 0; i < uniq.length; i += NOTIFY_CHUNK) {
       const batch = uniq.slice(i, i + NOTIFY_CHUNK);
       try {
         const part = await this.db.runAsTenant(this.ctx(actor), async (tx) => {
+          if (wantsEmail) {
+            const people = await tx.user.findMany({
+              where: { id: { in: batch } },
+              select: { email: true, contactEmail: true, loginEmailGenerated: true },
+            });
+            noEmail += people.filter((u) => !deliverableEmail(u)).length;
+          }
           const out: Array<{ id: string; deliveries: number } | null> = [];
           for (const recipientId of batch) {
             try {
@@ -294,7 +309,7 @@ export class NotificationService {
         }
       }
     }
-    return { created, failed: results.length - created };
+    return { created, failed: results.length - created, noEmail };
   }
 
   // --- staff send (permission-gated by controller; scoped here) -------------

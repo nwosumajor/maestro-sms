@@ -145,7 +145,7 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
     modules: [],
     roles: [{ role: "Anyone, signed out", does: "Browses schools and pricing, applies to a school, requests onboarding, accepts an invite, resets a password." }],
     summary: "The unauthenticated surface: rate-limited, and confined by the same row security a member of staff is.",
-    paths: ["/public/schools", "/public/plan-pricing", "/public/onboarding-requests", "/public/invite", "/public/password-reset"],
+    paths: ["/public/schools", "/public/plan-pricing", "/public/onboarding-requests", "/public/invite", "/public/password-reset", "/public/recovery-email"],
     flows: [
       {
         title: "Before signing in",
@@ -153,6 +153,7 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
           { who: "Visitor", text: "The school directory (paged and searched) and the live plan pricing.", routes: ["GET /public/schools", "GET /public/schools/by-slug", "GET /public/plan-pricing"] },
           { who: "Prospective school", text: "Request onboarding (with a referral code if you have one).", routes: ["POST /public/onboarding-requests"] },
           { who: "New user", text: "Accept an invite and set a password; request and confirm a password reset.", routes: ["POST /public/invite/accept", "POST /public/password-reset/request", "POST /public/password-reset/confirm"] },
+          { who: "Any member", text: "Confirm a new email address from the link sent to it; only then do notices and reset links go there.", routes: ["POST /public/recovery-email/confirm"] },
         ],
       },
     ],

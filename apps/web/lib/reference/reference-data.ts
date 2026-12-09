@@ -11558,6 +11558,17 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Effective per-tier pricing (operator overrides merged over defaults) — the landing page derives its prices from this"
  },
  {
+  "method": "POST",
+  "path": "/public/recovery-email/confirm",
+  "dir": "public",
+  "section": "Public surface (no authentication)",
+  "permissions": [],
+  "module": null,
+  "stepUp": false,
+  "isPublic": true,
+  "purpose": "PUBLIC: confirm a new RECOVERY email from the link sent to it."
+ },
+ {
   "method": "GET",
   "path": "/public/schools",
   "dir": "public",
@@ -12437,6 +12448,54 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Access-recertification report"
+ },
+ {
+  "method": "GET",
+  "path": "/security/recovery-email",
+  "dir": "security",
+  "section": "Security, MFA & privilege elevation",
+  "permissions": [],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The caller's own sign-in ID, recovery email, and where a reset would go."
+ },
+ {
+  "method": "POST",
+  "path": "/security/recovery-email",
+  "dir": "security",
+  "section": "Security, MFA & privilege elevation",
+  "permissions": [],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "Change your OWN: re-enter your password first, because whoever holds the recovery email holds the account."
+ },
+ {
+  "method": "POST",
+  "path": "/security/recovery-email/members/:userId",
+  "dir": "security",
+  "section": "Security, MFA & privilege elevation",
+  "permissions": [
+   "rbac.manage"
+  ],
+  "module": null,
+  "stepUp": true,
+  "isPublic": false,
+  "purpose": "An administrator proposes one for a member who has NONE (never replaces one)."
+ },
+ {
+  "method": "GET",
+  "path": "/security/recovery-email/missing",
+  "dir": "security",
+  "section": "Security, MFA & privilege elevation",
+  "permissions": [
+   "rbac.manage"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Members of this school who cannot reset a forgotten password by email."
  },
  {
   "method": "POST",

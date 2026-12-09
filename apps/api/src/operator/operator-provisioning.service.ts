@@ -27,7 +27,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { Prisma, type PrismaClient } from "@sms/db";
 import type { MisplacedPlatformRoleDto, OnboardingRequestDto, PlatformStaffDutyDto, PlatformStaffInviteDto } from "@sms/types";
-import { MAX_SCHOOL_SLUG_LENGTH, countryCodeFor, defaultSessionFor, generateCalendar, pickOpeningTerm, countryProfile, isPlatformMintedLogin } from "@sms/types";
+import { MAX_SCHOOL_SLUG_LENGTH, countryCodeFor, defaultSessionFor, generateCalendar, pickOpeningTerm, countryProfile, isPlatformMintedLogin, recoveryEmailProblem } from "@sms/types";
 import { allocateSchoolSlug } from "../foundation/login-email";
 import {
   PLATFORM_TIER_ROLES,
@@ -70,6 +70,32 @@ interface AdminInput {
   email: string;
   password?: string;
   role?: string;
+  /** Real mailbox for invites and password resets. */
+  contactEmail?: string;
+}
+
+/**
+ * Where an administrator's invite and reset links go, refusing an account that
+ * would have NOWHERE: a sign-in ID the platform minted is not a mailbox, and
+ * without a real address beside it the account can never reset a forgotten
+ * password — every school was provisioned that way. Returns the address to
+ * store as `contactEmail` (null when the sign-in ID is itself the mailbox).
+ */
+function founderMailbox(a: AdminInput, slug: string): string | null {
+  const contact = a.contactEmail?.trim().toLowerCase() || null;
+  const minted = isPlatformMintedLogin(a.email, slug);
+  if (contact) {
+    const problem = recoveryEmailProblem(contact, { email: a.email, loginEmailGenerated: minted }, slug);
+    if (problem) throw new BadRequestException(`${a.name}: ${problem}`);
+    return contact;
+  }
+  if (minted) {
+    throw new BadRequestException(
+      `${a.name} signs in as ${a.email}, which is not a mailbox. Add their real email so they can receive ` +
+        `their set-password link and reset a forgotten password.`,
+    );
+  }
+  return null;
 }
 
 @Injectable()
@@ -250,9 +276,10 @@ export class OperatorProvisioningService {
     for (const a of admins) {
       const roleRow = await db.role.findFirst({ where: { name: a.role } });
       if (!roleRow) throw new BadRequestException(`role ${a.role} is not seeded`);
+      const mailbox = founderMailbox(a, slug);
       if (a.password) assertNotPublishedPassword(a.password);
       const tempPassword = a.password ?? this.genPassword();
-      prepared.push({ ...a, role: a.role, roleId: roleRow.id, tempPassword, passwordHash: await bcrypt.hash(tempPassword, 10) });
+      prepared.push({ ...a, contactEmail: mailbox ?? undefined, role: a.role, roleId: roleRow.id, tempPassword, passwordHash: await bcrypt.hash(tempPassword, 10) });
     }
 
     // Pure catalogue lookup — the country decides the year's START MONTH, its
@@ -332,7 +359,7 @@ export class OperatorProvisioningService {
         })),
       });
 
-      const created: Array<{ id: string; email: string; role: string; tempPassword: string }> = [];
+      const created: Array<{ id: string; email: string; role: string; tempPassword: string; mailbox: string | null }> = [];
       for (const a of prepared) {
         const u = await tx.user.create({
           // passwordChangedAt: null = the forced-first-reset state — it makes the
@@ -351,10 +378,11 @@ export class OperatorProvisioningService {
             // SECURITY: `admin@<slug>.school` is an identifier WE minted on a
             // domain we do not own — mark it, so nothing is ever mailed to it.
             loginEmailGenerated: isPlatformMintedLogin(a.email, slug),
+            contactEmail: a.contactEmail ?? null,
           },
         });
         await tx.userRole.create({ data: { schoolId: school.id, userId: u.id, roleId: a.roleId } });
-        created.push({ id: u.id, email: a.email, role: a.role, tempPassword: a.tempPassword });
+        created.push({ id: u.id, email: a.email, role: a.role, tempPassword: a.tempPassword, mailbox: a.contactEmail ?? null });
       }
       return { school, created };
     });
@@ -374,6 +402,8 @@ export class OperatorProvisioningService {
     // (audited via the same review path) and the REQUESTER gets a direct
     // "your school is live" email (they may differ from the created admins).
     // Best-effort: the school exists either way.
+    // Who was sent every founder's link in one email (from an onboarding request).
+    let requesterEmail: string | null = null;
     if (input.onboardingRequestId) {
       try {
         await this.setOnboardingRequestStatus(
@@ -387,6 +417,7 @@ export class OperatorProvisioningService {
           select: { contactName: true, contactEmail: true },
         });
         if (req) {
+          requesterEmail = req.contactEmail;
           // The requester receives each founding account's LOGIN EMAIL plus its
           // one-time set-password link. SECURITY: the temporary password itself
           // is never emailed — it is shown once in the operator console; the
@@ -401,14 +432,14 @@ export class OperatorProvisioningService {
           const accountLines = lines.join("\n\n");
           await this.email.send(
             req.contactEmail,
-            `${result.school.name} is now live on SMS`,
+            `${result.school.name} is now live on MAESTRO-SMS`,
             `Hello ${req.contactName},\n\n` +
               `Great news — ${result.school.name} has been approved and set up on the ${plan} plan. ` +
               `Your 30-day free trial starts today.\n\n` +
               `Your founding accounts:\n\n${accountLines}\n\n` +
               `After setting each password, sign in any time at ${base}/login?school=${result.school.slug}. ` +
               `For security, passwords are never sent by email — each link above works once; if one expires, ` +
-              `your platform contact can share a one-time temporary password securely.\n\n— The SMS Platform team`,
+              `your platform contact can share a one-time temporary password securely.\n\n— MAESTRO-SMS`,
           );
         }
       } catch {
@@ -429,8 +460,11 @@ export class OperatorProvisioningService {
         // so a real provider never bounces on a synthetic address.
         // Nor to an identifier the platform minted (`admin@<slug>.school`):
         // that domain is not ours, and the link IS the account.
-        if (!input.onboardingRequestId && !isPlatformMintedLogin(a.email, result.school.slug)) {
-          await this.sendInviteEmail(a.id, a.email, result.school.id, result.school.name, result.school.slug);
+        // Each founder's OWN mailbox gets their own link — unless it is the
+        // requester's, who was just sent every link above.
+        const to = a.mailbox ?? (isPlatformMintedLogin(a.email, result.school.slug) ? null : a.email);
+        if (to && to.toLowerCase() !== requesterEmail?.toLowerCase()) {
+          await this.sendInviteEmail(a.id, to, result.school.id, result.school.name, result.school.slug);
         }
         await this.notifications.enqueue(
           { schoolId: result.school.id, userId: p.userId },
@@ -483,10 +517,10 @@ export class OperatorProvisioningService {
       await this.email.send(
         email,
         `Activate your ${schoolName} account`,
-        `Hello,\n\nAn account has been created for you on the SMS platform for ${schoolName}. ` +
+        `Hello,\n\nAn account has been created for you on MAESTRO-SMS for ${schoolName}. ` +
           `Set your password using this one-time link (valid for 7 days):\n\n${link}\n\n` +
           `After that, sign in any time at ${base}/login?school=${slug}. If the link has expired, ` +
-          `ask your platform contact for the one-time temporary password instead.\n\n— The SMS Platform team`,
+          `ask your platform contact for the one-time temporary password instead.\n\n— MAESTRO-SMS`,
       );
     } catch {
       // Invite email is best-effort — the temp-password fallback always exists.
@@ -515,9 +549,9 @@ export class OperatorProvisioningService {
       const res = await this.email.send(
         email,
         `Activate your ${schoolName} account`,
-        `Hello,\n\nAn account has been created for you on the SMS platform for ${schoolName}. ` +
+        `Hello,\n\nAn account has been created for you on MAESTRO-SMS for ${schoolName}. ` +
           `Set your password using this one-time link (valid for 7 days):\n\n${link}\n\n` +
-          `After that, sign in any time at ${base}/login?school=${slug}.\n\n— The SMS Platform team`,
+          `After that, sign in any time at ${base}/login?school=${slug}.\n\n— MAESTRO-SMS`,
       );
       // BOTH conditions: a configured provider returning ok is a real send; an
       // unconfigured one returning ok is a stub pretending.
@@ -541,6 +575,7 @@ export class OperatorProvisioningService {
     if (await db.user.findFirst({ where: { email: input.email } })) {
       throw new ConflictException("That email is already in use");
     }
+    const mailbox = founderMailbox(input, school.slug);
     const roleRow = await db.role.findFirst({ where: { name: role } });
     if (!roleRow) throw new BadRequestException(`role ${role} is not seeded`);
 
@@ -559,6 +594,7 @@ export class OperatorProvisioningService {
           // Bounded like the invite link that accompanies it — see above.
           tempPasswordSetAt: new Date(),
           loginEmailGenerated: isPlatformMintedLogin(input.email, school.slug),
+          contactEmail: mailbox,
         },
       });
       await tx.userRole.create({ data: { schoolId, userId: u.id, roleId: roleRow.id } });
@@ -570,8 +606,10 @@ export class OperatorProvisioningService {
       email: input.email,
       role,
     });
-    if (!isPlatformMintedLogin(input.email, school.slug)) {
-      await this.sendInviteEmail(admin.id, input.email, schoolId, school.name, school.slug);
+    // To their real mailbox; never to a sign-in ID the platform minted.
+    const inviteTo = mailbox ?? (isPlatformMintedLogin(input.email, school.slug) ? null : input.email);
+    if (inviteTo) {
+      await this.sendInviteEmail(admin.id, inviteTo, schoolId, school.name, school.slug);
     }
     // TELL THE SCHOOL (F23): a new administrator appearing in a school is
     // something its existing leadership must hear about from the platform, not
@@ -650,10 +688,10 @@ export class OperatorProvisioningService {
         existing.contactEmail,
         `Update on your onboarding request for ${existing.schoolName}`,
         `Hello ${existing.contactName},\n\n` +
-          `Thank you for your interest in the SMS platform. After review, we are unable to proceed ` +
+          `Thank you for your interest in MAESTRO-SMS. After review, we are unable to proceed ` +
           `with onboarding ${existing.schoolName} at this time.` +
           `${note ? `\n\nNote from our team: ${note}` : ""}\n\n` +
-          `You are welcome to reach out or reapply in the future.\n\n— The SMS Platform team`,
+          `You are welcome to reach out or reapply in the future.\n\n— MAESTRO-SMS`,
       );
     }
     return updated;

@@ -18,7 +18,7 @@ export default function ResetPasswordPage({ searchParams }: { searchParams: { to
           <CardDescription>
             {token
               ? "Choose the new password for your account."
-              : "Enter your account email and we'll send you a one-time reset link."}{" "}
+              : "Enter the email you sign in with. We'll send a one-time reset link to the email address on your account."}{" "}
             <Link href="/login" className="text-primary hover:underline">← Back to sign in</Link>
           </CardDescription>
         </CardHeader>

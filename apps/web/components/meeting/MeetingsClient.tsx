@@ -54,6 +54,19 @@ function DiaryNote({ page, base }: { page: { total: number; shown: number; when:
   );
 }
 
+/** " 120 told about it — 40 have no email address on file, so they will only
+ *  see it when they sign in." Silent when nobody was announced to. */
+function reachNote(a: { told: number; noEmail: number } | undefined, verb: string): string {
+  if (!a || a.told === 0) return "";
+  const head = ` ${a.told} ${a.told === 1 ? "person" : "people"} ${verb}.`;
+  if (!a.noEmail) return head;
+  return (
+    head +
+    ` ${a.noEmail} ${a.noEmail === 1 ? "has" : "have"} no email address on file, so ` +
+    "they will only see it when they sign in."
+  );
+}
+
 export function MeetingsClient({
   canHost,
   canBook,
@@ -84,13 +97,18 @@ export function MeetingsClient({
   const [form, setForm] = React.useState({ date: "", start: "09:00", end: "09:30", location: "", note: "", provider: "", joinUrl: "" });
   const [childBy, setChildBy] = React.useState<Record<string, string>>({});
 
-  const run = async (fn: () => Promise<{ ok: boolean; error?: string | null }>, ok: string) => {
+  // `ok` may read the response: an announcement says how many families it
+  // reached and how many of those have no email address on file.
+  const run = async <T,>(
+    fn: () => Promise<{ ok: boolean; error?: string | null; data?: T | null }>,
+    ok: string | ((data: T | null) => string),
+  ) => {
     setBusy(true);
     setMsg(null);
     const res = await fn();
     setBusy(false);
     if (res.ok) {
-      setMsg(ok);
+      setMsg(typeof ok === "string" ? ok : ok(res.data ?? null));
       router.refresh();
     } else setMsg(res.error ?? "Failed.");
   };
@@ -137,7 +155,7 @@ export function MeetingsClient({
     const startsAt = new Date(`${form.date}T${form.start}:00`).toISOString();
     const endsAt = new Date(`${form.date}T${form.end}:00`).toISOString();
     return run(
-      () => postSms("meetings/slots", {
+      () => postSms<{ announced?: { told: number; noEmail: number } }>("meetings/slots", {
         startsAt, endsAt,
         location: form.location || undefined,
         note: form.note || undefined,
@@ -148,7 +166,7 @@ export function MeetingsClient({
         ...(chosen.kind === "SELECTED" ? { inviteeIds: invitees.map((i) => i.id) } : {}),
         ...(cohosts.length ? { cohostIds: cohosts.map((c) => c.id) } : {}),
       }),
-      "Slot opened.",
+      (d) => "Slot opened." + reachNote(d?.announced, "told about it"),
     );
   };
 
@@ -310,7 +328,7 @@ export function MeetingsClient({
                           ))}
                         </div>
                       ) : s.active ? (
-                        <button className="text-xs text-muted-foreground hover:text-destructive" onClick={() => run(() => sendSms("DELETE", `meetings/slots/${s.id}`), "Slot withdrawn.")}>withdraw</button>
+                        <button className="text-xs text-muted-foreground hover:text-destructive" onClick={() => run(() => sendSms<{ told: number; noEmail: number }>("DELETE", `meetings/slots/${s.id}`), (d) => "Slot withdrawn." + reachNote(d ?? undefined, "told it is off"))}>withdraw</button>
                       ) : (
                         <span className="text-xs text-muted-foreground">withdrawn</span>
                       )}

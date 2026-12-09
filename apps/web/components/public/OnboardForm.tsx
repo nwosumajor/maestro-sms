@@ -98,6 +98,8 @@ export function OnboardForm({
     contactRole: "" as string,
     contactEmail: "",
     contactPhone: "",
+    principalName: "",
+    principalEmail: "",
     ownerName: "",
     ownerPhone: "",
     desiredSlug: "",
@@ -203,6 +205,9 @@ export function OnboardForm({
         contactRole: f.contactRole,
         contactEmail: f.contactEmail.trim(),
         contactPhone: f.contactPhone.trim(),
+        // Only when the requester is not the principal themselves.
+        ...(f.contactRole !== "PRINCIPAL" && f.principalName.trim() ? { principalName: f.principalName.trim() } : {}),
+        ...(f.contactRole !== "PRINCIPAL" && f.principalEmail.trim() ? { principalEmail: f.principalEmail.trim() } : {}),
         ownerName: f.ownerName.trim(),
         ownerPhone: f.ownerPhone.trim(),
         desiredSlug: f.desiredSlug.trim() || undefined,
@@ -321,6 +326,21 @@ export function OnboardForm({
             <Label htmlFor="o-phone">Phone *</Label>
             <Input id="o-phone" type="tel" value={f.contactPhone} onChange={set("contactPhone")} required />
           </div>
+          {f.contactRole && f.contactRole !== "PRINCIPAL" && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="o-principal-name">Principal / head of school&apos;s name</Label>
+                <Input id="o-principal-name" value={f.principalName} onChange={set("principalName")} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="o-principal-email">Principal&apos;s email</Label>
+                <Input id="o-principal-email" type="email" value={f.principalEmail} onChange={set("principalEmail")} placeholder="name@gmail.com" />
+                <p className="text-xs text-muted-foreground">
+                  Optional. Their sign-in link and school notices are sent here.
+                </p>
+              </div>
+            </>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="o-owner-name">School owner / proprietor&apos;s name *</Label>
             <Input id="o-owner-name" value={f.ownerName} onChange={set("ownerName")} required />

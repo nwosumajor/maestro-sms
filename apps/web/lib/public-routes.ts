@@ -31,6 +31,9 @@
 export const PUBLIC_PREFIXES = [
   "/login",
   "/reset-password",
+  // Confirming a recovery email: opened from the emailed link, often on a
+  // phone with no session. The signed link is the proof, and it only confirms.
+  "/recovery-email",
   "/welcome",
   "/enroll",
   "/apply",

@@ -1,14 +1,15 @@
 import { BadRequestException, Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
 import type { AuditActorSearchDto, AuditLogPageDto, PrivilegeGrantDto, RecertificationDto, SecurityAnomaliesDto } from "@sms/types";
 import { z } from "zod";
-import { SECURITY_PERMISSIONS } from "@sms/types";
+import { ADMIN_PERMISSIONS, SECURITY_PERMISSIONS, type MemberRecoveryEmailDto, type RecoveryEmailStatusDto } from "@sms/types";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { SecurityService } from "./security.service";
-import { boundedInt } from "../common/status-filter";
+import { RecoveryEmailService } from "./recovery-email.service";
+import { boundedInt, pageNumber } from "../common/status-filter";
 
 const requestSchema = z.object({
   permission: z.string().min(1).max(80),
@@ -26,10 +27,14 @@ const delegateSchema = z.object({
 
 const codeSchema = z.object({ code: z.string().regex(/^\d{6}$/) });
 const stepUpSchema = z.object({ password: z.string().min(1) });
+const recoveryEmailSchema = z.object({ email: z.string().trim().toLowerCase().email().max(254) });
 
 @Controller("security")
 export class SecurityController {
-  constructor(private readonly security: SecurityService) {}
+  constructor(
+    private readonly security: SecurityService,
+    private readonly recovery: RecoveryEmailService,
+  ) {}
 
   /** Scoped, filterable audit log. */
   @Get("audit")
@@ -157,6 +162,50 @@ export class SecurityController {
     @Body(new ZodValidationPipe(codeSchema)) body: { code: string },
   ) {
     return this.security.disableMfa(p, body.code);
+  }
+
+  // --- recovery email (where a forgotten password's reset link goes) ---
+  /** The caller's own sign-in ID, recovery email, and where a reset would go. */
+  @Get("recovery-email")
+  recoveryEmailStatus(@CurrentPrincipal() p: Principal): Promise<RecoveryEmailStatusDto> {
+    return this.recovery.status(p);
+  }
+
+  /** Change your OWN: re-enter your password first, because whoever holds the
+   *  recovery email holds the account. Takes effect when the emailed link is opened. */
+  @Post("recovery-email")
+  @RequireStepUp()
+  requestRecoveryEmail(
+    @CurrentPrincipal() p: Principal,
+    @Body(new ZodValidationPipe(recoveryEmailSchema)) body: { email: string },
+  ) {
+    return this.recovery.requestOwnChange(p, body.email);
+  }
+
+  /** Members of this school who cannot reset a forgotten password by email. */
+  @Get("recovery-email/missing")
+  @RequirePermission(ADMIN_PERMISSIONS.RBAC_MANAGE)
+  recoveryEmailMissing(
+    @CurrentPrincipal() p: Principal,
+    @Query("page") page?: string,
+    @Query("q") q?: string,
+    @Query("group") group?: string,
+  ): Promise<{ items: MemberRecoveryEmailDto[]; total: number; page: number; pageSize: number; byGroup: { staff: number; parents: number } }> {
+    // Anything but the two known groups means "everybody", never an error.
+    const g = group === "staff" || group === "parents" ? group : undefined;
+    return this.recovery.listMissing(p, pageNumber(page) ?? 1, q?.slice(0, 100), g);
+  }
+
+  /** An administrator proposes one for a member who has NONE (never replaces one). */
+  @Post("recovery-email/members/:userId")
+  @RequirePermission(ADMIN_PERMISSIONS.RBAC_MANAGE)
+  @RequireStepUp()
+  requestMemberRecoveryEmail(
+    @CurrentPrincipal() p: Principal,
+    @Param("userId", new ZodValidationPipe(z.string().uuid())) userId: string,
+    @Body(new ZodValidationPipe(recoveryEmailSchema)) body: { email: string },
+  ) {
+    return this.recovery.requestForMember(p, userId, body.email);
   }
 
   // --- step-up re-auth ---

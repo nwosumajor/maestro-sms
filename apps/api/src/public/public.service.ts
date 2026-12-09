@@ -54,6 +54,8 @@ export interface OnboardingRequestInput {
   contactRole?: string | null;
   contactEmail: string;
   contactPhone?: string | null;
+  principalName?: string | null;
+  principalEmail?: string | null;
   desiredSlug?: string | null;
   desiredPlan?: string | null;
   desiredModules?: string[] | null;
@@ -198,6 +200,8 @@ export class PublicService {
           contactRole: input.contactRole ?? null,
           contactEmail: input.contactEmail,
           contactPhone: input.contactPhone ?? null,
+          principalName: input.principalName?.trim() || null,
+          principalEmail: input.principalEmail?.trim().toLowerCase() || null,
           desiredSlug,
           desiredPlan,
           desiredModules: desiredModules.length > 0 ? (desiredModules as Prisma.InputJsonValue) : Prisma.JsonNull,
@@ -367,6 +371,9 @@ export class PublicService {
         return {
           passwordChangedAt: u?.passwordChangedAt ?? null,
           slug: school?.slug ?? "",
+          // Named in the email: the sign-in ID is usually NOT this mailbox, so
+          // the reader is told which account the link resets and what to type.
+          signInId: u?.email ?? "",
           // SECURITY: the link goes to the account's OWN mailbox, resolved from
           // the stored row — never the typed string, and never a login
           // identifier the platform minted on a domain it does not own (whoever
@@ -387,10 +394,11 @@ export class PublicService {
       )}`;
       await this.email.send(
         detail.to,
-        "Reset your SMS password",
-        `Hello ${user.name},\n\nUse this link to set a new password (valid for 30 minutes, works once):\n\n` +
+        "Reset your MAESTRO-SMS password",
+        `Hello ${user.name},\n\nSomebody asked to reset the password for the MAESTRO-SMS account that signs in as ` +
+          `${detail.signInId}. Use this link to set a new password (valid for 30 minutes, works once):\n\n` +
           `${link}\n\nIf you didn't request this, you can ignore this email — your password is unchanged.` +
-          `\n\n— The SMS Platform team`,
+          `\n\n— MAESTRO-SMS`,
       );
     } catch (err) {
       this.logger.warn(`password-reset request failed: ${(err as Error).message}`);

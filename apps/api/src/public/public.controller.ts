@@ -8,6 +8,7 @@ import { RateLimitGuard } from "../common/rate-limit.guard";
 import { pageNumber } from "../common/status-filter";
 import { PlanPricingService } from "../billing/plan-pricing.service";
 import { PublicService } from "./public.service";
+import { RecoveryEmailService } from "../security/recovery-email.service";
 
 const onboardingSchema = z.object({
   schoolName: z.string().min(1).max(160),
@@ -29,6 +30,10 @@ const onboardingSchema = z.object({
   contactRole: z.enum(ONBOARDING_CONTACT_ROLES),
   contactEmail: z.string().email(),
   contactPhone: z.string().min(5).max(40),
+  // The principal, when the requester is somebody else — optional; the
+  // operator can add it at provisioning. An empty string means "not given".
+  principalName: z.string().max(160).nullish(),
+  principalEmail: z.union([z.string().email().max(200), z.literal("")]).nullish(),
   desiredSlug: z.string().max(40).nullish(),
   // Requested tier + add-on modules (wish-only; service re-validates against the
   // real plan/module keys and drops anything unknown).
@@ -46,6 +51,7 @@ const inviteSchema = z.object({
   password: z.string().min(8).max(200),
 });
 const resetRequestSchema = z.object({ email: z.string().email().max(200) });
+const recoveryConfirmSchema = z.object({ token: z.string().min(20).max(2000) });
 
 // Entirely public (pre-auth) website surface. Rate-limit at the edge in prod.
 @Controller("public")
@@ -53,6 +59,7 @@ export class PublicController {
   constructor(
     private readonly publicSvc: PublicService,
     private readonly pricing: PlanPricingService,
+    private readonly recovery: RecoveryEmailService,
   ) {}
 
   /** PUBLIC: the directory of onboarded schools (parents browse + apply). */
@@ -117,6 +124,16 @@ export class PublicController {
   @Post("password-reset/request")
   requestReset(@Body(new ZodValidationPipe(resetRequestSchema)) body: z.infer<typeof resetRequestSchema>) {
     return this.publicSvc.requestPasswordReset(body.email);
+  }
+
+  /** PUBLIC: confirm a new RECOVERY email from the link sent to it. The link
+   *  is the proof the address is read; it may be opened on a phone with no
+   *  session, so it cannot need one. */
+  @Public()
+  @UseGuards(new RateLimitGuard(10, 60_000))
+  @Post("recovery-email/confirm")
+  confirmRecoveryEmail(@Body(new ZodValidationPipe(recoveryConfirmSchema)) body: z.infer<typeof recoveryConfirmSchema>) {
+    return this.recovery.confirm(body.token);
   }
 
   /** PUBLIC: apply a forgot-password reset (single-use signed token). */

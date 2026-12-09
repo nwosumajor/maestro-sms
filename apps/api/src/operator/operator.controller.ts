@@ -139,6 +139,10 @@ const adminSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8).max(200).optional(),
   role: z.enum(["school_admin", "principal", "head_admin", "hr_manager"]).optional(),
+  // The person's REAL mailbox: where their set-password invite and every
+  // password-reset link go. Required when `email` is a sign-in ID the platform
+  // minted (`admin@<slug>.school`) — enforced in the service, beside the rule.
+  contactEmail: z.string().trim().toLowerCase().email().max(254).optional(),
 });
 const provisionSchema = z
   .object({

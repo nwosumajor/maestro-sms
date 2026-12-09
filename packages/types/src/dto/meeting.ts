@@ -11,6 +11,9 @@ export interface MeetingSlotDto {
   /** Colleagues attending alongside the organiser, so a parent knows who will
    *  be in the room before they walk in. */
   cohosts?: Array<{ id: string; name: string }>;
+  /** On CREATE only, when a declared audience was told: how many, and how many
+   *  of those have no email address on file (told in-app only). */
+  announced?: { told: number; noEmail: number };
   id: string;
   teacherId: string;
   teacherName: string | null;
