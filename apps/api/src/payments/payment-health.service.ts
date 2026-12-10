@@ -22,7 +22,7 @@ import { prisma } from "@sms/db";
 import { CHANNEL_LABELS, type PaymentChannel } from "@sms/types";
 import { NotificationService } from "../notifications/notification.service";
 import { PrivilegedDatabaseService } from "../common/privileged-database.service";
-import { PaymentChannelService } from "./payment-channel.service";
+import { PaymentChannelService, readingsSinceStart } from "./payment-channel.service";
 
 import { RunsPrivileged } from "../common/privileged-ops/runs-privileged";
 const CONFIG_ID = "default";
@@ -75,6 +75,24 @@ export class PaymentHealthService {
   async lastKnown(): Promise<HealthMap> {
     const row = await prisma.paymentChannelConfigRow.findFirst({ where: { id: CONFIG_ID } });
     return ((row?.health as HealthMap | null) ?? {}) as HealthMap;
+  }
+
+  /**
+   * Last known health AS IT STANDS FOR THIS PROCESS — what the operator screen
+   * shows. Readings taken before this process started describe credentials it
+   * no longer has (keys only change on a restart), so they are dropped, the
+   * same rule `/billing` applies through `PaymentChannelService.lastHealth`.
+   * Measured live: a 06:15 check ran with PAYSTACK_SECRET_KEY empty, the key
+   * was set and the app redeployed, payments worked — and the console said
+   * "Last daily check FAILED — key is not set" on every page load, because the
+   * Test button's result lives only in the browser and vanished on sign-out.
+   *
+   * `run()` keeps reading the RAW `lastKnown()`: it compares against the
+   * previous reading to alert on a TRANSITION, and dropping it there would
+   * re-alert a still-broken rail after every restart.
+   */
+  async currentReadings(): Promise<HealthMap> {
+    return readingsSinceStart(await this.lastKnown());
   }
 
   /**

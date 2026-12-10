@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { sendSms } from "@/components/game/play-ui";
+import { useFormat } from "@/components/shell/RegionProvider";
 
 type Channel = string;
 type Labels = Record<Channel, { name: string; comingSoon: string }>;
@@ -38,6 +39,7 @@ export function PaymentChannels({
    *  over time rather than configuration at this instant. */
   health: Health;
 }) {
+  const { dateTime } = useFormat();
   const [enabled, setEnabled] = React.useState<Channel[]>(initialEnabled);
   const [stranded, setStranded] = React.useState<Stranded[]>(initialStranded);
   const [busy, setBusy] = React.useState(false);
@@ -127,7 +129,9 @@ export function PaymentChannels({
                   )}
                   {!tested[c] && on && health?.[c] && (
                     <span className={`mt-0.5 block text-xs ${health[c].ok ? "text-muted-foreground" : "text-destructive"}`}>
-                      {health[c].ok ? "Last daily check: healthy" : `Last daily check FAILED — ${health[c].detail}`}
+                      {health[c].ok
+                        ? `Last check (${dateTime(health[c].at)}): healthy`
+                        : `Last check (${dateTime(health[c].at)}) FAILED — ${health[c].detail}`}
                     </span>
                   )}
                   <span className="mt-0.5 block text-xs text-muted-foreground">

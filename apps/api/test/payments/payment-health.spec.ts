@@ -143,4 +143,30 @@ describe("PaymentHealthService", () => {
     const written = update.mock.calls[0][0].data.health as Record<string, { ok: boolean }>;
     expect(written.PAYSTACK.ok).toBe(true);
   });
+
+  it("the operator screen does not show a reading taken before this process started", async () => {
+    // Live: a 06:15 check ran with no key, the key was set and the app
+    // redeployed, and the console still said "FAILED — key is not set" on
+    // every page load, because the Test button's own result is never stored.
+    const { svc } = makeService({
+      previous: {
+        PAYSTACK: { ok: false, at: "2000-01-01T06:15:00.000Z", detail: "PAYSTACK_SECRET_KEY is not set." },
+        STRIPE: { ok: true, at: new Date(Date.now() + 1000).toISOString(), detail: "Connected." },
+      },
+    });
+    const shown = await svc.currentReadings();
+    expect(shown.PAYSTACK).toBeUndefined();
+    expect(shown.STRIPE?.ok).toBe(true);
+  });
+
+  it("the sweep still compares against the RAW previous reading, so a restart does not re-alert", async () => {
+    // A still-broken rail across a restart is not a NEW outage.
+    const { svc, enqueue } = makeService({
+      previous: { PAYSTACK: { ok: false, at: "2000-01-01T06:15:00.000Z", detail: "401" } },
+      results: { PAYSTACK: { ok: false, detail: "401" } },
+    });
+    const r = await svc.run();
+    expect(r.broke).toEqual([]);
+    expect(enqueue).not.toHaveBeenCalled();
+  });
 });
