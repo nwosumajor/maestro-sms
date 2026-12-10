@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from "@nestjs/common";
 import { MODULES } from "@sms/types";
-import { MEETING_PROVIDERS } from "@sms/types";
+import { EVENT_CATEGORIES, MEETING_PROVIDERS } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import type { CalendarWindowDto } from "@sms/types";
 import { z } from "zod";
@@ -18,6 +18,7 @@ const eventSchema = z.object({
   endsAt: z.string().datetime().nullish(),
   allDay: z.boolean().optional(),
   audience: z.enum(["ALL", "STAFF"]).optional(),
+  category: z.enum(EVENT_CATEGORIES).optional(),
   // Recurrence: ONE row describes the series; occurrences are expanded on read.
   recurrence: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).optional(),
   recurrenceUntil: z.string().datetime().nullish(),
@@ -54,9 +55,21 @@ export class EventsController {
     return this.events.createEvent(p, body);
   }
 
+  /** Correct an event (the whole series, for a repeating one). Creator or leadership. */
+  @Put(":id")
+  @RequirePermission(COMMUNICATION_PERMISSIONS.EVENT_WRITE)
+  update(
+    @CurrentPrincipal() p: Principal,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(eventSchema)) body: z.infer<typeof eventSchema>,
+  ) {
+    return this.events.updateEvent(p, id, body);
+  }
+
+  /** Remove an event (the whole series). Creator or leadership. */
   @Delete(":id")
   @RequirePermission(COMMUNICATION_PERMISSIONS.EVENT_WRITE)
-  remove(@CurrentPrincipal() p: Principal, @Param("id") id: string) {
+  remove(@CurrentPrincipal() p: Principal, @Param("id", ParseUUIDPipe) id: string) {
     return this.events.deleteEvent(p, id);
   }
 }

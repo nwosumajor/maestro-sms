@@ -1634,8 +1634,12 @@ export class ExamService {
 
   // --- student / parent: my exams ---------------------------------------------
 
-  /** Upcoming sittings where the caller (or their child) has a seat. */
-  async myExams(p: Principal): Promise<MyExamDto[]> {
+  /**
+   * Sittings where the caller (or their child) has a seat: upcoming by default,
+   * or inside `window` (the calendar's month — days, inclusive). Same scope,
+   * same family-visibility rule, either way.
+   */
+  async myExams(p: Principal, window?: { from: Date; to: Date }): Promise<MyExamDto[]> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const studentIds = new Set<string>();
       if (p.roles.includes("student")) studentIds.add(p.userId);
@@ -1650,7 +1654,9 @@ export class ExamService {
           // horizon below covers a term, which is as far ahead as a schedule is
           // ever published.
           sitting: {
-            date: { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() },
+            date: window
+              ? { gte: window.from, lte: window.to }
+              : { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() },
             // Only what the approvers have released to families — see
             // FAMILY_VISIBLE_SITTING. Invigilations (below) are NOT narrowed:
             // staff need notice of a duty before the timetable goes public.
@@ -1678,13 +1684,17 @@ export class ExamService {
     });
   }
 
-  /** Staff: the sittings the caller is rostered to invigilate. */
-  async myInvigilations(p: Principal): Promise<MyExamDto[]> {
+  /** Staff: the sittings the caller is rostered to invigilate (upcoming, or in `window`). */
+  async myInvigilations(p: Principal, window?: { from: Date; to: Date }): Promise<MyExamDto[]> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const rows = await tx.examInvigilator.findMany({
         where: {
           staffId: p.userId,
-          sitting: { date: { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() } },
+          sitting: {
+            date: window
+              ? { gte: window.from, lte: window.to }
+              : { gte: await this.region.todayInTx(tx, p.schoolId), lte: MY_EXAMS_HORIZON() },
+          },
         },
         include: { sitting: { select: { title: true, subject: true, date: true, startsAt: true, endsAt: true, hall: true } } },
         orderBy: { sitting: { date: "asc" } },

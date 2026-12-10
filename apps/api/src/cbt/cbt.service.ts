@@ -1087,7 +1087,9 @@ export class CbtService {
     p: Principal,
     staff: boolean,
     status?: string,
-    opts: { page?: number; q?: string } = {},
+    /** `from`/`to`: only exams that OPEN inside this window — the calendar's
+     *  month. Narrows both branches in the query; the scoping is unchanged. */
+    opts: { page?: number; q?: string; from?: Date; to?: Date } = {},
   ): Promise<CbtExamPageDto> {
     const page = Math.max(1, Math.floor(opts.page ?? 1));
     const q = opts.q?.trim() || undefined;
@@ -1113,6 +1115,7 @@ export class CbtService {
           ...(status ? { status } : {}),
           scholarshipProgramId: null,
           ...bankScope,
+          ...(opts.from && opts.to ? { startAt: { gte: opts.from, lt: opts.to } } : {}),
           ...(q ? { title: { contains: likeLiteral(q), mode: "insensitive" as const } } : {}),
         };
         [exams, total] = await Promise.all([
@@ -1137,7 +1140,8 @@ export class CbtService {
         exams = await tx.cbtExam.findMany({
           where: {
             status: "PUBLISHED",
-            endAt: { gte: new Date() },
+            // Live-or-upcoming by default; the calendar asks for a month instead.
+            ...(opts.from && opts.to ? { startAt: { gte: opts.from, lt: opts.to } } : { endAt: { gte: new Date() } }),
             OR: [{ classId: null }, { classId: { in: classIds } }],
           },
           orderBy: { startAt: "asc" },

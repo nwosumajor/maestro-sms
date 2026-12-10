@@ -67,6 +67,16 @@ const config: Config = {
           "high-bg": "hsl(var(--severity-high-bg) / <alpha-value>)",
           "high-fg": "hsl(var(--severity-high-fg) / <alpha-value>)",
         },
+        // Calendar kinds (CALENDAR_KINDS in @sms/types) — see globals.css.
+        cal: {
+          event: "hsl(var(--cal-event) / <alpha-value>)",
+          meeting: "hsl(var(--cal-meeting) / <alpha-value>)",
+          exam: "hsl(var(--cal-exam) / <alpha-value>)",
+          test: "hsl(var(--cal-test) / <alpha-value>)",
+          holiday: "hsl(var(--cal-holiday) / <alpha-value>)",
+          vacation: "hsl(var(--cal-vacation) / <alpha-value>)",
+          term: "hsl(var(--cal-term) / <alpha-value>)",
+        },
         // The exercise-book margin rule — decorative signature line only.
         rule: "hsl(var(--rule) / <alpha-value>)",
       },

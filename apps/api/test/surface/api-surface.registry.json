@@ -63,7 +63,7 @@
     },
     "DELETE /events/:p": {
       "kind": "ui",
-      "note": "reviewed: a call in components/calendar/EventForm.tsx builds this path"
+      "note": "reviewed: components/calendar/EventActions.tsx — Delete on each event the reader may change"
     },
     "DELETE /exams/:p": {
       "kind": "ui",
@@ -376,6 +376,10 @@
     "GET /billing/storage": {
       "kind": "ui",
       "note": "reviewed: app/(app)/billing/page.tsx \u2014 the Storage used card"
+    },
+    "GET /calendar/month": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/calendar/page.tsx — the month grid (components/calendar/MonthCalendar.tsx)"
     },
     "GET /cbt/authoring-options": {
       "kind": "ui",
@@ -3944,6 +3948,10 @@
     "PUT /documents/requirements/:p": {
       "kind": "ui",
       "note": "RequirementsEditor on /admin/admissions"
+    },
+    "PUT /events/:p": {
+      "kind": "ui",
+      "note": "reviewed: components/calendar/EventForm.tsx in edit mode (opened from EventActions)"
     },
     "PUT /fees/late-fee-config": {
       "kind": "ui",
