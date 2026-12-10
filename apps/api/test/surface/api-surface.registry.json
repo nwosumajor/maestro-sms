@@ -229,6 +229,10 @@
       "kind": "ui",
       "note": "FIXED: now reached from app/(app)/admin/page.tsx"
     },
+    "GET /admin/parents/directory": {
+      "kind": "ui",
+      "note": "app/(app)/admin/parents/directory/page.tsx builds this path"
+    },
     "GET /admin/parents/import": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

@@ -109,6 +109,7 @@ export default async function AdminPage() {
     { label: "Roles & access", href: "/admin/roles", perm: "rbac.manage", desc: "Assign roles to users" },
     { label: "Bulk student onboarding", href: "/admin/import", perm: "student.import", desc: "SIS roster upload (maker-checker)" },
     { label: "Parent onboarding", href: "/admin/parents", perm: "parent.import", desc: "Create guardian logins + link children" },
+    { label: "Parents & children", href: "/admin/parents/directory", perm: "parent.import", module: MODULES.SIS, desc: "Every parent and the children linked to each" },
     { label: "Finance reports", href: "/fees/reports", perm: "fee.manage", desc: "Receivables aging + collection" },
     // ADMISSIONS is a ULTIMATE add. Offered on permission alone, this tile
     // invited a STANDARD principal into a page that answered with a red

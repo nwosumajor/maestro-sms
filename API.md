@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1059 routes across 107 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1060 routes across 107 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -1101,6 +1101,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1059 routes across 1
 | Method | Path | Gate | Purpose |
 |---|---|---|---|
 | POST | `/admin/parents` | 🔑 `parent.import` · 📦 `sis` | STAGE one parent (or the reuse of an existing parent) for approval. |
+| GET | `/admin/parents/directory` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | Every parent in the school and the children linked to each — paged and searched in SQL (a child's name or admission number finds their guardian), audited. |
 | GET | `/admin/parents/import` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | List — import |
 | POST | `/admin/parents/import` | 🔑 `parent.import` · 📦 `sis` | Stage a PENDING batch (creates nothing yet). |
 | GET | `/admin/parents/import/:id` | 🔑 `parent.import` · 🔑 `parent.import.approve` · 📦 `sis` | Get Batch |

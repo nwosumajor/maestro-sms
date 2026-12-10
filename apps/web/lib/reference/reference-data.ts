@@ -11106,6 +11106,20 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/admin/parents/directory",
+  "dir": "parent",
+  "section": "Parent & family",
+  "permissions": [
+   "parent.import",
+   "parent.import.approve"
+  ],
+  "module": "sis",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Every parent in the school and the children linked to each — paged and searched in SQL (a child's name or admission number finds their guardian), audited."
+ },
+ {
+  "method": "GET",
   "path": "/admin/parents/import",
   "dir": "parent",
   "section": "Parent & family",
