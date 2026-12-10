@@ -112,7 +112,7 @@ describe("removing an event", () => {
     expect(h.rows).toHaveLength(0);
     expect(h.audit[0]).toMatchObject({
       action: "event.delete",
-      metadata: { title: "Sports day", startsAt: at(0), byCreator: true },
+      metadata: { title: "Sports day", startsAt: new Date(at(0)), byCreator: true },
     });
   });
 });

@@ -311,7 +311,7 @@ export class EventsService {
         {
           actorId: p.userId, action: "event.delete", entity: "school_event", entityId: id, schoolId: p.schoolId,
           // The deleted row is gone; the trail keeps what it WAS.
-          metadata: { title: e.title, startsAt: e.startsAt.toISOString(), byCreator: e.createdById === p.userId },
+          metadata: { title: e.title, startsAt: e.startsAt, byCreator: e.createdById === p.userId },
         },
         tx,
       );
