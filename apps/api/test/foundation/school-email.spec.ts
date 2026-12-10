@@ -148,15 +148,17 @@ describe("deliverability — a generated identifier is NEVER a delivery target",
     expect(deliverableEmail({ email: "parent@gmail.com", loginEmailGenerated: false })).toBe(
       "parent@gmail.com",
     );
-    // Flag absent (older row / partial select) behaves as legacy — matches the
-    // column default, so the migration cannot silently stop mail for anyone.
-    expect(deliverableEmail({ email: "parent@gmail.com" })).toBe("parent@gmail.com");
+    // A NULL flag (an older row) behaves as legacy — matches the column
+    // default, so the migration cannot silently stop mail for anyone. An
+    // ABSENT flag no longer compiles: a query that forgot to select it is how
+    // a pupil's receipt was mailed to their generated sign-in ID.
+    expect(deliverableEmail({ email: "parent@gmail.com", loginEmailGenerated: null })).toBe("parent@gmail.com");
   });
 
   it("is null-safe on partial rows rather than throwing inside the delivery path", () => {
-    expect(deliverableEmail({})).toBeNull();
-    expect(deliverableEmail({ email: null, contactEmail: null })).toBeNull();
-    expect(deliverableEmail({ email: "  ", contactEmail: "  " })).toBeNull();
+    expect(deliverableEmail({ loginEmailGenerated: null })).toBeNull();
+    expect(deliverableEmail({ email: null, contactEmail: null, loginEmailGenerated: false })).toBeNull();
+    expect(deliverableEmail({ email: "  ", contactEmail: "  ", loginEmailGenerated: false })).toBeNull();
   });
 
   it("REGRESSION: a generated identifier must not leak even if contactEmail is blank", () => {

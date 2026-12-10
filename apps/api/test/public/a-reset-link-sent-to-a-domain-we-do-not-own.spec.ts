@@ -38,12 +38,12 @@ describe("passwordResetAddress", () => {
   const slug = "maestro";
 
   it("sends a legacy real mailbox the link at the login, as before", () => {
-    expect(passwordResetAddress({ email: "ada@gmail.com", contactEmail: "ada@gmail.com" }, slug)).toBe("ada@gmail.com");
+    expect(passwordResetAddress({ email: "ada@gmail.com", contactEmail: "ada@gmail.com", loginEmailGenerated: false }, slug)).toBe("ada@gmail.com");
   });
 
   it("does NOT redirect a real mailbox's reset to a different contactEmail", () => {
     // A reset goes where the account owner signs in; contactEmail is set by staff.
-    expect(passwordResetAddress({ email: "ada@gmail.com", contactEmail: "other@x.test" }, slug)).toBe("ada@gmail.com");
+    expect(passwordResetAddress({ email: "ada@gmail.com", contactEmail: "other@x.test", loginEmailGenerated: false }, slug)).toBe("ada@gmail.com");
   });
 
   it("never mails a generated login; uses the real contactEmail instead", () => {
@@ -59,17 +59,17 @@ describe("passwordResetAddress", () => {
   });
 
   it("treats an UNFLAGGED platform-minted founding login as not a mailbox", () => {
-    expect(passwordResetAddress({ email: "admin@maestro.school" }, slug)).toBeNull();
-    expect(passwordResetAddress({ email: "Principal@Maestro.School" }, slug)).toBeNull();
-    expect(passwordResetAddress({ email: "admin@maestro.school", contactEmail: "head@gmail.com" }, slug)).toBe(
+    expect(passwordResetAddress({ email: "admin@maestro.school", loginEmailGenerated: false }, slug)).toBeNull();
+    expect(passwordResetAddress({ email: "Principal@Maestro.School", loginEmailGenerated: false }, slug)).toBeNull();
+    expect(passwordResetAddress({ email: "admin@maestro.school", contactEmail: "head@gmail.com", loginEmailGenerated: false }, slug)).toBe(
       "head@gmail.com",
     );
   });
 
   it("refuses a contactEmail that is the login itself or another minted id (the backfill)", () => {
-    expect(passwordResetAddress({ email: "admin@maestro.school", contactEmail: "ADMIN@maestro.school" }, slug)).toBeNull();
+    expect(passwordResetAddress({ email: "admin@maestro.school", contactEmail: "ADMIN@maestro.school", loginEmailGenerated: false }, slug)).toBeNull();
     expect(
-      passwordResetAddress({ email: "admin@maestro.school", contactEmail: "principal@maestro.school" }, slug),
+      passwordResetAddress({ email: "admin@maestro.school", contactEmail: "principal@maestro.school", loginEmailGenerated: false }, slug),
     ).toBeNull();
     expect(
       passwordResetAddress(
@@ -82,9 +82,9 @@ describe("passwordResetAddress", () => {
   it("does not refuse a real mailbox merely for sharing the school's domain", () => {
     // Exact match only — `bursar@maestro.school` is not something we minted.
     expect(isPlatformMintedLogin("bursar@maestro.school", slug)).toBe(false);
-    expect(passwordResetAddress({ email: "bursar@maestro.school" }, slug)).toBe("bursar@maestro.school");
+    expect(passwordResetAddress({ email: "bursar@maestro.school", loginEmailGenerated: false }, slug)).toBe("bursar@maestro.school");
     // Another school's minted id is not THIS school's.
-    expect(passwordResetAddress({ email: "admin@other.school" }, slug)).toBe("admin@other.school");
+    expect(passwordResetAddress({ email: "admin@other.school", loginEmailGenerated: false }, slug)).toBe("admin@other.school");
   });
 });
 
