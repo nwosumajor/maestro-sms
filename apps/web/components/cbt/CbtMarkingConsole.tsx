@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Progress = Serialized<CbtMarkingProgressDto>;
 type Queue = Serialized<CbtMarkingQueueDto>;
 
@@ -202,10 +203,9 @@ function AnswerRow({
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
         <label className="flex items-center gap-1 text-xs text-muted-foreground">
           Marks
-          <Input
+          <NumberInput
             className="h-8 w-16 text-sm"
             value={marks}
-            inputMode="numeric"
             onChange={(e) => {
               setMarks(e.target.value);
               setSaved(false);

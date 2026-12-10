@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { readApiError } from "@/lib/api-error";
 import { personLabel } from "@/lib/people";
 
+import { NumberInput } from "@/components/ui/number-input";
 const DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"] as const;
 type Named = Serialized<IdNameDto> & { roles?: string[] };
 type Period = Serialized<PeriodDto>;
@@ -128,9 +129,9 @@ export function TimetableAdmin({
         <form onSubmit={generateDay} className="space-y-3 rounded-md border border-dashed border-border p-3">
           <p className="text-xs font-medium">Build the day — teaching periods &amp; break positions</p>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="space-y-1"><Label className="text-xs">Teaching periods</Label><Input type="number" min={1} max={50} value={gen.teachingPeriods} onChange={(e) => setGen({ ...gen, teachingPeriods: e.target.value })} className="w-24" required /></div>
+            <div className="space-y-1"><Label className="text-xs">Teaching periods</Label><NumberInput min={1} max={50} value={gen.teachingPeriods} onChange={(e) => setGen({ ...gen, teachingPeriods: e.target.value })} className="w-24" required /></div>
             <div className="space-y-1"><Label className="text-xs">Day starts</Label><Input type="time" value={gen.dayStart} onChange={(e) => setGen({ ...gen, dayStart: e.target.value })} className="w-32" required /></div>
-            <div className="space-y-1"><Label className="text-xs">Minutes / period</Label><Input type="number" min={1} max={600} value={gen.periodMinutes} onChange={(e) => setGen({ ...gen, periodMinutes: e.target.value })} className="w-24" required /></div>
+            <div className="space-y-1"><Label className="text-xs">Minutes / period</Label><NumberInput min={1} max={600} value={gen.periodMinutes} onChange={(e) => setGen({ ...gen, periodMinutes: e.target.value })} className="w-24" required /></div>
           </div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -147,7 +148,7 @@ export function TimetableAdmin({
                     {Array.from({ length: Math.max(0, Number(gen.teachingPeriods) - 1) }, (_, k) => k + 1).map((n) => <option key={n} value={n}>Period {n}</option>)}
                   </select>
                 </div>
-                <div className="space-y-1"><Label className="text-xs">Minutes</Label><Input type="number" min={1} max={600} value={b.minutes} onChange={(e) => setBreaks(breaks.map((x, j) => j === i ? { ...x, minutes: e.target.value } : x))} className="w-20" /></div>
+                <div className="space-y-1"><Label className="text-xs">Minutes</Label><NumberInput min={1} max={600} value={b.minutes} onChange={(e) => setBreaks(breaks.map((x, j) => j === i ? { ...x, minutes: e.target.value } : x))} className="w-20" /></div>
                 <div className="space-y-1"><Label className="text-xs">Label</Label><Input value={b.name} onChange={(e) => setBreaks(breaks.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} placeholder="Lunch" className="w-28" /></div>
                 <Button type="button" variant="ghost" size="sm" className="h-9 text-destructive" onClick={() => setBreaks(breaks.filter((_, j) => j !== i))}>remove</Button>
               </div>
@@ -175,7 +176,7 @@ export function TimetableAdmin({
             </p>
           </div>
           <div className="space-y-1.5"><Label htmlFor="rm-name">Room</Label><Input id="rm-name" value={room.name} onChange={(e) => setRoom({ ...room, name: e.target.value })} placeholder="Room A / Physics Lab" required /></div>
-          <div className="space-y-1.5"><Label htmlFor="rm-cap">Capacity</Label><Input id="rm-cap" type="number" min={1} value={room.capacity} onChange={(e) => setRoom({ ...room, capacity: e.target.value })} className="w-24" /></div>
+          <div className="space-y-1.5"><Label htmlFor="rm-cap">Capacity</Label><NumberInput id="rm-cap" min={1} value={room.capacity} onChange={(e) => setRoom({ ...room, capacity: e.target.value })} className="w-24" /></div>
           <Button type="submit" variant="outline" size="sm">Add room</Button>
         </form>
 

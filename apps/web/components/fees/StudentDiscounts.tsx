@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { NumberInput } from "@/components/ui/number-input";
 // `block`: a select is inline, so without it the label above shares its line.
 const selectCls = "block h-9 rounded-md border border-input bg-background px-2 text-sm";
 
@@ -186,18 +187,18 @@ export function StudentDiscountRequestForm({ options }: { options: Serialized<St
         {mode === "AMOUNT" && (
           <div className="space-y-1.5">
             <Label htmlFor="sd-amount">Amount off each bill ({options.currency})</Label>
-            <Input id="sd-amount" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40" />
+            <NumberInput decimals={2} id="sd-amount" min="0" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40" />
           </div>
         )}
         {mode === "PERCENT" && (
           <>
             <div className="space-y-1.5">
               <Label htmlFor="sd-pct">Percent</Label>
-              <Input id="sd-pct" inputMode="decimal" value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="10" className="w-24" />
+              <NumberInput decimals={2} id="sd-pct" value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="10" className="w-24" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sd-cap">At most, per bill ({options.currency}, optional)</Label>
-              <Input id="sd-cap" type="number" min="0" step="0.01" value={cap} onChange={(e) => setCap(e.target.value)} className="w-40" />
+              <NumberInput decimals={2} id="sd-cap" min="0" value={cap} onChange={(e) => setCap(e.target.value)} className="w-40" />
             </div>
           </>
         )}

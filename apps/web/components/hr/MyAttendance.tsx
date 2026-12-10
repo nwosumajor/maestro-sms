@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Mark = Serialized<StaffAttendanceDto>;
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive"> = {
@@ -94,9 +95,8 @@ export function MyAttendance({ initial }: { initial: Mark[] }) {
             the one thing that can actually happen next. */}
         {(!todayMark || (todayMark.clockInAt && !todayMark.clockOutAt)) && (
           <div className="flex items-end gap-2">
-            <Input
+            <NumberInput
               className="w-36 font-mono tracking-widest"
-              inputMode="numeric"
               maxLength={6}
               placeholder="123456"
               value={code}

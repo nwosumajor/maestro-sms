@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { personLabel } from "@/lib/people";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Cls = Serialized<ClassDto>;
 type Subj = Serialized<SubjectDto>;
 type User = Serialized<UserSummaryDto>;
@@ -149,9 +150,8 @@ export function ClassSubjectsAdmin({
           <select aria-label="Teacher" value={cs.teacherId} onChange={(e) => setCs({ ...cs, teacherId: e.target.value })} className={sel}>
             {teachers.map((t) => <option key={t.id} value={t.id}>{personLabel(t)}</option>)}
           </select>
-          <Input
+          <NumberInput
             aria-label="Lessons per week"
-            type="number"
             min={1}
             max={15}
             value={cs.lessonsPerWeek}
@@ -262,12 +262,12 @@ export function ClassSubjectsAdmin({
           <select aria-label="Class" value={prog.classId} onChange={(e) => setProg({ ...prog, classId: e.target.value })} className={sel}>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <Input aria-label="Level" type="number" value={prog.level} onChange={(e) => setProg({ ...prog, level: e.target.value })} placeholder="Level" className="w-20" />
+          <NumberInput aria-label="Level" value={prog.level} onChange={(e) => setProg({ ...prog, level: e.target.value })} placeholder="Level" className="w-20" />
           <select aria-label="Next class" value={prog.nextClassId} onChange={(e) => setProg({ ...prog, nextClassId: e.target.value })} className={sel}>
             <option value="">— final class (graduates) —</option>
             {classes.filter((c) => c.id !== prog.classId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <Input aria-label="Capacity" type="number" value={prog.capacity} onChange={(e) => setProg({ ...prog, capacity: e.target.value })} placeholder="Capacity" className="w-24" />
+          <NumberInput aria-label="Capacity" value={prog.capacity} onChange={(e) => setProg({ ...prog, capacity: e.target.value })} placeholder="Capacity" className="w-24" />
           <Button type="submit" size="sm" variant="outline">Save</Button>
         </form>
 

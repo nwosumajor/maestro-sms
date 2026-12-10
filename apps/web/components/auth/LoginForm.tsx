@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { SCHOOL_SUSPENDED_CODE } from "@sms/types";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function LoginForm({ next }: { next?: string | null }) {
   const router = useRouter();
   // Re-checked here with the SAME function the server used, because a client
@@ -70,9 +71,8 @@ export function LoginForm({ next }: { next?: string | null }) {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="code">2FA code <span className="font-normal text-muted-foreground">(if enabled)</span></Label>
-        <Input
+        <NumberInput
           id="code"
-          inputMode="numeric"
           autoComplete="one-time-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}

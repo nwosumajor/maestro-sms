@@ -14,6 +14,7 @@ import { ForfeitButton, GuessForm, LiveDot, ResultBanner, ScorePips, StatusLine,
 import { Input } from "@/components/ui/input";
 import { interpretApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Game = Serialized<GameDto>;
 
 export function DuelPlay({
@@ -196,8 +197,7 @@ function SecretSetup({
     <div className="space-y-2">
       <p className="text-sm font-medium">Choose your secret ({length} distinct digits)</p>
       <div className="flex items-center gap-2">
-        <Input
-          inputMode="numeric"
+        <NumberInput
           autoComplete="off"
           maxLength={length}
           value={secret}

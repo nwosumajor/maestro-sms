@@ -25,6 +25,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Session = Serialized<LmsLiveSessionDto>;
 type Attendee = Serialized<LmsLiveAttendanceDto>;
 type Panel = Serialized<LmsClassLiveSessionsDto>;
@@ -303,7 +304,7 @@ function CreateForm({
         </div>
         <div className="space-y-1">
           <Label className="text-xs" htmlFor="live-duration">Duration (min)</Label>
-          <Input id="live-duration" type="number" min={1} value={duration} onChange={(e) => setDuration(e.target.value)} />
+          <NumberInput id="live-duration" min={1} value={duration} onChange={(e) => setDuration(e.target.value)} />
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label className="text-xs" htmlFor="live-subject">

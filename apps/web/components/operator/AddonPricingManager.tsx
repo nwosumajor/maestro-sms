@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 const LADDER = [PLANS.STANDARD, PLANS.PREMIUM, PLANS.ULTIMATE, PLANS.ENTERPRISE] as const;
 const LABEL = new Map(MODULE_CATALOG.map((c) => [c.key as string, c.label]));
 
@@ -163,12 +164,10 @@ export function AddonPricingManager({ initial }: { initial: ModuleAddonPriceDto[
                     <td className="py-2 pr-3">
                       <div className="flex items-center gap-1">
                         <span className="text-muted-foreground">{symbol}</span>
-                        <Input
+                        <NumberInput decimals={2}
                           aria-label={`${LABEL.get(r.module) ?? r.module} price per student per month`}
                           className="h-8 w-28"
-                          type="number"
                           min="0"
-                          step="any"
                           value={major[r.module] ?? ""}
                           onChange={(e) => setMajor((m) => ({ ...m, [r.module]: e.target.value }))}
                         />

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function CreateAssessment({ classes }: { classes: { id: string; name: string }[] }) {
   const router = useRouter();
   const blank = { title: "", description: "", classId: "", fileUploadEnabled: false, integrityEnabled: false, timed: false, durationMinutes: 60, closesAt: "" };
@@ -94,7 +95,7 @@ export function CreateAssessment({ classes }: { classes: { id: string; name: str
           {f.timed && (
             <div className="flex flex-wrap items-end gap-3 rounded-md border border-border p-3">
               <label className="text-sm">Duration (min)
-                <input type="number" min={1} max={600} value={f.durationMinutes} onChange={(e) => setF({ ...f, durationMinutes: Number(e.target.value) })} className="ml-2 h-8 w-20 rounded-md border border-input bg-background px-2" />
+                <NumberInput min={1} max={600} value={f.durationMinutes} onChange={(e) => setF({ ...f, durationMinutes: Number(e.target.value) })} className="ml-2 h-8 w-20 rounded-md border border-input bg-background px-2" />
               </label>
               <label className="text-sm">Closes at (optional)
                 <input type="datetime-local" value={f.closesAt} onChange={(e) => setF({ ...f, closesAt: e.target.value })} className="ml-2 h-8 rounded-md border border-input bg-background px-2" />

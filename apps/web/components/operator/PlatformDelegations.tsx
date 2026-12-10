@@ -24,6 +24,7 @@ import { sendWithStepUp } from "@/lib/stepup";
 import { interpretApiError } from "@/lib/api-error";
 
 
+import { NumberInput } from "@/components/ui/number-input";
 type Delegation = Serialized<PlatformDelegationDto>;
 type Lendable = { permissions: string[]; maxDays: number; defaultDays: number };
 
@@ -155,9 +156,8 @@ export function PlatformDelegations({ staff }: { staff: { id: string; name: stri
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="dg-days">Days</Label>
-            <Input
+            <NumberInput
               id="dg-days"
-              type="number"
               min={1}
               max={lendable?.maxDays ?? 90}
               value={days}

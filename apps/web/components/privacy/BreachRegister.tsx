@@ -21,6 +21,7 @@ import { Label } from "@/components/ui/label";
 
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Breach = Serialized<BreachIncidentDto>;
 
 /** `datetime-local` wants YYYY-MM-DDTHH:mm with no zone. */
@@ -116,7 +117,7 @@ export function BreachRegister({ initial }: { initial: Breach[] }) {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="b-count">People affected</Label>
-                <Input id="b-count" type="number" min={0} value={form.affectedCount} onChange={(e) => setForm({ ...form, affectedCount: Number(e.target.value) })} className="w-28" />
+                <NumberInput id="b-count" min={0} value={form.affectedCount} onChange={(e) => setForm({ ...form, affectedCount: Number(e.target.value) })} className="w-28" />
               </div>
             </div>
             <div className="space-y-1.5">

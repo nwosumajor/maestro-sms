@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Slip = Serialized<MyPayslipDto>;
 type Loan = Serialized<StaffLoanDto>;
 
@@ -113,20 +114,16 @@ export function MyCompensation({ slips, loans: initialLoans }: { slips: Slip[]; 
         </CardHeader>
         <CardContent className="space-y-3">
           <div className="flex flex-wrap items-end gap-2">
-            <Input
+            <NumberInput decimals={2}
               className="w-32"
-              type="number"
               min="0"
-              step="0.01"
               placeholder={`Amount (${region.currency})`}
               value={principal}
               onChange={(e) => setPrincipal(e.target.value)}
             />
-            <Input
+            <NumberInput decimals={2}
               className="w-32"
-              type="number"
               min="0"
-              step="0.01"
               placeholder={`Monthly (${region.currency})`}
               value={monthly}
               onChange={(e) => setMonthly(e.target.value)}

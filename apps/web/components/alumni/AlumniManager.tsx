@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Alumnus = Serialized<AlumnusDto>;
 
 export function AlumniManager({ alumni }: { alumni: Alumnus[] }) {
@@ -87,7 +88,7 @@ export function AlumniManager({ alumni }: { alumni: Alumnus[] }) {
         <CardContent className="flex flex-wrap items-end gap-2">
           <div className="space-y-1.5"><Label>Name</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Email</Label><Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
-          <div className="space-y-1.5"><Label>Grad year</Label><Input className="w-24" type="number" value={f.graduationYear} onChange={(e) => setF({ ...f, graduationYear: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>Grad year</Label><NumberInput className="w-24" value={f.graduationYear} onChange={(e) => setF({ ...f, graduationYear: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Occupation</Label><Input value={f.occupation} onChange={(e) => setF({ ...f, occupation: e.target.value })} /></div>
           <Button disabled={busy || !f.name} onClick={() => run(() => postSms("alumni", { name: f.name, email: f.email || undefined, graduationYear: f.graduationYear ? Number(f.graduationYear) : undefined, occupation: f.occupation || undefined }), "Added.").then(() => setF({ name: "", email: "", graduationYear: "", lastClass: "", occupation: "" }))}>Add</Button>
         </CardContent>

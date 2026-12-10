@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Type = Serialized<LeaveTypeDto>;
 type Request = Serialized<LeaveRequestDto>;
 
@@ -92,7 +93,7 @@ export function LeaveAdmin({
       <CardContent className="space-y-4">
         <form onSubmit={addType} className="flex flex-wrap items-end gap-2">
           <div className="space-y-1.5"><Label htmlFor="lt-name">New leave type</Label><Input id="lt-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Maternity" /></div>
-          <div className="space-y-1.5"><Label htmlFor="lt-days">Days/year</Label><Input id="lt-days" type="number" value={days} onChange={(e) => setDays(e.target.value)} className="w-24" /></div>
+          <div className="space-y-1.5"><Label htmlFor="lt-days">Days/year</Label><NumberInput id="lt-days" value={days} onChange={(e) => setDays(e.target.value)} className="w-24" /></div>
           <Button type="submit" disabled={busy}>Add type</Button>
           {msg && <span className="text-sm text-destructive">{msg}</span>}
         </form>
@@ -108,7 +109,7 @@ export function LeaveAdmin({
                 <>
                   <Input aria-label={`Name of ${t.name}`} className="h-8 w-40" value={edit.name}
                     onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-                  <Input aria-label={`Days per year for ${t.name}`} type="number" className="h-8 w-24" value={edit.days}
+                  <NumberInput aria-label={`Days per year for ${t.name}`} className="h-8 w-24" value={edit.days}
                     onChange={(e) => setEdit({ ...edit, days: e.target.value })} />
                   <Button size="sm" disabled={busy}
                     onClick={() => saveType(t.id, { name: edit.name.trim(), daysPerYear: parseInt(edit.days, 10) || 0 },

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Employee = Serialized<EmployeeDto>;
 type Change = Serialized<SalaryChangeDto>;
 
@@ -97,7 +98,7 @@ export function SalaryChanges({
                 {employees.map((emp) => <option key={emp.id} value={emp.id}>{emp.user?.name ?? emp.jobTitle}</option>)}
               </select>
             </div>
-            <div className="space-y-1.5"><Label htmlFor="sc-salary">New salary ({region.currency})</Label><Input id="sc-salary" inputMode="decimal" value={salaryMajor} onChange={(e) => setSalaryMajor(e.target.value)} className="w-32" /></div>
+            <div className="space-y-1.5"><Label htmlFor="sc-salary">New salary ({region.currency})</Label><NumberInput decimals={2} id="sc-salary" value={salaryMajor} onChange={(e) => setSalaryMajor(e.target.value)} className="w-32" /></div>
             <div className="space-y-1.5">
               <Label htmlFor="sc-effective">Takes effect</Label>
               <Input

@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 const key = (r: { plan: string; currency: string }) => `${r.plan}:${r.currency}`;
 
 export function PricingManager({ initial }: { initial: PlanPriceDto[] }) {
@@ -99,10 +100,9 @@ export function PricingManager({ initial }: { initial: PlanPriceDto[] }) {
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="text-xs text-muted-foreground">{CURRENCY_SYMBOL[r.currency]}</span>
-                      <Input
+                      <NumberInput decimals={2}
                         id={`price-${key(r)}`}
                         className="tnum w-28"
-                        inputMode="decimal"
                         value={major[key(r)] ?? ""}
                         onChange={(e) => setMajor((s) => ({ ...s, [key(r)]: e.target.value }))}
                       />

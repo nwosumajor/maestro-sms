@@ -1212,3 +1212,9 @@ export function describePlatformCharge(input: {
       return `${input.plan} · ${input.kind}${seats}${promo}`;
   }
 }
+
+/**
+ * The highest platform take-rate, in basis points (1000 = 10%). Read by the
+ * operator form AND the server's validation, so the two cannot disagree.
+ */
+export const PLATFORM_FEE_MAX_BP = 1000;

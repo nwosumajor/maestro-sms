@@ -27,6 +27,7 @@ import { sendWithStepUp } from "@/lib/stepup";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { saveBlob } from "@/lib/save-blob";
 
+import { NumberInput } from "@/components/ui/number-input";
 export type Leaver = {
   id: string;
   name: string;
@@ -274,9 +275,8 @@ export function RetentionPolicyCard({ years, canEdit }: { years: number; canEdit
             Keep a leaver&apos;s record for
           </label>
           <div className="flex items-center gap-2">
-            <input
+            <NumberInput
               id="retention-years"
-              type="number"
               min={0}
               max={50}
               className="h-9 w-24 rounded-md border border-border bg-background px-2 text-sm"

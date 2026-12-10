@@ -10,6 +10,7 @@ import { money } from "@/lib/format";
 import { readApiError } from "@/lib/api-error";
 import { duplicateReferenceRefusal } from "@/lib/duplicate-reference";
 
+import { NumberInput } from "@/components/ui/number-input";
 const METHODS = ["CASH", "BANK_TRANSFER", "CARD", "MOBILE_MONEY", "OTHER"] as const;
 
 export function RecordPaymentForm({
@@ -89,9 +90,8 @@ export function RecordPaymentForm({
     <form onSubmit={(e) => submit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
       <div className="space-y-1.5">
         <Label htmlFor="amount">Amount ({currency})</Label>
-        <Input
+        <NumberInput decimals={2}
           id="amount"
-          inputMode="decimal"
           value={amountMajor}
           onChange={(e) => setAmountMajor(e.target.value)}
           className="w-40"

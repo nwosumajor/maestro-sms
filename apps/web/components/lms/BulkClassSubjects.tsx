@@ -27,6 +27,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Named = Serialized<IdNameDto>;
 type User = { id: string; name: string; roles: string[] };
 type Row = { subjectId: string; teacherId: string; lessonsPerWeek: string; preferredRoomId: string };
@@ -145,10 +146,9 @@ export function BulkClassSubjects({
                     </option>
                   ))}
                 </select>
-                <input
+                <NumberInput
                   aria-label="Lessons per week"
                   className={`${sel} w-32`}
-                  type="number"
                   min={1}
                   max={20}
                   placeholder="lessons/wk"

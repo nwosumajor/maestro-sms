@@ -17,6 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Book = Serialized<LibraryBookDto>;
 type Loan = Serialized<BookLoanDto>;
 type Borrower = Serialized<LibraryBorrowerDto>;
@@ -325,7 +326,7 @@ export function LibraryManager({
             <div className="space-y-1.5"><Label>Author</Label><Input value={bAuthor} onChange={(e) => setBAuthor(e.target.value)} /></div>
             <div className="space-y-1.5"><Label>ISBN</Label><Input value={bIsbn} onChange={(e) => setBIsbn(e.target.value)} placeholder="optional" /></div>
             <div className="space-y-1.5"><Label>Barcode</Label><Input value={bBarcode} onChange={(e) => setBBarcode(e.target.value)} placeholder="scan…" /></div>
-            <div className="space-y-1.5"><Label>Copies</Label><Input className="w-20" type="number" min={1} value={bCopies} onChange={(e) => setBCopies(Number(e.target.value))} /></div>
+            <div className="space-y-1.5"><Label>Copies</Label><NumberInput className="w-20" min={1} value={bCopies} onChange={(e) => setBCopies(Number(e.target.value))} /></div>
             <Button disabled={busy || !bTitle || !bBarcode} onClick={() => run(
               () => postSms("library/books", {
                 title: bTitle,

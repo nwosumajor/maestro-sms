@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 const FONTS = ['"Inter", system-ui, sans-serif', '"Georgia", serif', '"Poppins", sans-serif', '"Roboto Slab", serif', '"system-ui", sans-serif'];
 
 export function BrandingManager({ initial, slug }: { initial: Serialized<SchoolBrandingDto>; slug: string }) {
@@ -115,8 +116,8 @@ export function BrandingManager({ initial, slug }: { initial: Serialized<SchoolB
               <span className="h-8 w-8 rounded-md border border-border" style={{ background: `hsl(${hue} ${sat}% ${light}%)` }} />
             </div>
           </div>
-          <div className="space-y-1.5"><Label>Saturation</Label><Input className="w-20" type="number" min={0} max={100} value={sat} onChange={(e) => setSat(Number(e.target.value))} /></div>
-          <div className="space-y-1.5"><Label>Lightness</Label><Input className="w-20" type="number" min={0} max={100} value={light} onChange={(e) => setLight(Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label>Saturation</Label><NumberInput className="w-20" min={0} max={100} value={sat} onChange={(e) => setSat(Number(e.target.value))} /></div>
+          <div className="space-y-1.5"><Label>Lightness</Label><NumberInput className="w-20" min={0} max={100} value={light} onChange={(e) => setLight(Number(e.target.value))} /></div>
           <div className="space-y-1.5">
             <Label>Font</Label>
             <select aria-label="Font" value={font} onChange={(e) => setFont(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm" style={{ fontFamily: font }}>
