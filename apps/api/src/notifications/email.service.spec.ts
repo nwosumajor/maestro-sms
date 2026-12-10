@@ -1,4 +1,4 @@
-import { EmailService } from "./email.service";
+import { EmailService, assertEmailSenderConfigured, isSingleMailbox } from "./email.service";
 import { EmailChannelProvider } from "./email-channel.provider";
 import type { ChannelDeliveryRequest, NotificationChannelProvider } from "./notification.constants";
 
@@ -10,6 +10,7 @@ describe("EmailService", () => {
     delete process.env.EMAIL_API_KEY;
     delete process.env.EMAIL_PROVIDER;
     delete process.env.EMAIL_FROM;
+    delete process.env.EMAIL_REPLY_TO;
     global.fetch = realFetch;
   });
 
@@ -56,6 +57,28 @@ describe("EmailService", () => {
     expect(JSON.parse(String(captured!.init.body)).To).toBe("a@b.c");
   });
 
+  it("sends replies to EMAIL_REPLY_TO on both providers, and omits it when unset", async () => {
+    process.env.EMAIL_API_KEY = "k";
+    const bodies: Record<string, unknown>[] = [];
+    global.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return { ok: true } as Response;
+    }) as unknown as typeof fetch;
+
+    await service.send("a@b.c", "S", "T"); // unset
+    process.env.EMAIL_REPLY_TO = "   "; // blank is unset, not a value
+    await service.send("a@b.c", "S", "T");
+    process.env.EMAIL_REPLY_TO = "support@majorgbn.com";
+    await service.send("a@b.c", "S", "T");
+    process.env.EMAIL_PROVIDER = "postmark";
+    await service.send("a@b.c", "S", "T");
+
+    expect("reply_to" in bodies[0]).toBe(false);
+    expect("reply_to" in bodies[1]).toBe(false);
+    expect(bodies[2].reply_to).toBe("support@majorgbn.com");
+    expect(bodies[3].ReplyTo).toBe("support@majorgbn.com");
+  });
+
   it("reports failure (never throws) on provider errors and network faults", async () => {
     process.env.EMAIL_API_KEY = "k";
     global.fetch = (async () => ({ ok: false, status: 422 }) as Response) as unknown as typeof fetch;
@@ -83,5 +106,30 @@ describe("EmailChannelProvider", () => {
 
     expect(emailed).toEqual(["x@y.z"]);
     expect(inner).toEqual(["SMS", "PUSH"]);
+  });
+});
+
+describe("the reply-to address is checked at boot", () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  it("accepts one mailbox, bare or named", () => {
+    expect(isSingleMailbox("support@majorgbn.com")).toBe(true);
+    expect(isSingleMailbox("MAESTRO-SMS Support <support@majorgbn.com>")).toBe(true);
+    expect(isSingleMailbox("support@majorgbn")).toBe(false);
+    expect(isSingleMailbox("a@b.com, c@d.com")).toBe(false);
+    expect(isSingleMailbox("support majorgbn.com")).toBe(false);
+  });
+
+  it("refuses to start in production on a malformed one, and allows none at all", () => {
+    Object.assign(process.env, { NODE_ENV: "production", EMAIL_API_KEY: "k", EMAIL_FROM: "M <no-reply@majorgbn.com>" });
+    delete process.env.EMAIL_REPLY_TO;
+    expect(() => assertEmailSenderConfigured()).not.toThrow();
+    process.env.EMAIL_REPLY_TO = "support@majorgbn.com";
+    expect(() => assertEmailSenderConfigured()).not.toThrow();
+    process.env.EMAIL_REPLY_TO = "support@majorgbn";
+    expect(() => assertEmailSenderConfigured()).toThrow(/EMAIL_REPLY_TO/);
   });
 });

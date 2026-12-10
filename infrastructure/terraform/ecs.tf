@@ -83,6 +83,7 @@ locals {
     # to wire unconditionally.
     { name = "EMAIL_PROVIDER", value = var.email_provider },
     { name = "EMAIL_FROM", value = var.email_from },
+    { name = "EMAIL_REPLY_TO", value = var.email_reply_to },
     { name = "SMS_PROVIDER", value = var.sms_provider },
     { name = "TWILIO_ACCOUNT_SID", value = var.twilio_account_sid },
     { name = "TWILIO_FROM", value = var.twilio_from },
