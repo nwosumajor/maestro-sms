@@ -127,12 +127,27 @@ health_code() {
 nginx_ok() {
   compose exec -T nginx wget -q -O /dev/null http://127.0.0.1/__nginx_ok >/dev/null 2>&1
 }
+# The path a VISITOR takes: nginx -> frontend -> API -> database. `health_code`
+# skips nginx and `nginx_ok` never proxies, so for ~2.5 hours on 2026-12-10
+# both answered while nginx sent every visitor to a stale container address and
+# the public got 502 — and `sms deploy` printed "healthy". This one would have
+# failed. While the maintenance page is ON, nginx answers 503 by design, so the
+# check is skipped (and says so) rather than failing a deploy during a cutover.
+maintenance_on() { compose exec -T nginx test -f /etc/nginx/maintenance/on >/dev/null 2>&1; }
+proxied_ok() {
+  maintenance_on && return 0
+  compose exec -T nginx wget -q -O /dev/null -T 10 http://127.0.0.1/api/public/plan-pricing >/dev/null 2>&1
+}
 
 wait_healthy() {
   local deadline=$(( $(date +%s) + HEALTH_TIMEOUT_S ))
   echo "Waiting up to ${HEALTH_TIMEOUT_S}s for web, API and database to answer…"
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    if [ "$(health_code)" = "200" ] && nginx_ok; then grn "  Web, API and database answering; nginx up."; return 0; fi
+    if [ "$(health_code)" = "200" ] && nginx_ok && proxied_ok; then
+      grn "  Web, API and database answering; nginx up and reaching them."
+      maintenance_on && yel "  (maintenance page is ON — the public path through nginx was not checked)"
+      return 0
+    fi
     # A key that is not the database's makes the API and worker EXIT on purpose.
     if compose logs --no-color --tail=50 backend worker 2>/dev/null | grep -q "not the key this database was encrypted with"; then
       red "  The API refused DATA_ENCRYPTION_KEY: it is not the key this database was written with."
@@ -220,6 +235,8 @@ cmd_status() {
     local code; code="$(health_code)"
     [ "$code" = "200" ] && grn "Web+API+DB     healthy (200)" || red "Web+API+DB     NOT healthy (answered $code)"
     nginx_ok && echo "nginx          up" || red "nginx          NOT answering"
+    if maintenance_on; then yel "Public path    maintenance page is ON"
+    else proxied_ok && echo "Public path    nginx reaches the app (what a visitor gets)" || red "Public path    nginx CANNOT reach the app — visitors get 502"; fi
   fi
   [ -n "$(docker ps -q --filter label=com.docker.compose.project=$PROJECT --filter label=com.docker.compose.service=cloudflared --filter status=running)" ] \
     && echo "Tunnel         running (check the public site too: the tunnel can run and still be unrouted)" || red "Tunnel         cloudflared is NOT running — the public cannot reach the site"
