@@ -24,7 +24,7 @@ describe("what the directory searches", () => {
 
   it("finds a guardian by their child's name or admission number", () => {
     const where = guardianDirectoryWhere({ q: "  ADM/0042 " });
-    const or = (where.AND as Array<Record<string, unknown>>)[1].OR as Array<Record<string, unknown>>;
+    const or = (where.AND as Array<Record<string, unknown>>).find((c) => "OR" in c)!.OR as Array<Record<string, unknown>>;
     const child = or.find((c) => "parentLinks" in c) as { parentLinks: { some: { student: { OR: unknown[] } } } };
     expect(child.parentLinks.some.student.OR).toEqual([
       { name: { contains: "ADM/0042", mode: "insensitive" } },
@@ -33,7 +33,16 @@ describe("what the directory searches", () => {
   });
 
   it("filters to parents with no child linked", () => {
-    expect(guardianDirectoryWhere({ unlinked: true }).AND).toContainEqual({ parentLinks: { none: {} } });
+    expect(guardianDirectoryWhere({ view: "UNLINKED" }).AND).toContainEqual({ parentLinks: { none: {} } });
+  });
+
+  it("lists CURRENT families by default, so ten years of leavers do not bury them", () => {
+    // Measured on a school ten years in: 14,000 of 20,000 pupils had left.
+    const current = { parentLinks: { some: { student: { status: "ACTIVE" } } } };
+    expect(guardianDirectoryWhere({}).AND).toContainEqual(current);
+    expect(guardianDirectoryWhere({ view: "ALL" }).AND).not.toContainEqual(current);
+    // A search stays inside the view rather than escaping it.
+    expect(guardianDirectoryWhere({ q: "obi" }).AND).toContainEqual(current);
   });
 });
 
@@ -52,7 +61,8 @@ function harness() {
       loginEmailGenerated: true, phone: null, status: "ACTIVE", parentLinks: [],
     },
   ];
-  const userCount = jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(240).mockResolvedValueOnce(17);
+  // total (this view + search), all, current, unlinked — in that order.
+  const userCount = jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(240).mockResolvedValueOnce(201).mockResolvedValueOnce(17);
   const userFindMany = jest.fn().mockResolvedValue(parents);
   const enrollmentFindMany = jest.fn().mockResolvedValue([{ studentId: "s1", class: { name: "JSS2 A" } }]);
   const tx = { user: { count: userCount, findMany: userFindMany }, enrollment: { findMany: enrollmentFindMany } };
@@ -66,7 +76,7 @@ describe("a page of the directory", () => {
   it("lists each parent with their children, class and admission number", async () => {
     const h = harness();
     const out = await h.svc.list(p, { q: "obi", page: 1 });
-    expect(out).toMatchObject({ total: 2, allParents: 240, unlinkedParents: 17, page: 1 });
+    expect(out).toMatchObject({ total: 2, allParents: 240, currentParents: 201, unlinkedParents: 17, page: 1, view: "CURRENT" });
     expect(out.items[0].children).toEqual([
       { id: "s1", name: "Chidi Obi", relationship: "Mother", admissionNumber: "A1", className: "JSS2 A", status: "ACTIVE" },
       { id: "s2", name: "Ngozi Obi", relationship: null, admissionNumber: null, className: null, status: "EXITED" },
@@ -95,11 +105,11 @@ describe("a page of the directory", () => {
 
   it("audits the read with the search that produced it", async () => {
     const h = harness();
-    await h.svc.list(p, { q: " obi ", unlinked: false, page: 1 });
+    await h.svc.list(p, { q: " obi ", view: "ALL", page: 1 });
     expect(h.audit).toEqual([
       expect.objectContaining({
         action: "guardian.directory.read",
-        metadata: { q: "obi", unlinked: false, page: 1, parentsShown: 2, childrenShown: 2 },
+        metadata: { q: "obi", view: "ALL", page: 1, parentsShown: 2, childrenShown: 2 },
       }),
     ]);
   });

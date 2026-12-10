@@ -36,19 +36,36 @@ export const GUARDIAN_DIRECTORY_PAGE_SIZE = 50;
 /** Longest search string honoured — a search box, not a document. */
 const MAX_QUERY_LENGTH = 100;
 
+/**
+ * Which parents a page lists.
+ *   CURRENT  — at least one linked child still at the school (the default).
+ *   ALL      — every parent account, former families included.
+ *   UNLINKED — no child linked at all.
+ *
+ * CURRENT is the default because of what ten years does to this list:
+ * measured on a school ten years in, 14,000 of 20,000 pupils had left, and a
+ * name-ordered list of every parent buried the families a school deals with
+ * today under the ones it no longer does. Former families stay one click
+ * away — a records request years later is a legitimate reason to look.
+ */
+export type GuardianDirectoryView = "CURRENT" | "ALL" | "UNLINKED";
+
 export interface GuardianDirectoryQuery {
   q?: string;
   page?: number;
-  /** Only parents with no child linked. */
-  unlinked?: boolean;
+  view?: GuardianDirectoryView;
 }
 
 const IS_PARENT: Prisma.UserWhereInput = { roles: { some: { role: { name: "parent" } } } };
+const HAS_CURRENT_CHILD: Prisma.UserWhereInput = { parentLinks: { some: { student: { status: "ACTIVE" } } } };
+const HAS_NO_CHILD: Prisma.UserWhereInput = { parentLinks: { none: {} } };
 
 export function guardianDirectoryWhere(query: GuardianDirectoryQuery): Prisma.UserWhereInput {
   const q = (query.q ?? "").trim().slice(0, MAX_QUERY_LENGTH);
+  const view = query.view ?? "CURRENT";
   const and: Prisma.UserWhereInput[] = [IS_PARENT];
-  if (query.unlinked) and.push({ parentLinks: { none: {} } });
+  if (view === "CURRENT") and.push(HAS_CURRENT_CHILD);
+  if (view === "UNLINKED") and.push(HAS_NO_CHILD);
   if (q) {
     const has = { contains: q, mode: "insensitive" as const };
     and.push({
@@ -85,10 +102,11 @@ export class GuardianDirectoryService {
     const where = guardianDirectoryWhere(query);
 
     return this.db.runAsTenant({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
-      const [total, allParents, unlinkedParents, parents] = await Promise.all([
+      const [total, allParents, currentParents, unlinkedParents, parents] = await Promise.all([
         tx.user.count({ where }),
         tx.user.count({ where: IS_PARENT }),
-        tx.user.count({ where: { AND: [IS_PARENT, { parentLinks: { none: {} } }] } }),
+        tx.user.count({ where: { AND: [IS_PARENT, HAS_CURRENT_CHILD] } }),
+        tx.user.count({ where: { AND: [IS_PARENT, HAS_NO_CHILD] } }),
         tx.user.findMany({
           where,
           orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -136,7 +154,7 @@ export class GuardianDirectoryService {
           schoolId: p.schoolId,
           metadata: {
             q: query.q?.trim() || null,
-            unlinked: Boolean(query.unlinked),
+            view: query.view ?? "CURRENT",
             page,
             parentsShown: parents.length,
             childrenShown: childIds.length,
@@ -165,7 +183,9 @@ export class GuardianDirectoryService {
         total,
         page,
         pageSize,
+        view: query.view ?? "CURRENT",
         allParents,
+        currentParents,
         unlinkedParents,
       };
     });

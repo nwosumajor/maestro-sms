@@ -20,7 +20,6 @@ import { hasPermission } from "@/lib/permissions";
 import { requireModule } from "@/lib/module-gate";
 import { AppShell } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
-import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -28,11 +27,18 @@ import { LoadFailure } from "@/components/ui/load-failure";
 
 export const dynamic = "force-dynamic";
 
+type View = "CURRENT" | "ALL" | "UNLINKED";
+const VIEW_PHRASE: Record<View, string> = {
+  CURRENT: "current families",
+  ALL: "parent accounts",
+  UNLINKED: "parents with no child linked",
+};
+
 // Next 14: searchParams is a plain object, not a Promise.
 export default async function GuardianDirectoryPage({
   searchParams,
 }: {
-  searchParams?: { q?: string; page?: string; unlinked?: string };
+  searchParams?: { q?: string; page?: string; view?: string };
 }) {
   const session = await auth();
   const user = session!.user;
@@ -43,20 +49,22 @@ export default async function GuardianDirectoryPage({
 
   const q = (searchParams?.q ?? "").trim().slice(0, 100);
   const page = Math.max(1, Number.parseInt(searchParams?.page ?? "1", 10) || 1);
-  const unlinked = searchParams?.unlinked === "1";
+  // CURRENT by default: ten years in, most parent accounts belong to families
+  // whose children have left, and they would bury today's families by name.
+  const view: View = searchParams?.view === "ALL" || searchParams?.view === "UNLINKED" ? searchParams.view : "CURRENT";
   const canSeeStudents = hasPermission(user.permissions, "student.profile.read");
 
   const data = await apiGet<Serialized<GuardianDirectoryPageDto>>(
-    `/admin/parents/directory?q=${encodeURIComponent(q)}&page=${page}&unlinked=${unlinked ? "1" : "0"}`,
+    `/admin/parents/directory?q=${encodeURIComponent(q)}&page=${page}&view=${view}`,
   );
 
   /** A link back to this page with one thing changed, keeping the rest. */
-  const hrefWith = (over: { q?: string; page?: number; unlinked?: boolean }) => {
+  const hrefWith = (over: { q?: string; page?: number; view?: View }) => {
     const next = new URLSearchParams();
     const nq = over.q ?? q;
-    const nu = over.unlinked ?? unlinked;
+    const nv = over.view ?? view;
     if (nq) next.set("q", nq);
-    if (nu) next.set("unlinked", "1");
+    if (nv !== "CURRENT") next.set("view", nv);
     next.set("page", String(over.page ?? 1));
     return `/admin/parents/directory?${next.toString()}`;
   };
@@ -85,27 +93,32 @@ export default async function GuardianDirectoryPage({
           </LoadFailure>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">Parent accounts</p>
-                  <p className="font-display text-2xl">{data.allParents.toLocaleString()}</p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">With no child linked</p>
-                  <p className={`font-display text-2xl ${data.unlinkedParents > 0 ? "text-destructive" : ""}`}>
-                    {data.unlinkedParents.toLocaleString()}
+            {/* The three views ARE the counts: each figure is the whole school,
+                unmoved by the search, and pressing it opens that list. */}
+            <nav aria-label="Which parents" className="grid gap-3 sm:grid-cols-3">
+              {(
+                [
+                  { v: "CURRENT", label: "Current families", n: data.currentParents, sub: "a child still at the school" },
+                  { v: "ALL", label: "All parent accounts", n: data.allParents, sub: "including former families" },
+                  { v: "UNLINKED", label: "No child linked", n: data.unlinkedParents, sub: "onboarding left unfinished", warn: true },
+                ] as const
+              ).map((t) => (
+                <Link
+                  key={t.v}
+                  href={hrefWith({ view: t.v, page: 1 })}
+                  aria-current={view === t.v ? "page" : undefined}
+                  className={`rounded-lg border p-4 transition-colors hover:bg-muted/50 ${
+                    view === t.v ? "border-primary bg-primary/5 ring-1 ring-primary" : "bg-card"
+                  }`}
+                >
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{t.label}</p>
+                  <p className={`font-display text-2xl ${"warn" in t && t.n > 0 ? "text-destructive" : ""}`}>
+                    {t.n.toLocaleString()}
                   </p>
-                  {data.unlinkedParents > 0 && !unlinked && (
-                    <Link href={hrefWith({ unlinked: true, q: "" })} className="text-xs text-primary hover:underline">
-                      Show them →
-                    </Link>
-                  )}
-                </CardContent>
-              </Card>
-            </div>
+                  <p className="text-xs text-muted-foreground">{t.sub}</p>
+                </Link>
+              ))}
+            </nav>
 
             <form method="get" action="/admin/parents/directory" className="flex flex-wrap items-center gap-2">
               <Input
@@ -115,12 +128,12 @@ export default async function GuardianDirectoryPage({
                 className="min-w-0 flex-1 sm:max-w-md"
                 aria-label="Search parents and children"
               />
-              {unlinked && <input type="hidden" name="unlinked" value="1" />}
+              {view !== "CURRENT" && <input type="hidden" name="view" value={view} />}
               <Button type="submit" size="sm">
                 Search
               </Button>
-              {(q || unlinked) && (
-                <Link href="/admin/parents/directory" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+              {q && (
+                <Link href={hrefWith({ q: "", page: 1 })} className={buttonVariants({ variant: "ghost", size: "sm" })}>
                   Clear
                 </Link>
               )}
@@ -128,11 +141,15 @@ export default async function GuardianDirectoryPage({
 
             <p className="text-sm text-muted-foreground" aria-live="polite">
               {data.total === 0
-                ? q || unlinked
-                  ? "No parent matches this search."
-                  : "No parent accounts yet — onboard parents from the Parent onboarding page."
-                : `Showing ${first.toLocaleString()}–${last.toLocaleString()} of ${data.total.toLocaleString()}` +
-                  `${unlinked ? " with no child linked" : " parents"}${q ? ` matching “${q}”` : ""}.`}
+                ? q
+                  ? `No parent matches “${q}” in ${VIEW_PHRASE[view]}.${view === "CURRENT" ? " Try All parent accounts — they may be a former family." : ""}`
+                  : view === "UNLINKED"
+                    ? "Every parent account has at least one child linked."
+                    : data.allParents === 0
+                      ? "No parent accounts yet — onboard parents from the Parent onboarding page."
+                      : `No ${VIEW_PHRASE[view]}.`
+                : `Showing ${first.toLocaleString()}–${last.toLocaleString()} of ${data.total.toLocaleString()} ${VIEW_PHRASE[view]}` +
+                  `${q ? ` matching “${q}”` : ""}.`}
             </p>
 
             {data.items.length > 0 && (

@@ -38,7 +38,7 @@ const rejectSchema = z.object({ note: z.string().max(1000).optional() });
 const directoryQuerySchema = z.object({
   q: z.string().max(100).optional(),
   page: z.coerce.number().int().min(1).max(100_000).optional(),
-  unlinked: z.enum(["0", "1"]).optional(),
+  view: z.enum(["CURRENT", "ALL", "UNLINKED"]).optional(),
 });
 
 // Parent onboarding — ONE maker-checker process for a single parent and a CSV.
@@ -98,7 +98,7 @@ export class ParentImportController {
     @CurrentPrincipal() p: Principal,
     @Query(new ZodValidationPipe(directoryQuerySchema)) query: z.infer<typeof directoryQuerySchema>,
   ): Promise<GuardianDirectoryPageDto> {
-    return this.directoryService.list(p, { q: query.q, page: query.page, unlinked: query.unlinked === "1" });
+    return this.directoryService.list(p, { q: query.q, page: query.page, view: query.view });
   }
 
   @Get("import")

@@ -132,8 +132,12 @@ export interface GuardianDirectoryPageDto {
   total: number;
   page: number;
   pageSize: number;
+  /** Which parents this page lists (see GuardianDirectoryView in the API). */
+  view: "CURRENT" | "ALL" | "UNLINKED";
   /** Every parent account in the school, whatever the search. */
   allParents: number;
+  /** Parents with at least one linked child still at the school. */
+  currentParents: number;
   /** Parent accounts with no child linked — usually an onboarding left half done. */
   unlinkedParents: number;
 }
