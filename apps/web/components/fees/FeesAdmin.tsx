@@ -12,6 +12,7 @@ import { money } from "@/lib/format";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Student = Serialized<IdNameDto>;
 type FeeItem = Serialized<FeeItemDto>;
 interface Line { description: string; amountMajor: string; quantity: number }
@@ -137,8 +138,8 @@ export function FeesAdmin({ students, items }: { students: Student[]; items: Fee
                     </select>
                   )}
                   <Input placeholder="Description" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} className="min-w-[10rem] flex-1" />
-                  <Input placeholder="Amount" inputMode="decimal" value={l.amountMajor} onChange={(e) => setLine(i, { amountMajor: e.target.value })} className="w-28" />
-                  <Input type="number" min={1} value={l.quantity} onChange={(e) => setLine(i, { quantity: Math.max(1, Number(e.target.value)) })} className="w-16" />
+                  <NumberInput decimals={2} placeholder="Amount" value={l.amountMajor} onChange={(e) => setLine(i, { amountMajor: e.target.value })} className="w-28" />
+                  <NumberInput min={1} value={l.quantity} onChange={(e) => setLine(i, { quantity: Math.max(1, Number(e.target.value)) })} className="w-16" />
                   {lines.length > 1 && (
                     <Button type="button" size="sm" variant="ghost" aria-label={`Remove invoice line ${i + 1}`} onClick={() => setLines((xs) => xs.filter((_, idx) => idx !== i))}>✕</Button>
                   )}
@@ -176,7 +177,7 @@ export function FeesAdmin({ students, items }: { students: Student[]; items: Fee
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="fi-amount">Amount (₦)</Label>
-                <Input id="fi-amount" inputMode="decimal" value={fiAmount} onChange={(e) => setFiAmount(e.target.value)} className="w-32" required />
+                <NumberInput decimals={2} id="fi-amount" value={fiAmount} onChange={(e) => setFiAmount(e.target.value)} className="w-32" required />
               </div>
               <Button type="submit" disabled={fiBusy}>{fiBusy ? "Adding…" : "Add item"}</Button>
             </form>

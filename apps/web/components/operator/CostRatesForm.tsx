@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 const toMajor = (minor: number | null, currency: string): string => (minor == null ? "" : String(minor / minorUnits(currency)));
 /** null = the field does not hold an amount. An EMPTY field is zero. */
 const toMinor = (major: string, currency: string): number | null => {
@@ -93,7 +94,7 @@ export function CostRatesForm({ initial }: { initial: Serialized<PlatformCostRat
   const field = (id: string, label: string, value: string, set: (v: string) => void, hint: string) => (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} className="tnum w-36" inputMode="decimal" value={value} onChange={(e) => set(e.target.value)} />
+      <NumberInput decimals={2} id={id} className="tnum w-36" value={value} onChange={(e) => set(e.target.value)} />
       <p className="max-w-[11rem] text-xs text-muted-foreground">{hint}</p>
     </div>
   );
@@ -130,15 +131,15 @@ export function CostRatesForm({ initial }: { initial: Serialized<PlatformCostRat
               <div className="w-14 pb-2 text-sm font-medium">{f.currency}</div>
               <div className="space-y-1.5">
                 <Label htmlFor={`cr-pct-${f.currency}`}>Percent (%)</Label>
-                <Input id={`cr-pct-${f.currency}`} className="tnum w-24" inputMode="decimal" value={f.percent} onChange={(e) => setFee(i, { percent: e.target.value })} />
+                <NumberInput decimals={2} id={`cr-pct-${f.currency}`} className="tnum w-24" value={f.percent} onChange={(e) => setFee(i, { percent: e.target.value })} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`cr-flat-${f.currency}`}>Plus flat ({f.currency})</Label>
-                <Input id={`cr-flat-${f.currency}`} className="tnum w-28" inputMode="decimal" value={f.flat} onChange={(e) => setFee(i, { flat: e.target.value })} />
+                <NumberInput decimals={2} id={`cr-flat-${f.currency}`} className="tnum w-28" value={f.flat} onChange={(e) => setFee(i, { flat: e.target.value })} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor={`cr-cap-${f.currency}`}>Capped at ({f.currency}, blank = no cap)</Label>
-                <Input id={`cr-cap-${f.currency}`} className="tnum w-32" inputMode="decimal" value={f.cap} onChange={(e) => setFee(i, { cap: e.target.value })} />
+                <NumberInput decimals={2} id={`cr-cap-${f.currency}`} className="tnum w-32" value={f.cap} onChange={(e) => setFee(i, { cap: e.target.value })} />
               </div>
               <Button variant="ghost" size="sm" onClick={() => setFees(fees.filter((_, j) => j !== i))}>
                 Remove

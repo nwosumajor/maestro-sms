@@ -15,6 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { sendWithStepUp } from "@/lib/stepup";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function SchoolDaySettings({ initial, canEdit }: { initial: Serialized<SchoolDaySettingsDto> | null; canEdit: boolean }) {
   const router = useRouter();
   const [pupil, setPupil] = React.useState(initial?.pupilResumptionTime ?? "");
@@ -74,9 +75,8 @@ export function SchoolDaySettings({ initial, canEdit }: { initial: Serialized<Sc
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="sd-grace">Grace (minutes)</Label>
-              <Input
+              <NumberInput
                 id="sd-grace"
-                type="number"
                 min={0}
                 max={MAX_LATE_GRACE_MINUTES}
                 className="w-24"

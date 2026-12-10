@@ -10,6 +10,7 @@ import { postWithStepUp } from "@/lib/stepup";
 import { readApiError } from "@/lib/api-error";
 import { requestCredential } from "@/components/security/CredentialPrompt";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function MfaSetup({ enabled }: { enabled: boolean }) {
   const router = useRouter();
   const [secret, setSecret] = React.useState<string | null>(null);
@@ -89,7 +90,7 @@ export function MfaSetup({ enabled }: { enabled: boolean }) {
           <div className="flex items-end gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="mfa-code">Enter the 6-digit code</Label>
-              <Input id="mfa-code" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="w-32" />
+              <NumberInput id="mfa-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" className="w-32" />
             </div>
             <Button onClick={verify} disabled={busy || code.length !== 6}>Verify &amp; enable</Button>
           </div>

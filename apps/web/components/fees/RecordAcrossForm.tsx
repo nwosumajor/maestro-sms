@@ -14,6 +14,7 @@ import { duplicateReferenceRefusal } from "@/lib/duplicate-reference";
 import { readJson } from "@/lib/read-json";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 const METHODS = ["CASH", "BANK_TRANSFER", "CARD", "MOBILE_MONEY", "OTHER"] as const;
 
 /**
@@ -185,7 +186,7 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
           <div className="space-y-1.5">
             <Label htmlFor="ra-amount">Amount received ({currency})</Label>
-            <Input id="ra-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44" />
+            <NumberInput decimals={2} id="ra-amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-44" />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ra-method">Method</Label>

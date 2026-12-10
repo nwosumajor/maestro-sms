@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Appraisal = Serialized<AppraisalDto>;
 type Reviewer = Serialized<EmployeeDto>;
 type Case = Serialized<DisciplinaryCaseDto>;
@@ -96,7 +97,7 @@ function Appraisals({ userId, appraisals, reviewers, post, busy }: { userId: str
                 ))}
             </select>
           </div>
-          <div className="space-y-1.5"><Label htmlFor="ap-rating">Rating 1–5</Label><Input id="ap-rating" type="number" min={1} max={5} value={rating} onChange={(e) => setRating(e.target.value)} className="w-24" /></div>
+          <div className="space-y-1.5"><Label htmlFor="ap-rating">Rating 1–5</Label><NumberInput id="ap-rating" min={1} max={5} value={rating} onChange={(e) => setRating(e.target.value)} className="w-24" /></div>
           <div className="space-y-1.5 flex-1 min-w-40"><Label htmlFor="ap-sum">Summary</Label><Input id="ap-sum" value={summary} onChange={(e) => setSummary(e.target.value)} /></div>
           <Button type="submit" disabled={busy === "app"}>Add</Button>
         </form>

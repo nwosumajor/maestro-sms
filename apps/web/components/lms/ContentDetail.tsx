@@ -37,6 +37,7 @@ import { useFormat } from "@/components/shell/RegionProvider";
 import { FileAttach } from "@/components/ui/file-attach";
 import { useRouter } from "next/navigation";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Content = Serialized<LmsContentDto>;
 type Post = Serialized<ForumPostDto>;
 
@@ -510,7 +511,7 @@ function GradeRow({ sub, points, onGraded }: { sub: Submission; points: number |
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground">Grade{points != null ? ` (/${points})` : ""}</label>
-          <Input type="number" min={0} max={points ?? undefined} className="w-24" value={grade} onChange={(e) => setGrade(e.target.value)} />
+          <NumberInput min={0} max={points ?? undefined} className="w-24" value={grade} onChange={(e) => setGrade(e.target.value)} />
         </div>
         <Input className="min-w-[12rem] flex-1" value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder="Feedback (optional)" />
         {sub.penaltyPercent > 0 && (
@@ -868,8 +869,7 @@ function EssayGradeRow({ a, onGraded }: { a: AttemptGrade; onGraded: () => void 
           </p>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">Mark (/{e.points})</span>
-            <Input
-              type="number"
+            <NumberInput
               min={0}
               max={e.points}
               className="w-24"

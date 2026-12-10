@@ -30,6 +30,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+import { NumberInput } from "@/components/ui/number-input";
 const PLAN_LIST: Plan[] = [PLANS.STANDARD, PLANS.PREMIUM, PLANS.ULTIMATE, PLANS.ENTERPRISE];
 
 const SCHOOL_TYPE_LABEL: Record<(typeof ONBOARDING_SCHOOL_TYPES)[number], string> = {
@@ -294,11 +295,11 @@ export function OnboardForm({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="o-students">Number of students (approx.) *</Label>
-            <Input id="o-students" type="number" min={1} max={200000} value={f.studentCount} onChange={set("studentCount")} required />
+            <NumberInput id="o-students" min={1} max={200000} value={f.studentCount} onChange={set("studentCount")} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="o-staff">Number of staff (teaching + non-teaching) *</Label>
-            <Input id="o-staff" type="number" min={1} max={50000} value={f.staffCount} onChange={set("staffCount")} required />
+            <NumberInput id="o-staff" min={1} max={50000} value={f.staffCount} onChange={set("staffCount")} required />
           </div>
         </div>
       </Section>

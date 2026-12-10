@@ -8,6 +8,7 @@ import {
   DEFAULT_PLAN,
   MODULE_ADDON_PRICING,
   PAYSTACK_CURRENCIES,
+  PLATFORM_FEE_MAX_BP,
   planCurrencies,
   AGENT_COMMISSION_STATUSES,
   FEES_PERMISSIONS,
@@ -226,7 +227,9 @@ const platformFeeSchema = z.object({
   // home currency, which is what the historical singleton held.
   currency: z.enum(PAYSTACK_CURRENCIES).optional(),
   flatMinor: z.number().int().min(0),
-  percentBp: z.number().int().min(0),
+  // At most 10%. A take-rate is added to a family's school-fee payment, and an
+  // unbounded integer let a slipped digit (15000 for 150) charge 150%.
+  percentBp: z.number().int().min(0).max(PLATFORM_FEE_MAX_BP, `The percentage cannot be more than ${PLATFORM_FEE_MAX_BP / 100}%`),
   capMinor: z.number().int().min(0).nullish(),
   bearer: z.enum(["PARENT", "SCHOOL"]),
 });

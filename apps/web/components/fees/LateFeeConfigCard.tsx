@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 /**
  * The school's money policy — late fee, approval threshold, library fine.
  *
@@ -82,12 +83,10 @@ export function LateFeeConfigCard({ initial, canApprove }: { initial: LateFeeCon
           <label className="w-full text-sm font-medium sm:w-auto" htmlFor="lf-amount">
             Automatic late fee
           </label>
-          <input
+          <NumberInput decimals={2}
             id="lf-amount"
             aria-label={`Late fee amount in ${cur}`}
-            type="number"
             min="0"
-            step="any"
             className={num}
             value={flat}
             onChange={(e) => setFlat(e.target.value)}
@@ -95,10 +94,9 @@ export function LateFeeConfigCard({ initial, canApprove }: { initial: LateFeeCon
           <label className="text-sm text-muted-foreground" htmlFor="lf-grace">
             after a grace of
           </label>
-          <input
+          <NumberInput
             id="lf-grace"
             aria-label="Grace period in days"
-            type="number"
             min="0"
             max="90"
             className="w-24 rounded-md border bg-background p-1.5 text-sm"
@@ -112,12 +110,10 @@ export function LateFeeConfigCard({ initial, canApprove }: { initial: LateFeeCon
           <label className="w-full text-sm font-medium sm:w-auto" htmlFor="lf-threshold">
             A second approver is needed at
           </label>
-          <input
+          <NumberInput decimals={2}
             id="lf-threshold"
             aria-label={`Payment approval threshold in ${cur}`}
-            type="number"
             min="0"
-            step="any"
             className={num}
             placeholder="not set"
             value={threshold}
@@ -148,12 +144,10 @@ export function LateFeeConfigCard({ initial, canApprove }: { initial: LateFeeCon
           <label className="w-full text-sm font-medium sm:w-auto" htmlFor="lf-fine">
             Overdue library fine, per day
           </label>
-          <input
+          <NumberInput decimals={2}
             id="lf-fine"
             aria-label={`Library fine per day in ${cur}`}
-            type="number"
             min="0"
-            step="any"
             className={num}
             placeholder="not set"
             value={fine}

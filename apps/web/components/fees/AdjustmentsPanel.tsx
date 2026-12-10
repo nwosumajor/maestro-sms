@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { minorFrom, money } from "@/lib/format";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Adjustment = Serialized<InvoiceAdjustmentDto>;
 
 const STATUS_STYLE: Record<string, string> = {
@@ -128,10 +129,8 @@ export function AdjustmentsPanel({
             <option value="DISCOUNT">Discount</option>
             <option value="WAIVER">Waiver</option>
           </select>
-          <input
-            type="number"
+          <NumberInput decimals={2}
             min="0"
-            step="0.01"
             placeholder={`Amount (${currency})`}
             className="w-36 rounded-md border bg-background p-1.5 text-sm"
             value={amount}

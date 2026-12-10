@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Option = { invoiceId: string; reference: string; amountMinor: number };
 
 /**
@@ -90,7 +91,7 @@ export function ReallocateForm({ paymentId, currency, sources, targets }: { paym
       <div className="space-y-1.5">
         <Label htmlFor="re-amount">Amount ({currency})</Label>
         <div className="flex flex-wrap gap-2">
-          <Input id="re-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40" />
+          <NumberInput decimals={2} id="re-amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-40" />
           <Button type="button" variant="ghost" size="sm" onClick={() => setAmount(String(toMajor(max, currency)))}>
             Most possible ({money(max, currency)})
           </Button>

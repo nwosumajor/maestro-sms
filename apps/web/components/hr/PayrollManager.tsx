@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Run = Serialized<PayrollRunDto>;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -61,7 +62,7 @@ export function PayrollManager({
           <CardHeader><CardTitle className="text-base">Run payroll</CardTitle></CardHeader>
           <CardContent>
             <div className="flex flex-wrap items-end gap-2">
-              <div className="space-y-1.5"><Label htmlFor="pr-year">Year</Label><Input id="pr-year" type="number" value={year} onChange={(e) => setYear(e.target.value)} className="w-24" /></div>
+              <div className="space-y-1.5"><Label htmlFor="pr-year">Year</Label><NumberInput id="pr-year" value={year} onChange={(e) => setYear(e.target.value)} className="w-24" /></div>
               <div className="space-y-1.5">
                 <Label htmlFor="pr-month">Month</Label>
                 <select id="pr-month" value={month} onChange={(e) => setMonth(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
@@ -77,7 +78,7 @@ export function PayrollManager({
                 </select>
               </div>
               {runType === "BONUS" && (
-                <div className="space-y-1.5"><Label htmlFor="pr-pct">Bonus %</Label><Input id="pr-pct" type="number" min="1" max="1000" value={bonusPct} onChange={(e) => setBonusPct(e.target.value)} className="w-24" /></div>
+                <div className="space-y-1.5"><Label htmlFor="pr-pct">Bonus %</Label><NumberInput id="pr-pct" min="1" max="1000" value={bonusPct} onChange={(e) => setBonusPct(e.target.value)} className="w-24" /></div>
               )}
               <Button
                 disabled={busy === "create"}

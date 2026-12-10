@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Detail = Serialized<FeeScheduleDetailDto>;
 type Options = Serialized<FeeScheduleOptionsDto>;
 // `block`: a select is inline, so without it the label above shares its line.
@@ -135,7 +136,7 @@ function AmountEditor({ amountMinor, currency, busy, onSave }: { amountMinor: nu
   }
   return (
     <form className="flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); onSave(minorFrom(value, currency)); }}>
-      <Input aria-label={`Amount (${currency})`} inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} className="h-8 w-28" autoFocus />
+      <NumberInput decimals={2} aria-label={`Amount (${currency})`} value={value} onChange={(e) => setValue(e.target.value)} className="h-8 w-28" autoFocus />
       <Button size="sm" type="submit" disabled={busy || !(Number(value) > 0)}>Save</Button>
       <Button size="sm" type="button" variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
     </form>
@@ -272,7 +273,7 @@ export function FeeScheduleItems({ schedule, options }: { schedule: Detail; opti
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="it-amount">Amount ({schedule.currency})</Label>
-              <Input id="it-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-32" />
+              <NumberInput decimals={2} id="it-amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-32" />
             </div>
             <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={mandatory} onChange={(e) => setMandatory(e.target.checked)} /> Required</label>
             <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={refundable} onChange={(e) => setRefundable(e.target.checked)} /> Refundable</label>

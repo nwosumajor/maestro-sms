@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Component = Serialized<PayComponentDto>;
 
 
@@ -127,11 +128,9 @@ export function CompensationPanel({
             <option value="DEDUCTION">Deduction</option>
           </select>
           <Input className="w-40" placeholder="Name (e.g. Housing)" value={name} onChange={(e) => setName(e.target.value)} />
-          <Input
+          <NumberInput decimals={2}
             className="w-32"
-            type="number"
             min="0"
-            step="0.01"
             placeholder={`${region.currency} / month`}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}

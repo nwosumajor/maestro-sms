@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { interpretApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 /** A guess/secret must be N DISTINCT digits 0–9 (mirrors the engine's rule). */
 export function digitsValid(value: string, n: number): boolean {
   if (value.length !== n) return false;
@@ -295,8 +296,7 @@ export function GuessForm({
 
   return (
     <div className="flex items-center gap-2">
-      <Input
-        inputMode="numeric"
+      <NumberInput
         autoComplete="off"
         value={value}
         disabled={disabled || busy}

@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { formatMoney } from "@sms/types";
 
 
+import { NumberInput } from "@/components/ui/number-input";
 interface Promo {
   id: string;
   code: string;
@@ -145,8 +146,8 @@ export function GrowthManager({
           )}
           <div className="mt-3 flex flex-wrap items-end gap-2">
             <Input className="w-36 font-mono uppercase" placeholder="CODE" value={promoForm.code} onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value.toUpperCase() })} />
-            <Input className="tnum w-20" inputMode="numeric" placeholder="% off" value={promoForm.percentOff} onChange={(e) => setPromoForm({ ...promoForm, percentOff: e.target.value.replace(/\D/g, "") })} />
-            <Input className="tnum w-24" inputMode="numeric" placeholder="Max uses" value={promoForm.maxUses} onChange={(e) => setPromoForm({ ...promoForm, maxUses: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum w-20" placeholder="% off" value={promoForm.percentOff} onChange={(e) => setPromoForm({ ...promoForm, percentOff: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum w-24" placeholder="Max uses" value={promoForm.maxUses} onChange={(e) => setPromoForm({ ...promoForm, maxUses: e.target.value.replace(/\D/g, "") })} />
             <Button
               size="sm"
               disabled={busy || !promoForm.code || !Number(promoForm.percentOff)}
@@ -205,7 +206,7 @@ export function GrowthManager({
             <Input className="w-36" placeholder="Name" value={agentForm.name} onChange={(e) => setAgentForm({ ...agentForm, name: e.target.value })} />
             <Input className="w-44" placeholder="Email" value={agentForm.email} onChange={(e) => setAgentForm({ ...agentForm, email: e.target.value })} />
             <Input className="w-28 font-mono uppercase" placeholder="CODE" value={agentForm.code} onChange={(e) => setAgentForm({ ...agentForm, code: e.target.value.toUpperCase() })} />
-            <Input className="tnum w-24" inputMode="numeric" placeholder="bp (500=5%)" value={agentForm.commissionBp} onChange={(e) => setAgentForm({ ...agentForm, commissionBp: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum w-24" placeholder="bp (500=5%)" value={agentForm.commissionBp} onChange={(e) => setAgentForm({ ...agentForm, commissionBp: e.target.value.replace(/\D/g, "") })} />
             <Button
               size="sm"
               disabled={busy || !agentForm.name || !agentForm.email || !agentForm.code || !Number(agentForm.commissionBp)}

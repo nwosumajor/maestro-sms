@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Settings = Serialized<GameSettingsDto>;
 
 export function GameSettingsForm({ initial }: { initial: Settings }) {
@@ -60,27 +61,24 @@ export function GameSettingsForm({ initial }: { initial: Settings }) {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="set-rate">Race guess rate-limit (ms)</Label>
-          <Input
+          <NumberInput
             id="set-rate"
-            type="number"
             value={s.guessRateLimitMs}
             onChange={(e) => set("guessRateLimitMs", Number(e.target.value))}
           />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="set-turn">Ring turn limit (seconds)</Label>
-          <Input
+          <NumberInput
             id="set-turn"
-            type="number"
             value={s.ringTurnLimitSec}
             onChange={(e) => set("ringTurnLimitSec", Number(e.target.value))}
           />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="set-win">League match window (hours)</Label>
-          <Input
+          <NumberInput
             id="set-win"
-            type="number"
             value={s.leagueMatchWindowHours}
             onChange={(e) => set("leagueMatchWindowHours", Number(e.target.value))}
           />

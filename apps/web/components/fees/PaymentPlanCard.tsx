@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { minorFrom, money } from "@/lib/format";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Plan = Serialized<PaymentPlanDto>;
 
 const STATE_STYLE: Record<string, string> = {
@@ -133,10 +134,8 @@ export function PaymentPlanCard({
                   value={r.dueDate}
                   onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, dueDate: e.target.value } : x)))}
                 />
-                <input
-                  type="number"
+                <NumberInput decimals={2}
                   min="0"
-                  step="0.01"
                   placeholder={`Amount (${currency})`}
                   className="w-40 rounded-md border bg-background p-1.5 text-sm"
                   value={r.amount}

@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function FormFeeCard({ initialMinor, canManage }: { initialMinor: number; canManage: boolean }) {
   const { money: fmtMoney, minorFrom, majorFrom } = useFormat();
   const [major, setMajor] = React.useState(initialMinor > 0 ? String(majorFrom(initialMinor)) : "");
@@ -44,10 +45,9 @@ export function FormFeeCard({ initialMinor, canManage }: { initialMinor: number;
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1.5">
               <Label htmlFor="aff-amount">Fee (₦)</Label>
-              <Input
+              <NumberInput decimals={2}
                 id="aff-amount"
                 className="tnum w-32"
-                inputMode="decimal"
                 placeholder="0 (free)"
                 value={major}
                 onChange={(e) => setMajor(e.target.value)}

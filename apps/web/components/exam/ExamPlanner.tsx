@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 
+import { NumberInput } from "@/components/ui/number-input";
 type Sitting = Serialized<ExamSittingDto>;
 type Schedule = Serialized<ExamScheduleDto>;
 type IdName = { id: string; name: string };
@@ -469,7 +470,7 @@ function NewSittingForm({
         {!f.roomId && (
           <input placeholder="…or type a hall" className={`${input} w-36`} value={f.hall} onChange={(e) => set("hall", e.target.value)} />
         )}
-        <input type="number" min="0" placeholder="Seats" className={`${input} w-20`} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} />
+        <NumberInput min="0" placeholder="Seats" className={`${input} w-20`} value={f.capacity} onChange={(e) => set("capacity", e.target.value)} />
         <select aria-label="Class" className={input} value={f.classId} onChange={(e) => set("classId", e.target.value)}>
           <option value="">Class…</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -683,7 +684,7 @@ function SittingRow({
             <option value="">Keep hall &quot;{s.hall}&quot;</option>
             {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
-          <input type="number" min="0" placeholder="Seats" className={`${input} w-20`} value={edit.capacity} onChange={(e) => setEdit({ ...edit, capacity: e.target.value })} />
+          <NumberInput min="0" placeholder="Seats" className={`${input} w-20`} value={edit.capacity} onChange={(e) => setEdit({ ...edit, capacity: e.target.value })} />
           <select aria-label="Class" className={input} value={edit.classId} onChange={(e) => setEdit({ ...edit, classId: e.target.value })}>
             <option value="">No class</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { sendWithStepUp } from "@/lib/stepup";
 import { interpretApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 export function GraceEditor({ schoolId, initial }: { schoolId: string; initial: number | null }) {
   const [value, setValue] = useState<number | null>(initial);
   const [draft, setDraft] = useState<string>(initial === null ? "" : String(initial));
@@ -41,8 +42,7 @@ export function GraceEditor({ schoolId, initial }: { schoolId: string; initial: 
       <span className="text-muted-foreground">
         Grace: <strong>{value ?? `default (${SUBSCRIPTION_GRACE_DAYS})`}</strong> day{(value ?? SUBSCRIPTION_GRACE_DAYS) === 1 ? "" : "s"}
       </span>
-      <input
-        type="number"
+      <NumberInput
         min={0}
         max={GRACE_DAYS_MAX}
         placeholder="default"

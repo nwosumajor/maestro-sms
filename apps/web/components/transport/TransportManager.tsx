@@ -19,6 +19,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useFormat } from "@/components/shell/RegionProvider";
 import { personLabel } from "@/lib/people";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Vehicle = Serialized<VehicleDto>;
 type Route = Serialized<TransportRouteDto>;
 type Assignment = Serialized<TransportAssignmentDto>;
@@ -111,7 +112,7 @@ export function TransportManager({
           <CardHeader><CardTitle className="text-base">Add vehicle</CardTitle></CardHeader>
           <CardContent className="flex flex-wrap items-end gap-2">
             <div className="space-y-1.5"><Label>Name</Label><Input value={vName} onChange={(e) => setVName(e.target.value)} placeholder="Bus 1" /></div>
-            <div className="space-y-1.5"><Label>Capacity</Label><Input className="w-24" type="number" min={0} value={vCap} onChange={(e) => setVCap(Number(e.target.value))} /></div>
+            <div className="space-y-1.5"><Label>Capacity</Label><NumberInput className="w-24" min={0} value={vCap} onChange={(e) => setVCap(Number(e.target.value))} /></div>
             <div className="space-y-1.5">
               <Label>Driver</Label>
               <select aria-label="Driver" value={vDriver} onChange={(e) => setVDriver(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
@@ -172,7 +173,7 @@ export function TransportManager({
             {rMode === "FLAT" && (
               <div className="space-y-1.5">
                 <Label htmlFor="r-fare">Flat fare ({region.currency})</Label>
-                <Input id="r-fare" className="w-28" inputMode="decimal" value={rFare} onChange={(e) => setRFare(e.target.value)} />
+                <NumberInput decimals={2} id="r-fare" className="w-28" value={rFare} onChange={(e) => setRFare(e.target.value)} />
               </div>
             )}
             <Button disabled={busy || !rName} onClick={() => run(() => postSms("transport/routes", { name: rName, vehicleId: rVehicle || undefined, fareMode: rMode, flatFareMinor: rMode === "FLAT" ? minorFrom(rFare || 0) : 0 }), "Route created.")}>Create</Button>
@@ -243,10 +244,9 @@ export function TransportManager({
                   {r.fareMode === "STOP" && (
                     <div className="space-y-1.5">
                       <Label htmlFor={`stop-fare-${r.id}`}>Fare ({region.currency})</Label>
-                      <Input
+                      <NumberInput decimals={2}
                         id={`stop-fare-${r.id}`}
                         className="w-28"
-                        inputMode="decimal"
                         value={draftFor(r.id).fare}
                         onChange={(e) => setDraft(r.id, { fare: e.target.value })}
                       />
@@ -316,10 +316,9 @@ export function TransportManager({
                   {(fareEdit[r.id]?.mode ?? r.fareMode) === "FLAT" && (
                     <div className="space-y-1.5">
                       <Label htmlFor={`fare-amt-${r.id}`}>Flat fare ({region.currency})</Label>
-                      <Input
+                      <NumberInput decimals={2}
                         id={`fare-amt-${r.id}`}
                         className="w-28"
-                        inputMode="decimal"
                         value={fareEdit[r.id]?.fare ?? String(majorFrom(r.flatFareMinor))}
                         onChange={(e) =>
                           setFareEdit((m) => ({

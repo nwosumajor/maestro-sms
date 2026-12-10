@@ -11,6 +11,7 @@ import { readApiError } from "@/lib/api-error";
 import { personLabel } from "@/lib/people";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 type User = Serialized<UserSummaryDto>;
 
 export function EmployeeForm({ users, managers = [] }: { users: User[]; managers?: { userId: string; name: string }[] }) {
@@ -106,7 +107,7 @@ export function EmployeeForm({ users, managers = [] }: { users: User[]; managers
               two-person step on their staff page.
             </p>
           </div>
-          <div className="space-y-1.5"><Label htmlFor="hr-salary">Salary (₦)</Label><Input id="hr-salary" inputMode="decimal" value={salaryMajor} onChange={(e) => setSalaryMajor(e.target.value)} className="w-28" /></div>
+          <div className="space-y-1.5"><Label htmlFor="hr-salary">Salary (₦)</Label><NumberInput decimals={2} id="hr-salary" value={salaryMajor} onChange={(e) => setSalaryMajor(e.target.value)} className="w-28" /></div>
           <div className="space-y-1.5"><Label htmlFor="hr-tin">TIN</Label><Input id="hr-tin" value={tin} onChange={(e) => setTin(e.target.value)} className="w-32" placeholder="tax id" /></div>
           <div className="space-y-1.5"><Label htmlFor="hr-rsa">RSA PIN</Label><Input id="hr-rsa" value={rsaPin} onChange={(e) => setRsaPin(e.target.value)} className="w-32" placeholder="pension" /></div>
           <div className="space-y-1.5">

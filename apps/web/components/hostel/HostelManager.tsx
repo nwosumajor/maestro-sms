@@ -18,6 +18,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useFormat } from "@/components/shell/RegionProvider";
 import { personLabel } from "@/lib/people";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Hostel = Serialized<HostelDto>;
 type Allocation = Serialized<HostelAllocationDto>;
 type Student = { id: string; name: string; roles?: string[] };
@@ -185,8 +186,8 @@ export function HostelManager({
             {canManage && (
               <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
                 <div className="space-y-1.5"><Label>Room #</Label><Input className="w-24" value={roomFor === h.id ? rNum : ""} onFocusCapture={() => setRoomFor(h.id)} onChange={(e) => { setRoomFor(h.id); setRNum(e.target.value); }} /></div>
-                <div className="space-y-1.5"><Label>Capacity</Label><Input className="w-20" type="number" min={1} value={rCap} onChange={(e) => setRCap(Number(e.target.value))} /></div>
-                <div className="space-y-1.5"><Label>Rent (kobo)</Label><Input className="w-28" type="number" min={0} value={rRent} onChange={(e) => setRRent(Number(e.target.value))} /></div>
+                <div className="space-y-1.5"><Label>Capacity</Label><NumberInput className="w-20" min={1} value={rCap} onChange={(e) => setRCap(Number(e.target.value))} /></div>
+                <div className="space-y-1.5"><Label>Rent (kobo)</Label><NumberInput className="w-28" min={0} value={rRent} onChange={(e) => setRRent(Number(e.target.value))} /></div>
                 <Button variant="outline" disabled={busy || roomFor !== h.id || !rNum} onClick={() => run(() => postSms(`hostels/${h.id}/rooms`, { roomNumber: rNum, roomType: "SHARED", capacity: rCap, rentMinor: rRent }), "Room added.")}>Add room</Button>
               </div>
             )}

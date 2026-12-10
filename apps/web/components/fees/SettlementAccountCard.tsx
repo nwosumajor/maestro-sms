@@ -26,6 +26,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { useFormat } from "@/components/shell/RegionProvider";
 import { heldBreakdown } from "@/lib/held-money";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Bank = { code: string; name: string };
 
 export function SettlementAccountCard({ initial }: { initial: SettlementAccountDto }) {
@@ -211,9 +212,8 @@ export function SettlementAccountCard({ initial }: { initial: SettlementAccountD
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="st-acct">Account number ({acctLabel})</Label>
-            <Input
+            <NumberInput
               id="st-acct"
-              inputMode="numeric"
               maxLength={20}
               value={accountNumber}
               onChange={(e) => {

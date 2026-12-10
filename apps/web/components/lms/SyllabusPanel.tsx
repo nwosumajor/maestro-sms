@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { postSms } from "@/components/game/play-ui";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Item = {
   id: string;
   week: number;
@@ -270,12 +271,11 @@ export function SyllabusPanel({
             <div className="space-y-2">
               {rows.map((r, i) => (
                 <div key={i} className="flex flex-wrap items-start gap-2 rounded-md border border-border p-2">
-                  <Input
+                  <NumberInput
                     aria-label={`Week for row ${i + 1}`}
                     value={r.week}
                     onChange={(e) => setRows(rows.map((x, j) => (j === i ? { ...x, week: e.target.value } : x)))}
                     className="h-9 w-16"
-                    inputMode="numeric"
                   />
                   <div className="min-w-[12rem] flex-1 space-y-1.5">
                     <Input

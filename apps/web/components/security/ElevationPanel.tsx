@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { titleCase } from "@/lib/format";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 export type Grant = Serialized<PrivilegeGrantDto>;
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
@@ -113,7 +114,7 @@ export function ElevationPanel({
               </select>
             </div>
             <div className="flex-1 space-y-1.5"><Label htmlFor="e-reason">Reason</Label><Input id="e-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why you need it" /></div>
-            <div className="space-y-1.5"><Label htmlFor="e-min">Minutes</Label><Input id="e-min" type="number" min={1} max={480} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="w-24" /></div>
+            <div className="space-y-1.5"><Label htmlFor="e-min">Minutes</Label><NumberInput id="e-min" min={1} max={480} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="w-24" /></div>
             <label className="flex items-center gap-2 pb-2 text-sm">
               <input type="checkbox" checked={breakGlass} onChange={(e) => setBreakGlass(e.target.checked)} />
               Break-glass

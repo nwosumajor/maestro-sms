@@ -15,6 +15,7 @@ import { ForfeitButton, GuessForm, GuessList, LiveDot, ResultBanner, StatusLine,
 import { Input } from "@/components/ui/input";
 import { interpretApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Ring = Serialized<RingDto>;
 
 export function RingPlay({ initial, canModerate }: { initial: Ring; canModerate: boolean }) {
@@ -239,8 +240,7 @@ function SecretSetup({
     <div className="space-y-2">
       <p className="text-sm font-medium">Choose your secret ({length} distinct digits)</p>
       <div className="flex items-center gap-2">
-        <Input
-          inputMode="numeric"
+        <NumberInput
           autoComplete="off"
           maxLength={length}
           value={secret}

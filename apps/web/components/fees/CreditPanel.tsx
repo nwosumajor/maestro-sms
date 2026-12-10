@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { minorFrom, money } from "@/lib/format";
 
+import { NumberInput } from "@/components/ui/number-input";
 // The student's fee-credit balance on the invoice page: staff can apply it to
 // this invoice or move an overpayment into it; family can top it up (prepay
 // via hosted checkout — gracefully reports when online payments are off).
@@ -108,10 +109,8 @@ export function CreditPanel({
               the school's own account, so it waits for one to be registered. */}
           {initial?.prepayOnline !== false && (
             <>
-              <input
-                type="number"
+              <NumberInput decimals={2}
                 min="100"
-                step="0.01"
                 placeholder={`Top up (${prepayCurrency})`}
                 className="w-36 rounded-md border bg-background p-1.5 text-sm"
                 value={prepayAmount}

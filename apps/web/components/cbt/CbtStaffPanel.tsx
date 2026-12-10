@@ -24,6 +24,7 @@ import { CbtMarkingConsole } from "@/components/cbt/CbtMarkingConsole";
 import { CbtBankEditor } from "@/components/cbt/CbtBankEditor";
 
 
+import { NumberInput } from "@/components/ui/number-input";
 type Bank = Serialized<CbtBankDto>;
 type Exam = Serialized<CbtExamDto>;
 type Options = Serialized<CbtAuthoringOptionsDto>;
@@ -499,12 +500,11 @@ export function CbtStaffPanel({
                           <>
                             <label className="flex items-center gap-1 text-xs text-muted-foreground">
                               Marks
-                              <Input
+                              <NumberInput
                                 aria-label={`Marks for question ${i + 1}`}
                                 className="h-8 w-16 text-xs"
                                 value={q.maxMarks}
                                 onChange={(e) => setQ(i, { maxMarks: e.target.value })}
-                                inputMode="numeric"
                               />
                             </label>
                             <AutoTextarea
@@ -820,9 +820,9 @@ export function CbtStaffPanel({
             </select>
             {/* TWO SECTIONS, sized independently. Theory 0 = objective-only paper,
                 whose result captures only the objective score. */}
-            <Input className="tnum" inputMode="numeric" placeholder="Section A — objective questions" value={exam.objectiveCount} onChange={(e) => setExam({ ...exam, objectiveCount: e.target.value.replace(/\D/g, "") })} />
-            <Input className="tnum" inputMode="numeric" placeholder="Section B — theory questions (0 = none)" value={exam.theoryCount} onChange={(e) => setExam({ ...exam, theoryCount: e.target.value.replace(/\D/g, "") })} />
-            <Input className="tnum" inputMode="numeric" placeholder="Duration (minutes)" value={exam.durationMinutes} onChange={(e) => setExam({ ...exam, durationMinutes: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum" placeholder="Section A — objective questions" value={exam.objectiveCount} onChange={(e) => setExam({ ...exam, objectiveCount: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum" placeholder="Section B — theory questions (0 = none)" value={exam.theoryCount} onChange={(e) => setExam({ ...exam, theoryCount: e.target.value.replace(/\D/g, "") })} />
+            <NumberInput className="tnum" placeholder="Duration (minutes)" value={exam.durationMinutes} onChange={(e) => setExam({ ...exam, durationMinutes: e.target.value.replace(/\D/g, "") })} />
             <div className="grid grid-cols-2 gap-2">
               <Input type="datetime-local" value={exam.startAt} onChange={(e) => setExam({ ...exam, startAt: e.target.value })} />
               <Input type="datetime-local" value={exam.endAt} onChange={(e) => setExam({ ...exam, endAt: e.target.value })} />

@@ -34,6 +34,7 @@ import { DeliveryEditor, DeliveryFields, NO_DELIVERY, deliveryBody, type Deliver
 import { QuestionBankPanel } from "./QuestionBankPanel";
 import { useFormat } from "@/components/shell/RegionProvider";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Content = Serialized<LmsContentDto>;
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
@@ -375,9 +376,8 @@ function ModuleBar({
                 in order
               </label>
               {m.sequential && (
-                <input
+                <NumberInput
                   aria-label={`${m.title} pass mark percent`}
-                  type="number"
                   min={0}
                   max={100}
                   placeholder="pass %"
@@ -407,7 +407,7 @@ function ModuleBar({
             Opens in order
           </label>
           {sequential && (
-            <Input type="number" min={0} max={100} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Quiz pass %" className="w-28" />
+            <NumberInput min={0} max={100} value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Quiz pass %" className="w-28" />
           )}
           <Button size="sm" disabled={!title.trim()} onClick={create}>Add module</Button>
         </div>
@@ -821,7 +821,7 @@ function CreateForm({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="ct-points">Marks</Label>
-                  <Input id="ct-points" type="number" min={1} className="w-24" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="100" />
+                  <NumberInput id="ct-points" min={1} className="w-24" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="100" />
                 </div>
                 <label className="flex items-center gap-2 pb-2 text-sm">
                   <input type="checkbox" checked={allowLate} onChange={(e) => setAllowLate(e.target.checked)} />
@@ -852,11 +852,11 @@ function CreateForm({
                     <>
                       <div className="space-y-1">
                         <Label className="text-xs">% off per day late</Label>
-                        <Input type="number" min={0} max={100} className="w-24" value={penaltyPerDay} onChange={(e) => setPenaltyPerDay(e.target.value)} />
+                        <NumberInput min={0} max={100} className="w-24" value={penaltyPerDay} onChange={(e) => setPenaltyPerDay(e.target.value)} />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs">At most %</Label>
-                        <Input type="number" min={0} max={100} className="w-24" value={penaltyMax} onChange={(e) => setPenaltyMax(e.target.value)} />
+                        <NumberInput min={0} max={100} className="w-24" value={penaltyMax} onChange={(e) => setPenaltyMax(e.target.value)} />
                       </div>
                     </>
                   )}
@@ -882,15 +882,15 @@ function CreateForm({
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Attempts</Label>
-                  <Input type="number" min={1} className="w-20" value={quizMaxAttempts} onChange={(e) => setQuizMaxAttempts(e.target.value)} />
+                  <NumberInput min={1} className="w-20" value={quizMaxAttempts} onChange={(e) => setQuizMaxAttempts(e.target.value)} />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Time limit (min)</Label>
-                  <Input type="number" min={1} className="w-28" value={quizTimeLimit} onChange={(e) => setQuizTimeLimit(e.target.value)} placeholder="none" />
+                  <NumberInput min={1} className="w-28" value={quizTimeLimit} onChange={(e) => setQuizTimeLimit(e.target.value)} placeholder="none" />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Draw N</Label>
-                  <Input type="number" min={1} className="w-20" value={quizDrawCount} onChange={(e) => setQuizDrawCount(e.target.value)} placeholder="all" />
+                  <NumberInput min={1} className="w-20" value={quizDrawCount} onChange={(e) => setQuizDrawCount(e.target.value)} placeholder="all" />
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs">Scoring</Label>
@@ -1093,8 +1093,7 @@ function QuizBuilder({
           {q.type === "ESSAY" && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">Marks</span>
-              <Input
-                type="number"
+              <NumberInput
                 min={1}
                 className="w-20"
                 value={String(q.points ?? 1)}

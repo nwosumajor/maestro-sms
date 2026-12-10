@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Named = Serialized<IdNameDto>;
 type Session = Serialized<AcademicSessionDto>;
 type Roster = Serialized<GradingRosterDto>;
@@ -278,7 +279,7 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
                         </td>
                         {(["exam", "midterm", "assignment", "classNote"] as const).map((k) => (
                           <td key={k} className="px-2 py-2">
-                            <Input type="number" min={0} max={maxOf(k)} value={d[k]} className="h-8 w-16 text-xs"
+                            <NumberInput decimals={2} min={0} max={maxOf(k)} value={d[k]} className="h-8 w-16 text-xs"
                               aria-label={`${s.studentName} ${k}`}
                               disabled={locked(s)}
                               onChange={(e) => setField(s.studentId, k, e.target.value)} />

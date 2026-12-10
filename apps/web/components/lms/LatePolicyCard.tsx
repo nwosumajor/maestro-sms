@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { readApiError } from "@/lib/api-error";
 import { readJson } from "@/lib/read-json";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Policy = { percentPerDay: number | null; maxPercent: number | null };
 
 export function LatePolicyCard({ canManage }: { canManage: boolean }) {
@@ -76,11 +77,11 @@ export function LatePolicyCard({ canManage }: { canManage: boolean }) {
         <CardContent className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label className="text-xs" htmlFor="late-per-day">% off per day late</Label>
-            <Input id="late-per-day" type="number" min={0} max={100} className="w-28" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
+            <NumberInput id="late-per-day" min={0} max={100} className="w-28" value={perDay} onChange={(e) => setPerDay(e.target.value)} />
           </div>
           <div className="space-y-1">
             <Label className="text-xs" htmlFor="late-max">At most %</Label>
-            <Input id="late-max" type="number" min={0} max={100} className="w-28" value={max} onChange={(e) => setMax(e.target.value)} placeholder="100" />
+            <NumberInput id="late-max" min={0} max={100} className="w-28" value={max} onChange={(e) => setMax(e.target.value)} placeholder="100" />
           </div>
           <Button size="sm" disabled={busy || perDay === ""} onClick={() => save(false)}>
             Save rule

@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 
+import { NumberInput } from "@/components/ui/number-input";
 type Part = { invoiceId: string; invoiceReference: string; refundableMinor: number; reason: string };
 
 /**
@@ -84,7 +85,7 @@ export function RefundRequestForm({ paymentId, currency, parts, cardPossible }: 
       )}
       <div className="space-y-1.5">
         <Label htmlFor="rf-amount">Amount ({currency})</Label>
-        <Input id="rf-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
+        <NumberInput decimals={2} id="rf-amount" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" />
         <p className="text-xs text-muted-foreground">
           Up to {money(part.refundableMinor, currency)} off {part.invoiceReference} — {part.reason}.
         </p>

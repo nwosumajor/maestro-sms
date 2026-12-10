@@ -23,6 +23,7 @@ import { UserPicker } from "@/components/people/UserPicker";
 import { readApiError } from "@/lib/api-error";
 import { NON_ELEVATABLE_PERMISSIONS } from "@sms/types";
 
+import { NumberInput } from "@/components/ui/number-input";
 /**
  * THE SERVER'S OWN SET, imported — not a copy kept in step by hand.
  *
@@ -107,9 +108,8 @@ export function HandoverPanel({ myPermissions }: { myPermissions: string[] }) {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ho-days">Days</Label>
-            <Input
+            <NumberInput
               id="ho-days"
-              type="number"
               min={1}
               max={60}
               value={days}
