@@ -8,5 +8,7 @@ import { NotificationModule } from "../notifications/notification.module";
   imports: [NotificationModule],
   controllers: [MeetingController],
   providers: [MeetingService, MeetingRequestService],
+  // For the calendar's month view — see ExamModule.
+  exports: [MeetingService],
 })
 export class MeetingModule {}

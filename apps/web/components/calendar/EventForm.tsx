@@ -6,14 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { MEETING_PROVIDERS, MEETING_PROVIDER_LABELS } from "@sms/types";
+import { EVENT_CATEGORIES, EVENT_CATEGORY_LABELS, MEETING_PROVIDERS, MEETING_PROVIDER_LABELS } from "@sms/types";
 import type { CalendarEventDto, Serialized } from "@sms/types";
 import { readApiError } from "@/lib/api-error";
 
 /** What an edit starts from: the SERIES as stored, not the occurrence clicked. */
 export type EditableEvent = Pick<
   Serialized<CalendarEventDto>,
-  "id" | "title" | "startsAt" | "endsAt" | "allDay" | "audience" | "recurrence" | "recurrenceUntil" | "recurrenceDays" | "provider"
+  "id" | "title" | "startsAt" | "endsAt" | "allDay" | "audience" | "recurrence" | "recurrenceUntil" | "recurrenceDays" | "provider" | "category"
 >;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -37,6 +37,8 @@ export function EventForm({ editing, onDone }: { editing?: EditableEvent; onDone
   const [title, setTitle] = React.useState(editing?.title ?? "");
   const [startsAt, setStartsAt] = React.useState(localInput(editing?.startsAt, !!editing?.allDay));
   const [audience, setAudience] = React.useState<"ALL" | "STAFF">(editing?.audience === "STAFF" ? "STAFF" : "ALL");
+  // What KIND of event — the colour it takes on the month view.
+  const [category, setCategory] = React.useState<string>(editing?.category ?? "GENERAL");
   // Optional video meeting — this is what makes a STAFF-audience event usable as
   // an actual staff meeting. The server validates the URL's host and only
   // releases it inside the join window.
@@ -84,6 +86,7 @@ export function EventForm({ editing, onDone }: { editing?: EditableEvent; onDone
           : {}),
         allDay,
         audience,
+        category,
         ...(recurrence !== "NONE"
           ? {
               recurrence,
@@ -118,6 +121,7 @@ export function EventForm({ editing, onDone }: { editing?: EditableEvent; onDone
       setEndsAt("");
       setAllDay(false);
       setRecurrence("NONE");
+      setCategory("GENERAL");
       setRecurrenceUntil("");
       setRecurrenceDays([]);
       setProvider("");
@@ -209,6 +213,12 @@ export function EventForm({ editing, onDone }: { editing?: EditableEvent; onDone
               </p>
             </div>
           )}
+          <div className="space-y-1.5">
+            <Label htmlFor={`${idp}-cat`}>Type</Label>
+            <select id={`${idp}-cat`} value={category} onChange={(e) => setCategory(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+              {EVENT_CATEGORIES.map((c) => <option key={c} value={c}>{EVENT_CATEGORY_LABELS[c]}</option>)}
+            </select>
+          </div>
           <div className="space-y-1.5">
             <Label htmlFor={`${idp}-aud`}>Audience</Label>
             <select id={`${idp}-aud`} value={audience} onChange={(e) => setAudience(e.target.value as "ALL" | "STAFF")} className="h-9 rounded-md border border-input bg-background px-3 text-sm">

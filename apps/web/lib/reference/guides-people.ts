@@ -112,13 +112,13 @@ export const PEOPLE_GUIDES: ModuleGuide[] = [
     ],
     summary:
       "Two-way message threads (families and pupils may only message staff), the school calendar (everyone or staff-only), announcements, and the notification inbox with per-person channel choices — email, SMS and WhatsApp — where SMS and WhatsApp spend message credits only once delivery is confirmed.",
-    paths: ["/messages", "/events", "/announcements", "/notifications"],
+    paths: ["/messages", "/events", "/calendar", "/announcements", "/notifications"],
     flows: [
       {
         title: "Message and announce",
         steps: [
           { who: "Anyone", text: "Start a thread with a contact, reply, search; new messages notify the recipient.", routes: ["GET /messages/contacts", "POST /messages/threads", "GET /messages/threads", "GET /messages/threads/:id", "POST /messages/threads/:id/reply", "GET /messages/search"] },
-          { who: "Staff", text: "Publish, correct or remove a calendar event (all, or staff only) — a change or removal by its creator or the school's leadership only; announce to the school.", routes: ["GET /events", "POST /events", "PUT /events/:id", "DELETE /events/:id", "GET /announcements", "POST /announcements", "DELETE /announcements/:id"] },
+          { who: "Staff", text: "Publish, correct or remove a calendar event (all, or staff only) — a change or removal by its creator or the school's leadership only; announce to the school.", routes: ["GET /events", "POST /events", "PUT /events/:id", "DELETE /events/:id", "GET /calendar/month", "GET /announcements", "POST /announcements", "DELETE /announcements/:id"] },
         ],
       },
       {

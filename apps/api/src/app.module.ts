@@ -34,6 +34,7 @@ import { SecurityModule } from "./security/security.module";
 import { AnalyticsModule } from "./analytics/analytics.module";
 import { PrivacyModule } from "./privacy/privacy.module";
 import { CommunicationModule } from "./communication/communication.module";
+import { CalendarModule } from "./calendar/calendar.module";
 import { ReportCardModule } from "./reportcards/reportcard.module";
 import { HrModule } from "./hr/hr.module";
 import { AdminModule } from "./admin/admin.module";
@@ -92,6 +93,7 @@ import { HealthController } from "./health.controller";
     AnalyticsModule,
     PrivacyModule,
     CommunicationModule,
+    CalendarModule,
     ReportCardModule,
     HrModule,
     AdminModule,

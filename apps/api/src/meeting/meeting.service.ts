@@ -593,10 +593,15 @@ export class MeetingService {
    * 17:00 is still working today, and an appointment at 09:00 this morning
    * belongs on today's list.
    */
-  async mySlots(p: Principal, when: MeetingWhen = "upcoming"): Promise<MeetingSlotPageDto> {
+  async mySlots(
+    p: Principal,
+    when: MeetingWhen = "upcoming",
+    /** The calendar's month: a bounded window instead of "upcoming"/"past". Same scope. */
+    range?: { from: Date; to: Date },
+  ): Promise<MeetingSlotPageDto> {
     const region = await this.region.forSchool(p.schoolId);
     const dayStart = schoolToday(region.timezone);
-    const window = when === "past" ? { lt: dayStart } : { gte: dayStart };
+    const window = range ? { gte: range.from, lt: range.to } : when === "past" ? { lt: dayStart } : { gte: dayStart };
     const other = when === "past" ? { gte: dayStart } : { lt: dayStart };
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const staffWide = p.roles.some((r) => STAFF_WIDE.has(r));
@@ -918,10 +923,15 @@ export class MeetingService {
    * query never had is the shape this repo records; the fix is the filter, not
    * a truer sentence.
    */
-  async myBookings(p: Principal, when: MeetingWhen = "upcoming"): Promise<MeetingBookingPageDto> {
+  async myBookings(
+    p: Principal,
+    when: MeetingWhen = "upcoming",
+    /** The calendar's month — see mySlots. */
+    range?: { from: Date; to: Date },
+  ): Promise<MeetingBookingPageDto> {
     const region = await this.region.forSchool(p.schoolId);
     const dayStart = schoolToday(region.timezone);
-    const window = when === "past" ? { lt: dayStart } : { gte: dayStart };
+    const window = range ? { gte: range.from, lt: range.to } : when === "past" ? { lt: dayStart } : { gte: dayStart };
     const other = when === "past" ? { gte: dayStart } : { lt: dayStart };
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       const scope = { parentId: p.userId, status: "BOOKED" };

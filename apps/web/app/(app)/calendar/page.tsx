@@ -1,4 +1,4 @@
-import type { CalendarWindowDto, AcademicSessionDto, CalendarEventDto, SchoolHolidayDto, Serialized } from "@sms/types";
+import type { CalendarWindowDto, AcademicSessionDto, CalendarEventDto, CalendarMonthDto, SchoolHolidayDto, Serialized } from "@sms/types";
 import { hasPermission } from "@/lib/permissions";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dateTime, regionOf, shortDate } from "@/lib/format";
 import { EventForm, type EditableEvent } from "@/components/calendar/EventForm";
 import { EventActions } from "@/components/calendar/EventActions";
+import { MonthCalendar } from "@/components/calendar/MonthCalendar";
 import { JoinMeetingLink } from "@/components/meeting/JoinMeetingLink";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
@@ -26,7 +27,11 @@ type Entry = {
   editable?: EditableEvent;
 };
 
-export default async function CalendarPage() {
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// Next 14: searchParams is a plain object, not a Promise.
+export default async function CalendarPage({ searchParams }: { searchParams?: { month?: string; day?: string } }) {
   const session = await auth();
   const user = session!.user;
   requireModule(user, MODULES.CALENDAR);
@@ -41,7 +46,14 @@ export default async function CalendarPage() {
   // degrades to just events instead of failing the page.
   const canAcademic = hasPermission(user.permissions, "class.read");
 
-  const [events, sessions, holidays] = await Promise.all([
+  // A malformed ?month= falls back to the school's current month (the server
+  // decides which that is) rather than an error page.
+  const month = searchParams?.month && MONTH.test(searchParams.month) ? searchParams.month : undefined;
+  const selectedDay = searchParams?.day && DAY.test(searchParams.day) ? searchParams.day : null;
+
+  const [monthView, events, sessions, holidays] = await Promise.all([
+    // An empty `month=` is the school's current month (decided server-side).
+    apiGet<Serialized<CalendarMonthDto>>(`/calendar/month?month=${month ?? ""}`),
     apiGet<Serialized<CalendarWindowDto>>("/events"),
     canAcademic ? apiGet<Serialized<AcademicSessionDto>[]>("/academic/sessions") : Promise.resolve(null),
     canAcademic ? apiGet<Serialized<SchoolHolidayDto>[]>("/academic/holidays") : Promise.resolve(null),
@@ -76,7 +88,7 @@ export default async function CalendarPage() {
           ? {
               id: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, allDay: e.allDay,
               audience: e.audience, recurrence: e.recurrence, recurrenceUntil: e.recurrenceUntil,
-              recurrenceDays: e.recurrenceDays, provider: e.provider,
+              recurrenceDays: e.recurrenceDays, provider: e.provider, category: e.category,
             }
           : undefined,
     });
@@ -101,7 +113,19 @@ export default async function CalendarPage() {
       <div className="space-y-6">
         <PageHeader title={<>Calendar</>} subtitle={<>Upcoming events, term boundaries and holidays.</>} />
 
+        {monthView ? (
+          <MonthCalendar data={monthView} selectedDay={selectedDay} locale={region.locale} />
+        ) : (
+          // NULL IS "COULD NOT ASK", not "nothing this month".
+          <Alert variant="info">
+            <AlertTitle>The month view could not be loaded</AlertTitle>
+            <AlertDescription>Reload the page to try again. The upcoming list below is unaffected.</AlertDescription>
+          </Alert>
+        )}
+
         {canWrite && <EventForm />}
+
+        <h2 className="pt-2 text-base font-semibold">Coming up</h2>
 
         {/* NO SILENT TRUNCATION. A calendar that has dropped events must not
             look like a calendar with none — which is exactly how the blank

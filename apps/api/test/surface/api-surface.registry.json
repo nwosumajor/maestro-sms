@@ -377,6 +377,10 @@
       "kind": "ui",
       "note": "reviewed: app/(app)/billing/page.tsx \u2014 the Storage used card"
     },
+    "GET /calendar/month": {
+      "kind": "ui",
+      "note": "reviewed: app/(app)/calendar/page.tsx — the month grid (components/calendar/MonthCalendar.tsx)"
+    },
     "GET /cbt/authoring-options": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

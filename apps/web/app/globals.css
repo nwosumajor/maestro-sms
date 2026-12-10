@@ -82,6 +82,17 @@
     --severity-high-bg: 0 86% 95%;
     --severity-high-fg: 0 70% 35%;
 
+    /* Calendar kinds — one hue each, constant across tenants so a school's
+       theme never makes an exam look like a holiday. Every mark is ALSO
+       labelled in text; colour is never the only signal. */
+    --cal-event: 210 80% 42%;
+    --cal-meeting: 275 55% 48%;
+    --cal-exam: 8 78% 46%;
+    --cal-test: 36 92% 40%;
+    --cal-holiday: 150 62% 32%;
+    --cal-vacation: 186 72% 32%;
+    --cal-term: 220 10% 42%;
+
     /* --- the margin rule (exercise-book red) ---
        Decorative signature ONLY: active-nav indicator, login margin line, KPI
        tick. A dusty pink-red kept deliberately away from --destructive (never
@@ -152,6 +163,14 @@
     --severity-medium-fg: 32 95% 75%;
     --severity-high-bg: 0 55% 20%;
     --severity-high-fg: 0 90% 84%;
+
+    --cal-event: 210 85% 66%;
+    --cal-meeting: 275 70% 74%;
+    --cal-exam: 8 88% 68%;
+    --cal-test: 40 95% 60%;
+    --cal-holiday: 150 55% 56%;
+    --cal-vacation: 186 62% 56%;
+    --cal-term: 220 12% 66%;
 
     --rule: 356 70% 64%;
   }

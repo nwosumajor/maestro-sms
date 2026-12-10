@@ -33,6 +33,7 @@ type EventRow = {
   endsAt: Date | null;
   allDay: boolean;
   audience: string;
+  category: string;
   createdById: string;
   recurrence: string;
   recurrenceUntil: Date | null;
@@ -49,6 +50,8 @@ export interface EventInput {
   endsAt?: string | null;
   allDay?: boolean;
   audience?: "ALL" | "STAFF";
+  /** GENERAL | MEETING | EXAM | TEST — drives the month view's colour. */
+  category?: string;
   /** NONE | DAILY | WEEKLY | MONTHLY — one row describes the whole series. */
   recurrence?: string;
   recurrenceUntil?: string | null;
@@ -99,7 +102,7 @@ export class EventsService {
    * the window, so a weekly assembly never becomes forty rows. Each occurrence
    * carries the series id plus its own start/end.
    */
-  async listEvents(p: Principal, opts: { from?: string; to?: string } = {}) {
+  async listEvents(p: Principal, opts: { from?: string; to?: string; range?: { from: Date; to: Date } } = {}) {
     // STAFF IS DECIDED BY EXCLUSION, not by a list kept here.
     //
     // This was an allow-list of six role names, and nine staff roles had been
@@ -113,7 +116,9 @@ export class EventsService {
     // "Invalid window"; two siblings said "Invalid date range" and "from/to
     // must be YYYY-MM-DD"; six more did not refuse at all. Three hand-rolled
     // right answers is the shape that precedes a fourth being forgotten.
-    const asked = dateWindow(opts.from, opts.to);
+    // `range` is the calendar month view's window, already resolved to the
+    // SCHOOL's midnights; the query-string form is for the list.
+    const asked = opts.range ?? dateWindow(opts.from, opts.to);
     const from = asked.from ?? new Date(Date.now() - 7 * 86_400_000);
     const to = asked.to ?? new Date(from.getTime() + DEFAULT_WINDOW_DAYS * 86_400_000);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
@@ -243,6 +248,7 @@ export class EventsService {
           endsAt: input.endsAt ? new Date(input.endsAt) : null,
           allDay: input.allDay ?? false,
           audience: input.audience ?? "ALL",
+          category: input.category ?? "GENERAL",
           createdById: p.userId,
           recurrence: input.recurrence ?? "NONE",
           recurrenceUntil: input.recurrenceUntil ? new Date(input.recurrenceUntil) : null,
@@ -286,6 +292,7 @@ export class EventsService {
           endsAt: input.endsAt ? new Date(input.endsAt) : null,
           allDay: input.allDay ?? false,
           audience: input.audience ?? "ALL",
+          category: input.category ?? "GENERAL",
           recurrence: input.recurrence ?? "NONE",
           recurrenceUntil: input.recurrenceUntil ? new Date(input.recurrenceUntil) : null,
           recurrenceDays: (input.recurrenceDays ?? []) as unknown as Prisma.InputJsonValue,

@@ -151,6 +151,7 @@ export * from "./storage-economics";
 export * from "./cv-retention";
 export * from "./attendance-calendar";
 export * from "./calendar-day";
+export * from "./calendar-kinds";
 export * from "./refund";
 export * from "./settlement";
 export * from "./reconciliation";

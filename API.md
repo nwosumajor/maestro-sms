@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1058 routes across 106 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1059 routes across 107 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -336,6 +336,14 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1058 routes across 1
 | POST · DELETE | `/schools/branding/logo` | 🔑 `school.branding.manage` | Upload / remove the school logo (PNG/JPEG, ≤1 MB) |
 | GET | `/schools/branding/me` | (auth) | ANY authenticated member of the school (no @RequirePermission — the global guard still authenticates): logo + theme for the signed-in AppShell. |
 | POST | `/schools/branding/theme` | 🔑 `school.branding.manage` | Set brand colour + font |
+
+---
+
+## Calendar
+
+| Method | Path | Gate | Purpose |
+|---|---|---|---|
+| GET | `/calendar/month` | 🔑 `event.read` · 📦 `calendar` | One month of the calendar (`?month=YYYY-MM`, default the school's current month): events, holidays, vacations, term dates, exams, meetings and tests this reader may see, each read through its own module's scope. |
 
 ---
 

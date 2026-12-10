@@ -43,6 +43,11 @@ model SchoolEvent {
   /// only released to attendees inside the server-computed join window.
   provider String?
   joinUrl  String?
+  /// What KIND of event, so the month view colours it: GENERAL | MEETING |
+  /// EXAM | TEST (`EVENT_CATEGORIES` in @sms/types; CHECK-constrained). For a
+  /// school that keeps its exams and tests elsewhere in the platform those
+  /// records colour themselves; this is for the ones typed onto the calendar.
+  category String  @default("GENERAL")
   school   School  @relation(fields: [schoolId], references: [id])
 
   @@index([schoolId])

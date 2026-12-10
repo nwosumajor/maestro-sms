@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Query } from "@nestjs/common";
 import { MODULES } from "@sms/types";
-import { MEETING_PROVIDERS } from "@sms/types";
+import { EVENT_CATEGORIES, MEETING_PROVIDERS } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import type { CalendarWindowDto } from "@sms/types";
 import { z } from "zod";
@@ -18,6 +18,7 @@ const eventSchema = z.object({
   endsAt: z.string().datetime().nullish(),
   allDay: z.boolean().optional(),
   audience: z.enum(["ALL", "STAFF"]).optional(),
+  category: z.enum(EVENT_CATEGORIES).optional(),
   // Recurrence: ONE row describes the series; occurrences are expanded on read.
   recurrence: z.enum(["NONE", "DAILY", "WEEKLY", "MONTHLY"]).optional(),
   recurrenceUntil: z.string().datetime().nullish(),

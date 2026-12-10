@@ -987,6 +987,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/calendar/month",
+  "dir": "calendar",
+  "section": "Calendar",
+  "permissions": [
+   "event.read"
+  ],
+  "module": "calendar",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "One month of the calendar (`?month=YYYY-MM`, default the school's current month): events, holidays, vacations, term dates, exams, meetings and tests this reader may see, each read through its own module's scope."
+ },
+ {
+  "method": "GET",
   "path": "/cbt/authoring-options",
   "dir": "cbt",
   "section": "CBT exam hall",
