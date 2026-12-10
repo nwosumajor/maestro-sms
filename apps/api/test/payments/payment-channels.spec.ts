@@ -25,7 +25,7 @@ import {
   normaliseChannels,
   pickCardRail,
 } from "@sms/types";
-import { PaymentChannelService } from "../../src/payments/payment-channel.service";
+import { PaymentChannelService, readingsSinceStart } from "../../src/payments/payment-channel.service";
 
 describe("payment channel config (pure)", () => {
   it("the startup default is Paystack, and only Paystack", () => {
@@ -435,6 +435,42 @@ describe("availabilityFor (payer-facing)", () => {
       const svc = withHealth([PAYMENT_CHANNELS.PAYSTACK], {});
       await expect(svc.availabilityFor("NGN")).resolves.toMatchObject({ available: true });
     } finally {
+      delete process.env.PAYSTACK_SECRET_KEY;
+    }
+  });
+});
+
+describe("a health reading from before the last restart", () => {
+  const boot = Date.parse("2026-12-10T09:00:00Z");
+
+  it("is ignored: it describes credentials this process does not have", () => {
+    // Taken while the key was missing; the key was set and the app restarted.
+    const stale = { PAYSTACK: { ok: false, detail: "PAYSTACK_SECRET_KEY is not set.", at: "2026-12-10T06:15:00Z" } };
+    expect(readingsSinceStart(stale, boot)).toEqual({});
+  });
+
+  it("is kept once taken after the restart, failures included", () => {
+    const fresh = { PAYSTACK: { ok: false, detail: "401", at: "2026-12-10T09:05:00Z" } };
+    expect(readingsSinceStart(fresh, boot)).toEqual(fresh);
+  });
+
+  it("keeps a reading with no timestamp, whose age cannot be judged", () => {
+    const undated: Partial<Record<"PAYSTACK", { ok: boolean; at?: string }>> = { PAYSTACK: { ok: false } };
+    expect(readingsSinceStart(undated, boot)).toEqual(undated);
+  });
+
+  it("no longer blocks a currency on /billing", async () => {
+    process.env.PAYSTACK_SECRET_KEY = "sk_test_x";
+    const { svc } = makeService([PAYMENT_CHANNELS.PAYSTACK]);
+    // The REAL lastHealth over a stored row from before this process started.
+    const prismaMod = jest.requireActual("@sms/db") as { prisma: { paymentChannelConfigRow: { findFirst: unknown } } };
+    const spy = jest.spyOn(prismaMod.prisma.paymentChannelConfigRow, "findFirst" as never).mockResolvedValue({
+      health: { PAYSTACK: { ok: false, detail: "PAYSTACK_SECRET_KEY is not set.", at: "2000-01-01T00:00:00Z" } },
+    } as never);
+    try {
+      await expect(svc.billingAvailabilityFor("NGN")).resolves.toEqual({ available: true, reason: null });
+    } finally {
+      spy.mockRestore();
       delete process.env.PAYSTACK_SECRET_KEY;
     }
   });

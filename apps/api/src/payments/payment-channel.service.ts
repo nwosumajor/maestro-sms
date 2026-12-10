@@ -57,6 +57,8 @@ const CONFIG_ID = "default";
 interface StoredHealth {
   ok: boolean;
   detail?: string;
+  /** When the reading was taken (ISO). Absent on very old rows = age unknown. */
+  at?: string;
   /** Currencies the gateway ACCOUNT can settle. Absent = unknown, and unknown
    *  must never block a payment that might have worked. */
   currencies?: string[];
@@ -293,7 +295,7 @@ export class PaymentChannelService implements OnModuleInit {
    *  has not run the sweep yet must not refuse every payment. */
   private async lastHealth(): Promise<Partial<Record<PaymentChannel, StoredHealth>>> {
     const row = await prisma.paymentChannelConfigRow.findFirst({ where: { id: CONFIG_ID } });
-    return ((row?.health as Partial<Record<PaymentChannel, StoredHealth>> | null) ?? {});
+    return readingsSinceStart((row?.health as Partial<Record<PaymentChannel, StoredHealth>> | null) ?? {});
   }
 
   async isEnabled(channel: PaymentChannel): Promise<boolean> {
@@ -414,4 +416,33 @@ export class PaymentChannelService implements OnModuleInit {
     );
     return { enabled, stranded, unconfigured };
   }
+}
+
+/** When THIS process started. Its gateway credentials were read then. */
+const PROCESS_STARTED_AT_MS = Date.now() - Math.round(process.uptime() * 1000);
+
+/**
+ * Drop health readings taken BEFORE this process started.
+ *
+ * A reading describes the credentials the checker had at the time, and
+ * credentials only change on a restart. One taken before the restart is about
+ * a configuration that may no longer exist: measured live, a check ran while
+ * PAYSTACK_SECRET_KEY was empty, the key was then set and the app redeployed,
+ * and every currency stayed "unavailable" on /billing until the NEXT daily run
+ * — up to 24 hours of nobody able to pay, behind a reason that was already
+ * false. A dropped reading means "not checked yet", which is treated as no
+ * reason to doubt the rail, exactly as on a platform that has never run the
+ * check. A reading with no timestamp is kept (its age cannot be judged).
+ */
+export function readingsSinceStart<T extends { at?: string }>(
+  health: Partial<Record<PaymentChannel, T>>,
+  startedAtMs: number = PROCESS_STARTED_AT_MS,
+): Partial<Record<PaymentChannel, T>> {
+  const out: Partial<Record<PaymentChannel, T>> = {};
+  for (const [channel, reading] of Object.entries(health) as [PaymentChannel, T][]) {
+    const at = reading?.at ? Date.parse(reading.at) : NaN;
+    if (Number.isFinite(at) && at < startedAtMs) continue;
+    out[channel] = reading;
+  }
+  return out;
 }
