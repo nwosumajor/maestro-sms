@@ -455,6 +455,12 @@ get wrong:
 - `DATABASE_RETENTION_URL` — replace `<POSTGRES_PASSWORD>` with the real
   password. Left blank, every privileged background job silently does nothing.
 - `PLATFORM_OWNER_PASSWORD` — set it for the **first** start only (§9.3).
+- `EMAIL_FROM` — an address on the domain you VERIFIED with the provider, e.g.
+  `MAESTRO-SMS <no-reply@majorgbn.com>`. The template's `example.com` placeholder
+  is refused by the provider, so every email fails.
+- `EMAIL_REPLY_TO` — where a reply goes, e.g. `support@majorgbn.com`. The sender
+  is a no-reply nobody reads; without this, a parent answering a receipt writes to
+  nobody. One address only — a malformed value stops the app from starting.
 
 ### 7.2 Check it
 

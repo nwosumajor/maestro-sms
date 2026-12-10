@@ -325,6 +325,14 @@ variable "email_from" {
   type        = string
 }
 
+variable "email_reply_to" {
+  # Optional, so "" is a legitimate value here: the app reads it with envOrNull,
+  # and a blank reply-to means "none", which is the provider's own default.
+  description = "Where replies to outbound email go (the sender is a no-reply), e.g. 'support@majormaestro.com'. Empty = no reply-to."
+  type        = string
+  default     = ""
+}
+
 variable "sms_provider" {
   description = "SMS/WhatsApp provider: 'twilio' (empty disables those channels)."
   type        = string

@@ -10,6 +10,11 @@
 // Env: EMAIL_PROVIDER = "resend" (default) | "postmark"
 //      EMAIL_API_KEY  = provider API key (unset ⇒ email disabled, log-only)
 //      EMAIL_FROM     = sender, e.g. "SMS Platform <no-reply@yourdomain>"
+//      EMAIL_REPLY_TO = optional address a REPLY goes to, e.g. "support@yourdomain".
+//                       The sender is a no-reply address nobody reads, so without
+//                       this a parent who answers a receipt or a reset email is
+//                       writing to nobody: the reply bounces, or lands in a box
+//                       no person opens.
 // SECURITY: never logs message bodies (they can carry PII) — only the target
 // and subject; failures are reported to the caller, not thrown.
 // =============================================================================
@@ -22,19 +27,30 @@ const PROVIDERS = {
   resend: {
     url: "https://api.resend.com/emails",
     headers: (key: string) => ({ Authorization: `Bearer ${key}`, "Content-Type": "application/json" }),
-    body: (from: string, to: string, subject: string, text: string) =>
-      JSON.stringify({ from, to: [to], subject, text }),
+    body: (from: string, to: string, subject: string, text: string, replyTo: string | null) =>
+      JSON.stringify({ from, to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
   },
   postmark: {
     url: "https://api.postmarkapp.com/email",
     headers: (key: string) => ({ "X-Postmark-Server-Token": key, "Content-Type": "application/json", Accept: "application/json" }),
-    body: (from: string, to: string, subject: string, text: string) =>
-      JSON.stringify({ From: from, To: to, Subject: subject, TextBody: text }),
+    body: (from: string, to: string, subject: string, text: string, replyTo: string | null) =>
+      JSON.stringify({ From: from, To: to, Subject: subject, TextBody: text, ...(replyTo ? { ReplyTo: replyTo } : {}) }),
   },
 } as const;
 type ProviderKey = keyof typeof PROVIDERS;
 
 const DEFAULT_FROM = "SMS Platform <no-reply@sms.school>";
+
+/**
+ * Is `value` one mailbox, bare (`a@b.c`) or named (`Support <a@b.c>`)?
+ * Deliberately narrow: it exists to refuse a typo at BOOT, because a reply-to
+ * the provider rejects fails every email the platform sends, not just one.
+ */
+export function isSingleMailbox(value: string): boolean {
+  const named = /^[^<>@]*<([^<>\s]+)>$/.exec(value.trim());
+  const addr = named ? named[1] : value.trim();
+  return /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(addr);
+}
 
 @Injectable()
 export class EmailService {
@@ -66,9 +82,16 @@ export class EmailService {
     // than an absent variable — and `?? DEFAULT_FROM` never fires. Every email
     // would go out with an empty From and be rejected by the provider.
     const from = envOr("EMAIL_FROM", DEFAULT_FROM);
+    // Optional. Not validated per send: the boot assertion below refuses a
+    // malformed one in production, where a bad value would fail every message.
+    const replyTo = envOrNull("EMAIL_REPLY_TO");
     const p = PROVIDERS[this.provider()];
     try {
-      const res = await fetchWithTimeout(p.url, { method: "POST", headers: p.headers(key), body: p.body(from, to, subject, text) });
+      const res = await fetchWithTimeout(p.url, {
+        method: "POST",
+        headers: p.headers(key),
+        body: p.body(from, to, subject, text, replyTo),
+      });
       if (!res.ok) {
         this.logger.warn(`email send failed (${this.provider()}): ${res.status} -> ${to} (${subject})`);
         return { ok: false, error: `provider ${res.status}` };
@@ -116,6 +139,16 @@ export function assertEmailSenderConfigured(): void {
       `EMAIL_FROM is still the placeholder ${DEFAULT_FROM}. Refusing to start: that domain is ` +
         "not one this platform owns, so the mail fails SPF/DKIM and gets the sending account " +
         "marked as a spammer. Set it to an address on your own verified sending domain.",
+    );
+  }
+  // A reply-to is optional, but a malformed one is not harmless: the provider
+  // rejects the WHOLE message, so one typo stops every receipt and reset.
+  const replyTo = envOrNull("EMAIL_REPLY_TO");
+  if (replyTo && !isSingleMailbox(replyTo)) {
+    throw new Error(
+      `EMAIL_REPLY_TO is not a single email address (${replyTo}). Refusing to start: the provider ` +
+        "would reject every outbound email carrying it. Set one address, e.g. support@yourdomain, " +
+        "or leave it empty to send without a reply-to.",
     );
   }
 }
