@@ -31,7 +31,12 @@ export default async function ParentsPage() {
           <PageHeader title={<>Parent onboarding</>} subtitle={<>Onboard guardians one at a time or in bulk and link them to their children. Every request — one
               parent or a whole file — is reviewed row by row by a principal or school admin other than the person who
               sent it, and only then are accounts created and sign-in details issued (to the approver).</>} />
-          <Link href="/admin" className="text-sm text-muted-foreground hover:underline">← Admin</Link>
+          <div className="flex shrink-0 flex-col items-end gap-1 text-sm">
+            <Link href="/admin/parents/directory" className="font-medium text-primary hover:underline">
+              Parents &amp; children →
+            </Link>
+            <Link href="/admin" className="text-muted-foreground hover:underline">← Admin</Link>
+          </div>
         </div>
         {(batches === null || students === null) && (
           <Alert variant="destructive">

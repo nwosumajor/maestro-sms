@@ -22,7 +22,12 @@
 
 import { Inject, Injectable } from "@nestjs/common";
 import { classIdsTaughtBy } from "../common/teaches";
-import type { DashboardSummaryDto } from "@sms/types";
+import {
+  LMS_PERMISSIONS,
+  SIS_PERMISSIONS,
+  type DashboardReviewQueueDto,
+  type DashboardSummaryDto,
+} from "@sms/types";
 import {
   TENANT_DATABASE,
   type Principal,
@@ -53,13 +58,76 @@ export class DashboardService {
 
   async summary(p: Principal): Promise<DashboardSummaryDto> {
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const [pendingApprovals, classes, unreadNotifications] = await Promise.all([
+      const [pendingApprovals, classes, unreadNotifications, pendingReviews] = await Promise.all([
         this.countPendingApprovals(tx, p),
         this.countClasses(tx, p),
         tx.notification.count({ where: { recipientId: p.userId, readAt: null } }) as Promise<number>,
+        this.pendingReviews(tx, p),
       ]);
-      return { pendingApprovals, classes, unreadNotifications };
+      return { pendingApprovals, classes, unreadNotifications, pendingReviews };
     });
+  }
+
+  /**
+   * The maker-checker queues the workflow engine does not hold. Parent
+   * onboarding, student import and class promotion each have their own batch
+   * table, so `pendingApprovals` — a count of `workflow_request` — never saw
+   * them: a principal's dashboard read "Approvals 0" while a file of parents
+   * waited on /admin/parents for somebody to happen to open it.
+   *
+   * Only queues the caller may APPROVE (the same permission the approve route
+   * asks for), and only batches somebody ELSE raised — each service refuses
+   * the maker approving their own, so those are not waiting on this reader.
+   * A count and the oldest date, in SQL; never the rows.
+   */
+  private async pendingReviews(tx: TenantTx, p: Principal): Promise<DashboardReviewQueueDto[]> {
+    const may = (perm: string) => p.permissions.includes(perm);
+    const notMine = { not: p.userId };
+    const queue = async (
+      kind: DashboardReviewQueueDto["kind"],
+      read: Promise<{ _count: { _all: number }; _min: { createdAt: Date | null } }>,
+    ): Promise<DashboardReviewQueueDto> => {
+      const r = await read;
+      return { kind, count: r._count._all, oldestAt: r._min.createdAt };
+    };
+    const reads: Promise<DashboardReviewQueueDto>[] = [];
+    if (may(SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)) {
+      reads.push(
+        queue(
+          "PARENT_ONBOARDING",
+          tx.parentImportBatch.aggregate({
+            where: { status: "PENDING", uploadedById: notMine },
+            _count: { _all: true },
+            _min: { createdAt: true },
+          }),
+        ),
+      );
+    }
+    if (may(SIS_PERMISSIONS.STUDENT_IMPORT)) {
+      reads.push(
+        queue(
+          "STUDENT_IMPORT",
+          tx.studentImportBatch.aggregate({
+            where: { status: "PENDING", uploadedById: notMine },
+            _count: { _all: true },
+            _min: { createdAt: true },
+          }),
+        ),
+      );
+    }
+    if (may(LMS_PERMISSIONS.CLASS_PROMOTE_APPROVE)) {
+      reads.push(
+        queue(
+          "CLASS_PROMOTION",
+          tx.promotionBatch.aggregate({
+            where: { status: "PENDING", initiatedById: notMine },
+            _count: { _all: true },
+            _min: { createdAt: true },
+          }),
+        ),
+      );
+    }
+    return Promise.all(reads);
   }
 
   /** A real count over the whole queue, not a count within the most-recent page. */

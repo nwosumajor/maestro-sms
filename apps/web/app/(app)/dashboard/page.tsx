@@ -321,6 +321,23 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
   });
   const kpis = stats.slice(0, 4);
 
+  // --- Waiting for your review: the maker-checker queues OUTSIDE /workflows --
+  // Parent onboarding, student import and class promotion keep their own batch
+  // tables, so the Approvals tile above (a count of workflow requests) never
+  // included them and a file of parents could wait unseen until somebody
+  // happened to open /admin/parents. The API returns only the queues this
+  // reader may approve, counting only batches somebody ELSE raised.
+  const REVIEW_QUEUES = {
+    PARENT_ONBOARDING: { label: "Parent onboarding", noun: "request", href: "/admin/parents", module: MODULES.SIS },
+    STUDENT_IMPORT: { label: "Student import", noun: "upload", href: "/admin/import", module: null },
+    CLASS_PROMOTION: { label: "Class promotion", noun: "batch", href: "/classes", module: MODULES.LMS },
+  } as const;
+  const reviews = (summary?.pendingReviews ?? [])
+    .filter((r) => r.count > 0)
+    .map((r) => ({ ...r, ...REVIEW_QUEUES[r.kind] }))
+    // Do not offer a destination the plan does not include.
+    .filter((r) => r.module === null || mod(r.module));
+
   // --- Quick actions: the role's real daily tasks (permission + module gated) --
   const actions: { icon: LucideIcon; label: string; href: string; hint: string; show: boolean }[] = [
     { icon: CalendarCheckIcon, label: "Take the register", href: "/attendance", hint: "Mark today's attendance", show: can("attendance.write") },
@@ -389,6 +406,38 @@ export default async function DashboardPage({ searchParams }: { searchParams: { 
             </div>
           )}
         </PageHeader>
+
+        {/* ---- Waiting for your review (non-workflow approval queues) ------- */}
+        {reviews.length > 0 && (
+          <section
+            aria-label="Waiting for your review"
+            className="rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-700/60 dark:bg-amber-950/40"
+          >
+            <p className="eyebrow mb-2 text-amber-900 dark:text-amber-200">Waiting for your review</p>
+            <ul className="space-y-2">
+              {reviews.map((r) => (
+                <li key={r.kind}>
+                  <Link
+                    href={r.href}
+                    className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 rounded-md px-2 py-1.5 text-sm hover:bg-amber-100/70 dark:hover:bg-amber-900/30"
+                  >
+                    <span>
+                      <span className="font-medium text-foreground">{r.label}</span>
+                      <span className="text-amber-900 dark:text-amber-200">
+                        {" "}
+                        — {r.count} {r.noun}
+                        {r.count === 1 ? "" : "s"} pending approval
+                      </span>
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {r.oldestAt ? `oldest raised ${shortDate(r.oldestAt, region)} · ` : ""}Review →
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* ---- Quick actions ------------------------------------------------ */}
         {actions.length > 0 && (

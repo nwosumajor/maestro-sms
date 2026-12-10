@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Header, Param, Post } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Query } from "@nestjs/common";
 import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge, MODULES, SIS_PERMISSIONS } from "@sms/types";
-import type { ParentImportBatchDto } from "@sms/types";
+import type { GuardianDirectoryPageDto, ParentImportBatchDto } from "@sms/types";
 import { z } from "zod";
 import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
@@ -8,6 +8,7 @@ import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
 import type { Principal } from "../integrity/integrity.foundation";
 import { ParentImportService } from "./parent-import.service";
+import { GuardianDirectoryService } from "./guardian-directory.service";
 
 const createSchema = z.object({
   name: z.string().min(1).max(200),
@@ -34,6 +35,12 @@ const stageSchema = z
   });
 const rejectSchema = z.object({ note: z.string().max(1000).optional() });
 
+const directoryQuerySchema = z.object({
+  q: z.string().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(100_000).optional(),
+  view: z.enum(["CURRENT", "ALL", "UNLINKED"]).optional(),
+});
+
 // Parent onboarding — ONE maker-checker process for a single parent and a CSV.
 // `parent.import` STAGES (creates nothing, mints nothing); `parent.import.approve`
 // (principal / school_admin, non-elevatable) APPROVES, and must be a DIFFERENT
@@ -44,7 +51,10 @@ const rejectSchema = z.object({ note: z.string().max(1000).optional() });
 @RequireModule(MODULES.SIS)
 @Controller("admin/parents")
 export class ParentImportController {
-  constructor(private readonly parents: ParentImportService) {}
+  constructor(
+    private readonly parents: ParentImportService,
+    private readonly directoryService: GuardianDirectoryService,
+  ) {}
 
   /** STAGE one parent (or the reuse of an existing parent) for approval. */
   @Post()
@@ -74,6 +84,21 @@ export class ParentImportController {
     @Body(new ZodValidationPipe(stageSchema)) body: { rows: z.infer<typeof rowSchema>[] },
   ): Promise<ParentImportBatchDto> {
     return this.parents.stage(p, body.rows);
+  }
+
+  /**
+   * Every parent in the school and the children linked to each — paged and
+   * searched in SQL (a child's name or admission number finds their guardian),
+   * audited. The same two permissions as the onboarding page it sits beside:
+   * the people who create these links are the people who need to see them.
+   */
+  @Get("directory")
+  @RequirePermission(SIS_PERMISSIONS.PARENT_IMPORT, SIS_PERMISSIONS.PARENT_IMPORT_APPROVE)
+  directory(
+    @CurrentPrincipal() p: Principal,
+    @Query(new ZodValidationPipe(directoryQuerySchema)) query: z.infer<typeof directoryQuerySchema>,
+  ): Promise<GuardianDirectoryPageDto> {
+    return this.directoryService.list(p, { q: query.q, page: query.page, view: query.view });
   }
 
   @Get("import")

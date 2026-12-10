@@ -29,7 +29,7 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
       {
         title: "Finding things",
         steps: [
-          { who: "Anyone", text: "The dashboard summary for your role; the header search across pupils, staff, classes and invoices (only categories you may read, scoped to your pupils).", routes: ["GET /dashboard/summary", "GET /search"] },
+          { who: "Anyone", text: "The dashboard summary for your role — including, for an approver, the parent-onboarding, student-import and class-promotion batches waiting on them, which are not workflow requests and so are not in Approvals; the header search across pupils, staff, classes and invoices (only categories you may read, scoped to your pupils).", routes: ["GET /dashboard/summary", "GET /search"] },
           { who: "Staff", text: "The people directory.", routes: ["GET /directory/people", "GET /directory/search"] },
         ],
       },

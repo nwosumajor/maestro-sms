@@ -88,4 +88,22 @@ export interface DashboardSummaryDto {
   pendingApprovals: number;
   classes: number;
   unreadNotifications: number;
+  /**
+   * Maker-checker queues that live OUTSIDE the workflow engine, so
+   * `pendingApprovals` never counted them: parent onboarding, student import
+   * and class promotion each keep their own batch table. Only the queues the
+   * caller may APPROVE are present, and each counts only batches somebody ELSE
+   * raised — the maker cannot approve their own, so it is not waiting on them.
+   */
+  pendingReviews: DashboardReviewQueueDto[];
+}
+
+export type DashboardReviewQueueKind = "PARENT_ONBOARDING" | "STUDENT_IMPORT" | "CLASS_PROMOTION";
+
+export interface DashboardReviewQueueDto {
+  kind: DashboardReviewQueueKind;
+  /** Batches waiting for a second person. */
+  count: number;
+  /** When the OLDEST of them was raised — how long somebody has been waiting. */
+  oldestAt: Date | null;
 }

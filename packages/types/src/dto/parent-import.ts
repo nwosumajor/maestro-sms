@@ -97,3 +97,47 @@ export interface ParentImportBatchDto {
   /** ONLY on the approve response: each row that was NOT applied, and why. */
   rowErrors?: string[];
 }
+
+// --- The guardian directory: every parent and the children linked to them ---
+
+/** A child as the directory shows it under their guardian. */
+export interface GuardianDirectoryChildDto {
+  id: string;
+  name: string;
+  /** The relationship recorded on the link ("Mother", "Guardian"), if any. */
+  relationship: string | null;
+  admissionNumber: string | null;
+  /** Their ACTIVE class, or null when they are on no class's roll. */
+  className: string | null;
+  /** The pupil's account status — a leaver stays linked, and says so. */
+  status: string;
+}
+
+export interface GuardianDirectoryEntryDto {
+  id: string;
+  name: string;
+  /** What they sign in with. */
+  signInId: string;
+  /** Where mail actually reaches them — null when nowhere (see deliverableEmail). */
+  email: string | null;
+  phone: string | null;
+  status: string;
+  children: GuardianDirectoryChildDto[];
+}
+
+/** `GET /admin/parents/directory` — one page, plus totals no filter narrows. */
+export interface GuardianDirectoryPageDto {
+  items: GuardianDirectoryEntryDto[];
+  /** Parents matching THIS search/filter. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Which parents this page lists (see GuardianDirectoryView in the API). */
+  view: "CURRENT" | "ALL" | "UNLINKED";
+  /** Every parent account in the school, whatever the search. */
+  allParents: number;
+  /** Parents with at least one linked child still at the school. */
+  currentParents: number;
+  /** Parent accounts with no child linked — usually an onboarding left half done. */
+  unlinkedParents: number;
+}
