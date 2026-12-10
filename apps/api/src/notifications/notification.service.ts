@@ -575,7 +575,11 @@ export class NotificationService {
       if (!notification) return null;
       const recipient = await tx.user.findFirst({
         where: { id: notification.recipientId },
-        select: { email: true, contactEmail: true, phone: true, status: true },
+        // `loginEmailGenerated` is what stops a generated sign-in ID being
+        // used as a mailbox — without it a pupil's receipt went to
+        // `<name>@<slug>.com`, a domain nobody here owns (deliverableEmail now
+        // REQUIRES it, so leaving it out no longer compiles).
+        select: { email: true, contactEmail: true, loginEmailGenerated: true, phone: true, status: true },
       });
       const pending = await tx.notificationDelivery.findMany({
         where: { notificationId: job.notificationId, status: "PENDING" },

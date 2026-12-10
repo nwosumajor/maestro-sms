@@ -37,9 +37,9 @@ import type { Principal } from "../../src/integrity/integrity.foundation";
 describe("the platform's own sign-in IDs are not mailboxes", () => {
   it("never mails owner@sms.platform, and uses its recovery email instead", () => {
     expect(isPlatformMintedLogin("owner@sms.platform", "sms-platform")).toBe(true);
-    expect(passwordResetAddress({ email: "owner@sms.platform" }, "sms-platform")).toBeNull();
-    expect(deliverableEmail({ email: "owner@sms.platform" })).toBeNull();
-    const withRecovery = { email: "owner@sms.platform", contactEmail: "me@gmail.com" };
+    expect(passwordResetAddress({ email: "owner@sms.platform", loginEmailGenerated: false }, "sms-platform")).toBeNull();
+    expect(deliverableEmail({ email: "owner@sms.platform", loginEmailGenerated: false })).toBeNull();
+    const withRecovery = { email: "owner@sms.platform", contactEmail: "me@gmail.com", loginEmailGenerated: false };
     expect(passwordResetAddress(withRecovery, "sms-platform")).toBe("me@gmail.com");
     expect(deliverableEmail(withRecovery)).toBe("me@gmail.com");
   });

@@ -138,7 +138,15 @@ export function generateLoginEmail(fullName: string, schoolSlug: string, suffix 
 export function deliverableEmail(user: {
   email?: string | null;
   contactEmail?: string | null;
-  loginEmailGenerated?: boolean | null;
+  /**
+   * REQUIRED, deliberately. Optional, a caller that forgot to SELECT the column
+   * passed `undefined`, which reads as "not generated" — and the generated
+   * sign-in ID was then used as a mailbox. Measured live: the notification
+   * worker selected `{email, contactEmail, phone, status}`, and a pupil's fee
+   * receipt was emailed to `<name>@<slug>.com`, a domain nobody here owns. A
+   * required field makes every such query a compile error instead.
+   */
+  loginEmailGenerated: boolean | null;
 }): string | null {
   const contact = user.contactEmail?.trim();
   if (contact && !isPlatformAccountLogin(contact)) return contact;
@@ -225,7 +233,7 @@ export function isPlatformMintedLogin(address: string | null | undefined, school
  */
 export function recoveryEmailProblem(
   address: string,
-  user: { email?: string | null; loginEmailGenerated?: boolean | null },
+  user: { email?: string | null; loginEmailGenerated: boolean | null },
   schoolSlug: string,
 ): string | null {
   const a = address.trim().toLowerCase();
@@ -253,7 +261,7 @@ export function recoveryEmailProblem(
  *   3. otherwise nothing is sent. Never the string the requester typed.
  */
 export function passwordResetAddress(
-  user: { email?: string | null; contactEmail?: string | null; loginEmailGenerated?: boolean | null },
+  user: { email?: string | null; contactEmail?: string | null; loginEmailGenerated: boolean | null },
   schoolSlug: string,
 ): string | null {
   const login = user.email?.trim() ?? "";
