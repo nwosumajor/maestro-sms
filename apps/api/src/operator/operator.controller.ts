@@ -773,8 +773,9 @@ export class OperatorController {
       // Switched ON is not the same as USABLE — see ChannelReadiness.
       readiness: this.channels.readiness(enabled),
       // Last known result of the daily check. Read from storage, never by
-      // calling a gateway to render a page.
-      health: await this.paymentHealth.lastKnown(),
+      // calling a gateway to render a page — and only readings this process
+      // can vouch for (one taken before a restart is about old credentials).
+      health: await this.paymentHealth.currentReadings(),
     };
   }
 
