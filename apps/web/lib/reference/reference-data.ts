@@ -1537,6 +1537,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "`calendar` | School events"
  },
  {
+  "method": "PUT",
+  "path": "/events/:id",
+  "dir": "communication",
+  "section": "Messaging & the school calendar",
+  "permissions": [
+   "event.write"
+  ],
+  "module": "calendar",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Correct an event (the whole series, for a repeating one)."
+ },
+ {
   "method": "DELETE",
   "path": "/events/:id",
   "dir": "communication",

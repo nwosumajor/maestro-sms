@@ -118,7 +118,7 @@ export const PEOPLE_GUIDES: ModuleGuide[] = [
         title: "Message and announce",
         steps: [
           { who: "Anyone", text: "Start a thread with a contact, reply, search; new messages notify the recipient.", routes: ["GET /messages/contacts", "POST /messages/threads", "GET /messages/threads", "GET /messages/threads/:id", "POST /messages/threads/:id/reply", "GET /messages/search"] },
-          { who: "Staff", text: "Publish or remove a calendar event (all, or staff only); announce to the school.", routes: ["GET /events", "POST /events", "DELETE /events/:id", "GET /announcements", "POST /announcements", "DELETE /announcements/:id"] },
+          { who: "Staff", text: "Publish, correct or remove a calendar event (all, or staff only) — a change or removal by its creator or the school's leadership only; announce to the school.", routes: ["GET /events", "POST /events", "PUT /events/:id", "DELETE /events/:id", "GET /announcements", "POST /announcements", "DELETE /announcements/:id"] },
         ],
       },
       {

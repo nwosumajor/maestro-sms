@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import { expandOccurrences, isStaffRoles } from "@sms/types";
 import { MEETING_PROVIDERS, isMeetingJoinOpen, meetingJoinOpensAt, normalizeMeetingUrl } from "@sms/types";
@@ -10,6 +10,7 @@ import {
   type Principal,
   type TenantContext,
   type TenantDatabase,
+  type TenantTx,
 } from "../integrity/integrity.foundation";
 import { dateWindow } from "../common/status-filter";
 
@@ -56,6 +57,29 @@ export interface EventInput {
   /** Optional VIDEO meeting (staff meetings, parents evening). Server-validated. */
   provider?: string | null;
   joinUrl?: string | null;
+}
+
+/**
+ * Who may EDIT or DELETE an event: whoever created it, or the school's
+ * leadership. `event.write` alone is held by every TEACHER, and it let any
+ * teacher delete the principal's speech day; a permission says you may write
+ * events, not that you may rewrite everybody's. One rule for both doors.
+ */
+export const EVENT_MANAGER_ROLES: readonly string[] = ["principal", "school_admin", "junior_admin"];
+
+export function mayChangeEvent(p: Pick<Principal, "userId" | "roles">, createdById: string): boolean {
+  return createdById === p.userId || p.roles.some((r) => EVENT_MANAGER_ROLES.includes(r));
+}
+
+/** The one shape check for a create AND an edit, so the two cannot drift. */
+function assertEventShape(input: Pick<EventInput, "startsAt" | "endsAt" | "recurrence" | "recurrenceUntil">) {
+  const start = new Date(input.startsAt).getTime();
+  if (input.endsAt && new Date(input.endsAt).getTime() < start) {
+    throw new BadRequestException("The event ends before it starts");
+  }
+  if (input.recurrence && input.recurrence !== "NONE" && input.recurrenceUntil && new Date(input.recurrenceUntil).getTime() < start) {
+    throw new BadRequestException("The repeat end date is before the first occurrence");
+  }
 }
 
 @Injectable()
@@ -142,6 +166,7 @@ export class EventsService {
           joinUrl: string | null;
           joinOpen: boolean;
           joinOpensAt: Date | null;
+          canEdit: boolean;
         }
       > = [];
       const clock = new Date();
@@ -170,6 +195,7 @@ export class EventsService {
             joinUrl: e.joinUrl && (open || e.createdById === p.userId) ? e.joinUrl : null,
             joinOpen: open,
             joinOpensAt: e.joinUrl ? meetingJoinOpensAt(o.startsAt) : null,
+            canEdit: mayChangeEvent(p, e.createdById),
           });
         }
         if (out.length >= MAX_EXPANDED) break; // bounded response
@@ -205,6 +231,7 @@ export class EventsService {
   }
 
   async createEvent(p: Principal, input: EventInput) {
+    assertEventShape(input);
     const link = this.validateLink(input.provider, input.joinUrl);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const e = await tx.schoolEvent.create({
@@ -235,16 +262,79 @@ export class EventsService {
     });
   }
 
+  /**
+   * Correct an event. A repeating event is ONE row, so an edit changes the
+   * WHOLE series — the screen says so before saving.
+   *
+   * The video link is kept unless the edit names one: a link is hidden from
+   * everyone but its creator outside the join window, so an administrator
+   * correcting somebody else's typo never saw it and must not wipe it by
+   * saving. `provider: null` (or "") is the explicit "no meeting any more".
+   */
+  async updateEvent(p: Principal, id: string, input: EventInput) {
+    assertEventShape(input);
+    const linkGiven = input.provider !== undefined || input.joinUrl !== undefined;
+    const link = linkGiven ? this.validateLink(input.provider, input.joinUrl) : null;
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const e = await this.findChangeable(tx, p, id);
+      const updated = await tx.schoolEvent.update({
+        where: { id: e.id },
+        data: {
+          title: input.title,
+          description: input.description ?? null,
+          startsAt: new Date(input.startsAt),
+          endsAt: input.endsAt ? new Date(input.endsAt) : null,
+          allDay: input.allDay ?? false,
+          audience: input.audience ?? "ALL",
+          recurrence: input.recurrence ?? "NONE",
+          recurrenceUntil: input.recurrenceUntil ? new Date(input.recurrenceUntil) : null,
+          recurrenceDays: (input.recurrenceDays ?? []) as unknown as Prisma.InputJsonValue,
+          ...(link ? { provider: link.provider, joinUrl: link.joinUrl } : {}),
+        },
+      });
+      await this.audit.record(
+        {
+          actorId: p.userId, action: "event.update", entity: "school_event", entityId: e.id, schoolId: p.schoolId,
+          metadata: { byCreator: e.createdById === p.userId },
+        },
+        tx,
+      );
+      return updated;
+    });
+  }
+
   async deleteEvent(p: Principal, id: string) {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const e = await tx.schoolEvent.findFirst({ where: { id }, select: { id: true } });
-      if (!e) throw new NotFoundException("Event not found");
-      await tx.schoolEvent.delete({ where: { id } });
+      const e = await this.findChangeable(tx, p, id);
+      await tx.schoolEvent.delete({ where: { id: e.id } });
       await this.audit.record(
-        { actorId: p.userId, action: "event.delete", entity: "school_event", entityId: id, schoolId: p.schoolId },
+        {
+          actorId: p.userId, action: "event.delete", entity: "school_event", entityId: id, schoolId: p.schoolId,
+          // The deleted row is gone; the trail keeps what it WAS.
+          metadata: { title: e.title, startsAt: e.startsAt.toISOString(), byCreator: e.createdById === p.userId },
+        },
         tx,
       );
       return { id, deleted: true };
     });
+  }
+
+  /**
+   * The event, if the caller may change it. A STAFF-only event is invisible to
+   * a family member, so for them it answers the same 404 as an unknown id; an
+   * event they can SEE but did not create is a 403 that says whose it is to
+   * change — the row is already on their screen, so hiding it would deny what
+   * the product has shown.
+   */
+  private async findChangeable(tx: TenantTx, p: Principal, id: string) {
+    const e = await tx.schoolEvent.findFirst({
+      where: { id, ...(isStaffRoles(p.roles) ? {} : { audience: "ALL" as const }) },
+      select: { id: true, title: true, startsAt: true, createdById: true },
+    });
+    if (!e) throw new NotFoundException("Event not found");
+    if (!mayChangeEvent(p, e.createdById)) {
+      throw new ForbiddenException("Only the person who added this event, or the school's leadership, can change it.");
+    }
+    return e;
   }
 }

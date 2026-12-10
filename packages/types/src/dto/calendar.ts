@@ -35,6 +35,14 @@ export interface CalendarEventDto {
   joinUrl: string | null;
   joinOpen: boolean;
   joinOpensAt: Date | null;
+  /** May THIS caller edit or delete it (its creator, or the school's leadership)? */
+  canEdit: boolean;
+  /** The series' own end and repeat rule, so an edit form starts from what is stored. */
+  endsAt: Date | null;
+  description: string | null;
+  recurrence: string;
+  recurrenceUntil: Date | null;
+  recurrenceDays: unknown;
 }
 
 /**

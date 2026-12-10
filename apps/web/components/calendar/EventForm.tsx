@@ -7,17 +7,40 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MEETING_PROVIDERS, MEETING_PROVIDER_LABELS } from "@sms/types";
+import type { CalendarEventDto, Serialized } from "@sms/types";
 import { readApiError } from "@/lib/api-error";
 
-export function EventForm() {
+/** What an edit starts from: the SERIES as stored, not the occurrence clicked. */
+export type EditableEvent = Pick<
+  Serialized<CalendarEventDto>,
+  "id" | "title" | "startsAt" | "endsAt" | "allDay" | "audience" | "recurrence" | "recurrenceUntil" | "recurrenceDays" | "provider"
+>;
+
+const pad = (n: number) => String(n).padStart(2, "0");
+/** An instant as this BROWSER's local date (and time) — the zone the inputs speak. */
+function localInput(iso: string | null | undefined, dateOnly: boolean): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return dateOnly ? day : `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * Add an event, or — given `editing` — correct one. Editing is the same form,
+ * filled in: two forms would be two sets of rules about what an event is.
+ */
+export function EventForm({ editing, onDone }: { editing?: EditableEvent; onDone?: () => void } = {}) {
   const router = useRouter();
-  const [title, setTitle] = React.useState("");
-  const [startsAt, setStartsAt] = React.useState("");
-  const [audience, setAudience] = React.useState<"ALL" | "STAFF">("ALL");
+  const isEdit = !!editing;
+  // Unique input ids: an edit form can be open beside the add form.
+  const idp = isEdit ? `ev-${editing!.id.slice(0, 8)}` : "ev";
+  const [title, setTitle] = React.useState(editing?.title ?? "");
+  const [startsAt, setStartsAt] = React.useState(localInput(editing?.startsAt, !!editing?.allDay));
+  const [audience, setAudience] = React.useState<"ALL" | "STAFF">(editing?.audience === "STAFF" ? "STAFF" : "ALL");
   // Optional video meeting — this is what makes a STAFF-audience event usable as
   // an actual staff meeting. The server validates the URL's host and only
   // releases it inside the join window.
-  const [provider, setProvider] = React.useState("");
+  const [provider, setProvider] = React.useState(editing?.provider ?? "");
   const [joinUrl, setJoinUrl] = React.useState("");
   // AN ALL-DAY EVENT, AND ONE THAT ENDS.
   //
@@ -25,14 +48,16 @@ export function EventForm() {
   // all-day event it could not create. `endsAt` and `allDay` have been on the
   // schema since the module shipped and no screen sent either, so every entry
   // was a single instant and a school could not put a holiday on its calendar.
-  const [allDay, setAllDay] = React.useState(false);
-  const [endsAt, setEndsAt] = React.useState("");
+  const [allDay, setAllDay] = React.useState(!!editing?.allDay);
+  const [endsAt, setEndsAt] = React.useState(localInput(editing?.endsAt, !!editing?.allDay));
   // AND ONE THAT REPEATS. The expansion engine (`@sms/types/recurrence.ts`) has
   // DAILY / WEEKLY / MONTHLY, per-weekday selection and an end date, is unit
   // tested, and was reachable from nothing.
-  const [recurrence, setRecurrence] = React.useState("NONE");
-  const [recurrenceUntil, setRecurrenceUntil] = React.useState("");
-  const [recurrenceDays, setRecurrenceDays] = React.useState<string[]>([]);
+  const [recurrence, setRecurrence] = React.useState(editing?.recurrence ?? "NONE");
+  const [recurrenceUntil, setRecurrenceUntil] = React.useState(localInput(editing?.recurrenceUntil, true));
+  const [recurrenceDays, setRecurrenceDays] = React.useState<string[]>(
+    Array.isArray(editing?.recurrenceDays) ? (editing.recurrenceDays as string[]) : [],
+  );
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -44,8 +69,8 @@ export function EventForm() {
     if (!title || !startsAt) return;
     setBusy(true);
     setErr(null);
-    const res = await fetch("/api/sms/events", {
-      method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(isEdit ? `/api/sms/events/${editing!.id}` : "/api/sms/events", {
+      method: isEdit ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         title,
         // An ALL-DAY event is a whole day, so it starts at midnight and ends at
@@ -71,12 +96,23 @@ export function EventForm() {
               ...(recurrenceUntil ? { recurrenceUntil: new Date(`${recurrenceUntil}T23:59:59`).toISOString() } : {}),
             }
           : {}),
-        provider: provider || undefined,
-        joinUrl: provider ? joinUrl : undefined,
+        // On an EDIT the link is hidden from everyone but its creator outside the
+        // join window, so an untouched link field is "keep it" (omitted), and
+        // choosing In person is an explicit "no meeting" (null).
+        ...(isEdit
+          ? provider
+            ? joinUrl
+              ? { provider, joinUrl }
+              : {}
+            : { provider: null, joinUrl: null }
+          : { provider: provider || undefined, joinUrl: provider ? joinUrl : undefined }),
       }),
     });
     setBusy(false);
-    if (res.ok) {
+    if (res.ok && isEdit) {
+      onDone?.();
+      router.refresh();
+    } else if (res.ok) {
       setTitle("");
       setStartsAt("");
       setEndsAt("");
@@ -91,12 +127,9 @@ export function EventForm() {
     else setErr(await readApiError(res));
   };
 
-  return (
-    <Card>
-      <CardHeader><CardTitle className="text-base">Add an event</CardTitle></CardHeader>
-      <CardContent>
+  const body = (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-          <div className="flex-1 space-y-1.5"><Label htmlFor="ev-title">Title</Label><Input id="ev-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mid-term break" /></div>
+          <div className="flex-1 space-y-1.5"><Label htmlFor={`${idp}-title`}>Title</Label><Input id={`${idp}-title`} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Mid-term break" /></div>
           <label className="flex items-center gap-1.5 self-end pb-2 text-sm">
             <input
               type="checkbox"
@@ -112,27 +145,27 @@ export function EventForm() {
             All day
           </label>
           <div className="space-y-1.5">
-            <Label htmlFor="ev-when">{allDay ? "First day" : "When"}</Label>
+            <Label htmlFor={`${idp}-when`}>{allDay ? "First day" : "When"}</Label>
             <Input
-              id="ev-when"
+              id={`${idp}-when`}
               type={allDay ? "date" : "datetime-local"}
               value={startsAt}
               onChange={(e) => setStartsAt(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ev-end">{allDay ? "Last day" : "Ends"} <span className="font-normal text-muted-foreground">(optional)</span></Label>
+            <Label htmlFor={`${idp}-end`}>{allDay ? "Last day" : "Ends"} <span className="font-normal text-muted-foreground">(optional)</span></Label>
             <Input
-              id="ev-end"
+              id={`${idp}-end`}
               type={allDay ? "date" : "datetime-local"}
               value={endsAt}
               onChange={(e) => setEndsAt(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ev-rec">Repeats</Label>
+            <Label htmlFor={`${idp}-rec`}>Repeats</Label>
             <select
-              id="ev-rec"
+              id={`${idp}-rec`}
               value={recurrence}
               onChange={(e) => setRecurrence(e.target.value)}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
@@ -168,8 +201,8 @@ export function EventForm() {
           )}
           {recurrence !== "NONE" && (
             <div className="space-y-1.5">
-              <Label htmlFor="ev-until">Until <span className="font-normal text-muted-foreground">(optional)</span></Label>
-              <Input id="ev-until" type="date" value={recurrenceUntil} onChange={(e) => setRecurrenceUntil(e.target.value)} />
+              <Label htmlFor={`${idp}-until`}>Until <span className="font-normal text-muted-foreground">(optional)</span></Label>
+              <Input id={`${idp}-until`} type="date" value={recurrenceUntil} onChange={(e) => setRecurrenceUntil(e.target.value)} />
               <p className="text-xs text-muted-foreground">
                 Leave it blank and it repeats indefinitely — fine for an assembly, wrong for something
                 that ends with the term.
@@ -177,29 +210,54 @@ export function EventForm() {
             </div>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor="ev-aud">Audience</Label>
-            <select id="ev-aud" value={audience} onChange={(e) => setAudience(e.target.value as "ALL" | "STAFF")} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+            <Label htmlFor={`${idp}-aud`}>Audience</Label>
+            <select id={`${idp}-aud`} value={audience} onChange={(e) => setAudience(e.target.value as "ALL" | "STAFF")} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
               <option value="ALL">Everyone</option>
               <option value="STAFF">Staff only</option>
             </select>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ev-prov">Meeting</Label>
-            <select id="ev-prov" value={provider} onChange={(e) => setProvider(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
+            <Label htmlFor={`${idp}-prov`}>Meeting</Label>
+            <select id={`${idp}-prov`} value={provider} onChange={(e) => setProvider(e.target.value)} className="h-9 rounded-md border border-input bg-background px-3 text-sm">
               <option value="">In person</option>
               {MEETING_PROVIDERS.map((mp) => <option key={mp} value={mp}>{MEETING_PROVIDER_LABELS[mp]}</option>)}
             </select>
           </div>
           {provider && (
             <div className="flex-1 space-y-1.5">
-              <Label htmlFor="ev-url">Join link</Label>
-              <Input id="ev-url" value={joinUrl} onChange={(e) => setJoinUrl(e.target.value)} placeholder="https://teams.microsoft.com/l/meetup-join/…" required />
+              <Label htmlFor={`${idp}-url`}>Join link</Label>
+              <Input
+                id={`${idp}-url`}
+                value={joinUrl}
+                onChange={(e) => setJoinUrl(e.target.value)}
+                placeholder={
+                  isEdit && editing?.provider === provider
+                    ? "Leave blank to keep the current link"
+                    : "https://teams.microsoft.com/l/meetup-join/…"
+                }
+                required={!(isEdit && editing?.provider === provider)}
+              />
             </div>
           )}
-          <Button type="submit" disabled={busy}>Add</Button>
+          {isEdit && editing?.recurrence && editing.recurrence !== "NONE" && (
+            <p className="w-full text-xs text-muted-foreground">
+              This event repeats. Saving changes <strong>every</strong> occurrence, past and future.
+            </p>
+          )}
+          <Button type="submit" disabled={busy}>{isEdit ? "Save changes" : "Add"}</Button>
+          {isEdit && (
+            <Button type="button" variant="ghost" onClick={onDone} disabled={busy}>Cancel</Button>
+          )}
           {err && <p className="w-full text-sm text-destructive">{err}</p>}
         </form>
-      </CardContent>
+  );
+
+  // Inside an event's own row it needs no card of its own.
+  if (isEdit) return body;
+  return (
+    <Card>
+      <CardHeader><CardTitle className="text-base">Add an event</CardTitle></CardHeader>
+      <CardContent>{body}</CardContent>
     </Card>
   );
 }

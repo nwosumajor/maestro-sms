@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1057 routes across 106 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1058 routes across 106 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -1056,6 +1056,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1057 routes across 1
 |---|---|---|---|
 | GET | `/events` | 🔑 `event.read` · 📦 `calendar` | `calendar` | School events |
 | POST | `/events` | 🔑 `event.write` · 📦 `calendar` | `calendar` | School events |
+| PUT | `/events/:id` | 🔑 `event.write` · 📦 `calendar` | Correct an event (the whole series, for a repeating one). |
 | DELETE | `/events/:id` | 🔑 `event.write` · 📦 `calendar` | `calendar` | Delete an event |
 | GET | `/messages/contacts` | 🔑 `message.send` · 📦 `messaging` | Contacts |
 | GET | `/messages/search` | 🔑 `message.read` · 📦 `messaging` | Full-text search across the caller's own messages (GIN-indexed). |

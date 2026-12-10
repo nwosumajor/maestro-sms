@@ -8,7 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { dateTime, regionOf, shortDate } from "@/lib/format";
-import { EventForm } from "@/components/calendar/EventForm";
+import { EventForm, type EditableEvent } from "@/components/calendar/EventForm";
+import { EventActions } from "@/components/calendar/EventActions";
 import { JoinMeetingLink } from "@/components/meeting/JoinMeetingLink";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { requireModule } from "@/lib/module-gate";
@@ -21,6 +22,8 @@ type Entry = {
   key: string; at: number; title: string; when: string; kind: "event" | "term" | "holiday"; staffOnly?: boolean;
   /** The event's video meeting, as the server chose to reveal it for this occurrence. */
   meeting?: Pick<Ev, "provider" | "joinUrl" | "joinOpen" | "joinOpensAt">;
+  /** Present only when the server said THIS reader may change the event. */
+  editable?: EditableEvent;
 };
 
 export default async function CalendarPage() {
@@ -68,6 +71,14 @@ export default async function CalendarPage() {
       kind: "event",
       staffOnly: e.audience === "STAFF",
       meeting: e.provider ? { provider: e.provider, joinUrl: e.joinUrl, joinOpen: e.joinOpen, joinOpensAt: e.joinOpensAt } : undefined,
+      editable:
+        canWrite && e.canEdit
+          ? {
+              id: e.id, title: e.title, startsAt: e.startsAt, endsAt: e.endsAt, allDay: e.allDay,
+              audience: e.audience, recurrence: e.recurrence, recurrenceUntil: e.recurrenceUntil,
+              recurrenceDays: e.recurrenceDays, provider: e.provider,
+            }
+          : undefined,
     });
   }
   for (const s of sessions ?? []) {
@@ -111,7 +122,7 @@ export default async function CalendarPage() {
           <div className="space-y-2">
             {timeline.map((x) => (
               <Card key={x.key}>
-                <CardContent className="flex items-center justify-between gap-3 p-4">
+                <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
                   <div>
                     <div className="font-medium">{x.title}</div>
                     <div className="text-sm text-muted-foreground">{x.when}</div>
@@ -121,6 +132,8 @@ export default async function CalendarPage() {
                     {badge(x.kind)}
                     {x.staffOnly && <Badge variant="outline">Staff only</Badge>}
                   </div>
+                  {/* Its own flex child, so an open edit form takes a full row. */}
+                  {x.editable && <EventActions event={x.editable} />}
                 </CardContent>
               </Card>
             ))}
