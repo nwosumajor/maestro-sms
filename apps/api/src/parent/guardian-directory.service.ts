@@ -24,6 +24,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { Prisma } from "@sms/db";
 import { deliverableEmail, type GuardianDirectoryPageDto } from "@sms/types";
+import { likeLiteral } from "../common/like-literal";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -67,7 +68,9 @@ export function guardianDirectoryWhere(query: GuardianDirectoryQuery): Prisma.Us
   if (view === "CURRENT") and.push(HAS_CURRENT_CHILD);
   if (view === "UNLINKED") and.push(HAS_NO_CHILD);
   if (q) {
-    const has = { contains: q, mode: "insensitive" as const };
+    // Typed text is TEXT: a "%" or "_" must not become a wildcard (gate
+    // typed-text-is-not-a-pattern).
+    const has = { contains: likeLiteral(q), mode: "insensitive" as const };
     and.push({
       OR: [
         { name: has },
@@ -102,11 +105,18 @@ export class GuardianDirectoryService {
     const where = guardianDirectoryWhere(query);
 
     return this.db.runAsTenant({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
-      const [total, allParents, currentParents, unlinkedParents, parents] = await Promise.all([
-        tx.user.count({ where }),
-        tx.user.count({ where: IS_PARENT }),
-        tx.user.count({ where: { AND: [IS_PARENT, HAS_CURRENT_CHILD] } }),
-        tx.user.count({ where: { AND: [IS_PARENT, HAS_NO_CHILD] } }),
+      // With no search, this view's total IS one of the three tab counts —
+      // asking twice would pay the dearest count (current families) twice.
+      const view = query.view ?? "CURRENT";
+      const searching = Boolean((query.q ?? "").trim());
+      const countCurrent = () => tx.user.count({ where: { AND: [IS_PARENT, HAS_CURRENT_CHILD] } });
+      const countUnlinked = () => tx.user.count({ where: { AND: [IS_PARENT, HAS_NO_CHILD] } });
+      const countAll = () => tx.user.count({ where: IS_PARENT });
+      const [allParents, currentParents, unlinkedParents, searched, parents] = await Promise.all([
+        countAll(),
+        countCurrent(),
+        countUnlinked(),
+        searching ? tx.user.count({ where }) : Promise.resolve(null),
         tx.user.findMany({
           where,
           orderBy: [{ name: "asc" }, { id: "asc" }],
@@ -132,6 +142,9 @@ export class GuardianDirectoryService {
           },
         }),
       ]);
+
+      const total =
+        searched ?? (view === "ALL" ? allParents : view === "UNLINKED" ? unlinkedParents : currentParents);
 
       // Each child's CURRENT class, in one read for the whole page.
       const childIds = [...new Set(parents.flatMap((u) => u.parentLinks.map((l) => l.student.id)))];

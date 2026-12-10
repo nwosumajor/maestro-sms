@@ -32,6 +32,12 @@ describe("what the directory searches", () => {
     ]);
   });
 
+  it("treats a typed % or _ as text, not a wildcard that matches everyone", () => {
+    const or = (guardianDirectoryWhere({ q: "100%_" }).AND as Array<Record<string, unknown>>).find((c) => "OR" in c)!
+      .OR as Array<{ name?: { contains: string } }>;
+    expect(or[0].name?.contains).toBe("100\\%\\_");
+  });
+
   it("filters to parents with no child linked", () => {
     expect(guardianDirectoryWhere({ view: "UNLINKED" }).AND).toContainEqual({ parentLinks: { none: {} } });
   });
@@ -61,15 +67,15 @@ function harness() {
       loginEmailGenerated: true, phone: null, status: "ACTIVE", parentLinks: [],
     },
   ];
-  // total (this view + search), all, current, unlinked — in that order.
-  const userCount = jest.fn().mockResolvedValueOnce(2).mockResolvedValueOnce(240).mockResolvedValueOnce(201).mockResolvedValueOnce(17);
+  // all, current, unlinked, then (only when searching) this search's total.
+  const userCount = jest.fn().mockResolvedValueOnce(240).mockResolvedValueOnce(201).mockResolvedValueOnce(17).mockResolvedValueOnce(2);
   const userFindMany = jest.fn().mockResolvedValue(parents);
   const enrollmentFindMany = jest.fn().mockResolvedValue([{ studentId: "s1", class: { name: "JSS2 A" } }]);
   const tx = { user: { count: userCount, findMany: userFindMany }, enrollment: { findMany: enrollmentFindMany } };
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx as unknown as TenantTx) };
   const audit: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
   const svc = new GuardianDirectoryService(db as never, { record: async (e: (typeof audit)[number]) => { audit.push(e); } } as never);
-  return { svc, userFindMany, enrollmentFindMany, audit };
+  return { svc, userFindMany, userCount, enrollmentFindMany, audit };
 }
 
 describe("a page of the directory", () => {
@@ -82,6 +88,15 @@ describe("a page of the directory", () => {
       { id: "s2", name: "Ngozi Obi", relationship: null, admissionNumber: null, className: null, status: "EXITED" },
     ]);
     expect(out.items[1].children).toEqual([]);
+  });
+
+  it("does not pay for the same count twice when nobody is searching", async () => {
+    // Measured ten years in, the current-families count is the dearest query
+    // on the page; with no search, the page total IS that count.
+    const h = harness();
+    const out = await h.svc.list(p, {});
+    expect(h.userCount).toHaveBeenCalledTimes(3);
+    expect(out.total).toBe(201);
   });
 
   it("never shows a generated sign-in ID as an email", async () => {
