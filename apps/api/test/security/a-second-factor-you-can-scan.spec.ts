@@ -34,7 +34,11 @@ describe("enrolling in two-factor", () => {
       errorCorrectionLevel: "M", margin: 2, width: 220,
     });
     expect(out.qrDataUrl).not.toBe(other);
-  });
+    // Three PNG encodes, the first paying the qrcode/pngjs load: CPU work, not a
+    // hang. Under the full suite's parallel workers it took over jest's 5 s
+    // default on a CI runner (2026-12-11, PR #277) and failed a PR that touched
+    // nothing here. The bound is generous; a REAL hang still fails.
+  }, 30_000);
 
   it("the URI carries the secret and names MAESTRO-SMS as the issuer", async () => {
     const out = await service().enrollMfa({ schoolId: S, userId: U, roles: ["super_admin"], permissions: [] });
