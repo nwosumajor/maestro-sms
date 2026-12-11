@@ -43,7 +43,7 @@
 </main>
 <script>
   // Check quietly every 20 s and reload once the site answers again, so nobody
-  // has to keep pressing the button. HEAD of the same URL: nginx answers 502
+  // has to keep pressing the button. HEAD of the same URL: nginx answers 503
   // while the app is down, anything below 500 means it is back.
   setInterval(function () {
     fetch(location.href, { method: "HEAD", cache: "no-store" })
