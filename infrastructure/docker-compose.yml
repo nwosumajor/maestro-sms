@@ -208,6 +208,8 @@ services:
       - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # The "Oooppsie!" page nginx shows when the app is down.
+      - ./server/maintenance/oops.html:/etc/nginx/maintenance/oops.html:ro
     depends_on:
       - frontend
     networks: [appnet]
