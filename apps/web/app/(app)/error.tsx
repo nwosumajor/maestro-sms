@@ -15,6 +15,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { OopsScreen } from "@/components/shell/OopsScreen";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   React.useEffect(() => {
@@ -24,18 +25,21 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
   }, [error]);
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 py-16 text-center">
-      <h1 className="text-xl font-semibold">This page could not be loaded</h1>
+    <OopsScreen
+      lead="This page could not be loaded."
+      actions={
+        <>
+          <Button onClick={reset}>Try again</Button>
+          <Button variant="outline" onClick={() => window.location.assign("/dashboard")}>
+            Back to dashboard
+          </Button>
+        </>
+      }
+    >
       <p className="text-sm text-muted-foreground">
         Something went wrong reading your school&apos;s data. Nothing has been changed. This is a failure to load —
         not a report that there is nothing here.
       </p>
-      <div className="flex justify-center gap-2">
-        <Button onClick={reset}>Try again</Button>
-        <Button variant="outline" onClick={() => window.location.assign("/dashboard")}>
-          Back to dashboard
-        </Button>
-      </div>
       {/* A DIGEST ONLY EXISTS FOR A SERVER ERROR. Next redacts a server message
           and hands back a digest instead; a CLIENT-side throw — a hydration
           failure, a chunk that no longer exists after a redeploy — has no
@@ -54,6 +58,6 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
           Details: <span className="font-mono break-all">{error.message}</span> — quote this if you report it.
         </p>
       ) : null}
-    </div>
+    </OopsScreen>
   );
 }
