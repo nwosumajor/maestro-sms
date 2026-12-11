@@ -160,6 +160,32 @@ wait_healthy() {
   return 1
 }
 
+# --- nginx config ---------------------------------------------------------------
+# nginx.prod.conf is bind-mounted as a SINGLE FILE. `git pull` replaces that file
+# (a new inode) and the running container keeps the OLD one for ever: on
+# 2026-12-11 a deploy shipped a new error page, printed healthy, and nginx was
+# still running yesterday's config — `nginx -s reload` re-read the same stale
+# copy. Only a container restart re-binds the path. So a deploy compares what
+# nginx SEES with what is on disk, and restarts it only when they differ —
+# after proving the new file is valid in a throwaway container, so a typo can
+# never take the public site down.
+NGINX_CONF="$INFRA/nginx/nginx.prod.conf"
+nginx_conf_stale() {
+  local disk seen
+  disk="$(sha256sum "$NGINX_CONF" 2>/dev/null | cut -d' ' -f1)"
+  seen="$(compose exec -T nginx sha256sum /etc/nginx/nginx.conf 2>/dev/null | cut -d' ' -f1)"
+  [ -n "$disk" ] && [ -n "$seen" ] && [ "$disk" != "$seen" ]
+}
+apply_nginx_conf() {
+  nginx_conf_stale || return 0
+  echo "nginx is running an older nginx.prod.conf than the one on disk; testing the new one…"
+  compose run --rm --no-deps -T nginx nginx -t -q \
+    || { red "  The new nginx.prod.conf is INVALID — nginx was left on its current config."; return 1; }
+  compose restart nginx >/dev/null || { red "  nginx did not restart."; return 1; }
+  if nginx_conf_stale; then red "  nginx restarted but still sees the old config."; return 1; fi
+  grn "  nginx is now running the config on disk."
+}
+
 # --- deploy / rollback ----------------------------------------------------------
 cmd_deploy() {
   local tag="${1:-}"
@@ -202,6 +228,7 @@ cmd_deploy() {
   echo "Starting $tag…"
   COMPOSE_TAG="$tag" compose up -d --remove-orphans || fail_deploy "the containers did not start"
   if [ "$DRY_RUN" = "1" ]; then grn "Deployed $tag (dry run)."; return 0; fi
+  COMPOSE_TAG="$tag" apply_nginx_conf || fail_deploy "nginx's config could not be applied"
   COMPOSE_TAG="$tag" wait_healthy || fail_deploy "it did not become healthy"
 
   # Recorded only now: 'current' always means a version that WAS healthy here.
@@ -237,6 +264,7 @@ cmd_status() {
     nginx_ok && echo "nginx          up" || red "nginx          NOT answering"
     if maintenance_on; then yel "Public path    maintenance page is ON"
     else proxied_ok && echo "Public path    nginx reaches the app (what a visitor gets)" || red "Public path    nginx CANNOT reach the app — visitors get 502"; fi
+    nginx_conf_stale && yel "nginx config   OLDER than nginx/nginx.prod.conf on disk — 'sms restart nginx' applies it (a reload does not)"
   fi
   [ -n "$(docker ps -q --filter label=com.docker.compose.project=$PROJECT --filter label=com.docker.compose.service=cloudflared --filter status=running)" ] \
     && echo "Tunnel         running (check the public site too: the tunnel can run and still be unrouted)" || red "Tunnel         cloudflared is NOT running — the public cannot reach the site"
