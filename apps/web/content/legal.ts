@@ -54,15 +54,16 @@ Only as needed to run the Platform, under contracts consistent with our DPA:
 
 | Provider | Purpose | Data |
 |---|---|---|
-| Cloud hosting (AWS ECS/RDS/ElastiCache or equivalent) | Compute, database, cache | All Platform data (encrypted in transit; sensitive fields encrypted at rest) |
-| S3 / Cloudflare R2 | Document vault (report cards, receipts, CVs) | Uploaded files, via short-lived signed URLs |
+| Contabo GmbH | Server hosting: compute, database, cache (a virtual server in the European Union, Germany) | All Platform data (encrypted in transit; sensitive fields encrypted at rest) |
+| Cloudflare | Secure connection to our server (tunnel), DNS and edge protection; Cloudflare R2 document vault (report cards, receipts, CVs) | All web traffic, in transit; uploaded files, via short-lived signed URLs |
+| Backblaze (B2) | Off-site backups (European Union, Netherlands; second copy in the USA) | Database backups and document copies, encrypted before they leave our server — only MajorGBN holds the key |
 | Paystack | NGN payments, settlement split to School banks, refunds | Payer email, amounts, references |
 | Stripe | USD subscription payments | Payer email, amounts, references |
 | Twilio (when enabled) | SMS/WhatsApp delivery | Recipient phone, message content |
 | Resend/Postmark (when enabled) | Email delivery | Recipient email, message content |
 | Sentry (when enabled) | Error monitoring | Request context on server errors (auth headers redacted) |
 
-The live list is published at \`[/legal/subprocessors]\` and Schools are notified of changes per the DPA. Data is hosted in \`[region — e.g. AWS af-south-1/eu-west-1 ●]\`; any cross-border transfer follows NDPA transfer rules.
+The live list is published at \`[/legal/subprocessors]\` and Schools are notified of changes per the DPA. Data is hosted in the European Union (Germany) on Contabo infrastructure, with encrypted backup copies in the European Union (Netherlands) and the USA. We plan to move hosting to Amazon Web Services (AWS); Schools will be told before that happens, as §2.5 of the DPA requires, and this list will be updated. Any cross-border transfer follows NDPA transfer rules.
 
 ### 1.7 Security
 
@@ -130,11 +131,11 @@ Liability under this DPA is subject to the MSA's limitations except where the ND
 ### Annex A — Technical and Organisational Measures
 
 1. **Tenant isolation:** every tenant-scoped table carries a non-null school identifier enforced at three layers — signed JWT claim, application permission guard, and PostgreSQL Row-Level Security with forced policies; isolation is proven by an automated cross-tenant test for **every** RLS-enabled table, gated in CI.
-2. **Encryption:** TLS ≥1.2 in transit; AES-256-GCM field-level encryption with per-tenant HKDF-derived keys for medical, payroll, bank and saved-card token fields; storage-level encryption at rest \`[cloud KMS ●]\`; bcrypt password hashing; documents via short-lived signed URLs.
+2. **Encryption:** TLS ≥1.2 in transit; AES-256-GCM field-level encryption with per-tenant HKDF-derived keys for medical, payroll, bank and saved-card token fields; documents encrypted at rest by the storage provider (Cloudflare R2); backups encrypted before they leave the server, with the decryption key held offline by MajorGBN; bcrypt password hashing; documents via short-lived signed URLs.
 3. **Access control:** data-driven RBAC (17 roles, fine-grained permissions), relationship scoping (teachers→their classes, parents→their children), MFA (TOTP), step-up re-authentication for high-risk actions, permanent lockout on brute force, 30-day forced password rotation, just-in-time privilege elevation with separation of duties and a non-elevatable permission set.
 4. **Accountability:** append-only audit log of every mutation and of reads of sensitive records (actor, action, entity, tenant, timestamp); maker-checker on large payments and all refunds; append-only financial ledgers with no hard-delete.
-5. **Operations:** least-privilege DB roles (no DROP/ALTER/TRUNCATE for the app role; migrations under a separate role); secrets via environment/secret manager, never code; structured logging with credential redaction; error monitoring with auth-header redaction; rate-limited authentication; WAF at the edge \`[when deployed on the reference cloud architecture]\`; daily automated jobs for retention purge and billing hygiene.
-6. **Resilience:** automated backups \`[frequency/retention ●]\`; infrastructure as code; container-based deploys with one-off migration tasks.
+5. **Operations:** least-privilege DB roles (no DROP/ALTER/TRUNCATE for the app role; migrations under a separate role); secrets via environment/secret manager, never code; structured logging with credential redaction; error monitoring with auth-header redaction; rate-limited authentication; edge protection through Cloudflare, with the server publishing no open ports (all traffic arrives through an outbound Cloudflare tunnel); daily automated jobs for retention purge and billing hygiene.
+6. **Resilience:** encrypted off-site database backups every hour (hourly copies kept 7 days, six-hourly copies kept 90 days), daily off-site copies of documents, and a weekly automated restore drill that proves a backup restores with tenant isolation intact; infrastructure as code; container-based deploys with one-off migration tasks.
 7. **People:** confidentiality undertakings for staff; access on least-privilege; \`[background checks / training cadence ●]\`.`,
   },
   {

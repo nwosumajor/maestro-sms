@@ -541,7 +541,7 @@ export const SUBSCRIPTION_TRIAL_DAYS = 30;
  * when their school's latest acceptance predates this. The audit trail proves
  * which version governed which payment — never retro-apply an unaccepted one.
  */
-export const LEGAL_DOCS_VERSION = "1.0";
+export const LEGAL_DOCS_VERSION = "1.1";
 
 /**
  * Referral program: months of FREE platform usage granted to EACH side when a
