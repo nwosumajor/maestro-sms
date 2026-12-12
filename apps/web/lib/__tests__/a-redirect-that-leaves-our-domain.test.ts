@@ -26,7 +26,7 @@
 import { safeRedirect, isSafeRedirect, allowedRedirectHosts, DEFAULT_REDIRECT } from "@/lib/safe-redirect";
 
 describe("a redirect that leaves our domain", () => {
-  const OURS = "https://app.majormaestro.com";
+  const OURS = "https://app.majorgbn.com";
 
   beforeEach(() => {
     process.env.PUBLIC_WEB_URL = OURS;
@@ -64,8 +64,8 @@ describe("a redirect that leaves our domain", () => {
       ["carriage-return", "/\revil.example.com"],
       ["null byte", "/\u0000evil.example.com"],
       ["no leading slash", "evil.example.com"],
-      ["userinfo trick", "https://app.majormaestro.com@evil.example.com/"],
-      ["suffix lookalike", "https://notapp.majormaestro.com/x"],
+      ["userinfo trick", "https://app.majorgbn.com@evil.example.com/"],
+      ["suffix lookalike", "https://notapp.majorgbn.com/x"],
       ["empty", ""],
       ["whitespace", "   "],
     ];

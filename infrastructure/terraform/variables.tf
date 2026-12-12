@@ -321,14 +321,14 @@ variable "email_from" {
   # "" is how a deployment ends up sending every email with a blank From, which
   # the provider rejects and nobody here sees. Required when email_api_key is
   # set; the API refuses to boot on a blank or placeholder sender anyway.
-  description = "From address for outbound email, on a sending domain VERIFIED with the provider (e.g. 'MAESTRO-SMS <no-reply@majormaestro.com>'). Required once email is enabled."
+  description = "From address for outbound email, on a sending domain VERIFIED with the provider (e.g. 'MAESTRO-SMS <no-reply@majorgbn.com>'). Required once email is enabled."
   type        = string
 }
 
 variable "email_reply_to" {
   # Optional, so "" is a legitimate value here: the app reads it with envOrNull,
   # and a blank reply-to means "none", which is the provider's own default.
-  description = "Where replies to outbound email go (the sender is a no-reply), e.g. 'support@majormaestro.com'. Empty = no reply-to."
+  description = "Where replies to outbound email go (the sender is a no-reply), e.g. 'support@majorgbn.com'. Empty = no reply-to."
   type        = string
   default     = ""
 }

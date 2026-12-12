@@ -2584,9 +2584,9 @@ stale, since `/manual` would otherwise serve outdated pricing after the source
 was corrected.
 **After editing the manual, regenerate the served copy:**
 `pnpm --filter @sms/web build:manual`.
-Contact details (`support@majormaestro.com`, WhatsApp) appear in all three —
+Contact details (`support@majorgbn.com`, WhatsApp) appear in all three —
 update together. Brand hierarchy: **MAESTRO-SMS** is the product,
-**MajorGBN Innovations Limited** the company, **majormaestro.com** the support
+**MajorGBN Innovations Limited** the company, **majorgbn.com** the support
 desk shared across all MajorGBN products.
 
 ## When generating code

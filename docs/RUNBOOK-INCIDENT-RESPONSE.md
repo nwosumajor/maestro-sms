@@ -162,7 +162,7 @@ Rules that keep trust intact:
 - If money or student data is involved, get the facts straight before naming a
   cause — that message may end up in front of a regulator.
 
-Channels: `support@majormaestro.com`, WhatsApp for urgency, and — if the app is
+Channels: `support@majorgbn.com`, WhatsApp for urgency, and — if the app is
 up — an in-app announcement. For SEV-1 affecting one school, phone the principal.
 
 ---
