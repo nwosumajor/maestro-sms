@@ -28,7 +28,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
         }}
       >
         <main style={{ maxWidth: "36rem" }}>
-          <div style={{ fontSize: ".8rem", fontWeight: 700, letterSpacing: ".3em", color: "#4c8f3a" }}>ERROR</div>
+          <div style={{ fontSize: "1.15rem", fontWeight: 700, letterSpacing: ".3em", color: "#4c8f3a" }}>ERROR</div>
           <h1
             style={{
               margin: ".25rem 0 .75rem",

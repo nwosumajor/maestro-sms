@@ -25,7 +25,7 @@ export function OopsScreen({
 }) {
   return (
     <div className="mx-auto max-w-xl space-y-4 px-4 py-16 text-center">
-      <p className="text-xs font-bold tracking-[0.3em] text-brand2">ERROR{code ? ` ${code}` : ""}</p>
+      <p className="text-base font-bold tracking-[0.3em] text-brand2 sm:text-lg">ERROR{code ? ` ${code}` : ""}</p>
       <h1 className="break-words font-display text-6xl font-bold leading-none tracking-tight text-primary sm:text-8xl">
         Oooppsie!
       </h1>
