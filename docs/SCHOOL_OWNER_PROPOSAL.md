@@ -235,7 +235,7 @@ Request your school's onboarding from the platform website, or reach us directly
 
 | | |
 |---|---|
-| **Email** | [support@majormaestro.com](mailto:support@majormaestro.com) |
+| **Email** | [support@majorgbn.com](mailto:support@majorgbn.com) |
 | **WhatsApp** | [+234 903 958 6647](https://wa.me/2349039586647) |
 | **Online** | Request onboarding at our website, or read more for owners at `/for-owners` |
 
@@ -246,4 +246,4 @@ Our desk covers every MajorGBN product, so please **mention MAESTRO-SMS** in you
 
 ---
 
-*MAESTRO-SMS is the school management system. MajorGBN Innovations Limited is the company behind it. majormaestro.com is the shared support desk for all MajorGBN products.*
+*MAESTRO-SMS is the school management system. MajorGBN Innovations Limited is the company behind it. majorgbn.com is the shared support desk for all MajorGBN products.*

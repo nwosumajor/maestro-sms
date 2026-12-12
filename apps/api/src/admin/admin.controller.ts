@@ -18,7 +18,7 @@ const roleSchema = z.object({ roleName: z.string().min(1).max(40) });
 const createUserSchema = z.object({
   name: z.string().min(1).max(200),
   // OPTIONAL: omit it and the service generates a school-scoped login identifier
-  // (first.last@<slug>.majormaestro.com). Supplying one stays supported for
+  // (first.last@<slug>.com). Supplying one stays supported for
   // staff who already have a real address they want to sign in with.
   email: z.string().email().optional(),
   // The real, deliverable address — where receipts and reset links are sent.

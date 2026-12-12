@@ -41,7 +41,7 @@ x-logging: &logging
 # file's `backend-env`. Compose merges `environment` maps key by key, so a key
 # set here REPLACES the base file's value and every other key is kept.
 x-prod-backend-env: &prod-backend-env
-  WEB_ORIGIN: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required (e.g. https://app.majormaestro.com)}
+  WEB_ORIGIN: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required (e.g. https://app.majorgbn.com)}
   PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
   AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET is required - see the single-server runbook, "Secrets"}
   DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?DATA_ENCRYPTION_KEY is required and must be the ESCROWED key - see the single-server runbook}

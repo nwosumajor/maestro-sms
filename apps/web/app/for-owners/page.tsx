@@ -289,8 +289,8 @@ export default function ForOwnersPage() {
           </div>
           <p className="mt-10 text-sm text-muted-foreground">
             Prefer to talk it through?{" "}
-            <a href="mailto:support@majormaestro.com" className="font-medium text-primary hover:underline">
-              support@majormaestro.com
+            <a href="mailto:support@majorgbn.com" className="font-medium text-primary hover:underline">
+              support@majorgbn.com
             </a>{" "}
             or{" "}
             <a
