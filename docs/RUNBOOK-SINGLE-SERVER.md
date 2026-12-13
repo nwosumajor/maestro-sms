@@ -350,13 +350,16 @@ the same encrypted files, under the same names.
    | `hourly/` | 7 | 30 |
    | `monthly/` | 730 | 30 |
    | `yearly/` | 2555 | 30 |
-   | `documents/` | *(leave empty)* | 30 |
+   | `documents-encrypted/` | *(leave empty)* | 30 |
 
    *Days till delete* is counted from when a file is **hidden**, and it is 30, not
    1, on purpose: the server's key cannot delete a file but it can hide one, so
    30 days is how long a hide done by someone who broke in can still be undone.
-   `documents/` is never hidden by age; its rule only clears away a file 30 days
-   after it is hidden (an erasure, §6.6) or replaced.
+   `documents-encrypted/` is never hidden by age; its rule only clears away a
+   file 30 days after it is hidden (an erasure, §6.6) or replaced. (A bucket set
+   up before December 2026 also has an old, UNENCRYPTED `documents/` folder; the
+   server no longer writes to it. Delete it in **Browse Files** with the master
+   key once `documents-encrypted/` is complete.)
 
 3. **A key that can add files but not delete them.** The website's key form
    cannot make exactly this key, so use Backblaze's command-line tool on **your
@@ -385,11 +388,25 @@ the same encrypted files, under the same names.
    `BACKUP2_ENDPOINT=https://s3.eu-central-003.backblazeb2.com`. The region is
    read from the endpoint, and `sms env-check` refuses an endpoint it cannot
    read a region from (the first production backup failed on exactly this).
+   Also add the passphrase the uploaded-file copy is encrypted with, without
+   ever displaying it:
+
+   ```bash
+   echo "DOCUMENTS_COPY_PASSPHRASE=$(openssl rand -hex 32)" >> /opt/maestro/infrastructure/.env
+   ```
+
+   Generate it **once** and never change it: copies already made can only be
+   read with the passphrase they were made with. You do not need to write it
+   down separately — every keeper backup carries the settings file encrypted
+   to the age key (§6.4), so the escrowed age key recovers it. `sms env-check`
+   refuses a second copy with no passphrase, because the files would otherwise
+   leave the server readable.
 
 5. **Check it worked** after the first backup (§9.4): `sms status` shows a
    **Second copy** line with a time, and the bucket's **Browse Files** lists
    `postgres/`, `monthly/` and `yearly/` folders. After the first nightly copy
-   of uploaded files, `documents/` appears too.
+   of uploaded files, `documents-encrypted/` appears too, with scrambled
+   folder and file names: that is the encryption working.
 
 If you skip this section, `sms env-check` and every backup run warn that there is
 no second copy. Backups still go to R2, but if the Cloudflare account is lost,
@@ -400,8 +417,10 @@ every backup and every uploaded file is lost with it.
 The files people upload (birth certificates, assignments, CVs, lesson
 recordings) live in `maestro-documents`. Every night at about 03:40 UTC,
 `copy-documents.sh` copies any file not yet copied to the Backblaze bucket
-under `documents/`, using the same add-only key as the backups, then checks that
-every file in R2 is in the copy at the same size. Nothing is ever removed from
+under `documents-encrypted/`, **encrypted on the way** (rclone crypt, contents
+and names, with `DOCUMENTS_COPY_PASSPHRASE`), using the same add-only key as the
+backups, then checks that every file in R2 is in the copy at the same size.
+Backblaze holds the files but cannot read them. Nothing is ever removed from
 the copy by the server. A file hidden in the copy is simply copied again the
 next night.
 
@@ -426,8 +445,12 @@ export RCLONE_CONFIG_DST_TYPE=s3 RCLONE_CONFIG_DST_PROVIDER=Other
 export RCLONE_CONFIG_DST_ENDPOINT=https://s3.<region>.backblazeb2.com RCLONE_CONFIG_DST_REGION=<region>
 read -rs RCLONE_CONFIG_DST_ACCESS_KEY_ID; read -rs RCLONE_CONFIG_DST_SECRET_ACCESS_KEY   # the MASTER key
 export RCLONE_CONFIG_DST_ACCESS_KEY_ID RCLONE_CONFIG_DST_SECRET_ACCESS_KEY
-rclone sync src:maestro-documents dst:<bucket>/documents --size-only --dry-run   # lists what would go
-rclone sync src:maestro-documents dst:<bucket>/documents --size-only             # removes it
+# the crypt layer: DOCUMENTS_COPY_PASSPHRASE from the server's settings file
+export RCLONE_CONFIG_ENC_TYPE=crypt RCLONE_CONFIG_ENC_REMOTE=dst:<bucket>/documents-encrypted
+export RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION=standard RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION=true
+read -rs P; export RCLONE_CONFIG_ENC_PASSWORD="$(printf %s "$P" | rclone obscure -)"; unset P
+rclone sync src:maestro-documents enc: --size-only --dry-run   # lists what would go
+rclone sync src:maestro-documents enc: --size-only             # removes it
 ```
 
 The dry run must list only files that are gone from R2; if it lists anything
@@ -685,7 +708,7 @@ Check the release notes or `git log` for files under
 | The database, encrypted (long-term) | The first keeper of each month, and of each year | R2 `maestro-backups/monthly/`, `yearly/` **and** Backblaze, same names | 2 years, 7 years |
 | The settings file, encrypted | With each keeper | R2 `maestro-backups/config/` **and** Backblaze `config/` | 90 days |
 | Uploaded files | R2 stores them redundantly | R2 `maestro-documents` | until deleted |
-| Uploaded files, second copy | `copy-documents.sh` every night, checked file by file | Backblaze `documents/` | until removed by hand (§6.6) |
+| Uploaded files, second copy | `copy-documents.sh` every night, checked file by file | Backblaze `documents-encrypted/` (encrypted) | until removed by hand (§6.6) |
 | The whole server | Provider snapshots, if you turned them on | The provider | Their schedule |
 | The keys | The escrow | Password manager + offline | For ever |
 
@@ -794,8 +817,9 @@ if it is still running anywhere, or two servers will share the tunnel.
 
 If the **Cloudflare account** was lost too, the uploaded files must come back
 from Backblaze: create a new `maestro-documents` bucket and token (§6.1–6.3),
-then copy `documents/` back into it with `rclone copy` as in §6.6, with source
-and destination swapped (Backblaze to R2) and the copy's own key, which can read.
+then copy `documents-encrypted/` back into it with `rclone copy enc: src:<new bucket>`,
+defining `enc:` exactly as in §6.6 — the passphrase is `DOCUMENTS_COPY_PASSPHRASE`
+in the settings file you just recovered — and the copy's own key, which can read.
 
 Finally start the timers (§9.4) and run `sms drill`.
 

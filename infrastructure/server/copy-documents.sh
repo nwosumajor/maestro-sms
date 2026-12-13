@@ -11,7 +11,9 @@
 # from the marks; an uploaded file cannot be regenerated from anything.
 #
 #   1. Copy every object in DOCUMENTS_BUCKET (R2) to BACKUP2_BUCKET under
-#      documents/ (Backblaze), with the SAME key the backups use. That key can
+#      documents-encrypted/ (Backblaze), ENCRYPTED on the way by rclone crypt
+#      with DOCUMENTS_COPY_PASSPHRASE (contents AND file names), so the second
+#      company holds children's documents it cannot read, with the SAME key the backups use. That key can
 #      add files and cannot delete one, so neither can anybody who breaks into
 #      this server. `rclone copy`, never `sync`: nothing is ever removed from
 #      the copy. (Consequence: a file the school ERASES stays in the copy —
@@ -57,6 +59,17 @@ if ! backup2_set; then
 fi
 B2_PROBLEM="$(backup2_problem)"   # the SAME rule `sms env-check` applies (lib.sh)
 [ -z "$B2_PROBLEM" ] || fail "$B2_PROBLEM"
+DOC_PROBLEM="$(documents_copy_problem)"   # likewise: never send them unencrypted
+[ -z "$DOC_PROBLEM" ] || fail "$DOC_PROBLEM"
+
+# rclone wants the passphrase OBSCURED. It goes in on stdin, never on a command
+# line, and the container has no network.
+if [ "$DRY_RUN" = "1" ]; then OBSCURED="dry-run-obscured"
+else
+  OBSCURED="$(envget DOCUMENTS_COPY_PASSPHRASE | docker run --rm -i --network none "$RCLONE_IMAGE" obscure -)" \
+    || fail "could not prepare the encryption passphrase"
+  [ -n "$OBSCURED" ] || fail "could not prepare the encryption passphrase"
+fi
 
 # Both remotes are defined in the ENVIRONMENT, never in a config file on disk,
 # and handed to the container BY NAME (`-e NAME`, no value): a value on the
@@ -67,13 +80,19 @@ export RCLONE_CONFIG_SRC_TYPE=s3 RCLONE_CONFIG_SRC_PROVIDER=Cloudflare RCLONE_CO
   RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="$SECRET" RCLONE_CONFIG_SRC_NO_CHECK_BUCKET=true \
   RCLONE_CONFIG_DST_TYPE=s3 RCLONE_CONFIG_DST_PROVIDER=Other RCLONE_CONFIG_DST_REGION="$B2_REGION" \
   RCLONE_CONFIG_DST_ENDPOINT="$B2_ENDPOINT" RCLONE_CONFIG_DST_ACCESS_KEY_ID="$B2_KEY_ID" \
-  RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="$B2_SECRET" RCLONE_CONFIG_DST_NO_CHECK_BUCKET=true
+  RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="$B2_SECRET" RCLONE_CONFIG_DST_NO_CHECK_BUCKET=true \
+  RCLONE_CONFIG_ENC_TYPE=crypt RCLONE_CONFIG_ENC_REMOTE="dst:$B2_BUCKET/documents-encrypted" \
+  RCLONE_CONFIG_ENC_PASSWORD="$OBSCURED" RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION=standard \
+  RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION=true
 RCLONE_ENV=()
 for v in $(compgen -e | grep '^RCLONE_CONFIG_'); do RCLONE_ENV+=(-e "$v"); done
 rclone() { run docker run --rm ${AWS_CLI_NETWORK:+--network "$AWS_CLI_NETWORK"} "${RCLONE_ENV[@]}" "$RCLONE_IMAGE" "$@"; }
 
-SRC="src:$DOCS"; DST="dst:$B2_BUCKET/documents"
-echo "[documents] copying $DOCS -> $B2_BUCKET/documents/"
+# `enc:` is the crypt layer over dst:<bucket>/documents-encrypted. Sizes it
+# reports are the DECRYPTED sizes, so the size-only check below still compares
+# like with like. (The old plain documents/ prefix is no longer written.)
+SRC="src:$DOCS"; DST="enc:"
+echo "[documents] copying $DOCS -> $B2_BUCKET/documents-encrypted/ (encrypted)"
 rclone copy "$SRC" "$DST" --size-only --transfers 8 --stats-one-line --stats 0 -v 2>&1 | tail -5 \
   || fail "the copy failed"
 echo "[documents] checking every file arrived"
@@ -81,6 +100,6 @@ rclone check "$SRC" "$DST" --one-way --size-only 2>&1 | tail -3 \
   || fail "the copy is INCOMPLETE: some files in $DOCS are missing or a different size in the copy"
 
 trap - ERR
-[ "$DRY_RUN" = "1" ] || { mkdir -p "$STATE"; echo "$(date -u +%FT%TZ) $DOCS -> $B2_BUCKET/documents/ (verified)" > "$STATE/last-documents-copy"; }
+[ "$DRY_RUN" = "1" ] || { mkdir -p "$STATE"; echo "$(date -u +%FT%TZ) $DOCS -> $B2_BUCKET/documents-encrypted/ (encrypted, verified)" > "$STATE/last-documents-copy"; }
 ping_hc "$HC_URL" ""
 grn "[documents] copy complete and verified"

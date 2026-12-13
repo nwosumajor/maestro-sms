@@ -33,7 +33,7 @@ Volume: up to `[● number]` schools, about `[● number]` data subjects at the 
 |---|---|---|---|
 | **Contabo GmbH** | Hosts the server: application, database, cache | Germany (EU) `[● confirm in Contabo panel]` | **Everything**, as the live system |
 | **Cloudflare, Inc.** | Network tunnel, DNS and edge protection; R2 document and backup storage | Global network; R2 bucket location `[● confirm: automatic, or EU jurisdiction]` | All web traffic **in transit**; uploaded files; encrypted database backups |
-| **Backblaze, Inc.** | Second off-site copy | USA (us-east-005) | Encrypted database backups; **copies of uploaded files (not encrypted by us)** |
+| **Backblaze, Inc.** | Second off-site copy | USA (us-east-005) `[● moving to EU Central, Amsterdam]` | Encrypted database backups; encrypted copies of uploaded files |
 | **Resend** | Outbound email | USA | Recipient email address and message content (receipts, notices) |
 | **Stripe** | USD card payments (when used) | USA | Payer email, amount, reference |
 | Paystack | NGN payments | **Nigeria**: no cross-border transfer | n/a |
@@ -58,12 +58,12 @@ Volume: up to `[● number]` schools, about `[● number]` data subjects at the 
 ### 4.3 Backblaze (USA): second backup copy
 - **Destination law:** US. No general federal privacy law; government access regimes (FISA 702, EO 12333) apply.
 - **Contract:** Backblaze's DPA with the EU Standard Contractual Clauses `[● accept and file a copy]`.
-- **Technical measures:** database backups are encrypted with `age` **on our server before upload**; the private key is held offline by MajorGBN and never by Backblaze. The storage key cannot delete files, so an intruder cannot destroy the copy.
+- **Technical measures:** database backups are encrypted with `age` **on our server before upload**; the private key is held offline by MajorGBN and never by Backblaze. Uploaded files are encrypted on the server before upload too (rclone crypt, contents and file names, with a passphrase Backblaze never receives). The storage key cannot delete files, so an intruder cannot destroy the copy.
 - **Residual risk:**
-  - **Database backups:** effectively nil. Without our key the files are unreadable to Backblaze or any authority.
-  - **Uploaded-file copies:** these are copied as-is, not encrypted with our key, so they are readable by Backblaze and subject to US access requests. Likelihood low, but these include birth certificates and other children's documents. **This is the weakest point in this assessment.**
+  - **Database backups and uploaded-file copies:** effectively nil. Both are encrypted before they leave our server; without our keys the files are unreadable to Backblaze or any authority.
+  - **Legacy unencrypted copies:** copies made before 13 December 2026 sit under an old `documents/` folder in the US bucket, unencrypted, until deleted by hand (action 3).
   - Files a school erases remain in this copy (the copy is add-only by design, to resist ransomware). This must be reconciled with erasure promises (see §6).
-- **Conclusion:** **Acceptable for database backups. Acceptable for document copies only with the remedial action in §6.**
+- **Conclusion:** **Acceptable**, once the legacy unencrypted copies are deleted (action 3).
 
 ### 4.4 Resend (USA): email
 - **Contract:** Resend's DPA with SCCs `[● accept and file]`.
@@ -78,7 +78,7 @@ Volume: up to `[● number]` schools, about `[● number]` data subjects at the 
 
 ## 5. Overall conclusion
 
-With each provider's DPA accepted and the measures above, personal data transferred out of Nigeria receives protection **at least equivalent** to the NDPA, with one exception being remedied (uploaded-file copies in the USA). The strongest safeguard is technical: the most sensitive fields and every database backup are encrypted with keys that no provider holds.
+With each provider's DPA accepted and the measures above, personal data transferred out of Nigeria receives protection **at least equivalent** to the NDPA. The strongest safeguard is technical: the most sensitive fields, every database backup and every off-site copy of uploaded files are encrypted with keys that no provider holds.
 
 ## 6. Actions
 
@@ -86,7 +86,7 @@ With each provider's DPA accepted and the measures above, personal data transfer
 |---|---|---|---|
 | 1 | Accept/download and file each provider's DPA (Contabo, Cloudflare, Backblaze, Resend, Stripe) | `[● DPO]` | `[●]` |
 | 2 | Confirm Contabo server location and R2 bucket location; update §3 | `[● DPO]` | `[●]` |
-| 3 | Encrypt the nightly document copy to Backblaze with our own key, **or** move that copy to an EU Backblaze region | Engineering | `[●]` |
+| 3 | ~~Encrypt the nightly document copy~~ (done 13 Dec 2026). Move the second copy to Backblaze EU Central, then delete the old US bucket, including its legacy unencrypted `documents/` folder | `[● DPO]` | `[●]` |
 | 4 | Decide and document how a school's erasure request applies to the add-only document copy (e.g. a periodic purge of erased files, stated in the DPA) | `[● DPO + counsel]` | `[●]` |
 | 5 | Lawyer to confirm whether NDPC-specific contract clauses are required in addition to the providers' DPAs | Counsel | `[●]` |
 | 6 | Re-assess before moving hosting to AWS, and before enabling Twilio or Sentry | `[● DPO]` | Before the change |
