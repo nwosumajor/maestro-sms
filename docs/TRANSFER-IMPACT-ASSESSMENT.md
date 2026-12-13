@@ -33,7 +33,7 @@ Volume: up to `[● number]` schools, about `[● number]` data subjects at the 
 |---|---|---|---|
 | **Contabo GmbH** | Hosts the server: application, database, cache | Germany (EU) `[● confirm in Contabo panel]` | **Everything**, as the live system |
 | **Cloudflare, Inc.** | Network tunnel, DNS and edge protection; R2 document and backup storage | Global network; R2 bucket location `[● confirm: automatic, or EU jurisdiction]` | All web traffic **in transit**; uploaded files; encrypted database backups |
-| **Backblaze, Inc.** | Second off-site copy | USA (us-east-005) `[● moving to EU Central, Amsterdam]` | Encrypted database backups; encrypted copies of uploaded files |
+| **Backblaze, Inc.** | Second off-site copy | Netherlands, EU (EU Central, eu-central-003), since 13 Dec 2026 | Encrypted database backups; encrypted copies of uploaded files |
 | **Resend** | Outbound email | USA | Recipient email address and message content (receipts, notices) |
 | **Stripe** | USD card payments (when used) | USA | Payer email, amount, reference |
 | Paystack | NGN payments | **Nigeria**: no cross-border transfer | n/a |
@@ -55,15 +55,15 @@ Volume: up to `[● number]` schools, about `[● number]` data subjects at the 
 - **Residual risk, stated plainly:** Cloudflare's proxy terminates TLS at its edge, so page content (including children's data shown on screen) is readable by Cloudflare **in transit** as it passes through. Uploaded files in R2 are readable by Cloudflare. Possible exposure to US government access requests (e.g. FISA 702). Likelihood **low**: Cloudflare publishes a transparency report and states it has never handed customer encryption keys or content under such requests; school records are not a typical intelligence target.
 - **Conclusion:** **Acceptable** with the DPA in place. Revisit if a school or regulator requires EU-only transit.
 
-### 4.3 Backblaze (USA): second backup copy
-- **Destination law:** US. No general federal privacy law; government access regimes (FISA 702, EO 12333) apply.
-- **Contract:** Backblaze's DPA with the EU Standard Contractual Clauses `[● accept and file a copy]`.
+### 4.3 Backblaze (Netherlands): second backup copy
+- **Destination law:** EU GDPR — the data is stored in Backblaze's EU Central region. Backblaze is a US company, so a US authority could in principle demand data it holds anywhere (e.g. under the CLOUD Act); the encryption below is what makes that demand yield nothing readable.
+- **Contract:** Backblaze's DPA (GDPR Art. 28, with the EU Standard Contractual Clauses) `[● accept and file a copy for the EU account]`.
 - **Technical measures:** database backups are encrypted with `age` **on our server before upload**; the private key is held offline by MajorGBN and never by Backblaze. Uploaded files are encrypted on the server before upload too (rclone crypt, contents and file names, with a passphrase Backblaze never receives). The storage key cannot delete files, so an intruder cannot destroy the copy.
 - **Residual risk:**
   - **Database backups and uploaded-file copies:** effectively nil. Both are encrypted before they leave our server; without our keys the files are unreadable to Backblaze or any authority.
-  - **Legacy unencrypted copies:** copies made before 13 December 2026 sit under an old `documents/` folder in the US bucket, unencrypted, until deleted by hand (action 3).
+  - **The former US bucket:** copies made before 13 December 2026 (including any unencrypted `documents/` folder) remain in the old US account until it is deleted by hand (action 3) `[● record the deletion date]`.
   - Files a school erases remain in this copy (the copy is add-only by design, to resist ransomware). This must be reconciled with erasure promises (see §6).
-- **Conclusion:** **Acceptable**, once the legacy unencrypted copies are deleted (action 3).
+- **Conclusion:** **Acceptable.** Residual risk is limited to the former US bucket until it is deleted (action 3).
 
 ### 4.4 Resend (USA): email
 - **Contract:** Resend's DPA with SCCs `[● accept and file]`.
@@ -86,7 +86,7 @@ With each provider's DPA accepted and the measures above, personal data transfer
 |---|---|---|---|
 | 1 | Accept/download and file each provider's DPA (Contabo, Cloudflare, Backblaze, Resend, Stripe) | `[● DPO]` | `[●]` |
 | 2 | Confirm Contabo server location and R2 bucket location; update §3 | `[● DPO]` | `[●]` |
-| 3 | ~~Encrypt the nightly document copy~~ (done 13 Dec 2026). Move the second copy to Backblaze EU Central, then delete the old US bucket, including its legacy unencrypted `documents/` folder | `[● DPO]` | `[●]` |
+| 3 | ~~Encrypt the nightly document copy~~ and ~~move the second copy to Backblaze EU Central~~ (both done 13 Dec 2026, verified by a backup and a document copy landing in the EU bucket). Remaining: delete the old US bucket, its contents and its server key | `[● DPO]` | `[●]` |
 | 4 | Decide and document how a school's erasure request applies to the add-only document copy (e.g. a periodic purge of erased files, stated in the DPA) | `[● DPO + counsel]` | `[●]` |
 | 5 | Lawyer to confirm whether NDPC-specific contract clauses are required in addition to the providers' DPAs | Counsel | `[●]` |
 | 6 | Re-assess before moving hosting to AWS, and before enabling Twilio or Sentry | `[● DPO]` | Before the change |
