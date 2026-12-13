@@ -80,6 +80,23 @@ backup2_set() { [ -n "$(envget BACKUP2_BUCKET)$(envget BACKUP2_ENDPOINT)$(envget
 # Prints NOTHING when the second copy is unset or usable; otherwise ONE line
 # naming what to fix. The endpoint is not a secret and is quoted back; the keys
 # never are.
+# The nightly copy of uploaded files is ENCRYPTED with this passphrase (rclone
+# crypt) before it reaches the second company, so that company — and anybody
+# who can compel it — holds birth certificates it cannot read. Prints NOTHING
+# when there is no second copy or the passphrase is usable; otherwise ONE line.
+# The value is never printed. It is recoverable from the age-encrypted settings
+# file every keeper backup ships, so the escrowed age key is enough to read the
+# copy back.
+documents_copy_problem() {
+  backup2_set || return 0
+  local p; p="$(envget DOCUMENTS_COPY_PASSPHRASE)"
+  if [ -z "$p" ]; then
+    echo "DOCUMENTS_COPY_PASSPHRASE is empty — the nightly copy of uploaded files is refused rather than sent unencrypted. Add one on the server: echo \"DOCUMENTS_COPY_PASSPHRASE=\$(openssl rand -hex 32)\" >> .env (runbook §6.6)"
+    return 0
+  fi
+  [ "${#p}" -ge 32 ] || echo "DOCUMENTS_COPY_PASSPHRASE is shorter than 32 characters — generate one with: openssl rand -hex 32"
+}
+
 backup2_problem() {
   local k n=0 e
   for k in BACKUP2_BUCKET BACKUP2_ENDPOINT BACKUP2_ACCESS_KEY_ID BACKUP2_SECRET_ACCESS_KEY; do

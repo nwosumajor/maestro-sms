@@ -102,6 +102,10 @@ cmd_env_check() {
   else
     ok "second backup copy is configured (region $(backup2_region))"
   fi
+  local docproblem; docproblem="$(documents_copy_problem)"
+  if [ -n "$docproblem" ]; then bad "$docproblem"
+  elif backup2_set; then ok "the copy of uploaded files is encrypted before it leaves the server"
+  fi
   [ -n "$(envget HEALTHCHECK_BACKUP_URL)" ] || warn "HEALTHCHECK_BACKUP_URL is empty — nobody is told if backups stop"
   [ -n "$(envget HEALTHCHECK_DOCUMENTS_URL)" ] || warn "HEALTHCHECK_DOCUMENTS_URL is empty — nobody is told if the nightly copy of uploaded files stops"
   [ -n "$(envget EMAIL_API_KEY)" ] || warn "EMAIL_API_KEY is empty — no email (receipts, invites, password resets) will be sent"

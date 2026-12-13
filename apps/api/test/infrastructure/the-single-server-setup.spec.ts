@@ -229,14 +229,20 @@ describe("the sms tool", () => {
     const half = run(["env-check"]);
     expect(half.out).toMatch(/second backup copy is half-configured/);
     expect(half.status).not.toBe(0);
-    envFile({ BACKUP2_BUCKET: "b", BACKUP2_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s" });
+    envFile({ BACKUP2_BUCKET: "b", BACKUP2_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s", DOCUMENTS_COPY_PASSPHRASE: "q".repeat(64) });
     const full = run(["env-check"]);
     expect(full.out).not.toMatch(/BACKUP2/);
+    expect(full.out).toMatch(/copy of uploaded files is encrypted/);
     expect(full.status).toBe(0);
+    // A second company with no passphrase would receive the files in the clear.
+    envFile({ BACKUP2_BUCKET: "b", BACKUP2_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s" });
+    const noPass = run(["env-check"]);
+    expect(noPass.out).toMatch(/DOCUMENTS_COPY_PASSPHRASE is empty/);
+    expect(noPass.status).not.toBe(0);
   });
 
   it("refuses a second-copy endpoint the backup cannot use (the first real backup failed on one this check passed)", () => {
-    const b2 = { BACKUP2_BUCKET: "b", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s" };
+    const b2 = { BACKUP2_BUCKET: "b", BACKUP2_ACCESS_KEY_ID: "k", BACKUP2_SECRET_ACCESS_KEY: "s", DOCUMENTS_COPY_PASSPHRASE: "q".repeat(64) };
     // Exactly what went into the first production settings file: no scheme.
     envFile({ ...b2, BACKUP2_ENDPOINT: "s3.us-east-005.backblazeb2.com" });
     const noScheme = run(["env-check"]);
@@ -355,16 +361,21 @@ describe("backups a school can still use after a term, and uploaded files at two
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   }
-  const R2 = { DOCUMENTS_BUCKET: "docs", S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com", STORAGE_ACCESS_KEY_ID: "kid-r2", STORAGE_SECRET_ACCESS_KEY: "SECRET-R2-VALUE" };
+  const R2 = { DOCUMENTS_BUCKET: "docs", S3_ENDPOINT: "https://acct.r2.cloudflarestorage.com", STORAGE_ACCESS_KEY_ID: "kid-r2", STORAGE_SECRET_ACCESS_KEY: "SECRET-R2-VALUE", DOCUMENTS_COPY_PASSPHRASE: "PASSPHRASE-" + "p".repeat(40) };
   const B2 = { BACKUP2_BUCKET: "b2b", BACKUP2_ENDPOINT: "https://s3.us-west-004.backblazeb2.com", BACKUP2_ACCESS_KEY_ID: "kid-b2", BACKUP2_SECRET_ACCESS_KEY: "SECRET-B2-VALUE" };
 
-  it("copies every uploaded file to the second company, never deletes from the copy, and checks every file arrived", () => {
+  it("copies every uploaded file to the second company ENCRYPTED, never deletes from the copy, and checks every file arrived", () => {
     const r = docs({ ...R2, ...B2 });
     expect(r.status).toBe(0);
     const cmds = r.out.split("\n").filter((l) => l.startsWith("+ docker run"));
     expect(cmds).toHaveLength(2);
-    expect(cmds[0]).toMatch(/ copy src:docs dst:b2b\/documents /);
-    expect(cmds[1]).toMatch(/ check src:docs dst:b2b\/documents --one-way/);
+    // Both go through the crypt layer, never straight to the plain bucket.
+    expect(cmds[0]).toMatch(/ copy src:docs enc: /);
+    expect(cmds[1]).toMatch(/ check src:docs enc: --one-way/);
+    for (const c of cmds) expect(c).not.toMatch(/dst:b2b/);
+    expect(r.out).toContain("-e RCLONE_CONFIG_ENC_PASSWORD ");
+    expect(r.out).toContain("documents-encrypted");
+    expect(r.out).not.toContain("PASSPHRASE-");
     expect(r.out).not.toMatch(/\bsync\b/);
     // The keys go to the container by NAME; their values appear nowhere.
     expect(r.out).toContain("-e RCLONE_CONFIG_DST_SECRET_ACCESS_KEY ");
@@ -380,6 +391,20 @@ describe("backups a school can still use after a term, and uploaded files at two
     const h = docs({ ...R2, ...half });
     expect(h.status).not.toBe(0);
     expect(h.out).toMatch(/half-configured/);
+  });
+
+  it("refuses to send uploaded files unencrypted: no passphrase, or a short one, is a failure", () => {
+    const { DOCUMENTS_COPY_PASSPHRASE: _p, ...noPass } = R2;
+    const missing = docs({ ...noPass, ...B2 });
+    expect(missing.status).not.toBe(0);
+    expect(missing.out).toMatch(/DOCUMENTS_COPY_PASSPHRASE is empty/);
+    expect(missing.out).not.toMatch(/docker run/);
+    const short = docs({ ...noPass, ...B2, DOCUMENTS_COPY_PASSPHRASE: "SHORTSECRET" });
+    expect(short.status).not.toBe(0);
+    expect(short.out).toMatch(/shorter than 32/);
+    expect(short.out).not.toContain("SHORTSECRET");
+    // With no second company there is nothing to encrypt, so no passphrase is needed.
+    expect(docs(noPass).status).toBe(0);
   });
 
   it("the settings check and the copy reach the SAME verdict on every second-copy setting (one rule, not three)", () => {
