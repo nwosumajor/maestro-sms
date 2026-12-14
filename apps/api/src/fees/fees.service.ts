@@ -9,7 +9,7 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
-import { applyCreditToInvoiceInTx, applyCreditToOpenBillsInTx, pupilsWithCredit } from "./credit-apply";
+import { applyCreditToInvoiceInTx, pupilsWithCredit } from "./credit-apply";
 import { billFacts, billFactsByReference, familyMessage, type BillFacts } from "./bill-facts";
 import {
   resolveRegion,

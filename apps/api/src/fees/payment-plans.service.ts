@@ -51,12 +51,11 @@ import {
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { moveInvoiceMoneyToCredit } from "./credit-move";
 import { refundReservedByInvoice } from "./refund-reservations";
-import { allocatePayment, netPaidMinor } from "./net-paid";
+import { netPaidMinor } from "./net-paid";
 import { NotificationService } from "../notifications/notification.service";
 import { PaystackService, type PaystackEvent } from "../payments/paystack.service";
 import { PaymentChannelService } from "../payments/payment-channel.service";
 import { publicWebUrl } from "../common/public-url";
-import { invoiceStatusForNet } from "./net-paid";
 import { recordHeldReceiptInTx, routedToPlatform } from "./held-settlement";
 
 // SECURITY: no super_admin. A platform user has NO standing role scope over a
@@ -75,7 +74,7 @@ const STAFF_WIDE: readonly string[] = FINANCE_READ_ROLES;
  * export cannot each decide it differently.
  */
 export { creditCurrencyWhere, creditEntryCurrency } from "./credit-apply";
-import { applyCreditToInvoiceInTx, applyCreditToOpenBillsInTx, creditCurrencyWhere, creditEntryCurrency, type CreditApplyResult } from "./credit-apply";
+import { applyCreditToInvoiceInTx, applyCreditToOpenBillsInTx, creditEntryCurrency } from "./credit-apply";
 
 @Injectable()
 export class PaymentPlansService {
