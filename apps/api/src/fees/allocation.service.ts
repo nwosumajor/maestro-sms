@@ -29,6 +29,7 @@
 // page names every invoice of a pupil its money touches.
 // =============================================================================
 
+import { applyCreditToOpenBillsInTx } from "./credit-apply";
 import { familyNoticeFor } from "./bill-facts";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
@@ -572,6 +573,9 @@ export class AllocationService {
       where: { id: pl.invoiceId },
       data: { status: "CANCELLED", cancelledAt: new Date(), cancellationReason: pl.reason },
     });
+    // The credit goes straight to the pupil's other open bills, oldest due
+    // first (fees/credit-apply.ts). The bill just cancelled is no longer open.
+    await applyCreditToOpenBillsInTx(tx, { schoolId: req.schoolId, actorId: actor, audit: this.audit }, checked.inv.studentId, checked.inv.currency);
     await this.audit.record(
       {
         actorId: actor,
@@ -654,7 +658,8 @@ export class AllocationService {
       const msg = await familyNoticeFor(
         this.db, ctx, { invoiceIds: [pl.invoiceId] },
         "Invoice cancelled — your payment is now credit",
-        `Invoice ${facts.inv.reference} has been cancelled by the school and is no longer due. The ${formatMoney(pl.amountMinor, pl.currency)} you had paid on it is now credit on the account, which the school can apply to another bill or refund to you.`,
+        `Invoice ${facts.inv.reference} has been cancelled by the school and is no longer due. The ${formatMoney(pl.amountMinor, pl.currency)} you had paid on it is now credit on the account. ` +
+          "Credit is applied automatically to the pupil's open bills, oldest due first, and anything left pays the next bill when it is issued — or the school can refund it to you.",
         formatMoney,
         { showDue: false },
       );

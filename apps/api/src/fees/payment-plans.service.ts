@@ -74,19 +74,8 @@ const STAFF_WIDE: readonly string[] = FINANCE_READ_ROLES;
  * raised its charges in. Named rather than inlined so the two readers and the
  * export cannot each decide it differently.
  */
-export function creditEntryCurrency(entryCurrency: string | null, schoolCurrency: string): string {
-  return entryCurrency ?? schoolCurrency;
-}
-
-/**
- * Rows in ONE currency. A NULL row belongs to the school's own currency and to
- * no other, so the school's currency is the one case that must also match NULL
- * — writing `{ currency }` alone would make every historical row unspendable,
- * which is a family's money stuck on a screen that says they have it.
- */
-export function creditCurrencyWhere(currency: string, schoolCurrency: string): { currency: string } | { OR: Array<{ currency: string | null }> } {
-  return currency === schoolCurrency ? { OR: [{ currency }, { currency: null }] } : { currency };
-}
+export { creditCurrencyWhere, creditEntryCurrency } from "./credit-apply";
+import { applyCreditToInvoiceInTx, applyCreditToOpenBillsInTx, creditCurrencyWhere, creditEntryCurrency, type CreditApplyResult } from "./credit-apply";
 
 @Injectable()
 export class PaymentPlansService {
@@ -261,7 +250,7 @@ export class PaymentPlansService {
       const dto = await this.balanceInTx(tx, p.schoolId, studentId, currency);
       // Offer "top up" only to someone initPrepay will accept: the pupil or a
       // linked guardian. Staff see the balance and never a control that refuses.
-      return { ...dto, prepayOnline: dto.prepayOnline && (await mayStartPaymentFor(tx, p, studentId)) };
+      return { ...dto, payer: await mayStartPaymentFor(tx, p, studentId) };
     });
   }
 
@@ -412,7 +401,7 @@ export class PaymentPlansService {
         where: { reference: event.data.reference },
         select: { id: true },
       });
-      if (already) return false;
+      if (already) return null;
       const currency = (event.data.currency ?? "").toUpperCase() || schoolCurrency;
       // The checkout this money came through, in the same transaction.
       await markCheckoutSucceeded(tx, event.data.reference);
@@ -437,7 +426,9 @@ export class PaymentPlansService {
       if (await routedToPlatform(tx, schoolId, event.data.reference, null)) {
         await recordHeldReceiptInTx(tx, { schoolId, source: "PREPAYMENT", reference: event.data.reference, currency, amountMinor: event.data.amount, studentId });
       }
-      return true;
+      // Paid ahead, so it pays what is ALREADY due first — oldest bill first
+      // (fees/credit-apply.ts); what is left pays the next bill when issued.
+      return applyCreditToOpenBillsInTx(tx, { schoolId, actorId: SYSTEM_ACTOR_ID, audit: this.audit, schoolCurrency }, studentId, currency);
     });
     if (credited) {
       // The EVENT's currency — this notice goes to the payer, who knows what
@@ -446,7 +437,11 @@ export class PaymentPlansService {
       const msg = await pupilNoticeFor(
         this.db, { schoolId, userId: SYSTEM_ACTOR_ID }, studentId,
         "Prepayment received",
-        `${amount} was added to the pupil's fee credit balance (ref ${event.data.reference}). It will be applied to future invoices.`,
+        `${amount} was added to the pupil's fee credit balance (ref ${event.data.reference}).` +
+          (credited.length
+            ? ` It has been applied automatically to: ${credited.map((r) => `${r.invoice?.reference} ${formatMoney(r.appliedMinor, r.invoice?.currency ?? "NGN")}${r.balanceAfterMinor <= 0 ? " (now fully paid)" : ` (${formatMoney(r.balanceAfterMinor, r.invoice?.currency ?? "NGN")} left)`}`).join(", ")}.`
+            : "") +
+          ` Any credit left is applied automatically to the next bill when the school issues it.`,
       );
       for (const recipientId of [...new Set([studentId, ...(payerId ? [payerId] : [])])]) {
         try {
@@ -499,108 +494,35 @@ export class PaymentPlansService {
 
   /** Staff applies the student's credit balance to an open invoice: one
    *  APPLIED ledger entry + one CREDIT payment row, atomically. */
+  /**
+   * The finance office's "Apply credit" button. The SAME function every
+   * automatic path uses (fees/credit-apply.ts) — so a button press and an
+   * automatic application cannot apply by different rules. Kept for the cases
+   * automation leaves: credit that arrived when the pupil had more open bills
+   * than one pass walks, or a bill issued before this existed.
+   */
   async applyCreditToInvoice(p: Principal, invoiceId: string): Promise<{ appliedMinor: number }> {
     const { currency: schoolCurrency } = await this.region.forSchool(p.schoolId);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const inv = await tx.invoice.findFirst({
-        where: { id: invoiceId },
-        select: { studentId: true, totalMinor: true, status: true, reference: true, currency: true },
-      });
-      if (!inv) throw new NotFoundException("Invoice not found");
-      if (inv.status !== "ISSUED" && inv.status !== "PARTIALLY_PAID") {
-        throw new BadRequestException("Credit applies to issued, unpaid invoices");
+      const r = await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "MANUAL", schoolCurrency }, invoiceId);
+      if (!r.invoice) throw new NotFoundException("Invoice not found");
+      if (r.none === "NOT_OPEN") throw new BadRequestException("Credit applies to issued, unpaid invoices");
+      if (r.none === "NOTHING_OWED") throw new BadRequestException("Nothing is left to pay on this invoice once payments awaiting approval are counted");
+      // Which of the two it is MATTERS to the person reading it: "none at all"
+      // is the end of the matter, "none in dollars" is a balance they can see
+      // on the pupil's other invoice and would otherwise report as a bug.
+      if (r.none === "CREDIT_IN_ANOTHER_CURRENCY") {
+        throw new BadRequestException(`No ${r.invoice.currency} credit balance to apply — this pupil's credit is in another currency and cannot be converted`);
       }
-      const paid = await this.paidMinor(tx, invoiceId);
-      const invoiceBalance = inv.totalMinor - paid;
-      // SERIALISE SPENDS OF THIS PUPIL'S CREDIT.
-      //
-      // The balance is read and then spent, and the ledger is APPEND-ONLY —
-      // there is no balance row to lock, so `SELECT ... FOR UPDATE` has nothing
-      // to take (the same reason `TermResultService.lockResultRow` uses an
-      // advisory lock). Measured against a real Postgres: one pupil holding
-      // 5,000,000 of credit, two open invoices, both applied at the same
-      // moment — each read the whole balance, both spent it, and the ledger
-      // finished at **-5,000,000 with 10,000,000 applied**. A credit is money
-      // the family has already handed over; spending it twice credits the
-      // school for money it never received and leaves the pupil's account
-      // negative.
-      //
-      // Keyed on the pupil AND the currency, because a pupil can legitimately
-      // hold credit in two currencies and those balances are independent.
-      // Transaction-scoped, so it releases on commit or rollback; a hash
-      // collision merely makes two unrelated spends take turns.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`credit:${p.schoolId}:${inv.studentId}:${inv.currency}`}))`;
-      // ONLY credit in THIS INVOICE'S currency. Minor units of one currency are
-      // not minor units of another and there is no FX rate in this platform —
-      // inventing one to spend a balance would be worse than refusing, the same
-      // decision `school.paymentApprovalThresholdMinor` records. A pupil can
-      // legitimately hold both (a USD invoice overpaid, a naira bill open).
-      const agg = await tx.studentCreditEntry.aggregate({
-        where: { studentId: inv.studentId, ...creditCurrencyWhere(inv.currency, schoolCurrency) },
-        _sum: { deltaMinor: true },
-      });
-      const credit = agg._sum.deltaMinor ?? 0;
-      const apply = Math.min(invoiceBalance, credit);
-      if (apply <= 0) {
-        // Which of the two it is MATTERS to the person reading it: "none at all"
-        // is the end of the matter, "none in dollars" is a balance they can see
-        // on the pupil's other invoice and would otherwise report as a bug.
-        const all = await tx.studentCreditEntry.aggregate({ where: { studentId: inv.studentId }, _sum: { deltaMinor: true } });
-        throw new BadRequestException(
-          (all._sum.deltaMinor ?? 0) > 0
-            ? `No ${inv.currency} credit balance to apply — this pupil's credit is in another currency and cannot be converted`
-            : "No credit balance to apply",
-        );
-      }
-      await tx.studentCreditEntry.create({
-        data: {
-          schoolId: p.schoolId,
-          studentId: inv.studentId,
-          deltaMinor: -apply,
-          currency: inv.currency,
-          reason: "APPLIED",
-          reference: invoiceId,
-          note: `Applied to invoice ${inv.reference}`,
-          createdById: p.userId,
-        },
-      });
-      const applied = await tx.payment.create({
-        data: {
-          schoolId: p.schoolId,
-          invoiceId,
-          amountMinor: apply,
-          method: "OTHER",
-          kind: "CREDIT",
-          status: "POSTED",
-          note: "Credit balance applied",
-          recordedById: p.userId,
-        },
-      });
-      await allocatePayment(tx, applied, p.userId);
-      const newPaid = paid + apply;
-      await tx.invoice.update({
-        where: { id: invoiceId },
-        data: { status: invoiceStatusForNet(newPaid, inv.totalMinor) },
-      });
-      await this.audit.record(
-        {
-          actorId: p.userId,
-          action: "fee.credit.apply",
-          entity: "invoice",
-          entityId: invoiceId,
-          schoolId: p.schoolId,
-          metadata: { appliedMinor: apply, currency: inv.currency },
-        },
-        tx,
-      );
-      return { appliedMinor: apply };
+      if (r.none === "NO_CREDIT") throw new BadRequestException("No credit balance to apply");
+      return { appliedMinor: r.appliedMinor };
     });
   }
 
   /** Staff moves an invoice's overpaid excess to the student's credit balance:
    *  a POSTED system REFUND on the invoice + an OVERPAYMENT entry (double-
    *  entry, so collections never count the excess twice). */
-  async moveOverpaymentToCredit(p: Principal, invoiceId: string): Promise<{ movedMinor: number }> {
+  async moveOverpaymentToCredit(p: Principal, invoiceId: string): Promise<{ movedMinor: number; appliedMinor: number }> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       // Locked like every writer that reads an invoice's money and then moves
       // it: without it, two presses (or two staff) both read the same excess
@@ -642,7 +564,10 @@ export class PaymentPlansService {
         },
         tx,
       );
-      return { movedMinor: excess };
+      // The credit goes straight to the pupil's OTHER open bills, oldest due
+      // first (fees/credit-apply.ts) — not left for somebody to remember.
+      const applied = await applyCreditToOpenBillsInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit }, inv.studentId, inv.currency);
+      return { movedMinor: excess, appliedMinor: applied.reduce((n, r) => n + r.appliedMinor, 0) };
     });
   }
 }

@@ -62,7 +62,7 @@ export const MONEY_GUIDES: ModuleGuide[] = [
           { who: "Guardian", text: "Mobile money (M-Pesa, MTN MoMo, Airtel) where the school's country has it: choose a provider, approve the prompt on the phone, and the page follows the status.", routes: ["GET /payments/mobile-money/options", "POST /payments/mobile-money/charge", "GET /payments/mobile-money/status"] },
           { who: "Gateway", text: "Signed webhooks and mobile-money callbacks post the payment through the one settlement path — idempotent on the gateway reference; a callback is a doorbell, the amount comes from the school's own record.", routes: ["POST /payments/webhook", "POST /payments/mobile-money/callback/:provider", "PUT /payments/mobile-money/callback/:provider"] },
           { who: "Bursar", text: "A dedicated bank account per pupil — transfers credit the oldest unpaid invoice automatically.", routes: ["GET /students/:id/virtual-account", "POST /students/:id/virtual-account"] },
-          { who: "Guardian / bursar", text: "Credit: prepay online, apply credit to an invoice, move an overpayment to credit.", routes: ["GET /students/:id/credit", "POST /students/:id/prepay/init", "POST /invoices/:id/apply-credit", "POST /invoices/:id/overpayment-to-credit"] },
+          { who: "Guardian / bursar", text: "Credit: prepay online (pupil or linked guardian only); credit is applied automatically to open bills when it arrives and to each bill as it is issued; apply any remainder to an invoice by hand; move an overpayment to credit.", routes: ["GET /students/:id/credit", "POST /students/:id/prepay/init", "POST /invoices/:id/apply-credit", "POST /invoices/:id/overpayment-to-credit"] },
         ],
       },
       {

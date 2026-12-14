@@ -60,14 +60,15 @@ const ALLOWED: Record<string, string> = {
  * formatter that landed later.
  */
 const ALLOWED_UNGROUPED: Record<string, { count: number; why: string }> = {
-  "fees/payment-plans.service.ts: studentCreditEntry": {
-    count: 1,
+  "fees/credit-apply.ts: studentCreditEntry": {
+    count: 2,
     why:
-      "One call, and its result is never a money figure: applyCreditToInvoice " +
+      "Two calls, and neither result is a money figure. applyCreditToInvoiceInTx " +
       "asks whether the pupil holds ANY credit at all, only to choose between " +
-      "'no credit' and 'no credit in THIS currency' in the refusal it is about " +
-      "to throw. The BALANCE beside it is grouped by currency, and the spend is " +
-      "filtered to one.",
+      "'no credit' and 'no credit in THIS currency' when it applies none; the " +
+      "balance it SPENDS is filtered to the bill's currency. pupilsWithCredit " +
+      "asks only WHICH pupils hold any credit (> 0) so a fee run skips the rest " +
+      "— the set is all it returns, never a sum.",
   },
 };
 

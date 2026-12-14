@@ -49,7 +49,11 @@ function makeService(loan: Record<string, unknown> | null, line: { invoiceId: st
       create: jest.fn().mockResolvedValue({ id: "inv-1" }),
       update: jest.fn().mockResolvedValue({}),
     },
-    payment: { create: paymentCreate, aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 15000 } }), findMany: jest.fn().mockResolvedValue([{ amountMinor: 15000, kind: "PAYMENT" }]) },
+    // groupBy: nothing awaiting approval (pendingByInvoice).
+    payment: { create: paymentCreate, groupBy: jest.fn().mockResolvedValue([]), aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 0 } }),
+      // Nothing paid on the bill BEFORE the desk takes the fine — the desk now
+      // refuses to take money the bill no longer owes (fees/credit-apply.ts).
+      findMany: jest.fn().mockResolvedValue([]) },
     school: { findFirst: jest.fn().mockResolvedValue({ currency: "NGN" }) },
   };
   const db = {
@@ -104,6 +108,17 @@ describe("paying a fine", () => {
     expect(paymentCreate).toHaveBeenCalled();
     const data = paymentCreate.mock.calls[0][0].data;
     expect(data).toMatchObject({ invoiceId: "inv-1", amountMinor: 15000, status: "POSTED", kind: "PAYMENT" });
+  });
+
+  // The bill a fine sits on can be paid by OTHER doors — online by the
+  // family, or from credit applied automatically. The desk must not then take
+  // the fine again and print a receipt for money the school already has.
+  it("refuses to take a fine the bill no longer owes, and posts nothing", async () => {
+    const { svc, tx, paymentCreate } = makeService({ ...paidLoan, finePaid: false, finePaidAt: null });
+    (tx.payment.findMany as jest.Mock).mockResolvedValue([{ amountMinor: 15000, kind: "PAYMENT" }]);
+    (tx.invoice.findFirst as jest.Mock).mockResolvedValue({ totalMinor: 15000, reference: "INV-9", currency: "NGN", status: "PAID" });
+    await expect(svc.payFine(librarian as never, LOAN)).rejects.toThrow(/INV-9 that this fine is on has already been paid/);
+    expect(paymentCreate).not.toHaveBeenCalled();
   });
 
   it("still refuses to take the same fine twice", async () => {

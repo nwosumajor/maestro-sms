@@ -134,7 +134,10 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
     expect(seen.tranches).toHaveLength(3);
   });
 
-  it("prepayment webhook credits the ledger idempotently", async () => {
+  // CREDIT IS APPLIED AUTOMATICALLY (fees/credit-apply.ts): a prepayment no
+  // longer sits as a balance while the pupil has open bills — it pays them,
+  // oldest due first. These three used to assert the balance sat there.
+  it("prepayment webhook credits the ledger ONCE, and spends it on the pupil's open bills", async () => {
     const evt = {
       event: "charge.success",
       data: {
@@ -145,34 +148,39 @@ d("PaymentPlansService installments + credit (real Postgres)", () => {
     } as never;
     await svc.applyPrepayment(evt);
     await svc.applyPrepayment(evt); // retry — must not double-credit
+    const pre = await admin.query(`SELECT "deltaMinor" FROM student_credit_entry WHERE "studentId"=$1 AND reason='PREPAYMENT'`, [STUDENT]);
+    expect(pre.rows.map((r) => Number((r as { deltaMinor: number }).deltaMinor))).toEqual([40_000]);
+    // Open bills owe 60k (plan) + 25k (target): all 40k is spent on them.
+    const spent = await admin.query(
+      `SELECT COALESCE(SUM("amountMinor"),0) AS s FROM payment WHERE "invoiceId" = ANY($1::uuid[]) AND kind='CREDIT' AND status='POSTED'`,
+      [[planInvoice, targetInvoice]],
+    );
+    expect(Number((spent.rows[0] as { s: string }).s)).toBe(40_000);
     const bal = await svc.creditBalance(guardian(), STUDENT);
-    expect(bal.balanceMinor).toBe(40_000);
-    expect(bal.entries).toHaveLength(1);
+    expect(bal.balanceMinor).toBe(0);
+    // Each application is an APPLIED entry naming its bill, audited as automatic.
+    const applied = await admin.query(`SELECT reference FROM student_credit_entry WHERE "studentId"=$1 AND reason='APPLIED'`, [STUDENT]);
+    expect(applied.rows.length).toBeGreaterThan(0);
+    const audits = await admin.query(`SELECT metadata FROM audit_log WHERE "schoolId"=$1 AND action='fee.credit.apply'`, [SA]);
+    expect(audits.rows.every((r) => (r as { metadata: { auto: boolean } }).metadata.auto === true)).toBe(true);
   });
 
-  it("applies credit to an invoice: APPLIED entry + CREDIT payment, invoice PAID", async () => {
-    const { appliedMinor } = await svc.applyCreditToInvoice(staff(), targetInvoice);
-    expect(appliedMinor).toBe(25_000); // min(invoice balance 25k, credit 40k)
-    const bal = await svc.creditBalance(staff(), STUDENT);
-    expect(bal.balanceMinor).toBe(15_000);
-    const pay = await admin.query(`SELECT kind,status FROM payment WHERE "invoiceId" = $1`, [targetInvoice]);
-    expect(pay.rows[0]).toMatchObject({ kind: "CREDIT", status: "POSTED" });
-    const inv = await admin.query(`SELECT status FROM invoice WHERE id = $1`, [targetInvoice]);
-    expect((inv.rows[0] as { status: string }).status).toBe("PAID");
-    // Nothing left to apply -> 400.
+  it("the Apply credit button, with nothing left to apply, is refused", async () => {
     await expect(svc.applyCreditToInvoice(staff(), targetInvoice)).rejects.toMatchObject({ status: 400 });
   });
 
-  it("moves an overpayment to credit as a double-entry (system REFUND + OVERPAYMENT entry)", async () => {
-    const { movedMinor } = await svc.moveOverpaymentToCredit(staff(), overpaidInvoice);
+  it("moves an overpayment to credit as a double-entry (system REFUND + OVERPAYMENT entry), then spends it", async () => {
+    const { movedMinor, appliedMinor } = await svc.moveOverpaymentToCredit(staff(), overpaidInvoice);
     expect(movedMinor).toBe(10_000);
     const refund = await admin.query(
       `SELECT kind,status,"amountMinor" FROM payment WHERE "invoiceId" = $1 AND kind = 'REFUND'`,
       [overpaidInvoice],
     );
     expect(refund.rows[0]).toMatchObject({ kind: "REFUND", status: "POSTED", amountMinor: 10_000 });
+    // 45k still owed on the open bills, so the 10k moved is spent at once.
+    expect(appliedMinor).toBe(10_000);
     const bal = await svc.creditBalance(staff(), STUDENT);
-    expect(bal.balanceMinor).toBe(25_000); // 15k remaining + 10k moved
+    expect(bal.balanceMinor).toBe(0);
     // Not overpaid any more -> a second move is refused.
     await expect(svc.moveOverpaymentToCredit(staff(), overpaidInvoice)).rejects.toMatchObject({ status: 400 });
   });

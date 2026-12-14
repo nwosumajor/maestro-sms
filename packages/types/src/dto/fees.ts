@@ -620,6 +620,9 @@ export interface CreditBalanceDto {
   /** Whether paying ahead ONLINE is open: only once the school has a settlement
    *  account, since a prepayment is the school's money and must be split to it. */
   prepayOnline: boolean;
+  /** Whether THIS reader may pay ahead: the pupil or a linked guardian only —
+   *  never staff by role (api fees/payer.ts). Optional for older responses. */
+  payer?: boolean;
 }
 
 /** A maker-checker discount/waiver on an invoice. */

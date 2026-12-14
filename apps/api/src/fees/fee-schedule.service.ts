@@ -27,6 +27,7 @@
 //     `fee.read` for their own bills, not for the school's price list).
 // =============================================================================
 
+import { applyCreditToInvoiceInTx, pupilsWithCredit } from "./credit-apply";
 import { billFacts, defaultBillFmt, familyMessage, type BillFacts } from "./bill-facts";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
@@ -74,7 +75,7 @@ import { SchoolRegionService } from "../foundation/school-region.service";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
 import { ON_ROLL_STUDENT } from "../common/student-scope";
 import { peekInvoiceNumber, reserveInvoiceNumbers } from "./invoice-number";
-import { invoiceStatusForNet } from "./net-paid";
+import { invoiceStatusForNet, netPaidByInvoice } from "./net-paid";
 
 const PAGE_SIZE = 25;
 /** Pupils written per transaction. Each pupil is an invoice, its lines and an
@@ -947,6 +948,16 @@ export class FeeScheduleService {
                 );
               }
             }
+            // Credit the families already hold pays these bills now (fees/
+            // credit-apply.ts). ONE grouped query finds who has any, so a
+            // 200-pupil chunk does the per-bill work only for those few.
+            if (opts.issue && landed.length > 0) {
+              const holders = await pupilsWithCredit(tx, landed.map((r) => r.b.studentId));
+              for (const r of landed) {
+                if (!holders.has(r.b.studentId)) continue;
+                await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "INVOICE_ISSUED" }, r.id);
+              }
+            }
             await tx.feeGenerationRun.update({
               where: { id: runId },
               data: { created: { increment: landed.length }, skipped: { increment: missed.length }, heartbeatAt: new Date() },
@@ -1391,13 +1402,15 @@ export class FeeScheduleService {
    */
   private async tellFamilies(p: Principal, runId: string, studentIds: string[], label: string): Promise<void> {
     try {
-      const { invoiceIds, links } = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+      const { invoiceIds, links, paidBy } = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
         const invoices = await tx.invoice.findMany({
           where: { generationRunId: runId, studentId: { in: studentIds }, status: { in: ["ISSUED", "PARTIALLY_PAID", "PAID"] } },
           select: { id: true },
         });
         const links = await tx.parentChild.findMany({ where: { studentId: { in: studentIds } }, select: { parentId: true, studentId: true } });
-        return { invoiceIds: invoices.map((i) => i.id), links };
+        // What credit already paid on each (applied when the bill was issued).
+        const paidBy = invoices.length ? await netPaidByInvoice(tx, { invoiceId: { in: invoices.map((i) => i.id) } }) : new Map<string, number>();
+        return { invoiceIds: invoices.map((i) => i.id), links, paidBy };
       });
       const facts: BillFacts[] = [];
       for (let i = 0; i < invoiceIds.length; i += 1000) {
@@ -1420,7 +1433,8 @@ export class FeeScheduleService {
           ...familyMessage(
             bills,
             "New school fees invoice",
-            `The school has issued fees for ${label}. Open Fees in the portal to see each bill and how to pay.`,
+            `The school has issued fees for ${label}. Open Fees in the portal to see each bill and how to pay.` +
+              creditLines(bills, paidBy),
             fmt,
           ),
           data: { invoiceIds: bills.map((b) => b.invoiceId) },
@@ -1450,4 +1464,16 @@ export class FeeScheduleService {
   private async log(tx: TenantTx, p: Principal, action: string, entity: string, entityId: string, metadata?: Record<string, unknown>) {
     await this.audit.record({ actorId: p.userId, action, entity, entityId, schoolId: p.schoolId, metadata }, tx);
   }
+}
+
+/** "Credit already on the account paid ₦X of INV-…; ₦Y is left." — one line per bill credit touched. */
+function creditLines(bills: BillFacts[], paidBy: Map<string, number>): string {
+  const lines = bills
+    .filter((b) => (paidBy.get(b.invoiceId) ?? 0) > 0)
+    .map((b) => {
+      const paid = paidBy.get(b.invoiceId) ?? 0;
+      const left = b.totalMinor - paid;
+      return `Credit already on the account paid ${formatMoney(paid, b.currency)} of ${b.reference}${left <= 0 ? " — nothing is left to pay on it." : `; ${formatMoney(left, b.currency)} is left to pay.`}`;
+    });
+  return lines.length ? `\n\n${lines.join("\n")}` : "";
 }

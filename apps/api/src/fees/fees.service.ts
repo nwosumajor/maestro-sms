@@ -9,6 +9,7 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
+import { applyCreditToInvoiceInTx, applyCreditToOpenBillsInTx, pupilsWithCredit } from "./credit-apply";
 import { billFacts, billFactsByReference, familyMessage, type BillFacts } from "./bill-facts";
 import {
   resolveRegion,
@@ -517,10 +518,15 @@ export class FeesService {
 
   /** What a family is told when a bill is issued — and NOT "₦0.00 is due"
    *  when a waiver covered all of it. */
-  private issuedNotice(inv: { reference: string; totalMinor: number; currency: string; dueDate: Date }): string {
-    return inv.totalMinor <= 0
-      ? `Invoice ${inv.reference} has nothing to pay — it is fully covered by a discount or waiver.`
-      : `The school has issued invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)}, due on ${this.dateOnly(inv.dueDate)}.`;
+  private issuedNotice(inv: { reference: string; totalMinor: number; currency: string; dueDate: Date }, creditAppliedMinor = 0, balanceAfterMinor?: number): string {
+    if (inv.totalMinor <= 0) return `Invoice ${inv.reference} has nothing to pay — it is fully covered by a discount or waiver.`;
+    const issued = `The school has issued invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)}, due on ${this.dateOnly(inv.dueDate)}.`;
+    if (creditAppliedMinor <= 0) return issued;
+    const left = balanceAfterMinor ?? inv.totalMinor - creditAppliedMinor;
+    return (
+      `${issued} ${this.money(creditAppliedMinor, inv.currency)} of the credit already on the account has been applied to it, ` +
+      (left <= 0 ? "so it is fully paid — there is nothing to pay." : `so ${this.money(left, inv.currency)} is left to pay.`)
+    );
   }
 
   /** DRAFT -> ISSUED, then notify the student's guardians of the amount due. */
@@ -541,16 +547,21 @@ export class FeesService {
         data: { status: invoiceStatusForNet(0, inv.totalMinor), issuedAt: new Date() },
       });
       await this.log(tx, p, "fee.invoice.issue", "invoice", id);
-      return updated;
+      // Credit the family already holds pays the bill the moment it exists
+      // (fees/credit-apply.ts) — never a bill at full balance, then a reminder.
+      const credit = await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "INVOICE_ISSUED" }, id);
+      return { ...updated, creditAppliedMinor: credit.appliedMinor, balanceAfterMinor: credit.balanceAfterMinor };
     });
 
     const facts = await this.factsFor(p, [invoice.id]);
     await this.notifyGuardians(p, invoice.studentId, {
       type: "INVOICE_ISSUED",
-      ...this.familyMessage(facts.get(invoice.id), "New invoice", this.issuedNotice(invoice)),
+      ...this.familyMessage(facts.get(invoice.id), "New invoice", this.issuedNotice(invoice, invoice.creditAppliedMinor, invoice.balanceAfterMinor)),
       data: { invoiceId: invoice.id, reference: invoice.reference },
     });
-    return invoice;
+    const { creditAppliedMinor: _c, balanceAfterMinor: _b, ...plain } = invoice;
+    void _c; void _b;
+    return plain;
   }
 
   /**
@@ -577,6 +588,7 @@ export class FeesService {
    */
   async issueInvoices(p: Principal, ids: string[]): Promise<{ issued: string[]; skipped: Array<{ id: string; reason: string }> }> {
     const issued: Array<{ id: string; studentId: string; reference: string; totalMinor: number; currency: string; dueDate: Date }> = [];
+    const creditBy = new Map<string, { applied: number; left: number }>();
     const skipped: Array<{ id: string; reason: string }> = [];
     await this.db.runAsTenant(this.ctx(p), async (tx) => {
       for (const id of [...new Set(ids)]) {
@@ -604,14 +616,23 @@ export class FeesService {
         }
         await this.log(tx, p, "fee.invoice.issue", "invoice", id, { bulk: true });
       }
+      // Credit the families already hold pays these bills now. ONE grouped
+      // query decides who has any; only those pay the per-bill cost.
+      const holders = await pupilsWithCredit(tx, issued.map((i) => i.studentId));
+      for (const inv of issued) {
+        if (!holders.has(inv.studentId)) continue;
+        const r = await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "INVOICE_ISSUED" }, inv.id);
+        if (r.appliedMinor > 0) creditBy.set(inv.id, { applied: r.appliedMinor, left: r.balanceAfterMinor });
+      }
     });
     // Told AFTER the transaction, one family at a time: a notification failure
     // must not roll back invoices that are now real bills.
     const issuedFacts = await this.factsFor(p, issued.map((i) => i.id));
     for (const inv of issued) {
+      const c = creditBy.get(inv.id);
       await this.notifyGuardians(p, inv.studentId, {
         type: "INVOICE_ISSUED",
-        ...this.familyMessage(issuedFacts.get(inv.id), "New invoice", this.issuedNotice(inv)),
+        ...this.familyMessage(issuedFacts.get(inv.id), "New invoice", this.issuedNotice(inv, c?.applied ?? 0, c?.left)),
         data: { invoiceId: inv.id, reference: inv.reference },
       });
     }
