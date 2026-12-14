@@ -12,6 +12,7 @@
 // disabled path and signature verification are testable.
 // =============================================================================
 
+import { mayStartPaymentFor, STAFF_CANNOT_START_PAYMENT } from "./payer";
 import { payloadHash, paystackEventId } from "../payments/webhook-event-id";
 import { netPaidMinor } from "./net-paid";
 import { MoneyControlService } from "./money-control.service";
@@ -122,7 +123,8 @@ export class PaymentGatewayService {
   async paymentAvailability(
     p: Principal,
     invoiceId: string,
-  ): Promise<{ available: boolean; reason: string | null }> {
+  ): Promise<{ available: boolean; reason: string | null; payer: boolean }> {
+    let payer = false;
     const currency = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const inv = await tx.invoice.findFirst({ where: { id: invoiceId }, select: { studentId: true, currency: true } });
       // 404 AND THE SAME MESSAGE FOR BOTH BRANCHES, which is what the rule
@@ -139,12 +141,15 @@ export class PaymentGatewayService {
       // Identical status, identical text: the two cases must be indistinguishable
       // or the check is a probe.
       if (!inv) throw new NotFoundException("Invoice not found");
-      if (!(await this.canPay(tx, p, inv.studentId))) throw new NotFoundException("Invoice not found");
+      if (!(await this.canSeeBill(tx, p, inv.studentId))) throw new NotFoundException("Invoice not found");
+      payer = await mayStartPaymentFor(tx, p, inv.studentId);
       return inv.currency;
     });
+    // Staff who may see the bill but not pay it: say so BEFORE a button is drawn.
+    if (!payer) return { available: false, reason: STAFF_CANNOT_START_PAYMENT, payer };
     // No switchboard wired (unit wirings): fail OPEN, exactly as the gate does.
-    if (!this.channels) return { available: true, reason: null };
-    return this.channels.availabilityFor(currency);
+    if (!this.channels) return { available: true, reason: null, payer };
+    return { ...(await this.channels.availabilityFor(currency)), payer };
   }
 
   /**
@@ -175,9 +180,13 @@ export class PaymentGatewayService {
         // said otherwise, which is the one combination that confirms an invoice
         // exists to somebody who may not see it.
         if (!inv) throw new NotFoundException("Invoice not found");
-        // Payer must be able to see this invoice (their child's / own).
-        const visible = await this.canPay(tx, p, inv.studentId);
-        if (!visible) throw new NotFoundException("Invoice not found");
+        // Only the pupil or a LINKED guardian starts a payment (fees/payer.ts).
+        // Staff who can SEE the bill are told why, and where money received at
+        // the school goes instead — never "not found" about a bill on their screen.
+        if (!(await mayStartPaymentFor(tx, p, inv.studentId))) {
+          if (await this.canSeeBill(tx, p, inv.studentId)) throw new ForbiddenException(STAFF_CANNOT_START_PAYMENT);
+          throw new NotFoundException("Invoice not found");
+        }
         // ONLY AN ISSUED BILL CAN BE PAID.
         //
         // There was no status check at all: existence, visibility and a balance
@@ -930,7 +939,7 @@ export class PaymentGatewayService {
       const inv = await tx.invoice.findFirst({ where: { id: invoiceId }, select: { studentId: true, currency: true } });
       // Same rule as every other invoice read here: 404, same message both ways.
       if (!inv) throw new NotFoundException("Invoice not found");
-      if (!(await this.canPay(tx, p, inv.studentId))) throw new NotFoundException("Invoice not found");
+      if (!(await this.canSeeBill(tx, p, inv.studentId))) throw new NotFoundException("Invoice not found");
       return inv.currency;
     });
 
@@ -1036,12 +1045,13 @@ export class PaymentGatewayService {
     });
   }
 
-  private async canPay(tx: import("../integrity/integrity.foundation").TenantTx, p: Principal, studentId: string): Promise<boolean> {
+  private async canSeeBill(tx: import("../integrity/integrity.foundation").TenantTx, p: Principal, studentId: string): Promise<boolean> {
     if (p.userId === studentId) return true;
     const link = await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } });
     if (link) return true;
-    // The finance office may pay on a family's behalf; nobody else, and no
-    // standing super_admin scope.
+    // The finance office may SEE a bill's payment state and CONFIRM a charge the
+    // family already made (verify-on-return moves no money); it may NOT start
+    // one — that is `mayStartPaymentFor` (fees/payer.ts). No super_admin scope.
     return inFinanceOffice(p.roles);
   }
 }

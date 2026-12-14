@@ -8,6 +8,7 @@
 // family's figures.
 // =============================================================================
 
+import { mayStartPaymentFor } from "./payer";
 import { Controller, Get, Inject, NotFoundException, Param, ParseUUIDPipe } from "@nestjs/common";
 import { FEES_PERMISSIONS, MODULES, type ClassFeeStatusDto, type FamilyBillsDto, type PupilFeeSummaryDto } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
@@ -85,10 +86,9 @@ export class FamilyFeesController {
   @RequirePermission(FEES_PERMISSIONS.FEE_READ)
   bills(@CurrentPrincipal() p: Principal, @Param("studentId") studentId: string): Promise<FamilyBillsDto> {
     return this.db.runAsTenantReadOnly({ schoolId: p.schoolId, userId: p.userId }, async (tx) => {
-      const mine =
-        (p.roles.includes("student") && p.userId === studentId) ||
-        Boolean(await tx.parentChild.findFirst({ where: { parentId: p.userId, studentId }, select: { id: true } }));
-      if (!mine) throw new NotFoundException("Not found");
+      // The SAME rule every payment door applies (fees/payer.ts): this page
+      // exists only to start a checkout.
+      if (!(await mayStartPaymentFor(tx, p, studentId))) throw new NotFoundException("Not found");
       const [pupil, invoices] = await Promise.all([
         tx.user.findFirst({ where: { id: studentId }, select: { name: true } }),
         tx.invoice.findMany({
