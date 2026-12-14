@@ -745,6 +745,7 @@ export class NotificationService {
       const result = this.channels
         ? await this.channels.deliver({
             channel: a.channel,
+            schoolId: job.schoolId,
             target: a.target,
             title: plan.notification.title,
             body: plan.notification.body,

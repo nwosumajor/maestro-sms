@@ -11,6 +11,7 @@ import { LoggingChannelProvider } from "./logging-channel.provider";
 import { TwilioChannelProvider } from "./twilio-channel.provider";
 import { EmailService } from "./email.service";
 import { EmailChannelProvider } from "./email-channel.provider";
+import { EmailBrandService } from "./email-brand.service";
 import { NotificationRecoveryService, NOTIFICATION_RECOVERY_QUEUE } from "./notification-recovery.service";
 import { NotificationRecoveryProcessor } from "./notification-recovery.processor";
 import { NotificationRecoveryScheduler } from "./notification-recovery.scheduler";
@@ -42,14 +43,15 @@ import { NotificationRecoveryScheduler } from "./notification-recovery.scheduler
     NotificationRecoveryProcessor,
     NotificationRecoveryScheduler,
     EmailService,
+    EmailBrandService,
     MessageCreditsService,
     {
       provide: NOTIFICATION_CHANNEL_PROVIDER,
-      inject: [EmailService],
-      useFactory: (email: EmailService) => {
+      inject: [EmailService, EmailBrandService],
+      useFactory: (email: EmailService, brands: EmailBrandService) => {
         const inner =
           process.env.SMS_PROVIDER === "twilio" ? new TwilioChannelProvider() : new LoggingChannelProvider();
-        return new EmailChannelProvider(email, inner);
+        return new EmailChannelProvider(email, inner, brands);
       },
     },
   ],

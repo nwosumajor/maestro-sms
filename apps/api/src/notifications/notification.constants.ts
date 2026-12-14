@@ -25,6 +25,8 @@ export interface DeliverNotificationJob {
  *  the recipient may already see (title/body/target). */
 export interface ChannelDeliveryRequest {
   channel: NotificationChannelValue;
+  /** The school sending it — decides whose brand an email carries. */
+  schoolId?: string;
   target: string;
   title: string;
   body: string;
