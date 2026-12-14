@@ -12,6 +12,7 @@ import { money } from "@/lib/format";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { readApiError } from "@/lib/api-error";
 
+import { QuantityStepper } from "@/components/ui/quantity-stepper";
 import { NumberInput } from "@/components/ui/number-input";
 type Student = Serialized<IdNameDto>;
 type FeeItem = Serialized<FeeItemDto>;
@@ -139,7 +140,7 @@ export function FeesAdmin({ students, items }: { students: Student[]; items: Fee
                   )}
                   <Input placeholder="Description" value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} className="min-w-[10rem] flex-1" />
                   <NumberInput decimals={2} placeholder="Amount" value={l.amountMajor} onChange={(e) => setLine(i, { amountMajor: e.target.value })} className="w-28" />
-                  <NumberInput min={1} value={l.quantity} onChange={(e) => setLine(i, { quantity: Math.max(1, Number(e.target.value)) })} className="w-16" />
+                  <QuantityStepper value={l.quantity} onChange={(n) => setLine(i, { quantity: n })} label={`Quantity for line ${i + 1}`} />
                   {lines.length > 1 && (
                     <Button type="button" size="sm" variant="ghost" aria-label={`Remove invoice line ${i + 1}`} onClick={() => setLines((xs) => xs.filter((_, idx) => idx !== i))}>✕</Button>
                   )}
