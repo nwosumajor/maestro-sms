@@ -109,7 +109,7 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
       {
         title: "Branding",
         steps: [
-          { who: "Administrator", text: "Upload or remove the logo (square), set the theme; everyone reads the branding.", routes: ["GET /schools/branding", "POST /schools/branding/logo", "DELETE /schools/branding/logo", "POST /schools/branding/theme", "GET /schools/branding/me", "GET /public/schools/:slug/branding"] },
+          { who: "Administrator", text: "Upload or remove the logo (any image is squared, trimmed and resized in the browser first), set the colour from the chart, a hex code or sliders; everyone reads the branding.", routes: ["GET /schools/branding", "POST /schools/branding/logo", "DELETE /schools/branding/logo", "POST /schools/branding/theme", "GET /schools/branding/me", "GET /public/schools/:slug/branding"] },
         ],
       },
       {

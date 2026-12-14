@@ -1,6 +1,7 @@
 "use client";
 
 import type { ContactDto, MedicalRecordDto, StudentProfileDto, Serialized } from "@sms/types";
+import { stripPersonNameInput } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -150,7 +151,7 @@ export function StudentAdmin({
               </div>
             ))}
             <form onSubmit={addContact} className="flex flex-wrap items-end gap-2">
-              <Text id="c-name" label="Name" value={c.name} onChange={(v) => setC({ ...c, name: v })} />
+              <Text id="c-name" label="Name" value={c.name} onChange={(v) => setC({ ...c, name: stripPersonNameInput(v).value })} />
               <Text id="c-rel" label="Relationship" value={c.relationship} onChange={(v) => setC({ ...c, relationship: v })} />
               <Text id="c-phone" label="Phone" value={c.phone} onChange={(v) => setC({ ...c, phone: v })} />
               <Button type="submit" disabled={cBusy || !c.name || !c.relationship || !c.phone}>{cBusy ? "Adding…" : "Add contact"}</Button>

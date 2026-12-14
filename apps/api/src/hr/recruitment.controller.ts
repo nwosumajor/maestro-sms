@@ -25,6 +25,7 @@ import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { RecruitmentService } from "./recruitment.service";
 import { safeFilename } from "../documents/safe-content-type";
@@ -37,7 +38,7 @@ const reqSchema = z.object({
 });
 const reqStatusSchema = z.object({ status: z.enum(["DRAFT", "OPEN", "CLOSED", "FILLED"]) });
 const applicantSchema = z.object({
-  name: z.string().min(1).max(160),
+  name: personName(160),
   email: z.string().email(),
   phone: z.string().max(40).nullish(),
   notes: z.string().max(2000).nullish(),
@@ -56,7 +57,7 @@ interface UploadedCv {
 
 const publicApplySchema = z.object({
   requisitionId: z.string().uuid(),
-  name: z.string().min(1).max(160),
+  name: personName(160),
   email: z.string().email().max(200),
   phone: z.string().max(40).optional(),
   note: z.string().max(2000).optional(),

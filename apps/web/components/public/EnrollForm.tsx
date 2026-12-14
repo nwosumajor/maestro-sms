@@ -4,6 +4,7 @@ import * as React from "react";
 import type { PublicSchoolDto } from "@sms/types";
 import { formatMoney } from "@sms/types";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -264,7 +265,7 @@ export function EnrollForm({
       <div className="space-y-3">
         <p className="text-sm font-medium">Parent / guardian</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5"><Label htmlFor="e-pn">Full name *</Label><Input id="e-pn" value={f.parentName} onChange={set("parentName")} required /></div>
+          <div className="space-y-1.5"><Label htmlFor="e-pn">Full name *</Label><NameInput id="e-pn" value={f.parentName} onChange={set("parentName")} required /></div>
           <div className="space-y-1.5"><Label htmlFor="e-pe">Email *</Label><Input id="e-pe" type="email" value={f.parentEmail} onChange={set("parentEmail")} required /></div>
           <div className="space-y-1.5"><Label htmlFor="e-pp">Phone</Label><Input id="e-pp" value={f.parentPhone} onChange={set("parentPhone")} /></div>
           <div className="space-y-1.5"><Label htmlFor="e-rel">Relationship to child</Label><Input id="e-rel" value={f.relationship} onChange={set("relationship")} placeholder="Mother / Father / Guardian" /></div>
@@ -275,7 +276,7 @@ export function EnrollForm({
       <div className="space-y-3">
         <p className="text-sm font-medium">Child</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5"><Label htmlFor="e-cn">Full name *</Label><Input id="e-cn" value={f.childName} onChange={set("childName")} required /></div>
+          <div className="space-y-1.5"><Label htmlFor="e-cn">Full name *</Label><NameInput id="e-cn" value={f.childName} onChange={set("childName")} required /></div>
           <div className="space-y-1.5"><Label htmlFor="e-dob">Date of birth</Label><Input id="e-dob" type="date" value={f.childDob} onChange={set("childDob")} /></div>
           <div className="space-y-1.5"><Label htmlFor="e-gen">Gender</Label><Input id="e-gen" value={f.childGender} onChange={set("childGender")} /></div>
           <div className="space-y-1.5"><Label htmlFor="e-cls">Desired class / grade</Label><Input id="e-cls" value={f.desiredClass} onChange={set("desiredClass")} placeholder="JSS1" /></div>

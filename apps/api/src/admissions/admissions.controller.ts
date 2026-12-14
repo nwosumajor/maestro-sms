@@ -11,16 +11,17 @@ import { Public } from "../auth/public.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { AdmissionsService } from "./admissions.service";
 
 const detailsSchema = z.object({
-  parentName: z.string().min(1).max(200),
+  parentName: personName(200),
   parentEmail: z.string().email(),
   parentPhone: z.string().max(40).nullish(),
   parentAddress: z.string().max(400).nullish(),
   relationship: z.string().max(60).nullish(),
-  childName: z.string().min(1).max(200),
+  childName: personName(200),
   childDob: isoDay.nullish(),
   childGender: z.string().max(20).nullish(),
   desiredClass: z.string().max(80).nullish(),
@@ -30,10 +31,10 @@ const detailsSchema = z.object({
 
 const submitSchema = z.object({
   schoolSlug: z.string().min(1).max(80),
-  applicantName: z.string().min(1).max(200),
+  applicantName: personName(200),
   applicantEmail: z.string().email(),
   applicantPhone: z.string().max(40).nullish(),
-  childName: z.string().min(1).max(200),
+  childName: personName(200),
   childDob: isoDay.nullish(),
   desiredClass: z.string().max(80).nullish(),
   notes: z.string().max(2000).nullish(),

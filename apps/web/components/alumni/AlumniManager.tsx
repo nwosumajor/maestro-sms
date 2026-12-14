@@ -8,6 +8,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { postSms } from "@/components/game/play-ui";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -86,7 +87,7 @@ export function AlumniManager({ alumni }: { alumni: Alumnus[] }) {
       <Card>
         <CardHeader><CardTitle className="text-base">Add an alumnus</CardTitle></CardHeader>
         <CardContent className="flex flex-wrap items-end gap-2">
-          <div className="space-y-1.5"><Label>Name</Label><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
+          <div className="space-y-1.5"><Label>Name</Label><NameInput value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Email</Label><Input value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Grad year</Label><NumberInput className="w-24" value={f.graduationYear} onChange={(e) => setF({ ...f, graduationYear: e.target.value })} /></div>
           <div className="space-y-1.5"><Label>Occupation</Label><Input value={f.occupation} onChange={(e) => setF({ ...f, occupation: e.target.value })} /></div>

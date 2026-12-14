@@ -8,6 +8,7 @@ import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { AdminService } from "./admin.service";
 import { StudentImportService } from "./student-import.service";
@@ -16,7 +17,7 @@ import { JobRunsService } from "../maintenance/job-runs.service";
 
 const roleSchema = z.object({ roleName: z.string().min(1).max(40) });
 const createUserSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: personName(200),
   // OPTIONAL: omit it and the service generates a school-scoped login identifier
   // (first.last@<slug>.com). Supplying one stays supported for
   // staff who already have a real address they want to sign in with.
@@ -46,7 +47,7 @@ const createUserSchema = z.object({
  * being quietly dropped.
  */
 const sisRowShape = {
-  name: z.string().min(1).max(200),
+  name: personName(200),
   // Optional: omitted => a sign-in identifier is generated from the name and the
   // school's domain. Most pupils have no address of their own.
   email: z.string().email().nullish(),

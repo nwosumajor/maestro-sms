@@ -42,6 +42,7 @@ import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { optionalPersonName, personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { JobRunsService, type JobStatusDto } from "../maintenance/job-runs.service";
 import { OperatorService } from "./operator.service";
@@ -93,7 +94,7 @@ const delegationSchema = z.object({
 
 const platformStaffSchema = z.object({
   email: z.string().email(),
-  name: z.string().min(1).max(120),
+  name: personName(120),
 });
 const staffStatusSchema = z.object({ status: z.enum(["ACTIVE", "DISABLED"]) });
 // Bounded 0..GRACE_DAYS_MAX — the cap is what makes grace DELEGABLE (bounded
@@ -136,7 +137,7 @@ const exportSchema = z.object({
   includeMedical: z.boolean().optional(),
 });
 const adminSchema = z.object({
-  name: z.string().min(1).max(120),
+  name: personName(120),
   email: z.string().email(),
   password: z.string().min(8).max(200).optional(),
   role: z.enum(["school_admin", "principal", "head_admin", "hr_manager"]).optional(),
@@ -170,7 +171,7 @@ const provisionSchema = z
     admins: z.array(adminSchema).min(1).max(6).optional(),
     // Proprietor contact + address for the operator directory (optional here —
     // provisioning falls back to the linked onboarding request's values).
-    ownerName: z.string().max(160).optional(),
+    ownerName: optionalPersonName(160).optional(),
     ownerPhone: z.string().max(40).optional(),
     address: z.string().max(400).optional(),
     // Provisioning from a public onboarding request links + auto-APPROVEs it.

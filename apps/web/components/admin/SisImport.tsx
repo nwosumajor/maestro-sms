@@ -4,6 +4,8 @@ import {
   BULK_IMPORT_MAX_ROWS,
   bulkImportTooLarge,
   parseCsv,
+  personNameProblem,
+  PERSON_NAME_RULE,
   SIS_IMPORT_COLUMNS,
   SIS_IMPORT_HEADERS,
   SIS_REQUIRED_PROFILE_FIELDS,
@@ -34,6 +36,19 @@ type Batch = Serialized<StudentImportBatchDto>;
 
 /** Which profile fields the family is asked for when a column is left blank. */
 const REQUIRED_FOR_COMPLETE = new Set<string>(SIS_REQUIRED_PROFILE_FIELDS);
+
+
+/** Say which rows hold a name the server will refuse — BEFORE the upload, naming
+ *  the row, rather than one "Bad request" for the whole file. */
+function badNameRows(parsed: Record<string, string>[]): string | null {
+  const bad = parsed
+    .map((r, i) => ({ name: r.name ?? "", row: i + 1 }))
+    .filter((x) => x.name && personNameProblem(x.name));
+  if (bad.length === 0) return null;
+  const shown = bad.slice(0, 5).map((x) => `row ${x.row} ("${x.name}")`).join(", ");
+  const more = bad.length > 5 ? ` and ${bad.length - 5} more` : "";
+  return `${bad.length} name(s) need fixing: ${shown}${more}. ${PERSON_NAME_RULE}`;
+}
 
 export function SisImport({ batches, currentUserId }: { batches: Batch[]; currentUserId: string }) {
   const router = useRouter();
@@ -93,6 +108,8 @@ export function SisImport({ batches, currentUserId }: { batches: Batch[]; curren
         return row;
       });
     if (rows.length === 0) { setMsg("No valid rows — every row needs at least a name."); return; }
+    const nameProblem = badNameRows(parsed);
+    if (nameProblem) { setMsg(nameProblem); return; }
     // Say it BEFORE the upload. The server refuses the same file with the same
     // sentence; meeting that after choosing a file teaches nothing the picker
     // could have said first.

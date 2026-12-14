@@ -6,6 +6,7 @@ import type { ApplicantDto, JobRequisitionDto, Serialized } from "@sms/types";
 import { postWithStepUp } from "@/lib/stepup";
 import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -155,7 +156,7 @@ function ApplicantForm({ reqId, post, busy }: { reqId: string; post: (p: string,
   };
   return (
     <form onSubmit={add} className="flex items-end gap-2">
-      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Applicant" className="h-8 w-32" />
+      <NameInput value={name} onChange={(e) => setName(e.target.value)} placeholder="Applicant" className="h-8 w-32" />
       <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="email" className="h-8 w-40" />
       <Button type="submit" size="sm" variant="outline" disabled={busy === `ap-${reqId}`}>Add</Button>
     </form>

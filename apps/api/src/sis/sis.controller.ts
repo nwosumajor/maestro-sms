@@ -10,6 +10,7 @@ import { RequirePermission } from "../auth/require-permission.decorator";
 import { RequireStepUp } from "../auth/require-stepup.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { SisService } from "./sis.service";
 
@@ -53,7 +54,7 @@ const _familySchemaIsComplete: Exclude<SisFamilyField, _FamilySchemaKeys> | Excl
 void _familySchemaIsComplete;
 
 const contactSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: personName(200),
   relationship: z.string().min(1).max(100),
   phone: z.string().min(1).max(50),
   email: z.string().email().nullish(),

@@ -26,6 +26,7 @@ import {
   toMajor,
 } from "@sms/types";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -308,7 +309,7 @@ export function OnboardForm({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="o-name">Your name *</Label>
-            <Input id="o-name" value={f.contactName} onChange={set("contactName")} required />
+            <NameInput id="o-name" value={f.contactName} onChange={set("contactName")} required />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="o-role">Your role at the school *</Label>
@@ -331,7 +332,7 @@ export function OnboardForm({
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="o-principal-name">Principal / head of school&apos;s name</Label>
-                <Input id="o-principal-name" value={f.principalName} onChange={set("principalName")} />
+                <NameInput id="o-principal-name" value={f.principalName} onChange={set("principalName")} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="o-principal-email">Principal&apos;s email</Label>
@@ -344,7 +345,7 @@ export function OnboardForm({
           )}
           <div className="space-y-1.5">
             <Label htmlFor="o-owner-name">School owner / proprietor&apos;s name *</Label>
-            <Input id="o-owner-name" value={f.ownerName} onChange={set("ownerName")} required />
+            <NameInput id="o-owner-name" value={f.ownerName} onChange={set("ownerName")} required />
             <p className="text-xs text-muted-foreground">If that&apos;s you, enter your own name.</p>
           </div>
           <div className="space-y-1.5">

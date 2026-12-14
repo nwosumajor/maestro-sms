@@ -77,11 +77,37 @@ export async function readApiError(res: Response, fallback?: string): Promise<st
   const text = await res.text().catch(() => "");
   if (text) {
     try {
-      const parsed = JSON.parse(text) as { message?: string | string[] };
+      const parsed = JSON.parse(text) as {
+        message?: string | string[];
+        fieldErrors?: Record<string, string[] | undefined>;
+        formErrors?: string[];
+      };
       serverMessage = Array.isArray(parsed.message) ? parsed.message.join(", ") : parsed.message ?? null;
+      // A boundary-validation refusal (ZodValidationPipe sends Zod's flatten())
+      // carries no `message` — the reason is per FIELD. Without this the user
+      // was told only "Bad request" for a name with a digit in it.
+      if (!serverMessage) serverMessage = validationMessage(parsed.fieldErrors, parsed.formErrors);
     } catch {
       serverMessage = text;
     }
   }
   return interpretApiError(res.status, serverMessage, fallback);
+}
+
+/** "name: A name can use letters…" from Zod's flatten(), or null if empty. */
+function validationMessage(
+  fieldErrors: Record<string, string[] | undefined> | undefined,
+  formErrors: string[] | undefined,
+): string | null {
+  const parts: string[] = [...(formErrors ?? [])];
+  for (const [field, msgs] of Object.entries(fieldErrors ?? {})) {
+    for (const m of msgs ?? []) parts.push(`${humanField(field)}: ${m}`);
+  }
+  return parts.length ? Array.from(new Set(parts)).join(" ") : null;
+}
+
+/** parentName -> "Parent name" */
+function humanField(field: string): string {
+  const words = field.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

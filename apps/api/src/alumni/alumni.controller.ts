@@ -6,12 +6,13 @@ import { z } from "zod";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { AlumniService } from "./alumni.service";
 import { boundedInt, pageNumber } from "../common/status-filter";
 
 const baseSchema = {
-  name: z.string().min(1).max(200),
+  name: personName(200),
   email: z.string().email().nullish(),
   phone: z.string().max(40).nullish(),
   graduationYear: z.number().int().min(1900).max(2200).nullish(),

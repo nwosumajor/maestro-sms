@@ -4,6 +4,7 @@ import type { PlanPriceDto, PublicSchoolDto, PublicSchoolPageDto } from "@sms/ty
 import { z } from "zod";
 import { Public } from "../auth/public.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { optionalPersonName, personName } from "../common/person-name";
 import { RateLimitGuard } from "../common/rate-limit.guard";
 import { pageNumber } from "../common/status-filter";
 import { PlanPricingService } from "../billing/plan-pricing.service";
@@ -24,15 +25,15 @@ const onboardingSchema = z.object({
   // Contact person — phone is required (the review team follows up by call).
   // Proprietor/owner — the business relationship the platform bills. Required:
   // the operator directory keys on it. May be the same person as the contact.
-  ownerName: z.string().min(1).max(160),
+  ownerName: personName(160),
   ownerPhone: z.string().min(5).max(40),
-  contactName: z.string().min(1).max(160),
+  contactName: personName(160),
   contactRole: z.enum(ONBOARDING_CONTACT_ROLES),
   contactEmail: z.string().email(),
   contactPhone: z.string().min(5).max(40),
   // The principal, when the requester is somebody else — optional; the
   // operator can add it at provisioning. An empty string means "not given".
-  principalName: z.string().max(160).nullish(),
+  principalName: optionalPersonName(160).nullish(),
   principalEmail: z.union([z.string().email().max(200), z.literal("")]).nullish(),
   desiredSlug: z.string().max(40).nullish(),
   // Requested tier + add-on modules (wish-only; service re-validates against the
