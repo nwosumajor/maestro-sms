@@ -96,6 +96,17 @@ d("platform finance (real Postgres)", () => {
   };
   const mine = (month: Date, school: string, currency = "NGN") =>
     client.platformFinanceMonth.findUnique({ where: { schoolId_month_currency: { schoolId: school, month, currency } } });
+  // The rollup is FLEET-WIDE, so it also writes rows for schools OTHER suites
+  // are running against — and those rows (FK to school, RESTRICT) then block
+  // that suite deleting its own school: disputes.service.e2e failed CI on
+  // exactly that, a test passing and its cleanup refused. Drop every row that
+  // is not this suite's the moment the rollup returns, so the window is
+  // milliseconds rather than the length of this suite.
+  const rollupMine = async (trigger: "SCHEDULED" | "MANUAL") => {
+    const r = await svc.rollup(trigger);
+    await admin.query(`DELETE FROM platform_finance_month WHERE NOT ("schoolId" = ANY($1))`, [[S1, S2]]);
+    return r;
+  };
   const wipe = async () => {
     await admin.query(`DELETE FROM platform_finance_month`);
     await admin.query(`DELETE FROM platform_finance_month_state`);
@@ -198,7 +209,7 @@ d("platform finance (real Postgres)", () => {
 
   it("the first run backfills twelve months and records income with no rate card as zero cost", async () => {
     svc.at = T0;
-    const r = await svc.rollup("MANUAL");
+    const r = await rollupMine("MANUAL");
     expect(r.failed).toBe(0);
     expect(r.months).toBe(12);
     expect(r.skipped).toBe(0);
@@ -236,7 +247,7 @@ d("platform finance (real Postgres)", () => {
 
   it("a month that ended with NO rate card is restated once a card exists", async () => {
     svc.at = T1;
-    await svc.rollup("SCHEDULED"); // closes M0 at zero cost
+    await rollupMine("SCHEDULED"); // closes M0 at zero cost
     expect((await client.platformFinanceMonthState.findUnique({ where: { month: M0 } }))?.closedAt).not.toBeNull();
     expect(Number((await mine(M0, S1))!.messagingCostMinor)).toBe(0);
 
@@ -248,7 +259,7 @@ d("platform finance (real Postgres)", () => {
       expect.anything(),
     );
 
-    const r = await svc.rollup("MANUAL");
+    const r = await rollupMine("MANUAL");
     expect(r.failed).toBe(0);
     const s1 = (await mine(M0, S1))!;
     // 1.5% + 10,000 on each charge: 25,000 + 40,000 on the two subscription
@@ -283,7 +294,7 @@ d("platform finance (real Postgres)", () => {
     const frozen = (await mine(M0, S1))!;
     const M1 = addMonths(M0, 1);
     await svc.setRates(operator, { ...RATES, smsPer1000Minor: 9_000_000, infraMonthlyMinor: 90_000_000 });
-    const r = await svc.rollup("MANUAL");
+    const r = await rollupMine("MANUAL");
     expect(r.failed).toBe(0);
     expect(r.months).toBe(1); // the running month
     expect(r.skipped).toBe(11);
@@ -301,7 +312,7 @@ d("platform finance (real Postgres)", () => {
     const M1 = addMonths(M0, 1);
     const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM platform_finance_month WHERE month = $1`, [M1])).rows[0].n;
     const before = await count();
-    await svc.rollup("MANUAL");
+    await rollupMine("MANUAL");
     expect(await count()).toBe(before);
   });
 
