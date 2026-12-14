@@ -380,6 +380,23 @@ d("platform finance (real Postgres)", () => {
     expect(one.trend).toHaveLength(1);
   });
 
+  // A school can be PURGED while the rollup runs (in CI, suites delete their
+  // schools beside this one). Its row failed the foreign key and the WHOLE
+  // month with it. Now a school already gone is skipped and the month saves.
+  it("a school removed during the run is skipped, not the whole month", async () => {
+    const gone = randomUUID();
+    const row = (schoolId: string) => ({
+      schoolId, currency: "NGN", pupils: 1, subscriptionMinor: 0, subscriptionPayments: 0, takeRateMinor: 0, takeRatePayments: 0,
+      creditSalesMinor: 0, creditPurchases: 0, gatewayFeeMinor: 0, commissionMinor: 0, smsCount: 0, whatsappCount: 0, emailCount: 0,
+      messagingCostMinor: 0, storageBytes: 0, storageCostMinor: 0, infraCostMinor: 0,
+    });
+    const month = addMonths(M0, -11);
+    const write = (svc as unknown as { writeMonth: (c: PrismaClient, m: Date, r: unknown[], meta: unknown) => Promise<void> }).writeMonth.bind(svc);
+    await expect(write(client, month, [row(S1), row(gone)], { now: new Date(), closed: true, ratesAt: null, schools: 2 })).resolves.toBeUndefined();
+    const written = await client.platformFinanceMonth.findMany({ where: { month }, select: { schoolId: true } });
+    expect(written.map((w) => w.schoolId)).toEqual([S1]);
+  });
+
   it("refuses a rate card it cannot mean", async () => {
     await expect(svc.setRates(operator, { ...RATES, smsPer1000Minor: -1 })).rejects.toThrow(/whole number/);
     await expect(svc.setRates(operator, { ...RATES, gatewayFees: [{ currency: "XXX", percentBp: 1, flatMinor: 0, capMinor: null }] })).rejects.toThrow(/not a currency/);

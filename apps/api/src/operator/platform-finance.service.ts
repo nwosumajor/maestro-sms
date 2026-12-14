@@ -413,10 +413,29 @@ export class PlatformFinanceService {
   ): Promise<void> {
     await client.$transaction(
       async (tx) => {
+        // A SCHOOL CAN BE PURGED WHILE THE ROLLUP RUNS. Its row then fails the
+        // foreign key and took the WHOLE month with it ("could not compute
+        // 2026-12") — found in CI, where suites delete their schools beside
+        // this one, and possible in production during a purge. KEY SHARE locks
+        // the schools being written (a delete waits for this commit, as the FK
+        // check itself would make it), and a school already gone is simply not
+        // written: it has no month to report.
+        const ids = [...new Set(rows.map((r) => r.schoolId))];
+        const present = ids.length
+          ? new Set(
+              (await tx.$queryRaw<Array<{ id: string }>>(
+                Prisma.sql`SELECT id FROM school WHERE id = ANY(${ids}::uuid[]) FOR KEY SHARE`,
+              )).map((r) => r.id),
+            )
+          : new Set<string>();
+        const live = rows.filter((r) => present.has(r.schoolId));
+        if (live.length < rows.length) {
+          this.logger.warn(`Finance rollup ${month.toISOString().slice(0, 7)}: ${rows.length - live.length} row(s) skipped for school(s) removed during the run`);
+        }
         await tx.platformFinanceMonth.deleteMany({ where: { month } });
-        for (let i = 0; i < rows.length; i += INSERT_CHUNK) {
+        for (let i = 0; i < live.length; i += INSERT_CHUNK) {
           await tx.platformFinanceMonth.createMany({
-            data: rows.slice(i, i + INSERT_CHUNK).map((r) => ({
+            data: live.slice(i, i + INSERT_CHUNK).map((r) => ({
               schoolId: r.schoolId,
               month,
               currency: r.currency,
