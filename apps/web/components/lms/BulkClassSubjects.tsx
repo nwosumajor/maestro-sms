@@ -19,6 +19,7 @@
 // They are optional here for the same reason the single form leaves them
 // optional: sending a blank would reset a quota somebody had already set.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -48,7 +49,7 @@ export function BulkClassSubjects({
 }) {
   const router = useRouter();
   const teachers = users.filter((u) => u.roles.includes("teacher"));
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [rows, setRows] = React.useState<Row[]>([blank()]);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);

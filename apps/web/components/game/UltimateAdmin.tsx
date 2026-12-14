@@ -6,6 +6,7 @@
 //  - CreateUltimateForm  — create a competition (super_admin only)
 // All gating is enforced server-side; these only render for permitted callers.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, Serialized, UltimateCompetitionDto } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -77,7 +78,7 @@ export function CancelUltimateButton({ competitionId }: { competitionId: string 
 }
 
 export function ConsentForm({ students, guardians }: { students: Person[]; guardians: Person[] }) {
-  const [studentId, setStudentId] = React.useState(students[0]?.id ?? "");
+  const [studentId, setStudentId] = useChoice(students.map((x) => x.id));
   const [granted, setGranted] = React.useState(true);
   // WHO gave it. The row used to record only the admin who ticked the box, on
   // the one surface where a pupil's handle and school leave the tenant.

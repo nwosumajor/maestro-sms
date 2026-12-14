@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import type { EmployeeDto, SalaryChangeDto, Serialized } from "@sms/types";
@@ -39,7 +40,7 @@ export function SalaryChanges({
   // a hundredfold error is least likely to be questioned before it is paid.
   const { money, minorFrom, shortDate, region, today } = useFormat();
   const router = useRouter();
-  const [employeeId, setEmployeeId] = React.useState(employees[0]?.id ?? "");
+  const [employeeId, setEmployeeId] = useChoice(employees.map((x) => x.id));
   const [salaryMajor, setSalaryMajor] = React.useState("");
   const [reason, setReason] = React.useState("");
   // WHEN THE RAISE STARTS.

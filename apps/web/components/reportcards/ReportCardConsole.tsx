@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import type { AcademicSessionDto, ClassBroadsheetDto, Serialized } from "@sms/types";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ export function ReportCardConsole({
     () => sessions.flatMap((s) => s.terms.map((t) => ({ ...t, sessionName: s.name }))),
     [sessions],
   );
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [termId, setTermId] = React.useState(terms.find((t) => t.isCurrent)?.id ?? terms[0]?.id ?? "");
   const [sheet, setSheet] = React.useState<Sheet | null>(null);
   const [loading, setLoading] = React.useState(false);

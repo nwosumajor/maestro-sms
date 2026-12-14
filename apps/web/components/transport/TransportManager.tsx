@@ -52,7 +52,7 @@ export function TransportManager({
   const [rFare, setRFare] = React.useState("300");
   const [aRoute, setARoute] = React.useState("");
   const [aStop, setAStop] = React.useState("");
-  const [aStudent, setAStudent] = React.useState(students[0]?.id ?? "");
+  const [aStudent, setAStudent] = React.useState("") /* a person is CHOSEN, never pre-filled: a default pupil is how a bill or a file lands on the wrong child */;
   // Per-route drafts for adding a stop, replacing three chained `prompt()`
   // dialogs — which cannot be labelled for a screen reader, cannot validate, and
   // asked for the fare in kobo.

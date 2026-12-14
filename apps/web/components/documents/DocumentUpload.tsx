@@ -18,7 +18,7 @@ const MAX_BYTES = MAX_VAULT_BYTES;
 
 export function DocumentUpload({ students = [] }: { students?: Student[] }) {
   const router = useRouter();
-  const [studentId, setStudentId] = React.useState(students[0]?.id ?? "");
+  const [studentId, setStudentId] = React.useState("") /* a person is CHOSEN, never pre-filled: a default pupil is how a bill or a file lands on the wrong child */;
   const [type, setType] = React.useState<(typeof TYPES)[number]>("REPORT_CARD");
   const [title, setTitle] = React.useState("");
   const [file, setFile] = React.useState<File | null>(null);
@@ -32,6 +32,11 @@ export function DocumentUpload({ students = [] }: { students?: Student[] }) {
     setErr(false);
     if (!title.trim()) { setErr(true); setMsg("Enter a title."); return; }
     if (!file) { setErr(true); setMsg("Choose a file to upload."); return; }
+    // A report card, receipt, certificate or transcript belongs to a PUPIL; only
+    // "Other" may be filed as a school document. The pupil is no longer
+    // pre-filled, so without this a forgotten choice would file a child's
+    // report card as a school document instead of on their record.
+    if (!studentId && type !== "OTHER") { setErr(true); setMsg("Choose the pupil this document belongs to."); return; }
     if (file.size > MAX_BYTES) { setErr(true); setMsg("File is larger than 10 MB."); return; }
     setBusy(true); setMsg("Uploading…");
     // 1) create metadata (PENDING)

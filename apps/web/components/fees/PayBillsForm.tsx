@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import Link from "next/link";
 import type { FamilyBillsDto, Serialized } from "@sms/types";
@@ -19,7 +20,7 @@ type Bill = Serialized<FamilyBillsDto>["bills"][number];
 export function PayBillsForm({ studentId, bills, max }: { studentId: string; bills: Bill[]; max: number }) {
   const { money, shortDate } = useFormat();
   const currencies = [...new Set(bills.map((b) => b.currency))];
-  const [currency, setCurrency] = React.useState(currencies[0] ?? "");
+  const [currency, setCurrency] = useChoice(currencies);
   const inCurrency = bills.filter((b) => b.currency === currency);
   const [chosen, setChosen] = React.useState<Set<string>>(() => new Set(inCurrency.slice(0, max).map((b) => b.invoiceId)));
   const [busy, setBusy] = React.useState(false);

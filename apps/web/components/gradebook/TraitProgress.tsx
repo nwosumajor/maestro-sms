@@ -10,6 +10,7 @@
 // One request paints it. Thirty separate reads would make the page slow at
 // exactly the moment it is being used.
 
+import { useChoice } from "@/lib/use-choice";
 import type { Serialized, IdNameDto } from "@sms/types";
 import { TRAIT_KEYS } from "@sms/types";
 import * as React from "react";
@@ -25,7 +26,7 @@ const sel = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 export function TraitProgress({ classes, sessions }: { classes: Named[]; sessions: Session[] }) {
   const allTerms = sessions.flatMap((s) => s.terms.map((t) => ({ ...t, sessionName: s.name })));
   const defaultTerm = allTerms.find((t) => t.isCurrent) ?? allTerms[0];
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [termId, setTermId] = React.useState(defaultTerm?.id ?? "");
   const [rows, setRows] = React.useState<Row[] | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);

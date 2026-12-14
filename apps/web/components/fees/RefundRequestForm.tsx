@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toMinor } from "@sms/types";
@@ -23,7 +24,7 @@ export function RefundRequestForm({ paymentId, currency, parts, cardPossible }: 
   const router = useRouter();
   const { money } = useFormat();
   const open = parts.filter((p) => p.refundableMinor > 0);
-  const [invoiceId, setInvoiceId] = React.useState(open[0]?.invoiceId ?? "");
+  const [invoiceId, setInvoiceId] = useChoice(open.map((o) => o.invoiceId));
   const [amount, setAmount] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [destinationType, setDestinationType] = React.useState<"MANUAL" | "ORIGINAL_METHOD">(cardPossible ? "ORIGINAL_METHOD" : "MANUAL");

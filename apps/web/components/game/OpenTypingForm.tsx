@@ -4,6 +4,7 @@
 // optional custom passage (leave blank for a random one from the bank). Redirects
 // into the race to run it.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -17,7 +18,7 @@ const DIFFICULTIES = ["EASY", "MEDIUM", "HARD"] as const;
 
 export function OpenTypingForm({ classes }: { classes: Serialized<IdNameDto>[] }) {
   const router = useRouter();
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [difficulty, setDifficulty] = React.useState<(typeof DIFFICULTIES)[number]>("MEDIUM");
   const [passage, setPassage] = React.useState("");
   const [msg, setMsg] = React.useState<string | null>(null);

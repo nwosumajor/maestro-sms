@@ -4,6 +4,7 @@
 // one of your classes (which redirects into the play screen to drive it). Gated
 // by game.quiz.host at the API; this UI is only rendered for hosts.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, LiveQuizSummaryDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -270,7 +271,7 @@ function HostRow({
   onEdit: (quizId: string) => void;
   onDelete: (quizId: string) => void;
 }) {
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [confirming, setConfirming] = React.useState(false);
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">

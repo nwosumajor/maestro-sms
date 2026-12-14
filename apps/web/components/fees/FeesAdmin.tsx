@@ -23,7 +23,7 @@ export function FeesAdmin({ students, items }: { students: Student[]; items: Fee
   const [tab, setTab] = React.useState<"invoice" | "catalog">("invoice");
 
   // --- new invoice ---
-  const [studentId, setStudentId] = React.useState(students[0]?.id ?? "");
+  const [studentId, setStudentId] = React.useState("") /* a person is CHOSEN, never pre-filled: a default pupil is how a bill or a file lands on the wrong child */;
   const [dueDate, setDueDate] = React.useState("");
   // Currency defaults to the SCHOOL's, not the platform's. A school billing in
   // pounds could previously only raise naira invoices — the option was not there.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import type {
   IdNameDto,
   PeriodDto,
@@ -74,7 +75,7 @@ export function TimetableAdmin({
 
   // add entry
   type Offering = { subjectId: string; subjectName: string; teacherId: string; teacherName: string };
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [teachers, setTeachers] = React.useState<Named[]>([]);
   const [offerings, setOfferings] = React.useState<Offering[]>([]);
   const [entry, setEntry] = React.useState({ dayOfWeek: "MONDAY", periodId: periods.find((p) => !p.isBreak)?.id ?? "", subjectId: "", teacherId: "", roomId: "" });
@@ -254,7 +255,7 @@ export function TimetableAdmin({
 /** Mark the (day, period) slots a teacher CANNOT teach — hard input to the CSP
  *  generator. Checked = unavailable; Save replaces the teacher's whole set. */
 function TeacherAvailabilityEditor({ teachers, periods }: { teachers: Named[]; periods: Period[] }) {
-  const [teacherId, setTeacherId] = React.useState(teachers[0]?.id ?? "");
+  const [teacherId, setTeacherId] = useChoice(teachers.map((x) => x.id));
   const [blocked, setBlocked] = React.useState<Set<string>>(new Set());
   // THREE states, not two. Saving REPLACES the teacher's whole set, so an empty
   // grid is an instruction to delete everything — and a failed load produced

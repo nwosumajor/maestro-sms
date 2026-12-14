@@ -9,6 +9,7 @@
 // approves via the Approvals inbox. The server holds every answer key; this
 // panel never sees one for an open sitting.
 
+import { useChoice } from "@/lib/use-choice";
 import type { CbtAuthoringOptionsDto, CbtAvailabilityDto, CbtBankDto, CbtExamDto, CbtExamResultsDto, CbtIntegritySummaryDto, Serialized } from "@sms/types";
 import { useFormat } from "@/components/shell/RegionProvider";
 import * as React from "react";
@@ -135,10 +136,10 @@ export function CbtStaffPanel({
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [renameTo, setRenameTo] = React.useState("");
   const [moveTo, setMoveTo] = React.useState("");
-  const [bankSubjectId, setBankSubjectId] = React.useState(options.subjects[0]?.id ?? "");
+  const [bankSubjectId, setBankSubjectId] = useChoice(options.subjects.map((x) => x.id));
 
   // Question authoring
-  const [qBank, setQBank] = React.useState(banks[0]?.id ?? "");
+  const [qBank, setQBank] = useChoice(banks.map((x) => x.id));
   const [qMode, setQMode] = React.useState<"form" | "bulk">("form");
   const [questions, setQuestions] = React.useState<DraftQuestion[]>([emptyQuestion()]);
   const [qText, setQText] = React.useState("");

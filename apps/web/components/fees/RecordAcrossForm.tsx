@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -28,7 +29,7 @@ export function RecordAcrossForm({ data }: { data: Serialized<StudentOpenInvoice
   const router = useRouter();
   const { money, shortDate } = useFormat();
   const withBills = data.currencies.filter((c) => c.invoices.length > 0);
-  const [currency, setCurrency] = React.useState(withBills[0]?.currency ?? "");
+  const [currency, setCurrency] = useChoice(withBills.map((b) => b.currency));
   const [chosen, setChosen] = React.useState<string[]>([]);
   const [amount, setAmount] = React.useState("");
   const [method, setMethod] = React.useState<(typeof METHODS)[number]>("CASH");

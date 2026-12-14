@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { COUNTRIES, MODULE_CATALOG, PLANS, PLAN_MODULES, countryCodeFor, resolveModules, type ModuleKey, type Plan } from "@sms/types";
@@ -147,7 +148,7 @@ export function Provisioning({
   const effectiveModules = resolveModules(plan, { enabled: [...extras], disabled: [] });
 
   // Add an admin
-  const [schoolId, setSchoolId] = React.useState(tenants[0]?.id ?? "");
+  const [schoolId, setSchoolId] = useChoice(tenants.map((x) => x.id));
   const [bName, setBName] = React.useState("");
   const [bEmail, setBEmail] = React.useState("");
   const [bContact, setBContact] = React.useState("");

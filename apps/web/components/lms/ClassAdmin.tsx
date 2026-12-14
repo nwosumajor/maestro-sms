@@ -1,5 +1,6 @@
 "use client";
 
+import { validChoice } from "@/lib/use-choice";
 import type { IdNameDto, UserSummaryDto, Serialized } from "@sms/types";
 import {
   CLASS_ARMS,
@@ -77,7 +78,9 @@ export function ClassAdmin({
     arm: shape.arm || null,
   });
 
-  const [at, setAt] = React.useState({ classId: classes[0]?.id ?? "", teacherId: teachers[0]?.id ?? "" });
+  const [atHeld, setAt] = React.useState({ classId: "", teacherId: "" });
+  // Re-checked against the lists on every render — see lib/use-choice.ts.
+  const at = { classId: validChoice(atHeld.classId, classes.map((c) => c.id)), teacherId: validChoice(atHeld.teacherId, teachers.map((t) => t.id)) };
 
   // The class roster already carries its teachers, so this needs no new
   // endpoint — null means "still loading", [] means genuinely nobody.
@@ -93,29 +96,12 @@ export function ClassAdmin({
   }, []);
   React.useEffect(() => { void loadAssigned(at.classId); }, [at.classId, loadAssigned]);
   // enroll
-  const [en, setEn] = React.useState({ classId: classes[0]?.id ?? "", studentId: students[0]?.id ?? "" });
-  // // GOTCHA: a <select> whose value matches none of its options DISPLAYS the
-  // // first option while the state stays "". These defaults were taken once, at
-  // // mount — so on a page opened before its first class existed (or after the
-  // // chosen class was renamed away or deleted), the box showed a class and the
-  // // form sent none: "Cannot POST /classes//enrollments". Keep every chosen id
-  // // pointing at something that is still in the list, and give each box a
-  // // "Choose…" option so it can never show a choice the form does not hold.
-  const classIds = classes.map((c) => c.id).join(",");
-  const teacherIds = teachers.map((t) => t.id).join(",");
-  React.useEffect(() => {
-    const has = (id: string) => classes.some((c) => c.id === id);
-    const first = classes[0]?.id ?? "";
-    setAt((v) => (has(v.classId) ? v : { ...v, classId: first }));
-    setEn((v) => (has(v.classId) ? v : { ...v, classId: first }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids, not the array identity
-  }, [classIds]);
-  React.useEffect(() => {
-    setAt((v) => (teachers.some((t) => t.id === v.teacherId) ? v : { ...v, teacherId: teachers[0]?.id ?? "" }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids, not the array identity
-  }, [teacherIds]);
+  // The pupil is SEARCHED and chosen, never pre-filled (StudentPicker); the
+  // class is re-checked against the list on every render.
+  const [enHeld, setEn] = React.useState({ classId: "", studentId: "" });
+  const en = { ...enHeld, classId: validChoice(enHeld.classId, classes.map((c) => c.id)) };
   // link guardian
-  const [lg, setLg] = React.useState({ parentId: "", studentId: students[0]?.id ?? "" });
+  const [lg, setLg] = React.useState({ parentId: "", studentId: "" });
 
   return (
     <Card>

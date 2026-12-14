@@ -18,8 +18,7 @@ import { apiBaseUrl } from "@/lib/env";
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-export async function GET(req: NextRequest, ctx: { params: { slug: string } }) {
-  const fallback = new URL("/images/platform-mark.png", req.nextUrl.origin);
+export async function GET(_req: NextRequest, ctx: { params: { slug: string } }) {
   const slug = ctx.params.slug;
   let target: string | null = null;
   if (SLUG.test(slug)) {
@@ -33,11 +32,17 @@ export async function GET(req: NextRequest, ctx: { params: { slug: string } }) {
       target = null;
     }
   }
-  const to = target ? new URL(target, req.nextUrl.origin) : fallback;
+  // // GOTCHA: NOT `new URL(path, req.nextUrl.origin)`. Behind the proxy the
+  // // request's origin is the CONTAINER's (it was https://0.0.0.0:3000 in
+  // // production), so the fallback pointed every inbox at an address nobody can
+  // // reach. A storage URL is already absolute; anything else stays RELATIVE,
+  // // which a browser and a mail client's image proxy resolve against the
+  // // public host they actually asked.
+  const location = target && /^https?:\/\//.test(target) ? target : target ?? "/images/platform-mark.png";
   // Short cache: long enough that a mail client's image proxy does not ask the
   // API for every open, shorter than the signed URL it is pointing at.
-  return NextResponse.redirect(to, {
+  return new NextResponse(null, {
     status: 302,
-    headers: { "Cache-Control": "public, max-age=300" },
+    headers: { Location: location, "Cache-Control": "public, max-age=300" },
   });
 }

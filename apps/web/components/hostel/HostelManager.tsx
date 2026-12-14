@@ -69,7 +69,7 @@ export function HostelManager({
   const [rRent, setRRent] = React.useState(0);
   // allocate
   const [allocRoom, setAllocRoom] = React.useState("");
-  const [allocStudent, setAllocStudent] = React.useState(students[0]?.id ?? "");
+  const [allocStudent, setAllocStudent] = React.useState("") /* a person is CHOSEN, never pre-filled: a default pupil is how a bill or a file lands on the wrong child */;
   // schedule fees
   const [feeHostel, setFeeHostel] = React.useState("");
   const [feeDue, setFeeDue] = React.useState("");

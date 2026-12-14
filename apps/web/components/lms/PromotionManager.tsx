@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import type {
   ClassDto,
   ClassEligibilityDto,
@@ -32,7 +33,7 @@ export function PromotionManager({
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
-  const [sourceClassId, setSourceClassId] = React.useState(classes[0]?.id ?? "");
+  const [sourceClassId, setSourceClassId] = useChoice(classes.map((x) => x.id));
   const [eligibility, setEligibility] = React.useState<Eligibility[] | null>(null);
   const sel = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 

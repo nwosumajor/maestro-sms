@@ -15,6 +15,7 @@
 //   * the picker SEARCHES rather than enumerating — this page deliberately does
 //     not receive the whole roster, and a bulk form is no reason to start.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -31,7 +32,7 @@ const sel = "h-9 rounded-md border border-input bg-background px-3 text-sm";
 
 export function BulkEnrol({ classes, students = [] }: { classes: Named[]; students?: Named[] }) {
   const router = useRouter();
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [staged, setStaged] = React.useState<Staged[]>([]);
   const [pick, setPick] = React.useState("");
   const [busy, setBusy] = React.useState(false);

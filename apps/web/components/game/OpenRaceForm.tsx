@@ -3,6 +3,7 @@
 // Teacher opens a Class Race for one of their classes around a single shared
 // server-chosen target. On success we jump into the race screen.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, RaceDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -15,7 +16,7 @@ type ClassRow = Serialized<IdNameDto>;
 
 export function OpenRaceForm({ classes }: { classes: ClassRow[] }) {
   const router = useRouter();
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [len, setLen] = React.useState(4);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
