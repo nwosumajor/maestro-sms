@@ -94,6 +94,26 @@ export function ClassAdmin({
   React.useEffect(() => { void loadAssigned(at.classId); }, [at.classId, loadAssigned]);
   // enroll
   const [en, setEn] = React.useState({ classId: classes[0]?.id ?? "", studentId: students[0]?.id ?? "" });
+  // // GOTCHA: a <select> whose value matches none of its options DISPLAYS the
+  // // first option while the state stays "". These defaults were taken once, at
+  // // mount — so on a page opened before its first class existed (or after the
+  // // chosen class was renamed away or deleted), the box showed a class and the
+  // // form sent none: "Cannot POST /classes//enrollments". Keep every chosen id
+  // // pointing at something that is still in the list, and give each box a
+  // // "Choose…" option so it can never show a choice the form does not hold.
+  const classIds = classes.map((c) => c.id).join(",");
+  const teacherIds = teachers.map((t) => t.id).join(",");
+  React.useEffect(() => {
+    const has = (id: string) => classes.some((c) => c.id === id);
+    const first = classes[0]?.id ?? "";
+    setAt((v) => (has(v.classId) ? v : { ...v, classId: first }));
+    setEn((v) => (has(v.classId) ? v : { ...v, classId: first }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids, not the array identity
+  }, [classIds]);
+  React.useEffect(() => {
+    setAt((v) => (teachers.some((t) => t.id === v.teacherId) ? v : { ...v, teacherId: teachers[0]?.id ?? "" }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the ids, not the array identity
+  }, [teacherIds]);
   // link guardian
   const [lg, setLg] = React.useState({ parentId: "", studentId: students[0]?.id ?? "" });
 
@@ -204,12 +224,14 @@ export function ClassAdmin({
         >
           <Label className="w-full">Assign teacher</Label>
           <select aria-label="Class" value={at.classId} onChange={(e) => setAt({ ...at, classId: e.target.value })} className={sel}>
+            <option value="" disabled>{classes.length ? "Choose a class…" : "No classes yet"}</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <select aria-label="Teacher" value={at.teacherId} onChange={(e) => setAt({ ...at, teacherId: e.target.value })} className={sel}>
+            <option value="" disabled>{teachers.length ? "Choose a teacher…" : "No teachers yet"}</option>
             {teachers.map((t) => <option key={t.id} value={t.id}>{personLabel(t)}</option>)}
           </select>
-          <Button type="submit" size="sm" variant="outline" disabled={!at.teacherId}>Assign</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={!at.classId || !at.teacherId}>Assign</Button>
         </form>
 
         {/* WHO IS ALREADY ASSIGNED. The form was write-only: you picked a class
@@ -250,12 +272,13 @@ export function ClassAdmin({
         >
           <Label className="w-full">Enroll student</Label>
           <select aria-label="Class" value={en.classId} onChange={(e) => setEn({ ...en, classId: e.target.value })} className={sel}>
+            <option value="" disabled>{classes.length ? "Choose a class…" : "No classes yet"}</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           {/* Searched, not enumerated — this page used to receive the whole roster
               purely to fill these two controls. */}
           <div className="w-56"><StudentPicker value={en.studentId} onChange={(id) => setEn({ ...en, studentId: id })} seed={students} /></div>
-          <Button type="submit" size="sm" variant="outline" disabled={!en.studentId}>Enroll</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={!en.classId || !en.studentId}>Enroll</Button>
         </form>
 
         <form
