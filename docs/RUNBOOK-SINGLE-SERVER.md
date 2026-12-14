@@ -698,6 +698,30 @@ Check the release notes or `git log` for files under
 
 ## 13. Backups and restores
 
+**Which procedure?** Decide what you need back before touching anything.
+
+| The situation | Use | Everyone's recent work lost? |
+|---|---|---|
+| Some records are wrong or deleted (one school, one class, one pupil); the rest is fine | §13.7 — recover them from a copy, beside the live data | **No** |
+| The whole database is damaged (a bad migration, mass deletion); the server is fine | §13.2 (local backup) or §13.6 (older, off-site backup) | Yes — back to the backup's time |
+| The server is gone, corrupted or compromised | §13.3 | Back to the newest off-site backup |
+| One uploaded file is missing | §13.8 | No |
+| You only want to look inside a backup | §13.5 | No |
+| Proving the backups work | `sms drill` (weekly, automatic) and §13.4 (quarterly, by hand) | No |
+
+**Rules for every procedure here:**
+- **A decrypted backup holds every school's children's records in the clear.**
+  Decrypt only on your laptop or the server, never on a shared machine. Delete
+  it the moment you are finished (`shred -u <file>`), and never email or
+  upload it anywhere.
+- **Write it down as you go:** what you restored, from which file, when, and why.
+  A restore is a privacy event; that note is your record of it.
+- **Never bring back what a school erased.** Before restoring anything older than
+  the last erasure, list the erasures since the backup's date (`/admin/privacy`
+  and the audit log) and carry each one out again afterwards.
+- **Keep the site up where you can.** Only §13.2, §13.3 and §13.6 need
+  maintenance mode; the others run beside the live database.
+
 ### 13.1 What is protected, and where
 
 | What | How | Where | Kept |
@@ -831,6 +855,118 @@ point where `sms deploy` is healthy — but **without** the tunnel token (leave
 Check with `sms status` and `sms key-fingerprint`, write down how long it took,
 then delete the server. That time is your real recovery time. If any step failed,
 fix the step or this runbook the same day.
+
+### 13.5 Looking inside a backup (nothing is changed)
+
+On **your laptop**, with `age`, `docker` and `backup-key.txt` from the escrow:
+
+1. Download one file: Cloudflare dashboard → R2 → `maestro-backups`, or
+   Backblaze → bucket → **Browse Files**. A database backup ends in `.dump.age`
+   (folders `hourly/`, `postgres/`, `monthly/`, `yearly/`); a settings file is
+   `config/env-….age`.
+2. Decrypt and look:
+
+```bash
+age -d -i backup-key.txt -o sms.dump sms-YYYYMMDDTHHMMSSZ[-hourly].dump.age
+docker run -d --name peek -e POSTGRES_PASSWORD=peek -p 127.0.0.1:5499:5432 postgres:16
+sleep 8; docker exec -i peek pg_restore -l < sms.dump | head -40   # table of contents, no data
+docker exec peek createdb -U postgres sms
+docker exec -i peek pg_restore --no-owner --no-privileges -U postgres -d sms < sms.dump
+docker exec -it peek psql -U postgres sms        # e.g. select id, name from school;
+docker rm -f peek; shred -u sms.dump             # ALWAYS, when finished
+```
+
+Medical, salary, bank and saved-card fields still read as ciphertext: they are
+encrypted by the application's `DATA_ENCRYPTION_KEY`, which this does not use.
+The settings file decrypts to plain text with
+`age -d -i backup-key.txt -o env env-….age` — every server secret is in it, so
+`shred -u env` straight after reading it.
+
+### 13.6 Restoring an older off-site backup on the same server
+
+§13.2 restores a dump already on the server. For anything older (local copies
+are kept 48 hours, keepers 7 days), bring the off-site copy to the server first:
+
+```bash
+# on your laptop: download the .dump.age as in §13.5 step 1, then
+age -d -i backup-key.txt -o sms.dump sms-YYYYMMDDTHHMMSSZ.dump.age
+scp sms.dump maestro@77.216.202.50:/tmp/sms.dump && shred -u sms.dump
+```
+
+Then follow **§13.2 exactly**, with `DUMP=/tmp/sms.dump`, and finish with
+`shred -u /tmp/sms.dump` on the server. A monthly or yearly backup is old by
+definition: the erasure rule above is not optional for it.
+
+### 13.7 Getting back some records without rolling everyone back
+
+The commonest real request ("a class's marks were deleted yesterday", "a pupil
+was removed by mistake"). The live site keeps running. You restore the backup
+into a **separate** database on the same server, read what you need from it, and
+put it back — leaving everybody else's work since the backup untouched.
+
+1. **Pick the backup** taken just *before* the damage (the audit log on
+   `/admin/audit` says when it happened). Local ones: `ls -lt /var/backups/maestro`.
+   Older: bring it over as in §13.6, then use `/tmp/sms.dump`.
+2. **Check there is room** — the copy needs about as much disk as the live
+   database: `df -h /` and `sms status`.
+3. **Restore it beside the live one:**
+
+```bash
+DUMP=/var/backups/maestro/sms-YYYYMMDDTHHMMSSZ.dump      # or /tmp/sms.dump
+PG=$(docker ps -q --filter label=com.docker.compose.service=postgres --filter label=com.docker.compose.project=sms)
+docker exec $PG psql -U postgres -c "CREATE DATABASE sms_recover"
+docker exec -i $PG pg_restore --no-owner --no-privileges -U postgres -d sms_recover < "$DUMP"
+docker exec -it $PG psql -U postgres -d sms_recover
+```
+
+   `--no-privileges` means the application's own user cannot read it: only you,
+   as `postgres`, can. The application never sees this database.
+4. **Find what was lost.** Compare with the live database (`-d sms`). Always
+   narrow by school first — every tenant table has a `schoolId`:
+
+```sql
+SELECT id, name FROM school WHERE name ILIKE '%<school>%';
+-- e.g. the grades that exist in the backup and not live:
+SELECT count(*) FROM grade WHERE "schoolId" = '<id>';
+```
+
+5. **Put it back** — in this order of preference:
+   - **Re-enter it through the app** when it is a handful of rows. It is
+     audited, checked and safe.
+   - **Anything larger: ask for an engineer.** Copying rows between databases
+     by hand skips the application's checks (approvals, balances, the audit
+     log), and money or grades put back wrongly are worse than missing. The
+     engineer writes a one-off script, runs it against a **copy** first, and
+     records it in the audit log.
+   - **Never copy rows of money** (payments, invoices, allocations, credit
+     ledgers) back by hand: they are append-only on purpose. A lost payment is
+     re-recorded as a new payment, with a note saying why.
+6. **Remove the copy the same day** — it holds every school's records:
+
+```bash
+docker exec $PG psql -U postgres -c "DROP DATABASE sms_recover"
+shred -u /tmp/sms.dump 2>/dev/null || true
+```
+
+### 13.8 Getting back one uploaded file
+
+1. **Look in R2 first.** Uploaded files live in `maestro-documents`, and a
+   file a school replaced or deleted may still be there. Cloudflare dashboard →
+   R2 → `maestro-documents` → search the path. The database names the path: the
+   document's row (table `document`, in `sms_recover` from §13.7 if the row was
+   deleted too) carries it in its `storageKey` column.
+2. **Otherwise, from the encrypted copy at Backblaze**, on your laptop. Define the
+   remotes exactly as in §6.6 (`dst:` with the Backblaze key, `enc:` with
+   `DOCUMENTS_COPY_PASSPHRASE` from the settings file), then:
+
+```bash
+rclone ls enc: | grep '<part of the path>'          # real names, decrypted
+rclone copy 'enc:<full path>' ./restored/           # decrypted on arrival
+```
+
+3. Put it back in R2 at the **same path** (Cloudflare dashboard → **Upload**, or
+   `rclone copy ./restored/<file> src:maestro-documents/<folder>/`), so the
+   database's link to it works again. Then delete `./restored/`.
 
 ## 14. Maintenance mode
 
