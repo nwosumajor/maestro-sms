@@ -22,19 +22,27 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { envIsSet, envOr, envOrNull } from "../common/env";
 import { fetchWithTimeout } from "../common/http";
+import { platformEmailBrand, renderEmail, type EmailAction, type EmailBrand } from "./email-template";
+
+/** How an email looks. Absent ⇒ the platform's brand, no button. */
+export interface EmailLook {
+  brand?: EmailBrand;
+  action?: EmailAction | null;
+  footerNote?: string | null;
+}
 
 const PROVIDERS = {
   resend: {
     url: "https://api.resend.com/emails",
     headers: (key: string) => ({ Authorization: `Bearer ${key}`, "Content-Type": "application/json" }),
-    body: (from: string, to: string, subject: string, text: string, replyTo: string | null) =>
-      JSON.stringify({ from, to: [to], subject, text, ...(replyTo ? { reply_to: replyTo } : {}) }),
+    body: (from: string, to: string, subject: string, text: string, html: string, replyTo: string | null) =>
+      JSON.stringify({ from, to: [to], subject, text, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
   },
   postmark: {
     url: "https://api.postmarkapp.com/email",
     headers: (key: string) => ({ "X-Postmark-Server-Token": key, "Content-Type": "application/json", Accept: "application/json" }),
-    body: (from: string, to: string, subject: string, text: string, replyTo: string | null) =>
-      JSON.stringify({ From: from, To: to, Subject: subject, TextBody: text, ...(replyTo ? { ReplyTo: replyTo } : {}) }),
+    body: (from: string, to: string, subject: string, text: string, html: string, replyTo: string | null) =>
+      JSON.stringify({ From: from, To: to, Subject: subject, TextBody: text, HtmlBody: html, ...(replyTo ? { ReplyTo: replyTo } : {}) }),
   },
 } as const;
 type ProviderKey = keyof typeof PROVIDERS;
@@ -66,12 +74,13 @@ export class EmailService {
   }
 
   /**
-   * Send one plain-text email. Returns {ok:false} (never throws) on any failure
+   * Send one email — branded HTML (`renderEmail`) with the plain text alongside.
+   * Returns {ok:false} (never throws) on any failure
    * so callers — the delivery worker, best-effort direct sends — stay resilient.
    * Unconfigured ⇒ logs the attempt and reports ok (same exercisable-pipeline
    * semantics as the logging channel stub).
    */
-  async send(to: string, subject: string, text: string): Promise<{ ok: boolean; error?: string }> {
+  async send(to: string, subject: string, text: string, look: EmailLook = {}): Promise<{ ok: boolean; error?: string }> {
     const key = process.env.EMAIL_API_KEY;
     if (!key) {
       this.logger.log(`[email-stub] -> ${to} (${subject})`);
@@ -90,7 +99,10 @@ export class EmailService {
       const res = await fetchWithTimeout(p.url, {
         method: "POST",
         headers: p.headers(key),
-        body: p.body(from, to, subject, text, replyTo),
+        body: (() => {
+          const rendered = renderEmail({ subject, body: text, brand: look.brand ?? platformEmailBrand(), action: look.action, footerNote: look.footerNote });
+          return p.body(from, to, subject, rendered.text, rendered.html, replyTo);
+        })(),
       });
       if (!res.ok) {
         this.logger.warn(`email send failed (${this.provider()}): ${res.status} -> ${to} (${subject})`);

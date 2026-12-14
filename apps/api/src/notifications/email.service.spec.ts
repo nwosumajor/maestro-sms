@@ -39,7 +39,12 @@ describe("EmailService", () => {
     expect(captured!.url).toBe("https://api.resend.com/emails");
     expect((captured!.init.headers as Record<string, string>).Authorization).toBe("Bearer re_test");
     const body = JSON.parse(String(captured!.init.body));
-    expect(body).toEqual({ from: "SMS <no-reply@x.y>", to: ["head@school.ng"], subject: "Receipt", text: "Paid." });
+    expect(body).toMatchObject({ from: "SMS <no-reply@x.y>", to: ["head@school.ng"], subject: "Receipt" });
+    // Both parts, always: the branded HTML and the plain text beside it.
+    expect(body.text).toContain("Paid.");
+    expect(body.html).toMatch(/^<!doctype html>/);
+    expect(body.html).toContain("Paid.");
+    expect(body.html).toContain("MAESTRO-SMS"); // no school given => the platform's brand
   });
 
   it("sends via Postmark when EMAIL_PROVIDER=postmark", async () => {

@@ -12,6 +12,7 @@ export * from "./pdf-text";
 export * from "./sms-text";
 export * from "./currency";
 export * from "./person-name";
+export * from "./brand-colour";
 export * from "./payment-channels";
 export * from "./mobile-money";
 export * from "./region";
