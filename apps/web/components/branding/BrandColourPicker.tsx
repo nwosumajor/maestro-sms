@@ -79,12 +79,12 @@ export function BrandColourPicker({ value, onChange, schoolName }: { value: Hsl;
                 className={`flex h-9 w-12 items-end justify-end rounded-md border border-border p-0.5 text-[10px] font-semibold ${c.l === value.l ? "ring-2 ring-offset-2 ring-foreground" : ""}`}
                 style={{ background: css(c), color: "#fff" }}
               >
-                {ok ? "" : "!"}
+                {ok ? null : <span className="rounded bg-black/70 px-1 text-[10px] font-bold leading-4 text-white">!</span>}
               </button>
             );
           })}
         </div>
-        <p className="text-xs text-muted-foreground">Shades marked ! are too light for white button text.</p>
+        <p className="text-xs text-muted-foreground">Shades marked <span className="rounded bg-black/70 px-1 font-bold text-white">!</span> are too light: white button text on them is hard to read.</p>
       </div>
 
       {/* 3. Exact colour */}

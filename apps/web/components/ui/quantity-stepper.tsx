@@ -31,7 +31,12 @@ export function QuantityStepper({
   const [draft, setDraft] = React.useState(String(value));
   React.useEffect(() => { setDraft(String(value)); }, [value]);
   const clamp = (n: number) => Math.min(max, Math.max(min, Math.trunc(n)));
-  const step = (d: number) => onChange(clamp((Number(draft) || value) + d));
+  // The value as of the LAST change, not the last render: two quick clicks
+  // land before React re-renders, and reading `value` would count them once.
+  const latest = React.useRef(value);
+  React.useEffect(() => { latest.current = value; }, [value]);
+  const emit = (n: number) => { latest.current = n; onChange(n); };
+  const step = (d: number) => { const n = clamp(latest.current + d); setDraft(String(n)); emit(n); };
 
   return (
     <div
@@ -49,9 +54,9 @@ export function QuantityStepper({
         onChange={(e) => {
           const digits = e.target.value.replace(/[^0-9]/g, "").slice(0, String(max).length);
           setDraft(digits);
-          if (digits !== "" && Number(digits) >= min) onChange(clamp(Number(digits)));
+          if (digits !== "" && Number(digits) >= min) emit(clamp(Number(digits)));
         }}
-        onBlur={() => { const n = clamp(Number(draft) || min); setDraft(String(n)); onChange(n); }}
+        onBlur={() => { const n = clamp(Number(draft) || min); setDraft(String(n)); emit(n); }}
         onKeyDown={(e) => {
           if (e.key === "ArrowUp") { e.preventDefault(); step(1); }
           if (e.key === "ArrowDown") { e.preventDefault(); step(-1); }
@@ -64,7 +69,7 @@ export function QuantityStepper({
           aria-label={`Increase ${label.toLowerCase()}`}
           disabled={value >= max}
           onClick={() => step(1)}
-          className="flex flex-1 items-center justify-center px-1.5 text-[10px] leading-none text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+          className="flex flex-1 items-center justify-center px-2 text-xs leading-none text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
         >
           ▲
         </button>
@@ -73,7 +78,7 @@ export function QuantityStepper({
           aria-label={`Decrease ${label.toLowerCase()}`}
           disabled={value <= min}
           onClick={() => step(-1)}
-          className="flex flex-1 items-center justify-center border-t border-input px-1.5 text-[10px] leading-none text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+          className="flex flex-1 items-center justify-center border-t border-input px-2 text-xs leading-none text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
         >
           ▼
         </button>
