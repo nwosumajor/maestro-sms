@@ -27,6 +27,7 @@
 //     `fee.read` for their own bills, not for the school's price list).
 // =============================================================================
 
+import { billFacts, defaultBillFmt, familyMessage, type BillFacts } from "./bill-facts";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@sms/db";
@@ -1002,7 +1003,7 @@ export class FeeScheduleService {
     }
 
     // 4. Families told AFTER the money is committed, and only if issued.
-    if (opts.issue && billedStudents.length > 0) await this.tellFamilies(p, billedStudents, scheduleLabel);
+    if (opts.issue && billedStudents.length > 0) await this.tellFamilies(p, runId, billedStudents, scheduleLabel);
     return this.loadRun(p, runId);
   }
 
@@ -1373,23 +1374,58 @@ export class FeeScheduleService {
     };
   }
 
-  /** Guardians of every billed pupil, one message for the batch (an amount per
-   *  family would be one transaction per family; the bill itself carries it). */
-  private async tellFamilies(p: Principal, studentIds: string[], label: string): Promise<void> {
+  /**
+   * Tell each FAMILY what was billed for THEIR children.
+   *
+   * This sent ONE message to every guardian in the run — "The school has
+   * issued fees for First Term" — so a family with three children learned
+   * neither which child was billed nor for how much, and had to open Fees to
+   * find out. Each family now gets its own message naming each of their billed
+   * children, what each bill is for, the invoice number, amount and due date
+   * (fees/bill-facts.ts).
+   *
+   * Still bounded the way the single message was meant to be: facts are read
+   * in batches of 1,000 bills (seven queries a batch), and the messages are
+   * written by `enqueueEach` at NOTIFY_CHUNK per transaction — a 2,000-pupil
+   * run is ten transactions, not two thousand.
+   */
+  private async tellFamilies(p: Principal, runId: string, studentIds: string[], label: string): Promise<void> {
     try {
-      const guardians = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) =>
-        tx.parentChild.findMany({ where: { studentId: { in: studentIds } }, select: { parentId: true } }),
-      );
-      await this.notifications.enqueueMany(
+      const { invoiceIds, links } = await this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
+        const invoices = await tx.invoice.findMany({
+          where: { generationRunId: runId, studentId: { in: studentIds }, status: { in: ["ISSUED", "PARTIALLY_PAID", "PAID"] } },
+          select: { id: true },
+        });
+        const links = await tx.parentChild.findMany({ where: { studentId: { in: studentIds } }, select: { parentId: true, studentId: true } });
+        return { invoiceIds: invoices.map((i) => i.id), links };
+      });
+      const facts: BillFacts[] = [];
+      for (let i = 0; i < invoiceIds.length; i += 1000) {
+        const part = await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => billFacts(tx, invoiceIds.slice(i, i + 1000)));
+        facts.push(...part.values());
+      }
+      const billsOf = new Map<string, BillFacts[]>();
+      for (const f of facts) billsOf.set(f.studentId, [...(billsOf.get(f.studentId) ?? []), f]);
+      const forGuardian = new Map<string, BillFacts[]>();
+      for (const l of links) {
+        const own = billsOf.get(l.studentId);
+        if (own) forGuardian.set(l.parentId, [...(forGuardian.get(l.parentId) ?? []), ...own]);
+      }
+      const fmt = defaultBillFmt(formatMoney);
+      await this.notifications.enqueueEach(
         this.ctx(p),
-        guardians.map((g) => g.parentId),
-        {
-          type: "INVOICE_ISSUED",
-          title: "New school fees invoice",
-          body: `The school has issued fees for ${label}. Open Fees to see the amount, the due date and how to pay.`,
-          data: {},
-          channels: ["EMAIL"],
-        },
+        [...forGuardian].map(([recipientId, bills]) => ({
+          recipientId,
+          type: "INVOICE_ISSUED" as const,
+          ...familyMessage(
+            bills,
+            "New school fees invoice",
+            `The school has issued fees for ${label}. Open Fees in the portal to see each bill and how to pay.`,
+            fmt,
+          ),
+          data: { invoiceIds: bills.map((b) => b.invoiceId) },
+          channels: ["EMAIL" as const],
+        })),
       );
     } catch (err) {
       // Best effort: a notification failure never undoes a bill that is real.

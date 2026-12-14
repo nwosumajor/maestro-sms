@@ -1,4 +1,5 @@
 import { PAYMENT_CHANNELS, formatMoney } from "@sms/types";
+import { gatewayFields, pupilFacts, pupilNoticeFor } from "./bill-facts";
 import { mayStartPaymentFor, STAFF_CANNOT_START_PAYMENT } from "./payer";
 import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import { FINANCE_READ_ROLES } from "@sms/types";
@@ -345,6 +346,12 @@ export class PaymentPlansService {
     // charge in another is a balance that silently drifts.
     const { currency } = await this.region.forSchool(p.schoolId);
     await this.channels?.assertEnabled(PAYMENT_CHANNELS.PAYSTACK);
+    const shown = await this.db
+      .runAsTenantReadOnly(this.ctx(p), async (tx) => {
+        const pupil = (await pupilFacts(tx, [studentId])).get(studentId);
+        return pupil ? gatewayFields([{ ...pupil, reference: "", purpose: "Prepayment into fee credit" }]) : [];
+      })
+      .catch(() => []);
     // Recorded BEFORE the provider is asked; a live checkout for the same pupil,
     // payer and amount is handed back rather than a second, payable one opened.
     const begun = await this.db.runAsTenant(this.ctx(p), (tx) =>
@@ -370,7 +377,11 @@ export class PaymentPlansService {
         amountMinor,
         currency,
         reference,
-        metadata: { kind: "prepay", schoolId: p.schoolId, studentId, payerId: p.userId },
+        metadata: {
+          kind: "prepay", schoolId: p.schoolId, studentId, payerId: p.userId,
+          // Whose credit and what for, on the gateway's own record of the charge.
+          ...(shown.length ? { custom_fields: shown } : {}),
+        },
         callbackUrl: `${publicWebUrl()}/fees?prepaid=1`,
         // Split to the school, which bears the provider's processing fee as it
         // does on its own bills; no platform take on a prepayment.
@@ -432,6 +443,11 @@ export class PaymentPlansService {
       // The EVENT's currency — this notice goes to the payer, who knows what
       // they were charged in.
       const amount = formatMoney(event.data.amount, event.data.currency ?? "NGN");
+      const msg = await pupilNoticeFor(
+        this.db, { schoolId, userId: SYSTEM_ACTOR_ID }, studentId,
+        "Prepayment received",
+        `${amount} was added to the pupil's fee credit balance (ref ${event.data.reference}). It will be applied to future invoices.`,
+      );
       for (const recipientId of [...new Set([studentId, ...(payerId ? [payerId] : [])])]) {
         try {
           await this.notifications.enqueue(
@@ -439,8 +455,7 @@ export class PaymentPlansService {
             {
               recipientId,
               type: "PAYMENT_RECEIVED",
-              title: "Prepayment received",
-              body: `${amount} was added to the student's fee credit balance (ref ${event.data.reference}). It will be applied to future invoices.`,
+              ...msg,
               data: { studentId, reference: event.data.reference },
               channels: ["EMAIL"],
             },

@@ -8,6 +8,7 @@
 // only act on their OWN loans. Overdue fines accrue per day on return. Audited.
 // =============================================================================
 
+import { pupilNoticeFor } from "../fees/bill-facts";
 import { nextInvoiceNumber } from "../fees/invoice-number";
 import type { NotificationTypeValue } from "@sms/types";
 import {
@@ -121,12 +122,18 @@ export class LibraryService {
         tx.parentChild.findMany({ where: { studentId: borrowerId }, select: { parentId: true } }),
       )) as Array<{ parentId: string }>;
       const recipients = [...new Set([borrowerId, ...guardians.map((g) => g.parentId)])];
+      // A PUPIL's fine names the pupil, so a family with several children knows
+      // whose it is (fees/bill-facts.ts). A borrower with no guardian is staff,
+      // and is told in their own words.
+      const told = guardians.length
+        ? await pupilNoticeFor(this.db, this.ctx(p), borrowerId, msg.title, msg.body)
+        : { title: msg.title, body: msg.body };
       for (const recipientId of recipients) {
         await this.notifications.enqueue(this.ctx(p), {
           recipientId,
           type: msg.type,
-          title: msg.title,
-          body: msg.body,
+          title: told.title,
+          body: told.body,
           data: msg.data,
           channels: ["EMAIL"],
         });

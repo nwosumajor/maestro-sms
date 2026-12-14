@@ -20,6 +20,7 @@
 // refuses anything but ISSUED -> VOID (migration 20270608000000).
 // =============================================================================
 
+import { familyNoticeFor } from "./bill-facts";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { FEES_PERMISSIONS, RECEIPT_VOID_CHAIN, formatMoney, inFinanceReadScope, type PendingReceiptVoidDto } from "@sms/types";
 import {
@@ -218,19 +219,25 @@ export class ReceiptService {
       });
       if (!approved) return;
       const facts = await this.db.runAsTenantReadOnly(ctx, async (tx) => {
-        const pay = await tx.payment.findFirst({ where: { id: pl.paymentId }, select: { invoice: { select: { studentId: true } } } });
+        const pay = await tx.payment.findFirst({ where: { id: pl.paymentId }, select: { invoiceId: true, invoice: { select: { studentId: true } } } });
         if (!pay) return null;
         const replacement = await tx.receipt.findFirst({ where: { paymentId: pl.paymentId, status: "ISSUED" }, select: { number: true } });
         const guardians = await tx.parentChild.findMany({ where: { studentId: pay.invoice.studentId }, select: { parentId: true } });
-        return { replacement: replacement?.number ?? null, recipients: [...new Set([...guardians.map((g) => g.parentId), pay.invoice.studentId])] };
+        return { invoiceId: pay.invoiceId, replacement: replacement?.number ?? null, recipients: [...new Set([...guardians.map((g) => g.parentId), pay.invoice.studentId])] };
       });
       if (!facts) return;
-      await this.notifications.enqueueMany(ctx, facts.recipients, {
-        type: "BILLING",
-        title: facts.replacement ? `Receipt ${pl.number} has been replaced` : `Receipt ${pl.number} has been withdrawn`,
-        body: facts.replacement
+      const msg = await familyNoticeFor(
+        this.db, ctx, { invoiceIds: [facts.invoiceId] },
+        facts.replacement ? `Receipt ${pl.number} has been replaced` : `Receipt ${pl.number} has been withdrawn`,
+        facts.replacement
           ? `The school has replaced receipt ${pl.number} with ${facts.replacement}. Please keep the new one; the old one now shows as void if checked. Your payment is unchanged.`
           : `The school has withdrawn receipt ${pl.number}. It now shows as void if checked. Contact the school's finance office if you were not expecting this.`,
+        formatMoney,
+        { showDue: false },
+      );
+      await this.notifications.enqueueMany(ctx, facts.recipients, {
+        type: "BILLING",
+        ...msg,
         data: { paymentId: pl.paymentId },
       });
     } catch (e) {

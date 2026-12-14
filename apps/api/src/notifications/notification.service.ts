@@ -312,6 +312,55 @@ export class NotificationService {
     return { created, failed: results.length - created, noEmail };
   }
 
+  /**
+   * Enqueue MANY notifications that each say something DIFFERENT — one per
+   * family, naming THEIR children and THEIR bills — in chunked transactions.
+   *
+   * `enqueueMany` is for one message to many people. A fee run that bills 2,000
+   * pupils must tell each family which of their children was billed and for
+   * what, which is a different body per family; awaiting `enqueue` per family
+   * would be 2,000 transactions and 2,000 queue round trips. This is NOTIFY_CHUNK
+   * per transaction — 10 for that run — with per-item failures isolated and
+   * COUNTED, the same contract as `enqueueMany`.
+   */
+  async enqueueEach(actor: TenantContext, inputs: NotificationInput[]): Promise<{ created: number; failed: number }> {
+    const results: Array<{ id: string; deliveries: number } | null> = [];
+    for (let i = 0; i < inputs.length; i += NOTIFY_CHUNK) {
+      const batch = inputs.slice(i, i + NOTIFY_CHUNK);
+      try {
+        const part = await this.db.runAsTenant(this.ctx(actor), async (tx) => {
+          const out: Array<{ id: string; deliveries: number } | null> = [];
+          for (const input of batch) {
+            try {
+              const { notification, deliveries } = await this.persist(tx, actor, input);
+              out.push({ id: notification.id, deliveries });
+            } catch {
+              out.push(null); // one bad recipient must not sink the batch
+            }
+          }
+          return out;
+        });
+        results.push(...part);
+      } catch (err) {
+        this.logger.warn(`notification batch of ${batch.length} failed: ${String(err)}`);
+        for (let k = 0; k < batch.length; k++) results.push(null);
+      }
+    }
+    let created = 0;
+    for (const r of results) {
+      if (!r) continue;
+      created += 1;
+      if (r.deliveries > 0) {
+        try {
+          await this.queueDelivery(actor, r.id);
+        } catch {
+          /* non-fatal: the in-app inbox row exists regardless */
+        }
+      }
+    }
+    return { created, failed: results.length - created };
+  }
+
   // --- staff send (permission-gated by controller; scoped here) -------------
   async send(p: Principal, input: NotificationInput) {
     const { notification, deliveries } = await this.db.runAsTenant(this.ctx(p), async (tx) => {

@@ -12,6 +12,7 @@
 // BillingModule; imports neither).
 // =============================================================================
 
+import { familyNoticeFor } from "./bill-facts";
 import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { FINANCE_OFFICE_ROLES, planAllocation } from "@sms/types";
 import { formatMoney } from "@sms/types";
@@ -128,10 +129,15 @@ export class InvoiceSettlementService {
     try {
       const ctx = { schoolId: n.schoolId, userId: SYSTEM_ACTOR_ID };
       const inv = await this.db.runAsTenantReadOnly(ctx, (tx) => tx.invoice.findFirst({ where: { id: n.invoiceId }, select: { reference: true } }));
+      const msg = await familyNoticeFor(
+        this.db, ctx, { invoiceIds: [n.invoiceId] },
+        "Payment not completed",
+        `The ${formatMoney(n.amountMinor, n.currency)} ${n.what}${inv ? ` towards ${inv.reference}` : ""} did not go through, so nothing was taken and the bill still stands. You can try again from the bill.`,
+        formatMoney,
+      );
       await this.notifications.enqueueMany(ctx, [n.payerId], {
         type: "PAYMENT_FAILED",
-        title: "Payment not completed",
-        body: `The ${formatMoney(n.amountMinor, n.currency)} ${n.what}${inv ? ` towards ${inv.reference}` : ""} did not go through, so nothing was taken and the bill still stands. You can try again from the bill.`,
+        ...msg,
         data: { invoiceId: n.invoiceId },
         channels: ["EMAIL"],
       });
@@ -458,6 +464,14 @@ export class InvoiceSettlementService {
       receipt.balanceAfter <= 0
         ? "The invoice is now fully paid. Thank you."
         : `Outstanding balance: ${fmt(receipt.balanceAfter)}.`;
+    // Whose bill and what it was for — looked up ONCE for every recipient.
+    const receiptMsg = await familyNoticeFor(
+      this.db, { schoolId, userId: SYSTEM_ACTOR_ID }, { invoiceIds: [invoiceId] },
+      "Payment receipt — successful",
+      `We received ${fmt(input.chargedMinor)} by card on invoice ${receipt.invoiceRef} (ref ${input.reference}). ${balanceLine}`,
+      formatMoney,
+      { showDue: false },
+    );
     for (const recipientId of receipt.recipients) {
       try {
         await this.notifications.enqueue(
@@ -465,8 +479,7 @@ export class InvoiceSettlementService {
           {
             recipientId,
             type: "PAYMENT_RECEIVED",
-            title: "Payment receipt — successful",
-            body: `We received ${fmt(input.chargedMinor)} by card on invoice ${receipt.invoiceRef} (ref ${input.reference}). ${balanceLine}`,
+            ...receiptMsg,
             data: { invoiceId, reference: input.reference, amountMinor: input.chargedMinor },
             channels: ["EMAIL"],
           },

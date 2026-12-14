@@ -22,6 +22,8 @@
 //   date range as formula-guarded CSV for the school's accountant.
 // =============================================================================
 
+import { billFacts, pupilLine } from "./bill-facts";
+import { familyNoticeFor } from "./bill-facts";
 import { MoneyControlService } from "./money-control.service";
 import { inFinanceReadScope } from "@sms/types";
 import { hasSecondApprover, noSecondApproverMessage } from "../common/approvers";
@@ -370,13 +372,13 @@ export class FeeOpsService {
       };
     });
     if (notice) {
+      const msg = await familyNoticeFor(this.db, this.ctx(p), { invoiceIds: [notice.invoiceId] }, notice.title, notice.body, formatMoney, { showDue: false });
       for (const g of notice.guardians) {
         try {
           await this.notifications.enqueue(this.ctx(p), {
             recipientId: g.parentId,
             type: "BILLING",
-            title: notice.title,
-            body: notice.body,
+            ...msg,
             data: { invoiceId: notice.invoiceId },
             channels: ["EMAIL"],
           });
@@ -690,6 +692,14 @@ export class FeeOpsService {
               { schoolId: school.id, userId: SYSTEM_ACTOR_ID },
               (tx) => tx.parentChild.findMany({ where: { studentId: inv.studentId }, select: { parentId: true } }),
             );
+            const lateMsg = guardians.length
+              ? await familyNoticeFor(
+                  this.db, { schoolId: school.id, userId: SYSTEM_ACTOR_ID }, { invoiceIds: [inv.id] },
+                  "Late fee added",
+                  `Invoice ${inv.reference} was overdue past the grace period; a late fee of ${formatMoney(school.lateFeeFlatMinor, inv.currency)} was added. Settle the balance to avoid further action.`,
+                  formatMoney,
+                )
+              : null;
             for (const g of guardians as Array<{ parentId: string }>) {
               try {
                 await this.notifications.enqueue(
@@ -697,8 +707,7 @@ export class FeeOpsService {
                   {
                     recipientId: g.parentId,
                     type: "BILLING",
-                    title: "Late fee added",
-                    body: `Invoice ${inv.reference} was overdue past the grace period; a late fee of ${formatMoney(school.lateFeeFlatMinor, inv.currency)} was added. Settle the balance to avoid further action.`,
+                    ...lateMsg!,
                     data: { invoiceId: inv.id },
                     channels: ["EMAIL"],
                   },
@@ -866,9 +875,12 @@ export class FeeOpsService {
         { actorId: p.userId, action: "fee.receipt.download", entity: "payment", entityId: paymentId, schoolId: p.schoolId },
         tx,
       );
+      const billFact = (await billFacts(tx, [pay.invoiceId])).get(pay.invoiceId) ?? null;
       return {
         pay,
-        studentName: student?.name ?? "Student",
+        // Whose bill and what for, in the SAME words as every email about it (fees/bill-facts.ts).
+        studentName: billFact ? pupilLine(billFact) : (student?.name ?? "Student"),
+        purpose: billFact?.purpose ?? null,
         schoolName: school?.name ?? "",
         timezone: resolveRegion(school ?? {}).timezone,
         balanceMinor: pay.invoice.totalMinor - paid,
@@ -934,7 +946,8 @@ export class FeeOpsService {
       // against the bank. Third defect on this one artifact, after the naive
       // minor/100 and the naira sign pdfkit cannot draw.
       doc.text(`Date: ${schoolDateString(data.timezone, data.pay.paidAt)}`);
-      doc.text(`Student: ${data.studentName}`);
+      doc.text(`Pupil: ${data.studentName}`);
+      if (data.purpose) doc.text(`For: ${data.purpose}`);
       doc.text(`Invoice: ${data.pay.invoice.reference}`);
       doc.moveDown();
       doc.fontSize(12).text(`${data.pay.kind === "REFUND" ? "Refund" : "Amount received"}: ${money(data.pay.amountMinor)}`);
@@ -996,10 +1009,13 @@ export class FeeOpsService {
         { actorId: p.userId, action: "fee.invoice.document", entity: "invoice", entityId: inv.id, schoolId: p.schoolId },
         tx,
       );
+      const billFact = (await billFacts(tx, [inv.id])).get(inv.id) ?? null;
       return {
         inv,
         paid,
-        studentName: student?.name ?? "Student",
+        // Whose bill and what for, in the SAME words as every email about it (fees/bill-facts.ts).
+        studentName: billFact ? pupilLine(billFact) : (student?.name ?? "Student"),
+        purpose: billFact?.purpose ?? null,
         schoolName: school?.name ?? "",
         timezone: resolveRegion(school ?? {}).timezone,
         period: term && session ? `${term.name}, ${session.name}` : (session?.name ?? null),
@@ -1035,7 +1051,8 @@ export class FeeOpsService {
       // `@db.Date` is a DAY stored as UTC midnight — read in UTC, never shifted.
       doc.text(`Due: ${inv.dueDate.toISOString().slice(0, 10)}`);
       doc.text(`Pupil: ${data.studentName}`);
-      if (data.period) doc.text(`For: ${data.period}`);
+      if (data.purpose) doc.text(`For: ${data.purpose}`);
+      else if (data.period) doc.text(`For: ${data.period}`);
       if (inv.status === "CANCELLED") {
         doc.moveDown(0.5).fillColor("#b00020").fontSize(12).text("CANCELLED — this invoice is not payable.");
         if (inv.cancellationReason) doc.fontSize(10).text(`Reason: ${inv.cancellationReason}`);
@@ -1117,10 +1134,13 @@ export class FeeOpsService {
         { actorId: p.userId, action: "fee.creditnote.document", entity: "invoice_adjustment", entityId: adj.id, schoolId: p.schoolId },
         tx,
       );
+      const billFact = (await billFacts(tx, [inv.id])).get(inv.id) ?? null;
       return {
         adj,
         inv,
-        studentName: student?.name ?? "Student",
+        // Whose bill and what for, in the SAME words as every email about it (fees/bill-facts.ts).
+        studentName: billFact ? pupilLine(billFact) : (student?.name ?? "Student"),
+        purpose: billFact?.purpose ?? null,
         schoolName: school?.name ?? "",
         approverName: approver?.name ?? null,
         timezone: resolveRegion(school ?? {}).timezone,
@@ -1157,6 +1177,7 @@ export class FeeOpsService {
       doc.text(`Date: ${schoolDateString(data.timezone, decided)}`);
       doc.text(`Against invoice: ${inv.reference}`);
       doc.text(`Pupil: ${data.studentName}`);
+      if (data.purpose) doc.text(`For: ${data.purpose}`);
       doc.moveDown();
       doc.fontSize(11).text(`${adj.kind === "WAIVER" ? "Waiver" : "Discount"}: ${adj.reason}`);
       doc.moveDown(0.5);

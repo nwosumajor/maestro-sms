@@ -76,6 +76,13 @@ export interface InvoiceDetailDto {
   id: string;
   /** The billed student (drives the virtual-account card on the detail page). */
   studentId: string;
+  /**
+   * WHOSE bill and WHAT FOR, in the same words every email, PDF and gateway
+   * record about it uses (api fees/bill-facts.ts) — so a family with several
+   * children, and a bursar reconciling, can tell bills apart at a glance.
+   */
+  pupil: { name: string; className: string | null; admissionNumber: string | null };
+  purpose: string;
   reference: string;
   status: string;
   currency: string;
