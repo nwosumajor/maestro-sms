@@ -121,6 +121,8 @@ describe("every door that opens a charge asks the rule", () => {
         }
       }
     }
+    // It must have FOUND doors, or an empty scan would pass by finding nothing.
+    expect(doors.length).toBeGreaterThan(2);
     expect(doors.sort()).toEqual(
       expect.arrayContaining(["mobile-money.service.ts#charge", "payment-gateway.service.ts#initInvoicePayment", "payment-plans.service.ts#initPrepay"]),
     );
