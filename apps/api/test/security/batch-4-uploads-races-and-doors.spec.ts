@@ -386,7 +386,11 @@ describe("F35 — a query parameter is a string, and a payer reads only their ow
   it("the API is created with it", () => {
     const main = src("main.ts");
     expect(main).toMatch(/adapter\.set\("query parser", flatQuery\)/);
-    expect(main.indexOf('adapter.set("query parser"')).toBeLessThan(main.indexOf("NestFactory.create(AppModule, adapter"));
+    // Anchored on the CALL, with or without a type argument
+    // (`NestFactory.create<NestExpressApplication>(AppModule, adapter …`).
+    const create = main.search(/NestFactory\.create(?:<[^>]+>)?\(AppModule, adapter/);
+    expect(create).toBeGreaterThan(-1);
+    expect(main.indexOf('adapter.set("query parser"')).toBeLessThan(create);
   });
 
   it("the status route validates the minted shape", () => {
