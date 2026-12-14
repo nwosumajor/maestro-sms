@@ -58,7 +58,7 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
     // PRE-FLIGHT, in the same round of fetches so it costs no latency: can this
     // invoice actually be paid online right now? Answered before the payer is
     // shown a button, rather than after they click one.
-    apiGet<{ available: boolean; reason: string | null }>(`/invoices/${inv.id}/pay/availability`),
+    apiGet<{ available: boolean; reason: string | null; payer?: boolean }>(`/invoices/${inv.id}/pay/availability`),
     // Every online checkout opened on this bill (stage 4) — the answer to "I
     // paid but it shows unpaid", for the family and the finance office alike.
     apiGet<{ items: Serialized<PaymentAttemptDto>[]; total: number }>(`/invoices/${inv.id}/attempts`),
@@ -373,7 +373,16 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
           </Card>
         )}
 
-        {inv.balanceMinor > 0 && inv.status !== "CANCELLED" && (
+        {/* ONLY THE FAMILY PAYS ONLINE (api fees/payer.ts): the pupil or a linked
+            guardian. Staff — principal and school_admin included — never see a
+            checkout; money a family hands over at the school is RECORDED below. */}
+        {inv.balanceMinor > 0 && inv.status !== "CANCELLED" && payAvailability?.payer === false && (
+          <p className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+            Online payment is made by the pupil or a parent/guardian linked to them, not by school staff.
+            {payable ? " If the family paid at the school, record it as a payment received below." : ""}
+          </p>
+        )}
+        {inv.balanceMinor > 0 && inv.status !== "CANCELLED" && payAvailability?.payer !== false && (
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Pay online</CardTitle>

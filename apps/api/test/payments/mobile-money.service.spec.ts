@@ -46,6 +46,14 @@ function makeService(over: Record<string, unknown> = {}) {
       ),
     },
     payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 0 } }), findMany: jest.fn().mockResolvedValue([{ amountMinor: 0, kind: "PAYMENT" }]) },
+    // The payer (u-1) is LINKED to the pupil (st-1) — only a linked guardian or
+    // the pupil may start a payment (fees/payer.ts). The double honours the
+    // WHERE, so a test that changes the payer or the pupil is refused.
+    parentChild: {
+      findFirst: jest.fn(async ({ where }: { where: { parentId: string; studentId: string } }) =>
+        where.parentId === "u-1" && where.studentId === "st-1" ? { id: "link-1" } : null,
+      ),
+    },
     mobileMoneyIntent: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...INTENT, ...data })),
       update: intentUpdate,

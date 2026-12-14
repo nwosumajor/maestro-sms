@@ -18,8 +18,10 @@
 // URL can, at worst, re-notify a charge that already happened.
 // =============================================================================
 
+import { mayStartPaymentFor, STAFF_CANNOT_START_PAYMENT } from "../fees/payer";
+import { inFinanceReadScope } from "@sms/types";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException,
-  Optional,
+  Optional, ForbiddenException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import {
@@ -182,6 +184,15 @@ export class MobileMoneyService {
           select: { id: true, totalMinor: true, currency: true, status: true, studentId: true },
         })) as { id: string; totalMinor: number; currency: string; status: string; studentId: string } | null;
         if (!inv) throw new NotFoundException("Invoice not found");
+        // Only the pupil or a LINKED guardian starts a payment (fees/payer.ts).
+        // This door checked NOTHING about the caller: any fee.read holder in the
+        // school could send a prompt against any pupil's bill. Staff, who can
+        // see every bill, are told where money received at the school goes;
+        // anyone else is told nothing exists.
+        if (!(await mayStartPaymentFor(tx, p, inv.studentId))) {
+          if (inFinanceReadScope(p.roles)) throw new ForbiddenException(STAFF_CANNOT_START_PAYMENT);
+          throw new NotFoundException("Invoice not found");
+        }
         if (inv.status === "PAID" || inv.status === "CANCELLED") {
           throw new BadRequestException(`This invoice is ${inv.status.toLowerCase()} — nothing is owed.`);
         }

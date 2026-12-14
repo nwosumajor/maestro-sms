@@ -119,7 +119,9 @@ describe("the errors it returns", () => {
     // combination that confirms an invoice exists to somebody who may not see
     // it. CLAUDE.md: never leak existence.
     expect(PAY).toMatch(/if \(!inv\) throw new NotFoundException\("Invoice not found"\)/);
-    expect(PAY).toMatch(/if \(!visible\) throw new NotFoundException\("Invoice not found"\)/);
+    // Not a payer and cannot even see the bill: 404, the same words as a bill
+    // that does not exist. (Staff who CAN see it are told why they may not pay.)
+    expect(PAY).toMatch(/if \(!\(await mayStartPaymentFor\(tx, p, inv\.studentId\)\)\) \{[\s\S]{0,200}?throw new NotFoundException\("Invoice not found"\)/);
     expect(NotFoundException).toBeDefined();
   });
 });

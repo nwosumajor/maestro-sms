@@ -1,4 +1,5 @@
 import { PAYMENT_CHANNELS, formatMoney } from "@sms/types";
+import { mayStartPaymentFor, STAFF_CANNOT_START_PAYMENT } from "./payer";
 import { beginCheckoutInTx, completeCheckout, failCheckout, markCheckoutSucceeded } from "../payments/checkout-attempt";
 import { FINANCE_READ_ROLES } from "@sms/types";
 // =============================================================================
@@ -34,7 +35,7 @@ import { FINANCE_READ_ROLES } from "@sms/types";
 // the four producers and neither of the two consumers.
 // =============================================================================
 
-import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional} from "@nestjs/common";
+import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException, Optional, ForbiddenException } from "@nestjs/common";
 import type { CreditBalanceDto, InstallmentDto, PaymentPlanDto } from "@sms/types";
 import { SchoolRegionService } from "../foundation/school-region.service";
 import {
@@ -256,7 +257,10 @@ export class PaymentPlansService {
     const { currency } = await this.region.forSchool(p.schoolId);
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
       if (!(await this.canSeeStudent(tx, p, studentId))) throw new NotFoundException("Not found");
-      return this.balanceInTx(tx, p.schoolId, studentId, currency);
+      const dto = await this.balanceInTx(tx, p.schoolId, studentId, currency);
+      // Offer "top up" only to someone initPrepay will accept: the pupil or a
+      // linked guardian. Staff see the balance and never a control that refuses.
+      return { ...dto, prepayOnline: dto.prepayOnline && (await mayStartPaymentFor(tx, p, studentId)) };
     });
   }
 
@@ -315,7 +319,11 @@ export class PaymentPlansService {
   async initPrepay(p: Principal, studentId: string, amountMinor: number): Promise<{ authorizationUrl: string; reference: string }> {
     if (!this.paystack.isConfigured()) throw new ServiceUnavailableException("Online payments are not configured");
     const { email, subaccount } = await this.db.runAsTenant(this.ctx(p), async (tx) => {
-      if (!(await this.canSeeStudent(tx, p, studentId))) throw new NotFoundException("Not found");
+      // Only the pupil or a LINKED guardian pays into a pupil's credit (fees/payer.ts).
+      if (!(await mayStartPaymentFor(tx, p, studentId))) {
+        if (await this.canSeeStudent(tx, p, studentId)) throw new ForbiddenException(STAFF_CANNOT_START_PAYMENT);
+        throw new NotFoundException("Not found");
+      }
       const u = await tx.user.findFirst({ where: { id: p.userId }, select: { email: true } });
       const school = await tx.school.findFirst({ where: { id: p.schoolId }, select: { paystackSubaccountCode: true } });
       return { email: u?.email ?? "payer@school", subaccount: school?.paystackSubaccountCode ?? null };
