@@ -9,6 +9,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -85,7 +86,7 @@ export function CareersBoard({ slug, jobs }: { slug: string; jobs: Job[] }) {
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label className="text-xs">Full name</Label>
-                    <Input value={name} onChange={(e) => setName(e.target.value)} />
+                    <NameInput value={name} onChange={(e) => setName(e.target.value)} />
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs">Email</Label>

@@ -6,12 +6,13 @@ import { RequireModule } from "../auth/require-module.decorator";
 import { RequirePermission } from "../auth/require-permission.decorator";
 import { CurrentPrincipal } from "../auth/current-principal.decorator";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
+import { personName } from "../common/person-name";
 import type { Principal } from "../integrity/integrity.foundation";
 import { ParentImportService } from "./parent-import.service";
 import { GuardianDirectoryService } from "./guardian-directory.service";
 
 const createSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: personName(200),
   email: z.string().email().max(200),
   phone: z.string().max(40).nullish(),
   studentIds: z.array(z.string().uuid()).max(50).optional(),
@@ -19,7 +20,7 @@ const createSchema = z.object({
 });
 
 const rowSchema = z.object({
-  name: z.string().min(1).max(200),
+  name: personName(200),
   contactEmail: z.string().email().max(200),
   phone: z.string().max(40).nullish(),
   studentAdmissionNumbers: z.string().max(500).nullish(),

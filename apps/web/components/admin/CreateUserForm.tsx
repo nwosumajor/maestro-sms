@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { postSms } from "@/components/game/play-ui";
 import { requiresContactEmail } from "@sms/types";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,7 +69,7 @@ export function CreateUserForm({ roles }: { roles: string[] }) {
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
           <div className="space-y-1.5">
             <Label htmlFor="cu-name">Full name</Label>
-            <Input id="cu-name" value={name} onChange={(e) => setName(e.target.value)} />
+            <NameInput id="cu-name" value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="cu-contact">

@@ -8,7 +8,7 @@
 // the one-time passwords are shown to THEM, once. A guardian link is an access
 // grant to a child's records, so no single member of staff can make one here.
 
-import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge } from "@sms/types";
+import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge, personNameProblem, PERSON_NAME_RULE } from "@sms/types";
 import type { ParentImportBatchDto, ParentImportRowPreview, IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,7 @@ import { readApiError } from "@/lib/api-error";
 import { readJson } from "@/lib/read-json";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -63,6 +64,19 @@ function AccountCell({ a }: { a: ParentImportRowPreview["account"] }) {
       {a.currentChildren.length > 0 ? ` — already guardian of ${a.currentChildren.join(", ")}` : " — no children linked yet"}
     </span>
   );
+}
+
+
+/** Say which rows hold a name the server will refuse — BEFORE the upload, naming
+ *  the row, rather than one "Bad request" for the whole file. */
+function badNameRows(parsed: Record<string, string>[]): string | null {
+  const bad = parsed
+    .map((r, i) => ({ name: r.name ?? "", row: i + 1 }))
+    .filter((x) => x.name && personNameProblem(x.name));
+  if (bad.length === 0) return null;
+  const shown = bad.slice(0, 5).map((x) => `row ${x.row} ("${x.name}")`).join(", ");
+  const more = bad.length > 5 ? ` and ${bad.length - 5} more` : "";
+  return `${bad.length} name(s) need fixing: ${shown}${more}. ${PERSON_NAME_RULE}`;
 }
 
 export function ParentOnboard({
@@ -123,7 +137,10 @@ export function ParentOnboard({
   };
   const stage = async (e: React.FormEvent) => {
     e.preventDefault();
-    const rows = parseCsv(csv).filter((r) => r.name && r.contactEmail).map((r) => ({
+    const parsed = parseCsv(csv);
+    const nameProblem = badNameRows(parsed);
+    if (nameProblem) { setMsg(nameProblem); return; }
+    const rows = parsed.filter((r) => r.name && r.contactEmail).map((r) => ({
       // contactEmail = the guardian's REAL address; their sign-in ID is generated.
       name: r.name, contactEmail: r.contactEmail, phone: r.phone || null,
       studentAdmissionNumbers: r.studentAdmissionNumbers || null,
@@ -187,7 +204,7 @@ export function ParentOnboard({
         <CardContent>
           <form onSubmit={createSingle} className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="space-y-1.5"><Label htmlFor="p-name">Full name</Label><Input id="p-name" value={single.name} onChange={(e) => setSingle({ ...single, name: e.target.value })} required /></div>
+              <div className="space-y-1.5"><Label htmlFor="p-name">Full name</Label><NameInput id="p-name" value={single.name} onChange={(e) => setSingle({ ...single, name: e.target.value })} required /></div>
               <div className="space-y-1.5"><Label htmlFor="p-email">Email</Label><Input id="p-email" type="email" value={single.email} onChange={(e) => setSingle({ ...single, email: e.target.value })} required /></div>
               <div className="space-y-1.5"><Label htmlFor="p-phone">Phone</Label><Input id="p-phone" value={single.phone} onChange={(e) => setSingle({ ...single, phone: e.target.value })} /></div>
               <div className="space-y-1.5"><Label htmlFor="p-rel">Relationship</Label><Input id="p-rel" value={single.relationship} onChange={(e) => setSingle({ ...single, relationship: e.target.value })} placeholder="Mother / Father / Guardian" /></div>

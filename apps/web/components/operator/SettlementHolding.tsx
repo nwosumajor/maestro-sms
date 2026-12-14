@@ -16,6 +16,7 @@
 // Silent when a school is owed nothing — most are, and a row of zeroes on every
 // tenant is noise that hides the one that matters.
 
+import { sendWithStepUp } from "@/lib/stepup";
 import type { SettlementHoldingDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -59,10 +60,10 @@ export function SettlementHolding({ schoolId, canRelease }: { schoolId: string; 
   const release = async (currency: string) => {
     setBusy(true);
     setMsg(null);
-    const res = await fetch(`/api/sms/operator/tenants/${schoolId}/settlement-release`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ reference, note: note || null, currency }),
+    // Step-up: recording money paid over asks for the password again
+    // (sendWithStepUp opens the prompt on the API's 403 and retries).
+    const res = await sendWithStepUp("POST", `operator/tenants/${schoolId}/settlement-release`, {
+      reference, note: note || null, currency,
     });
     setBusy(false);
     if (!res.ok) {

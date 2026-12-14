@@ -26,6 +26,7 @@ import type { PlatformStaffDto, PlatformStaffInviteDto } from "@sms/types";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { LockBadge } from "./LockBadge";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { sendWithStepUp } from "@/lib/stepup";
 import { interpretApiError } from "@/lib/api-error";
@@ -174,7 +175,7 @@ export function PlatformStaff() {
           onChange={(e) => setEmail(e.target.value)}
           className="h-8 w-64 text-sm"
         />
-        <Input
+        <NameInput
           required
           placeholder="Full name"
           value={name}

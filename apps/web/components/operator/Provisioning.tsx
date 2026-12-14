@@ -6,6 +6,7 @@ import { COUNTRIES, MODULE_CATALOG, PLANS, PLAN_MODULES, countryCodeFor, resolve
 import { postWithStepUp } from "@/lib/stepup";
 import { readApiError } from "@/lib/api-error";
 import { Button } from "@/components/ui/button";
+import { NameInput } from "@/components/ui/name-input";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -294,12 +295,12 @@ export function Provisioning({
             </div>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="space-y-1.5"><Label htmlFor="pv-aname">School admin name</Label><Input id="pv-aname" value={aName} onChange={(e) => setAName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="pv-aname">School admin name</Label><NameInput id="pv-aname" value={aName} onChange={(e) => setAName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-aemail">School admin sign-in email</Label><Input id="pv-aemail" type="email" value={aEmail} onChange={(e) => { setAEmailTouched(true); setAEmail(e.target.value); }} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-acontact">School admin&apos;s real email</Label><Input id="pv-acontact" type="email" value={aContact} onChange={(e) => setAContact(e.target.value)} placeholder="name@gmail.com" /></div>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div className="space-y-1.5"><Label htmlFor="pv-pname">Principal name <span className="font-normal text-muted-foreground">(optional)</span></Label><Input id="pv-pname" value={pName} onChange={(e) => setPName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="pv-pname">Principal name <span className="font-normal text-muted-foreground">(optional)</span></Label><NameInput id="pv-pname" value={pName} onChange={(e) => setPName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-pemail">Principal sign-in email</Label><Input id="pv-pemail" type="email" value={pEmail} onChange={(e) => { setPEmailTouched(true); setPEmail(e.target.value); }} /></div>
             <div className="space-y-1.5"><Label htmlFor="pv-pcontact">Principal&apos;s real email</Label><Input id="pv-pcontact" type="email" value={pContact} onChange={(e) => setPContact(e.target.value)} placeholder="name@gmail.com" /></div>
           </div>
@@ -378,7 +379,7 @@ export function Provisioning({
                 {tenants.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
             </div>
-            <div className="space-y-1.5"><Label htmlFor="ad-name">Name</Label><Input id="ad-name" value={bName} onChange={(e) => setBName(e.target.value)} /></div>
+            <div className="space-y-1.5"><Label htmlFor="ad-name">Name</Label><NameInput id="ad-name" value={bName} onChange={(e) => setBName(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="ad-email">Sign-in email</Label><Input id="ad-email" type="email" value={bEmail} onChange={(e) => setBEmail(e.target.value)} /></div>
             <div className="space-y-1.5"><Label htmlFor="ad-contact">Real email</Label><Input id="ad-contact" type="email" value={bContact} onChange={(e) => setBContact(e.target.value)} placeholder="name@gmail.com" /></div>
             <div className="space-y-1.5">

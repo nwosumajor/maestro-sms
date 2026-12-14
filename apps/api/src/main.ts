@@ -16,7 +16,7 @@ import { Logger as PinoLogger } from "nestjs-pino";
 import { AppModule } from "./app.module";
 import { GameSocketGateway } from "./game-socket/game-socket.gateway";
 import { MalformedIdFilter } from "./common/malformed-id.filter";
-import { ExpressAdapter } from "@nestjs/platform-express";
+import { ExpressAdapter, type NestExpressApplication } from "@nestjs/platform-express";
 import { flatQuery } from "./common/flat-query";
 import { BullModule } from "@nestjs/bullmq";
 import { holdsPrivilegedCredential } from "./common/privileged-ops/runs-privileged";
@@ -70,7 +70,14 @@ async function bootstrap() {
 
   const adapter = new ExpressAdapter();
   adapter.set("query parser", flatQuery);
-  const app = await NestFactory.create(AppModule, adapter, { rawBody: true, bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, adapter, { rawBody: true, bufferLogs: true });
+  // JSON body ceiling. Express's default is 100 KB, and nothing raised it — so
+  // the logo upload (a base64 image, promised up to 1 MB) refused anything over
+  // ~75 KB with "request entity too large", and a bulk import's rows past a few
+  // hundred met the same wall. 2 MB covers a 1 MB image after base64 (~1.37 MB)
+  // and a 2,000-row import, and stays bounded. Keeps `rawBody` for the webhook
+  // HMAC (useBodyParser honours the create-time rawBody option).
+  app.useBodyParser("json", { limit: "2mb" });
   const logger = app.get(PinoLogger);
   app.useLogger(logger); // route ALL Nest logs through pino (structured)
   app.enableShutdownHooks(); // so the game socket gateway tears down cleanly
