@@ -3,6 +3,7 @@
 // Certificate / ID-card issuer. Staff pick a person + type and download the
 // generated PDF (the POST streams a PDF, so we fetch as a blob and save it).
 
+import { validChoice } from "@/lib/use-choice";
 import * as React from "react";
 
 import { useFormat } from "@/components/shell/RegionProvider";
@@ -28,7 +29,11 @@ export function CertificateIssuer({ staff, students = [] }: { staff: Person[]; s
   // that list (defaults to students — the overwhelmingly common case).
   const [category, setCategory] = React.useState<"STUDENT" | "STAFF">("STUDENT");
   const people = category === "STUDENT" ? students : staff;
-  const [subjectId, setSubjectId] = React.useState(students[0]?.id ?? "");
+  // A pupil is SEARCHED and chosen (never pre-filled — a default is how an ID
+  // card is printed for the wrong child); a member of staff comes from a short
+  // list, so that choice is re-checked against the list (validChoice).
+  const [subjectHeld, setSubjectId] = React.useState("");
+  const subjectId = category === "STAFF" ? validChoice(subjectHeld, staff.map((u) => u.id)) : subjectHeld;
   const [history, setHistory] = React.useState<Issued[]>([]);
   React.useEffect(() => {
     if (!subjectId) return void setHistory([]);
@@ -109,7 +114,7 @@ export function CertificateIssuer({ staff, students = [] }: { staff: Person[]; s
               onChange={(e) => {
                 const c = e.target.value as "STUDENT" | "STAFF";
                 setCategory(c);
-                setSubjectId((c === "STUDENT" ? students : staff)[0]?.id ?? "");
+                setSubjectId("");
               }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
             >

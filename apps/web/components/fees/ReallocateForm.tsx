@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toMajor, toMinor } from "@sms/types";
@@ -23,9 +24,9 @@ type Option = { invoiceId: string; reference: string; amountMinor: number };
 export function ReallocateForm({ paymentId, currency, sources, targets }: { paymentId: string; currency: string; sources: Option[]; targets: Option[] }) {
   const router = useRouter();
   const { money } = useFormat();
-  const [from, setFrom] = React.useState(sources[0]?.invoiceId ?? "");
+  const [from, setFrom] = useChoice(sources.map((s) => s.invoiceId));
   const toOptions = targets.filter((t) => t.invoiceId !== from && t.amountMinor > 0);
-  const [to, setTo] = React.useState(toOptions[0]?.invoiceId ?? "");
+  const [to, setTo] = useChoice(toOptions.map((t) => t.invoiceId));
   const [amount, setAmount] = React.useState("");
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);

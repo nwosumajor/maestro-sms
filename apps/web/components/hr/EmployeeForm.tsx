@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import type { UserSummaryDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ export function EmployeeForm({ users, managers = [] }: { users: User[]; managers
   // The SCHOOL's currency — a salary typed in francs was stored a hundredfold.
   const { minorFrom } = useFormat();
   const router = useRouter();
-  const [userId, setUserId] = React.useState(users[0]?.id ?? "");
+  const [userId, setUserId] = useChoice(users.map((x) => x.id));
   const [jobTitle, setJobTitle] = React.useState("");
   const [department, setDepartment] = React.useState("");
   const [employmentType, setEmploymentType] = React.useState("FULL_TIME");

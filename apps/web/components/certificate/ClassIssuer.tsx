@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { postSms } from "@/components/game/play-ui";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,7 @@ const TYPES = [
  * waiting to happen — so this removes the bookkeeping, not the printing, and says so.
  */
 export function ClassIssuer({ classes }: { classes: IdName[] }) {
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [type, setType] = React.useState("COMPLETION");
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);

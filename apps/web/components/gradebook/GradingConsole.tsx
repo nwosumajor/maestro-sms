@@ -7,6 +7,7 @@
 // client figure is display-only. Publish makes a class-subject-term's grades
 // visible to students and parents.
 
+import { useChoice } from "@/lib/use-choice";
 import type { GradingRosterDto, IdNameDto, AcademicSessionDto, Serialized, GradeComponentKey } from "@sms/types";
 import { GRADE_COMPONENTS, GRADE_TOTAL_MAX, gradeComponentMax, computeTermSubjectGrade } from "@sms/types";
 import * as React from "react";
@@ -58,7 +59,7 @@ function livePreview(d: Draft, roster: Roster | null) {
 }
 
 export function GradingConsole({ classes, sessions }: { classes: Named[]; sessions: Session[] }) {
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [offerings, setOfferings] = React.useState<Offering[]>([]);
   const [subjectId, setSubjectId] = React.useState("");
   const allTerms = sessions.flatMap((s) => s.terms.map((t) => ({ ...t, sessionName: s.name })));

@@ -1,5 +1,6 @@
 "use client";
 
+import { validChoice } from "@/lib/use-choice";
 import type { ClassDto, SubjectDto, UserSummaryDto, Serialized } from "@sms/types";
 import { interpretApiError } from "@/lib/api-error";
 import * as React from "react";
@@ -68,10 +69,18 @@ export function ClassSubjectsAdmin({
     // unless somebody asks it to.
     moveLessons: false,
   });
-  const [sup, setSup] = React.useState({ classId: classes[0]?.id ?? "", supervisorId: staff[0]?.id ?? "" });
-  const [prog, setProg] = React.useState({ classId: classes[0]?.id ?? "", level: "", nextClassId: "", capacity: "" });
-  const [manage, setManage] = React.useState({ classId: classes[0]?.id ?? "", newName: "" });
-  const [subjFix, setSubjFix] = React.useState({ subjectId: subjects[0]?.id ?? "", newName: "" });
+  // Each held id is re-checked against its list on every render (validChoice):
+  // a class deleted or created on this page must not leave a form showing one
+  // class and sending another. See lib/use-choice.ts.
+  const classIds = classes.map((c) => c.id);
+  const [supHeld, setSup] = React.useState({ classId: "", supervisorId: "" });
+  const sup = { ...supHeld, classId: validChoice(supHeld.classId, classIds), supervisorId: validChoice(supHeld.supervisorId, staff.map((u) => u.id)) };
+  const [progHeld, setProg] = React.useState({ classId: "", level: "", nextClassId: "", capacity: "" });
+  const prog = { ...progHeld, classId: validChoice(progHeld.classId, classIds) };
+  const [manageHeld, setManage] = React.useState({ classId: "", newName: "" });
+  const manage = { ...manageHeld, classId: validChoice(manageHeld.classId, classIds) };
+  const [subjFixHeld, setSubjFix] = React.useState({ subjectId: "", newName: "" });
+  const subjFix = { ...subjFixHeld, subjectId: validChoice(subjFixHeld.subjectId, subjects.map((x) => x.id)) };
 
   return (
     <Card>

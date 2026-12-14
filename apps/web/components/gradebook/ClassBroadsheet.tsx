@@ -6,6 +6,7 @@
 // Read-only; the server scopes it to the class supervisor / teachers / leadership
 // (anyone else 404s) and recomputes every total server-side.
 
+import { useChoice } from "@/lib/use-choice";
 import type { ClassBroadsheetDto, IdNameDto, AcademicSessionDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,7 +24,7 @@ function fmt(n: number | null): string {
 export function ClassBroadsheet({ classes, sessions }: { classes: Named[]; sessions: Session[] }) {
   const allTerms = sessions.flatMap((s) => s.terms.map((t) => ({ ...t, sessionName: s.name })));
   const defaultTerm = allTerms.find((t) => t.isCurrent) ?? allTerms[0];
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [termId, setTermId] = React.useState(defaultTerm?.id ?? "");
   const [sheet, setSheet] = React.useState<Sheet | null>(null);
   const [busy, setBusy] = React.useState(false);

@@ -4,6 +4,7 @@
 // an optional custom word (e.g. a spelling-list term); leaving it blank picks a
 // random word from the built-in bank. Redirects into the round to run it.
 
+import { useChoice } from "@/lib/use-choice";
 import type { IdNameDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,7 @@ const DIFFICULTIES = ["EASY", "MEDIUM", "HARD"] as const;
 
 export function OpenHangmanForm({ classes }: { classes: Serialized<IdNameDto>[] }) {
   const router = useRouter();
-  const [classId, setClassId] = React.useState(classes[0]?.id ?? "");
+  const [classId, setClassId] = useChoice(classes.map((x) => x.id));
   const [difficulty, setDifficulty] = React.useState<(typeof DIFFICULTIES)[number]>("MEDIUM");
   const [word, setWord] = React.useState("");
   const [msg, setMsg] = React.useState<string | null>(null);

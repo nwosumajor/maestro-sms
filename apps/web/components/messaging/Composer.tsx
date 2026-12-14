@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import type { UserSummaryDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -14,7 +15,7 @@ type Contact = Serialized<UserSummaryDto>;
 export function Composer({ contacts }: { contacts: Contact[] }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const [recipientId, setRecipientId] = React.useState(contacts[0]?.id ?? "");
+  const [recipientId, setRecipientId] = useChoice(contacts.map((x) => x.id));
   const [subject, setSubject] = React.useState("");
   const [body, setBody] = React.useState("");
   const [busy, setBusy] = React.useState(false);

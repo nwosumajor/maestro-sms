@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { interpretApiError } from "@/lib/api-error";
 import { useRouter } from "next/navigation";
@@ -15,7 +16,7 @@ export function CreateUserForm({ roles }: { roles: string[] }) {
   const router = useRouter();
   const [name, setName] = React.useState("");
   const [contactEmail, setContactEmail] = React.useState("");
-  const [role, setRole] = React.useState(roles[0] ?? "teacher");
+  const [role, setRole] = useChoice(roles.length ? roles : ["teacher"]);
   // Sign-in identifiers are generated from the name and the school's own domain,
   // so the only address we ask for is the REAL one mail goes to. Students are
   // exempt: their guardians are notified, and most pupils have no address.

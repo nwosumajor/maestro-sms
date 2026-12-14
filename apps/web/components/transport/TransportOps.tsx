@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import { useFormat } from "@/components/shell/RegionProvider";
 
 import type { TransportRouteDto, TransportTripDto, TransportBoardingDto, VehicleMaintenanceDto, VehicleLocationDto, VehicleDto, TransportAssignmentDto, Serialized } from "@sms/types";
@@ -62,7 +63,7 @@ export function TransportOps({ routes, vehicles, assignments, canManage, canReco
 }
 
 function BoardingPanel({ routes, assignments, canRecord, canManage, onMsg }: { routes: Route[]; assignments: Assignment[]; canRecord: boolean; canManage: boolean; onMsg: (s: string) => void }) {
-  const [routeId, setRouteId] = React.useState(routes[0]?.id ?? "");
+  const [routeId, setRouteId] = useChoice(routes.map((x) => x.id));
   const { timezone } = useRegion();
   const [date, setDate] = React.useState(() => today(timezone));
   const [direction, setDirection] = React.useState("PICKUP");
@@ -139,7 +140,7 @@ function BoardingPanel({ routes, assignments, canRecord, canManage, onMsg }: { r
 function GpsPanel({ vehicles, canManage, onMsg }: { vehicles: Vehicle[]; canManage: boolean; onMsg: (s: string) => void }) {
   // Times follow the SCHOOL's clock, not the browser's.
   const { timeOfDay } = useFormat();
-  const [vehicleId, setVehicleId] = React.useState(vehicles[0]?.id ?? "");
+  const [vehicleId, setVehicleId] = useChoice(vehicles.map((x) => x.id));
   const [lat, setLat] = React.useState("");
   const [lng, setLng] = React.useState("");
   // A MAP THAT HAS STOPPED REFRESHING SHOWS A BUS'S LAST KNOWN POSITION AS IF
@@ -193,7 +194,7 @@ function GpsPanel({ vehicles, canManage, onMsg }: { vehicles: Vehicle[]; canMana
 
 function TripsPanel({ routes, onMsg }: { routes: Route[]; onMsg: (s: string) => void }) {
   const [list, setList] = React.useState<Serialized<TransportTripDto>[]>([]);
-  const [routeId, setRouteId] = React.useState(routes[0]?.id ?? "");
+  const [routeId, setRouteId] = useChoice(routes.map((x) => x.id));
   const [direction, setDirection] = React.useState("AM_PICKUP");
   const [departTime, setDepartTime] = React.useState("07:30");
   const load = React.useCallback(async () => {
@@ -230,7 +231,7 @@ function TripsPanel({ routes, onMsg }: { routes: Route[]; onMsg: (s: string) => 
 function MaintenancePanel({ vehicles, onMsg }: { vehicles: Vehicle[]; onMsg: (s: string) => void }) {
   const { minorFrom, money, shortDate, region } = useFormat();
   const [list, setList] = React.useState<Serialized<VehicleMaintenanceDto>[]>([]);
-  const [vehicleId, setVehicleId] = React.useState(vehicles[0]?.id ?? "");
+  const [vehicleId, setVehicleId] = useChoice(vehicles.map((x) => x.id));
   const [type, setType] = React.useState("SERVICE");
   const { timezone } = useRegion();
   const [date, setDate] = React.useState(() => today(timezone));

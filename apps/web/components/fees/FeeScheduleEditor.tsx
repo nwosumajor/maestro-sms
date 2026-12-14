@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -173,7 +174,7 @@ export function FeeScheduleItems({ schedule, options }: { schedule: Detail; opti
   const { money, minorFrom } = useFormat();
   const { busy, error, run } = useAction();
   const editable = schedule.can.edit && !!options;
-  const [categoryId, setCategoryId] = React.useState(options?.categories[0]?.id ?? "");
+  const [categoryId, setCategoryId] = useChoice(options?.categories.map((x) => x.id));
   const [name, setName] = React.useState("");
   const [amount, setAmount] = React.useState("");
   const [mandatory, setMandatory] = React.useState(true);

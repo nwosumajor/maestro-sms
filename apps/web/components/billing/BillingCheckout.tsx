@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import {
   SESSION_DISCOUNT_PERCENT,
   MAX_BILLING_PERIODS,
@@ -56,8 +57,11 @@ export function BillingCheckout({
   const { shortDate } = useFormat();
   const plans = React.useMemo(() => Array.from(new Set(quotes.map((q) => q.plan))), [quotes]);
   const cycles = React.useMemo(() => Array.from(new Set(quotes.map((q) => q.billingCycle))), [quotes]);
-  const [plan, setPlan] = React.useState(plans[0] ?? "STANDARD");
-  const [cycle, setCycle] = React.useState(cycles[1] ?? cycles[0] ?? "TERM");
+  const [planChoice, setPlan] = useChoice(plans.length ? plans : ["STANDARD"]);
+  const [cycleChoice, setCycle] = useChoice(cycles.length ? cycles : ["TERM"], cycles[1]);
+  // Always one of the quoted values (useChoice), so the casts are statements of fact.
+  const plan = planChoice as (typeof plans)[number];
+  const cycle = cycleChoice as (typeof cycles)[number];
   // Every tier sells in both currencies. Which one is DEFAULTED to is decided
   // below from what can actually be charged, not from the tier.
   const planCurrencies = React.useMemo(

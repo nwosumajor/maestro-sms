@@ -60,6 +60,7 @@ export function AddonPricingManager({ initial }: { initial: ModuleAddonPriceDto[
   // platform started selling in cedis, add-on prices for that market were
   // unreachable — and `effective()` REFUSES an unpriced currency, so a Ghanaian
   // school could subscribe and buy no add-on at all.
+  // choice-ok: the options are the fixed CURRENCIES list, not a list that can change under the page.
   const [currency, setCurrency] = React.useState<Currency>((initial[0]?.currency ?? "NGN") as Currency);
   const [rows, setRows] = React.useState<ModuleAddonPriceDto[]>(initial);
   const symbol = CURRENCY_SYMBOL[currency] ?? "";

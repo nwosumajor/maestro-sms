@@ -1,5 +1,6 @@
 "use client";
 
+import { validChoice } from "@/lib/use-choice";
 import type { IdNameDto, UserSummaryDto, Serialized } from "@sms/types";
 import {
   CLASS_ARMS,
@@ -77,7 +78,9 @@ export function ClassAdmin({
     arm: shape.arm || null,
   });
 
-  const [at, setAt] = React.useState({ classId: classes[0]?.id ?? "", teacherId: teachers[0]?.id ?? "" });
+  const [atHeld, setAt] = React.useState({ classId: "", teacherId: "" });
+  // Re-checked against the lists on every render — see lib/use-choice.ts.
+  const at = { classId: validChoice(atHeld.classId, classes.map((c) => c.id)), teacherId: validChoice(atHeld.teacherId, teachers.map((t) => t.id)) };
 
   // The class roster already carries its teachers, so this needs no new
   // endpoint — null means "still loading", [] means genuinely nobody.
@@ -93,9 +96,12 @@ export function ClassAdmin({
   }, []);
   React.useEffect(() => { void loadAssigned(at.classId); }, [at.classId, loadAssigned]);
   // enroll
-  const [en, setEn] = React.useState({ classId: classes[0]?.id ?? "", studentId: students[0]?.id ?? "" });
+  // The pupil is SEARCHED and chosen, never pre-filled (StudentPicker); the
+  // class is re-checked against the list on every render.
+  const [enHeld, setEn] = React.useState({ classId: "", studentId: "" });
+  const en = { ...enHeld, classId: validChoice(enHeld.classId, classes.map((c) => c.id)) };
   // link guardian
-  const [lg, setLg] = React.useState({ parentId: "", studentId: students[0]?.id ?? "" });
+  const [lg, setLg] = React.useState({ parentId: "", studentId: "" });
 
   return (
     <Card>
@@ -204,12 +210,14 @@ export function ClassAdmin({
         >
           <Label className="w-full">Assign teacher</Label>
           <select aria-label="Class" value={at.classId} onChange={(e) => setAt({ ...at, classId: e.target.value })} className={sel}>
+            <option value="" disabled>{classes.length ? "Choose a class…" : "No classes yet"}</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <select aria-label="Teacher" value={at.teacherId} onChange={(e) => setAt({ ...at, teacherId: e.target.value })} className={sel}>
+            <option value="" disabled>{teachers.length ? "Choose a teacher…" : "No teachers yet"}</option>
             {teachers.map((t) => <option key={t.id} value={t.id}>{personLabel(t)}</option>)}
           </select>
-          <Button type="submit" size="sm" variant="outline" disabled={!at.teacherId}>Assign</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={!at.classId || !at.teacherId}>Assign</Button>
         </form>
 
         {/* WHO IS ALREADY ASSIGNED. The form was write-only: you picked a class
@@ -250,12 +258,13 @@ export function ClassAdmin({
         >
           <Label className="w-full">Enroll student</Label>
           <select aria-label="Class" value={en.classId} onChange={(e) => setEn({ ...en, classId: e.target.value })} className={sel}>
+            <option value="" disabled>{classes.length ? "Choose a class…" : "No classes yet"}</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           {/* Searched, not enumerated — this page used to receive the whole roster
               purely to fill these two controls. */}
           <div className="w-56"><StudentPicker value={en.studentId} onChange={(id) => setEn({ ...en, studentId: id })} seed={students} /></div>
-          <Button type="submit" size="sm" variant="outline" disabled={!en.studentId}>Enroll</Button>
+          <Button type="submit" size="sm" variant="outline" disabled={!en.classId || !en.studentId}>Enroll</Button>
         </form>
 
         <form

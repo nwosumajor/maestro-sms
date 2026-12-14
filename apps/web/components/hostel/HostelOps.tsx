@@ -1,5 +1,6 @@
 "use client";
 
+import { useChoice } from "@/lib/use-choice";
 import type { HostelDto, HostelExeatDto, HostelIncidentDto, HostelAttendanceDto, HostelAllocationDto, Serialized } from "@sms/types";
 import { useFormat } from "@/components/shell/RegionProvider";
 import { StudentPicker } from "@/components/people/StudentPicker";
@@ -58,7 +59,7 @@ export function HostelOps({ hostels, allocations, students, canManage }: {
 }
 
 function TransferPanel({ boarders, rooms, onMsg }: { boarders: Alloc[]; rooms: { id: string; label: string }[]; onMsg: (s: string) => void }) {
-  const [studentId, setStudentId] = React.useState(boarders[0]?.studentId ?? "");
+  const [studentId, setStudentId] = useChoice(boarders.map((b) => b.studentId));
   const [toRoomId, setToRoomId] = React.useState("");
   const [reason, setReason] = React.useState("");
   const go = async () => {
@@ -86,7 +87,7 @@ function TransferPanel({ boarders, rooms, onMsg }: { boarders: Alloc[]; rooms: {
 }
 
 function RollCallPanel({ hostels, onMsg }: { hostels: Hostel[]; onMsg: (s: string) => void }) {
-  const [hostelId, setHostelId] = React.useState(hostels[0]?.id ?? "");
+  const [hostelId, setHostelId] = useChoice(hostels.map((x) => x.id));
   const { timezone } = useRegion();
   const [date, setDate] = React.useState(() => today(timezone));
   const [rows, setRows] = React.useState<Serialized<HostelAttendanceDto>[] | null>(null);
@@ -152,7 +153,7 @@ function RollCallPanel({ hostels, onMsg }: { hostels: Hostel[]; onMsg: (s: strin
 
 function ExeatPanel({ students, onMsg }: { students: { id: string; name: string }[]; onMsg: (s: string) => void }) {
   const [list, setList] = React.useState<Serialized<HostelExeatDto>[]>([]);
-  const [studentId, setStudentId] = React.useState(students[0]?.id ?? "");
+  const [studentId, setStudentId] = React.useState("") /* a person is CHOSEN, never pre-filled: a default pupil is how a bill or a file lands on the wrong child */;
   const [reason, setReason] = React.useState("");
   const [depart, setDepart] = React.useState("");
   const [ret, setRet] = React.useState("");
@@ -236,7 +237,7 @@ function IncidentPanel({ hostels, onMsg }: { hostels: Hostel[]; onMsg: (s: strin
   // Dates follow the SCHOOL's timezone, not the platform's.
   const { shortDate } = useFormat();
   const [list, setList] = React.useState<Serialized<HostelIncidentDto>[]>([]);
-  const [hostelId, setHostelId] = React.useState(hostels[0]?.id ?? "");
+  const [hostelId, setHostelId] = useChoice(hostels.map((x) => x.id));
   const [category, setCategory] = React.useState("MAINTENANCE");
   const [title, setTitle] = React.useState("");
   const load = React.useCallback(async () => {
