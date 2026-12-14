@@ -56,21 +56,19 @@ export async function pupilFacts(tx: TenantTx, studentIds: string[]): Promise<Ma
   const ids = [...new Set(studentIds)].filter(Boolean);
   const out = new Map<string, PupilFacts>();
   if (ids.length === 0) return out;
-  const [users, profiles, enrolments] = await Promise.all([
+  const [users, profiles, classes] = await Promise.all([
     tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
     tx.studentProfile.findMany({ where: { studentId: { in: ids } }, select: { studentId: true, admissionNumber: true } }),
-    tx.enrollment.findMany({
-      where: { studentId: { in: ids }, status: "ACTIVE" },
-      select: { studentId: true, class: { select: { name: true } } },
-      orderBy: { enrolledAt: "asc" },
-    }),
+    // The CURRENT class — an ACTIVE enrolment, the first by name. The SAME rule
+    // the invoice list and the finance reports use: an email, a PDF and the
+    // list must never name two different classes for one pupil.
+    tx.$queryRaw<Array<{ studentId: string; name: string }>>`
+      SELECT DISTINCT ON (e."studentId") e."studentId", c.name FROM enrollment e JOIN class c ON c.id = e."classId"
+       WHERE e."studentId" = ANY(${ids}::uuid[]) AND e.status = 'ACTIVE' ORDER BY e."studentId", c.name, c.id`,
   ]);
   const name = new Map(users.map((u) => [u.id, u.name]));
   const adm = new Map(profiles.map((p) => [p.studentId, p.admissionNumber]));
-  const cls = new Map<string, string>();
-  for (const e of enrolments as Array<{ studentId: string; class: { name: string } | null }>) {
-    if (e.class?.name && !cls.has(e.studentId)) cls.set(e.studentId, e.class.name);
-  }
+  const cls = new Map(classes.map((c) => [c.studentId, c.name]));
   for (const id of ids) {
     out.set(id, { studentId: id, pupilName: name.get(id) ?? "your child", className: cls.get(id) ?? null, admissionNumber: adm.get(id) ?? null });
   }
@@ -87,7 +85,9 @@ export async function billFacts(tx: TenantTx, invoiceIds: string[]): Promise<Map
     select: {
       id: true, reference: true, studentId: true, totalMinor: true, currency: true, dueDate: true,
       termId: true, academicSessionId: true, scheduleId: true,
-      lineItems: { select: { description: true }, orderBy: { id: "asc" } },
+      // What the bill CHARGES for: positive lines only. A discount is its own
+      // negative line and is not a purpose ("Tuition, Sibling discount").
+      lineItems: { where: { amountMinor: { gt: 0 } }, select: { description: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     },
   });
   const termIds = [...new Set(invoices.map((i) => i.termId).filter((x): x is string => !!x))];

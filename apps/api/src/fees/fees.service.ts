@@ -1232,36 +1232,20 @@ export class FeesService {
   private async identifyInvoices(tx: TenantTx, rows: InvoiceRowForList[]) {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
-    const students = [...new Set(rows.map((r) => r.studentId))];
-    const scheduleIds = [...new Set(rows.map((r) => r.scheduleId).filter((x): x is string => Boolean(x)))];
-    const [users, profiles, classes, schedules, lines, paid] = await Promise.all([
-      tx.user.findMany({ where: { id: { in: students } }, select: { id: true, name: true } }),
-      tx.studentProfile.findMany({ where: { studentId: { in: students } }, select: { studentId: true, admissionNumber: true } }),
-      // The current class — ACTIVE enrolment, the first by name: the same rule
-      // the finance reports use.
-      tx.$queryRaw<Array<{ studentId: string; name: string }>>`
-        SELECT DISTINCT ON (e."studentId") e."studentId", c.name FROM enrollment e JOIN class c ON c.id = e."classId"
-         WHERE e."studentId" = ANY(${students}::uuid[]) AND e.status = 'ACTIVE' ORDER BY e."studentId", c.name, c.id`,
-      scheduleIds.length ? tx.feeSchedule.findMany({ where: { id: { in: scheduleIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
-      tx.invoiceLineItem.findMany({ where: { invoiceId: { in: ids }, amountMinor: { gt: 0 } }, select: { invoiceId: true, description: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-      netPaidByInvoice(tx, { invoiceId: { in: ids } }),
-    ]);
-    const nameOf = new Map(users.map((u) => [u.id, u.name]));
-    const admOf = new Map(profiles.map((x) => [x.studentId, x.admissionNumber]));
-    const classOf = new Map(classes.map((x) => [x.studentId, x.name]));
-    const scheduleOf = new Map(schedules.map((x) => [x.id, x.name]));
-    const linesOf = new Map<string, string[]>();
-    for (const l of lines) linesOf.set(l.invoiceId, [...(linesOf.get(l.invoiceId) ?? []), l.description]);
+    // ONE definition of whose bill and what for (fees/bill-facts.ts) — the
+    // same words every email, PDF and gateway record about these bills uses.
+    // This list had its own copy, which disagreed with the emails about a
+    // pupil's class and counted no term or session in the purpose.
+    const [facts, paid] = await Promise.all([billFacts(tx, ids), netPaidByInvoice(tx, { invoiceId: { in: ids } })]);
     return rows.map((r) => {
-      const ls = linesOf.get(r.id) ?? [];
-      const purpose = (r.scheduleId && scheduleOf.get(r.scheduleId)) || (ls.length === 0 ? "—" : ls.length === 1 ? ls[0] : `${ls[0]} + ${ls.length - 1} more`);
+      const f = facts.get(r.id);
       const paidMinor = paid.get(r.id) ?? 0;
       return {
         ...r,
-        studentName: nameOf.get(r.studentId) ?? null,
-        admissionNumber: admOf.get(r.studentId) ?? null,
-        className: classOf.get(r.studentId) ?? null,
-        purpose,
+        studentName: f?.pupilName ?? null,
+        admissionNumber: f?.admissionNumber ?? null,
+        className: f?.className ?? null,
+        purpose: f?.purpose ?? "—",
         paidMinor,
         balanceMinor: r.status === "CANCELLED" || r.status === "DRAFT" ? 0 : Math.max(0, r.totalMinor - paidMinor),
       };

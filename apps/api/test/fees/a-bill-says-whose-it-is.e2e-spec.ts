@@ -106,7 +106,7 @@ d("a bill says whose it is (real Postgres)", () => {
   it("names the pupil, their admission number and class, what the bill is for, and its balance", async () => {
     const rows = Object.fromEntries((await list(bursar)).map((r) => [r.reference, r]));
     expect(rows["BI-TERM"]).toMatchObject({ studentName: "Ada Okafor", admissionNumber: "ADM-0042", className: "SS 2 Science", purpose: "First term fees", paidMinor: 20_000, balanceMinor: 30_000 });
-    expect(rows["BI-BUS"]).toMatchObject({ purpose: "School bus — October + 2 more", paidMinor: 3_000, balanceMinor: 5_000 });
+    expect(rows["BI-BUS"]).toMatchObject({ purpose: "School bus — October, School bus — November, Bus pass card" /* one definition: fees/bill-facts.ts purposeOf */, paidMinor: 3_000, balanceMinor: 5_000 });
     expect(rows["BI-ZED"]).toMatchObject({ studentName: "Zed Bello", admissionNumber: null, className: null, purpose: "Uniform", balanceMinor: 5_000 });
   });
 
