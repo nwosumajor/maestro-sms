@@ -29,6 +29,7 @@
 // unresolvable event is logged and dropped, never guessed.
 // =============================================================================
 
+import { familyNoticeFor } from "./bill-facts";
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { FINANCE_OFFICE_ROLES } from "@sms/types";
 import { DISPUTE_ALERT_THRESHOLD, DISPUTE_ALERT_WINDOW_DAYS, formatMoney, schoolDateString } from "@sms/types";
@@ -563,14 +564,20 @@ export class DisputesService {
         return [...new Set([...g.map((x) => x.parentId), studentId])];
       });
       const where = reversal.lines.map((l) => l.reference).join(", ");
+      const msg = await familyNoticeFor(
+        this.db, { schoolId, userId: SYSTEM_ACTOR_ID }, { references: reversal.lines.map((l) => l.reference) },
+        "A card payment was reversed by your bank",
+        `After a chargeback, your bank returned ${this.formatAmount(reversal.reversedMinor, currency)} to your card, so ${where} ${reversal.lines.length > 1 ? "are" : "is"} owed again. Contact the school's finance office if you did not expect this.`,
+        (m, c) => this.formatAmount(m, c),
+        { showDue: false },
+      );
       await this.notifications.enqueueMany({ schoolId, userId: SYSTEM_ACTOR_ID }, recipients, {
         // PAYMENT_REVERSED, not BILLING: BILLING is the school's own subscription
         // to the platform, so a family's chargeback notice was filed (and
         // mutable) as a platform-billing message (stage 8e). This one cannot be
         // muted — it says a paid bill is owed again.
         type: "PAYMENT_REVERSED",
-        title: "A card payment was reversed by your bank",
-        body: `After a chargeback, your bank returned ${this.formatAmount(reversal.reversedMinor, currency)} to your card, so ${where} ${reversal.lines.length > 1 ? "are" : "is"} owed again. Contact the school's finance office if you did not expect this.`,
+        ...msg,
         data: { reversalPaymentId: reversal.reversalPaymentId },
         channels: ["EMAIL"],
       });

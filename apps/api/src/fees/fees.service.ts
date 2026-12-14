@@ -9,6 +9,8 @@
 // on full payment (receipt). Not-visible -> 404 (never 403).
 // =============================================================================
 
+import { applyCreditToInvoiceInTx, pupilsWithCredit } from "./credit-apply";
+import { billFacts, billFactsByReference, familyMessage, type BillFacts } from "./bill-facts";
 import {
   resolveRegion,
   schoolDateString, FEES_PERMISSIONS, FINANCE_READ_ROLES } from "@sms/types";
@@ -389,6 +391,7 @@ export class FeesService {
     let reminded = 0;
     let unreachable = 0;
     const remindedIds: string[] = [];
+    const facts = await this.factsFor(p, targets.map((t) => t.id));
     for (const inv of targets) {
       const overdue = inv.dueDate < today;
       const guardians = guardiansBy.get(inv.studentId) ?? [];
@@ -396,14 +399,17 @@ export class FeesService {
         unreachable++;
         continue;
       }
+      // formatMoney, never minor/100: a bare `/100` with no symbol told a
+      // Ghanaian parent they owed "5000.00" of nothing, and a CFA-franc parent
+      // a HUNDREDTH of what they owe — in a message asking them to pay it.
+      const msg = this.familyMessage(
+        facts.get(inv.id),
+        overdue ? "Overdue fee reminder" : "Fee payment reminder",
+        `${this.money(inv.outstanding, inv.currency)} is still to pay on invoice ${inv.reference}${overdue ? `, which was due on ${this.dateOnly(inv.dueDate)}` : ""}.`,
+      );
       await this.notifyGuardians(p, inv.studentId, {
         type: "FEE_REMINDER",
-        title: overdue ? "Overdue fee reminder" : "Fee payment reminder",
-        // formatMoney, never minor/100: this service already had the helper and
-        // this one call site did not use it. A bare `/100` with no symbol told a
-        // Ghanaian parent they owed "5000.00" of nothing, and a CFA-franc parent
-        // a HUNDREDTH of what they owe — in a message asking them to pay it.
-        body: `Invoice ${inv.reference} has an outstanding balance of ${this.money(inv.outstanding, inv.currency)}${overdue ? ` (due ${inv.dueDate.toISOString().slice(0, 10)})` : ""}.`,
+        ...msg,
         data: { invoiceId: inv.id, outstandingMinor: inv.outstanding },
       }, [], guardians);
       reminded++;
@@ -482,6 +488,7 @@ export class FeesService {
     let reminded = 0;
     let unreachable = 0;
     const told: string[] = [];
+    const facts = await this.factsFor(p, targets.map((t) => t.id));
     for (const inv of targets) {
       const guardians = guardiansBy.get(inv.studentId) ?? [];
       if (guardians.length === 0) {
@@ -490,8 +497,11 @@ export class FeesService {
       }
       await this.notifyGuardians(p, inv.studentId, {
         type: "INVOICE_DUE_SOON",
-        title: "A school bill is due soon",
-        body: `Invoice ${inv.reference} is due on ${this.dateOnly(inv.dueDate)}, with ${this.money(inv.outstanding, inv.currency)} still to pay.`,
+        ...this.familyMessage(
+          facts.get(inv.id),
+          "A school bill is due soon",
+          `Invoice ${inv.reference} is due on ${this.dateOnly(inv.dueDate)}, with ${this.money(inv.outstanding, inv.currency)} still to pay.`,
+        ),
         data: { invoiceId: inv.id, outstandingMinor: inv.outstanding },
       }, [], guardians);
       reminded++;
@@ -508,10 +518,15 @@ export class FeesService {
 
   /** What a family is told when a bill is issued — and NOT "₦0.00 is due"
    *  when a waiver covered all of it. */
-  private issuedNotice(inv: { reference: string; totalMinor: number; currency: string; dueDate: Date }): string {
-    return inv.totalMinor <= 0
-      ? `Invoice ${inv.reference} has nothing to pay — it is fully covered by a discount or waiver.`
-      : `Invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)} is due on ${this.dateOnly(inv.dueDate)}.`;
+  private issuedNotice(inv: { reference: string; totalMinor: number; currency: string; dueDate: Date }, creditAppliedMinor = 0, balanceAfterMinor?: number): string {
+    if (inv.totalMinor <= 0) return `Invoice ${inv.reference} has nothing to pay — it is fully covered by a discount or waiver.`;
+    const issued = `The school has issued invoice ${inv.reference} for ${this.money(inv.totalMinor, inv.currency)}, due on ${this.dateOnly(inv.dueDate)}.`;
+    if (creditAppliedMinor <= 0) return issued;
+    const left = balanceAfterMinor ?? inv.totalMinor - creditAppliedMinor;
+    return (
+      `${issued} ${this.money(creditAppliedMinor, inv.currency)} of the credit already on the account has been applied to it, ` +
+      (left <= 0 ? "so it is fully paid — there is nothing to pay." : `so ${this.money(left, inv.currency)} is left to pay.`)
+    );
   }
 
   /** DRAFT -> ISSUED, then notify the student's guardians of the amount due. */
@@ -532,16 +547,21 @@ export class FeesService {
         data: { status: invoiceStatusForNet(0, inv.totalMinor), issuedAt: new Date() },
       });
       await this.log(tx, p, "fee.invoice.issue", "invoice", id);
-      return updated;
+      // Credit the family already holds pays the bill the moment it exists
+      // (fees/credit-apply.ts) — never a bill at full balance, then a reminder.
+      const credit = await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "INVOICE_ISSUED" }, id);
+      return { ...updated, creditAppliedMinor: credit.appliedMinor, balanceAfterMinor: credit.balanceAfterMinor };
     });
 
+    const facts = await this.factsFor(p, [invoice.id]);
     await this.notifyGuardians(p, invoice.studentId, {
       type: "INVOICE_ISSUED",
-      title: "New invoice",
-      body: this.issuedNotice(invoice),
+      ...this.familyMessage(facts.get(invoice.id), "New invoice", this.issuedNotice(invoice, invoice.creditAppliedMinor, invoice.balanceAfterMinor)),
       data: { invoiceId: invoice.id, reference: invoice.reference },
     });
-    return invoice;
+    const { creditAppliedMinor: _c, balanceAfterMinor: _b, ...plain } = invoice;
+    void _c; void _b;
+    return plain;
   }
 
   /**
@@ -568,6 +588,7 @@ export class FeesService {
    */
   async issueInvoices(p: Principal, ids: string[]): Promise<{ issued: string[]; skipped: Array<{ id: string; reason: string }> }> {
     const issued: Array<{ id: string; studentId: string; reference: string; totalMinor: number; currency: string; dueDate: Date }> = [];
+    const creditBy = new Map<string, { applied: number; left: number }>();
     const skipped: Array<{ id: string; reason: string }> = [];
     await this.db.runAsTenant(this.ctx(p), async (tx) => {
       for (const id of [...new Set(ids)]) {
@@ -595,14 +616,23 @@ export class FeesService {
         }
         await this.log(tx, p, "fee.invoice.issue", "invoice", id, { bulk: true });
       }
+      // Credit the families already hold pays these bills now. ONE grouped
+      // query decides who has any; only those pay the per-bill cost.
+      const holders = await pupilsWithCredit(tx, issued.map((i) => i.studentId));
+      for (const inv of issued) {
+        if (!holders.has(inv.studentId)) continue;
+        const r = await applyCreditToInvoiceInTx(tx, { schoolId: p.schoolId, actorId: p.userId, audit: this.audit, trigger: "INVOICE_ISSUED" }, inv.id);
+        if (r.appliedMinor > 0) creditBy.set(inv.id, { applied: r.appliedMinor, left: r.balanceAfterMinor });
+      }
     });
     // Told AFTER the transaction, one family at a time: a notification failure
     // must not roll back invoices that are now real bills.
+    const issuedFacts = await this.factsFor(p, issued.map((i) => i.id));
     for (const inv of issued) {
+      const c = creditBy.get(inv.id);
       await this.notifyGuardians(p, inv.studentId, {
         type: "INVOICE_ISSUED",
-        title: "New invoice",
-        body: this.issuedNotice(inv),
+        ...this.familyMessage(issuedFacts.get(inv.id), "New invoice", this.issuedNotice(inv, c?.applied ?? 0, c?.left)),
         data: { invoiceId: inv.id, reference: inv.reference },
       });
     }
@@ -680,17 +710,24 @@ export class FeesService {
     // Third instance of this class here after a withdrawn duty and a retracted
     // bus boarding, and the second on a notice a family acts on.
     if (wasAnnounced) {
+      const cancelFacts = await this.factsFor(p, [updated.id]);
+      const cancelMsg = this.familyMessage(
+        cancelFacts.get(updated.id),
+        "Invoice cancelled",
+        `Invoice ${updated.reference} for ${this.money(updated.totalMinor, updated.currency)} has been cancelled by the school and is no longer due. If you have already paid it, please contact the school office.`,
+        { showDue: false },
+      );
       await this.notifyGuardians(p, updated.studentId, {
         // The ESSENTIAL invoice type, so a family that muted billing mail cannot
         // keep the demand and miss the cancellation.
         type: "INVOICE_ISSUED",
-        title: "Invoice cancelled",
+        title: cancelMsg.title,
         // Only an invoice holding NOTHING is cancelled here (F-1): one holding
         // money is cancelled into credit by a second approver, with its own
         // notice saying where the money went. The sentence below is for money
         // still IN FLIGHT — a transfer the school has not recorded yet — and
         // promises no outcome, because the ledger has not made one.
-        body: `Invoice ${updated.reference} for ${this.money(updated.totalMinor, updated.currency)} has been cancelled by the school and is no longer due. If you have already paid it, please contact the school office.`,
+        body: cancelMsg.body,
         data: { invoiceId: updated.id, reference: updated.reference },
       });
     }
@@ -1195,36 +1232,20 @@ export class FeesService {
   private async identifyInvoices(tx: TenantTx, rows: InvoiceRowForList[]) {
     if (rows.length === 0) return [];
     const ids = rows.map((r) => r.id);
-    const students = [...new Set(rows.map((r) => r.studentId))];
-    const scheduleIds = [...new Set(rows.map((r) => r.scheduleId).filter((x): x is string => Boolean(x)))];
-    const [users, profiles, classes, schedules, lines, paid] = await Promise.all([
-      tx.user.findMany({ where: { id: { in: students } }, select: { id: true, name: true } }),
-      tx.studentProfile.findMany({ where: { studentId: { in: students } }, select: { studentId: true, admissionNumber: true } }),
-      // The current class — ACTIVE enrolment, the first by name: the same rule
-      // the finance reports use.
-      tx.$queryRaw<Array<{ studentId: string; name: string }>>`
-        SELECT DISTINCT ON (e."studentId") e."studentId", c.name FROM enrollment e JOIN class c ON c.id = e."classId"
-         WHERE e."studentId" = ANY(${students}::uuid[]) AND e.status = 'ACTIVE' ORDER BY e."studentId", c.name, c.id`,
-      scheduleIds.length ? tx.feeSchedule.findMany({ where: { id: { in: scheduleIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
-      tx.invoiceLineItem.findMany({ where: { invoiceId: { in: ids }, amountMinor: { gt: 0 } }, select: { invoiceId: true, description: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
-      netPaidByInvoice(tx, { invoiceId: { in: ids } }),
-    ]);
-    const nameOf = new Map(users.map((u) => [u.id, u.name]));
-    const admOf = new Map(profiles.map((x) => [x.studentId, x.admissionNumber]));
-    const classOf = new Map(classes.map((x) => [x.studentId, x.name]));
-    const scheduleOf = new Map(schedules.map((x) => [x.id, x.name]));
-    const linesOf = new Map<string, string[]>();
-    for (const l of lines) linesOf.set(l.invoiceId, [...(linesOf.get(l.invoiceId) ?? []), l.description]);
+    // ONE definition of whose bill and what for (fees/bill-facts.ts) — the
+    // same words every email, PDF and gateway record about these bills uses.
+    // This list had its own copy, which disagreed with the emails about a
+    // pupil's class and counted no term or session in the purpose.
+    const [facts, paid] = await Promise.all([billFacts(tx, ids), netPaidByInvoice(tx, { invoiceId: { in: ids } })]);
     return rows.map((r) => {
-      const ls = linesOf.get(r.id) ?? [];
-      const purpose = (r.scheduleId && scheduleOf.get(r.scheduleId)) || (ls.length === 0 ? "—" : ls.length === 1 ? ls[0] : `${ls[0]} + ${ls.length - 1} more`);
+      const f = facts.get(r.id);
       const paidMinor = paid.get(r.id) ?? 0;
       return {
         ...r,
-        studentName: nameOf.get(r.studentId) ?? null,
-        admissionNumber: admOf.get(r.studentId) ?? null,
-        className: classOf.get(r.studentId) ?? null,
-        purpose,
+        studentName: f?.pupilName ?? null,
+        admissionNumber: f?.admissionNumber ?? null,
+        className: f?.className ?? null,
+        purpose: f?.purpose ?? "—",
         paidMinor,
         balanceMinor: r.status === "CANCELLED" || r.status === "DRAFT" ? 0 : Math.max(0, r.totalMinor - paidMinor),
       };
@@ -1367,8 +1388,11 @@ export class FeesService {
             (await tx.paymentDispute.findMany({ where: { reversalPaymentId: { in: refundIds } }, select: { reversalPaymentId: true } })).map((d) => d.reversalPaymentId),
           )
         : new Set<string | null>();
+      const facts = (await billFacts(tx, [withBalance.id])).get(withBalance.id);
       return {
         ...withBalance,
+        pupil: { name: facts?.pupilName ?? "", className: facts?.className ?? null, admissionNumber: facts?.admissionNumber ?? null },
+        purpose: facts?.purpose ?? "School fees",
         payments: withBalance.payments.map(({ receipts, ...pay }) => ({ ...pay, receiptNumber: receipts[0]?.number ?? null, chargeback: chargebacks.has(pay.id) })),
         pendingCancellation,
         refundsInProgress,
@@ -1556,10 +1580,13 @@ export class FeesService {
       studentId,
       {
         type: "PAYMENT_PENDING",
-        title: "Payment received — being confirmed",
-        body:
+        ...this.familyMessage(
+          await this.factsByRef(p, bills),
+          "Payment received — being confirmed",
           `The school has recorded ${this.money(amountMinor, currency)} (${method.toLowerCase()}${reference ? `, ref ${reference}` : ""}) towards ${bills.join(", ")}. ` +
-          "It is being confirmed by a second member of the finance office and will show on the balance once it is; you will get a receipt then.",
+            "It is being confirmed by a second member of the finance office and will show on the balance once it is; you will get a receipt then.",
+          { showDue: false },
+        ),
         data: { studentId, amountMinor },
       },
       [studentId],
@@ -1780,12 +1807,15 @@ export class FeesService {
       studentId,
       {
         type: "PAYMENT_RECEIVED",
-        title: "Payment receipt — successful",
-        body:
+        ...this.familyMessage(
+          await this.factsByRef(p, lines.map((l) => l.reference)),
+          "Payment receipt — successful",
           `We received ${this.money(payment.amountMinor, currency)} (${payment.method.toLowerCase()}${payment.reference ? `, ref ${payment.reference}` : ""}). ` +
-          `Applied to: ${applied}.` +
-          (excessMinor > 0 ? ` ${this.money(excessMinor, currency)} more than the bills owed is kept as credit on the account.` : "") +
-          (outstandingAfter > 0 ? ` Still outstanding on open bills: ${this.money(outstandingAfter, currency)}.` : " Every open bill in this currency is now paid. Thank you."),
+            `Applied to: ${applied}.` +
+            (excessMinor > 0 ? ` ${this.money(excessMinor, currency)} more than the bills owed is kept as credit on the account.` : "") +
+            (outstandingAfter > 0 ? ` Still outstanding on open bills: ${this.money(outstandingAfter, currency)}.` : " Every open bill in this currency is now paid. Thank you."),
+          { showDue: false },
+        ),
         data: { studentId, amountMinor: payment.amountMinor },
       },
       [studentId],
@@ -2030,10 +2060,13 @@ export class FeesService {
         out.inv.studentId,
         {
           type: "PAYMENT_FAILED",
-          title: "A recorded payment was not accepted",
-          body:
+          ...this.familyMessage(
+            (await this.factsFor(p, [out.pay.invoiceId])).get(out.pay.invoiceId),
+            "A recorded payment was not accepted",
             `The ${this.money(out.pay.amountMinor, out.inv.currency)} recorded towards ${out.inv.reference}${out.pay.reference ? ` (ref ${out.pay.reference})` : ""} was not accepted by the school's finance office, so it is not on the balance. ` +
-            "If you made this payment, please contact the finance office with your receipt or bank reference.",
+              "If you made this payment, please contact the finance office with your receipt or bank reference.",
+            { showDue: false },
+          ),
           data: { paymentId, invoiceId: out.pay.invoiceId },
         },
         [out.inv.studentId],
@@ -2072,10 +2105,13 @@ export class FeesService {
       invoice.studentId,
       {
         type: "PAYMENT_RECEIVED",
-        title: isRefund ? "Refund processed" : "Payment receipt — successful",
-        body:
+        ...this.familyMessage(
+          (await this.factsFor(p, [invoice.id])).get(invoice.id),
+          isRefund ? "Refund processed" : "Payment receipt — successful",
           `${isRefund ? "A refund of" : "We received"} ${amount} on invoice ${invoice.reference} ` +
-          `(${payment.method.toLowerCase()}${payment.reference ? `, ref ${payment.reference}` : ""}). ${balanceLine}${extraLine}`,
+            `(${payment.method.toLowerCase()}${payment.reference ? `, ref ${payment.reference}` : ""}). ${balanceLine}${extraLine}`,
+          { showDue: false },
+        ),
         data: { invoiceId: invoice.id, reference: invoice.reference, amountMinor: payment.amountMinor },
       },
       [invoice.studentId],
@@ -2103,6 +2139,49 @@ export class FeesService {
 
   private money(minor: number, currency: string): string {
     return formatMoney(minor, currency);
+  }
+
+  /** The formatting the family block uses — the same money and date as every other line here. */
+  private get billFmt() {
+    return { money: (m: number, c: string) => this.money(m, c), date: (d: Date) => this.dateOnly(d) };
+  }
+
+  /** A lookup that decorates a notice must never be what stops it — not even its log line. */
+  private noteLookupFailed(err: unknown): void {
+    try {
+      (this.logger.warn ?? this.logger.error).call(this.logger, `bill facts lookup failed: ${String(err)}`);
+    } catch {
+      /* the notice still goes out */
+    }
+  }
+
+  /** What identifies each bill (fees/bill-facts.ts), in ONE batched read.
+   *  Best effort: a failed lookup must not stop the notice itself. */
+  private async factsFor(p: Principal, invoiceIds: string[]): Promise<Map<string, BillFacts>> {
+    if (invoiceIds.length === 0) return new Map();
+    try {
+      return await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => billFacts(tx, invoiceIds));
+    } catch (err) {
+      this.noteLookupFailed(err);
+      return new Map();
+    }
+  }
+
+  /** A fee message to a family: the PUPIL leads the subject line, the sentence
+   *  says what happened, and the block says whose bill and what it is for. */
+  private familyMessage(f: BillFacts | BillFacts[] | undefined, headline: string, sentence: string, opts: { showDue?: boolean } = {}): { title: string; body: string } {
+    return familyMessage(f ? (Array.isArray(f) ? f : [f]) : [], headline, sentence, this.billFmt, opts);
+  }
+
+  /** Facts for bills named by reference — best effort, like factsFor. */
+  private async factsByRef(p: Principal, refs: string[]): Promise<BillFacts[]> {
+    if (refs.length === 0) return [];
+    try {
+      return await this.db.runAsTenantReadOnly(this.ctx(p), (tx) => billFactsByReference(tx, refs));
+    } catch (err) {
+      this.noteLookupFailed(err);
+      return [];
+    }
   }
   /** The SCHOOL's calendar day (YYYY-MM-DD), read in the caller's transaction —
    *  the day "overdue" is judged by, in the summary and on the invoice alike. */

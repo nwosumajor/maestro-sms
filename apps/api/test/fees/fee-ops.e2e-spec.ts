@@ -197,7 +197,8 @@ d("FeeOpsService adjustments + late fees + receipts + journal (real Postgres)", 
     const fresh = await admin.query(`SELECT "totalMinor" FROM invoice WHERE id = $1`, [freshInvoice]);
     expect((fresh.rows[0] as { totalMinor: number }).totalMinor).toBe(40_000);
     const guardianNote = await admin.query(
-      `SELECT id FROM notification WHERE "recipientId" = $1 AND title = 'Late fee added'`,
+      // The pupil's name follows the headline now ("Late fee added — Ada Obi").
+      `SELECT id FROM notification WHERE "recipientId" = $1 AND title LIKE 'Late fee added%'`,
       [GUARDIAN],
     );
     expect(guardianNote.rowCount).toBe(1);

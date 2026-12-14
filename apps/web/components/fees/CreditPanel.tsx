@@ -77,7 +77,8 @@ export function CreditPanel({
           Credit balance <span className="tnum font-mono">{money(credit, currency)}</span>
         </CardTitle>
         <CardDescription>
-          Advance payments and overpayments held on the student&rsquo;s account, applied to invoices when due.
+          Advance payments and overpayments held on the pupil&rsquo;s account. Credit is applied automatically: to any
+          open bill (oldest due first) the moment it arrives, and to each new bill as the school issues it.
           {elsewhere.length > 0 && (
             <>
               {" "}
@@ -107,7 +108,7 @@ export function CreditPanel({
           )}
           {/* Offered only where the server allows it: a prepayment is split to
               the school's own account, so it waits for one to be registered. */}
-          {initial?.prepayOnline !== false && (
+          {initial?.prepayOnline !== false && initial?.payer !== false && (
             <>
               <NumberInput decimals={2}
                 min="100"
@@ -127,7 +128,7 @@ export function CreditPanel({
             </>
           )}
         </div>
-        {initial?.prepayOnline === false && (
+        {initial?.prepayOnline === false && initial?.payer !== false && (
           <p className="text-xs text-muted-foreground">
             Paying ahead online opens once the school has registered its bank for settlement. Each bill can still be paid online from its own page.
           </p>

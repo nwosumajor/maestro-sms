@@ -47,6 +47,7 @@ function makeService(opts: {
   const payments: Array<Record<string, unknown>> = [];
   const lines: Array<Record<string, unknown>> = [];
   let line = opts.existingLine ?? null;
+  const grown = new Map<string, number>();
   const tx = {
     // "Paid" is the sum of allocations (stage 5) — derived from this double's
     // own payment rows, the contract the deferred trigger enforces.
@@ -67,7 +68,16 @@ function makeService(opts: {
       }),
     },
     invoice: {
-      findFirst: jest.fn(({ where }: { where: { status?: { in?: string[] } } }) => {
+      // Honours the WHERE a real client would: by id (the desk's "does this
+      // bill still owe the fine?" read) or by status (where a fine lands).
+      findFirst: jest.fn(({ where }: { where: { id?: string; status?: { in?: string[] } } }) => {
+        if (where.id) {
+          const known = [...(opts.invoices ?? []), ...created.map((c) => ({ id: "new-invoice", ...c }))].find((i) => (i as { id?: string }).id === where.id);
+          // A fine always sits on a real bill; unless a test says otherwise,
+          // that bill still owes it.
+          const row = { id: where.id, totalMinor: 1_000_000_000, reference: "INV-T", currency: "NGN", ...(known ?? {}) } as { id: string; totalMinor: number };
+          return Promise.resolve({ ...row, totalMinor: Number(row.totalMinor) + (grown.get(where.id) ?? 0) });
+        }
         const wanted = where.status?.in ?? [];
         return Promise.resolve((opts.invoices ?? []).find((i) => wanted.includes(i.status)) ?? null);
       }),
@@ -75,7 +85,12 @@ function makeService(opts: {
         created.push(args.data);
         return Promise.resolve({ id: "new-invoice", ...args.data });
       }),
-      update: jest.fn().mockResolvedValue({}),
+      // Applies `totalMinor: { increment }` the way the database does — the
+      // fine is added to a bill that may have been created at zero.
+      update: jest.fn(({ where, data }: { where: { id: string }; data: { totalMinor?: { increment?: number } } }) => {
+        if (data.totalMinor?.increment) grown.set(where.id, (grown.get(where.id) ?? 0) + data.totalMinor.increment);
+        return Promise.resolve({});
+      }),
     },
     payment: {
       create: jest.fn((args: { data: Record<string, unknown> }) => {
@@ -84,6 +99,8 @@ function makeService(opts: {
       }),
       aggregate: jest.fn().mockResolvedValue({ _sum: { amountMinor: 0 } }),
       findMany: jest.fn().mockResolvedValue([]),
+      // Nothing awaiting approval (pendingByInvoice).
+      groupBy: jest.fn().mockResolvedValue([]),
     },
     // Every invoice writer numbers from the school sequence (invoice-number.ts).
     $queryRaw: invoiceSequenceQueryRaw(),
@@ -196,7 +213,7 @@ describe("telling the family", () => {
     // currencies have no minor unit, so an assumed NGN would print a CFA-franc
     // fine at a hundredth of its value.
     const { svc, enqueue, tx } = makeService({ existingLine: { invoiceId: "inv-1" } });
-    (tx.invoice.findFirst as jest.Mock).mockResolvedValue({ currency: "XOF" });
+    (tx.invoice.findFirst as jest.Mock).mockResolvedValue({ currency: "XOF", totalMinor: 1_000_000_000, reference: "INV-X" });
     await svc.payFine(librarian, LOAN);
     const body = (enqueue.mock.calls[0][1] as { body: string }).body;
     expect(body).toContain("35,000");

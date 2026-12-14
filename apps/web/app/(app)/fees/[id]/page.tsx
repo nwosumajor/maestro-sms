@@ -131,6 +131,14 @@ export default async function InvoiceDetailPage({ params }: { params: { id: stri
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-mono text-xl font-semibold tracking-tight">{inv.reference}</h1>
+            {/* WHOSE bill and WHAT FOR — the same words as every email, PDF and
+                gateway record about it, so it can be matched by eye. */}
+            {inv.pupil?.name && (
+              <p className="mt-1 text-sm font-medium">
+                {[inv.pupil.name, inv.pupil.className, inv.pupil.admissionNumber ? `Adm. no. ${inv.pupil.admissionNumber}` : null].filter(Boolean).join(" · ")}
+              </p>
+            )}
+            {inv.purpose && <p className="mt-0.5 text-sm">For: {inv.purpose}</p>}
             <p className="mt-1 text-sm text-muted-foreground">Due {shortDate(inv.dueDate, region)}</p>
             <p className="mt-1 flex flex-wrap gap-3 text-sm">
               {/* A DRAFT is not a bill: the API refuses its PDF to a family, so

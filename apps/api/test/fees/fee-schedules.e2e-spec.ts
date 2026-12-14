@@ -52,6 +52,8 @@ d("fee schedules: approve, publish, generate (real Postgres)", () => {
   let categoryId: string;
   const notifications = {
     enqueueMany: jest.fn(async () => ({ created: 0, failed: 0 })),
+    // One message PER FAMILY now, naming their billed children (fees/bill-facts.ts).
+    enqueueEach: jest.fn(async () => ({ created: 0, failed: 0 })),
     notifyPermissionHolders: jest.fn(async () => 0),
     enqueue: jest.fn(),
   };
@@ -194,7 +196,11 @@ d("fee schedules: approve, publish, generate (real Postgres)", () => {
     expect(lines).toHaveLength(4);
     expect(lines.every((l: { feeScheduleItemId: string | null }) => l.feeScheduleItemId)).toBe(true);
     // Families told once, after the bills exist.
-    expect(notifications.enqueueMany).toHaveBeenCalledWith(expect.anything(), [PARENT], expect.objectContaining({ type: "INVOICE_ISSUED" }));
+    // One message for this family, naming the pupil and the bill.
+    expect(notifications.enqueueEach).toHaveBeenCalledWith(
+      expect.anything(),
+      [expect.objectContaining({ recipientId: PARENT, type: "INVOICE_ISSUED", body: expect.stringContaining("Pupil: ") })],
+    );
   });
 
   it("generating again bills nobody twice — and the database refuses a duplicate outright", async () => {

@@ -55,6 +55,8 @@ function makeService(invoices: Array<{ id: string; status: string; studentId?: s
     },
     parentChild: { findMany: jest.fn().mockResolvedValue([{ parentId: "mum" }]) },
     auditLog: { create: jest.fn() },
+    // No pupil in this batch holds credit (pupilsWithCredit), so none is applied.
+    studentCreditEntry: { groupBy: jest.fn().mockResolvedValue([]) },
   } as unknown as TenantTx;
   const enqueue = jest.fn().mockResolvedValue(undefined);
   // `enqueueMany` is on every real NotificationService; it fans into the same

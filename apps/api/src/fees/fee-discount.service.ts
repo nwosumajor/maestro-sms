@@ -23,6 +23,7 @@
 //   - Finance read scope sees discounts; anyone else gets 404.
 // =============================================================================
 
+import { pupilNoticeFor } from "./bill-facts";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import {
@@ -475,6 +476,11 @@ export class FeeDiscountService {
       if (!d) return;
       const terms = describeDiscountTerms(d.row, (m) => formatMoney(m, d.row.currency));
       const period = d.row.term ? `${d.row.term.name}, ${d.row.session.name}` : d.row.session.name;
+      const msg = await pupilNoticeFor(
+        this.db, ctx, d.row.studentId,
+        `${STUDENT_DISCOUNT_LABELS[d.row.discountType]} agreed`,
+        `The school has agreed a ${STUDENT_DISCOUNT_LABELS[d.row.discountType].toLowerCase()} of ${terms} for ${period}. It will show on each bill raised for that period.`,
+      );
       // The REASON is not sent: it may name a hardship or a sponsor, and the
       // family were party to it anyway. The type and terms are what they need.
       await this.notifications.enqueueMany(
@@ -482,8 +488,7 @@ export class FeeDiscountService {
         d.guardians.map((g) => g.parentId),
         {
           type: "BILLING",
-          title: `${STUDENT_DISCOUNT_LABELS[d.row.discountType]} agreed`,
-          body: `The school has agreed a ${STUDENT_DISCOUNT_LABELS[d.row.discountType].toLowerCase()} of ${terms} for ${period}. It will show on each bill raised for that period.`,
+          ...msg,
           data: { studentId: d.row.studentId },
         },
       );

@@ -147,23 +147,28 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
     expect(row.rows[0]).toMatchObject({ currency: "USD", deltaMinor: 10_000 });
   });
 
+  // CREDIT IS APPLIED AUTOMATICALLY (fees/credit-apply.ts) — but only in its
+  // OWN currency. The $100 moved above went straight to the open $60 bill;
+  // the open ₦50,000 bill was left alone, because dollars are not naira.
+  it("spends moved dollar credit on the open DOLLAR bill at once, and stamps the APPLIED row in dollars", async () => {
+    const row = await admin.query(
+      `SELECT currency,"deltaMinor" FROM student_credit_entry WHERE "schoolId" = $1 AND reason = 'APPLIED'`,
+      [SA],
+    );
+    expect(row.rows).toEqual([{ currency: "USD", deltaMinor: -6_000 }]);
+    const inv = await admin.query(`SELECT status FROM invoice WHERE id = $1`, [usdOpen]);
+    expect((inv.rows[0] as { status: string }).status).toBe("PAID");
+  });
+
   it("reports the balance PER CURRENCY, and `balanceMinor` is the school's own", async () => {
     const bal = await svc.creditBalance(staff(), STUDENT);
-    // The figure the pupil has in the school's own money is ZERO. Before this,
-    // the same read answered 10,000 — which a naira school renders as ₦100.
     expect({ currency: bal.currency, balanceMinor: bal.balanceMinor }).toEqual({ currency: "NGN", balanceMinor: 0 });
-    expect(bal.balances).toEqual([{ currency: "USD", balanceMinor: 10_000 }]);
-    expect(bal.entries[0].currency).toBe("USD");
+    expect(bal.balances).toEqual([{ currency: "USD", balanceMinor: 4_000 }]);
   });
 
   it("REFUSES to spend dollar credit on a naira invoice, and says why", async () => {
-    // The defect, in one call. Before: 201, `{"appliedMinor":10000}`, the naira
-    // invoice PARTIALLY_PAID by ₦100 and the family's $100 gone.
     await expect(svc.applyCreditToInvoice(staff(), ngnOpen)).rejects.toMatchObject({
       status: 400,
-      // "no credit at all" and "credit you cannot spend HERE" are different
-      // answers to the person reading them: the second is visible on the
-      // pupil's other invoice and would otherwise be reported as a bug.
       message: expect.stringContaining("another currency"),
     });
     const inv = await admin.query(`SELECT status FROM invoice WHERE id = $1`, [ngnOpen]);
@@ -172,20 +177,7 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
     expect((pay.rows[0] as { n: number }).n).toBe(0);
   });
 
-  it("spends it on a DOLLAR invoice, and stamps the APPLIED row with that currency", async () => {
-    const { appliedMinor } = await svc.applyCreditToInvoice(staff(), usdOpen);
-    expect(appliedMinor).toBe(6_000); // min($60 due, $100 credit)
-    const row = await admin.query(
-      `SELECT currency,"deltaMinor" FROM student_credit_entry WHERE "schoolId" = $1 AND reason = 'APPLIED'`,
-      [SA],
-    );
-    expect(row.rows[0]).toMatchObject({ currency: "USD", deltaMinor: -6_000 });
-    const bal = await svc.creditBalance(staff(), STUDENT);
-    expect(bal.balances).toEqual([{ currency: "USD", balanceMinor: 4_000 }]);
-    expect(bal.balanceMinor).toBe(0); // still nothing in naira
-  });
-
-  it("a prepay webhook records the currency the GATEWAY says it charged", async () => {
+  it("a prepay webhook records the currency the GATEWAY says it charged, and spends it only in that currency", async () => {
     await svc.applyPrepayment({
       event: "charge.success",
       data: {
@@ -199,26 +191,28 @@ d("a pupil holding credit in two currencies (real Postgres)", () => {
       `SELECT currency FROM student_credit_entry WHERE "schoolId" = $1 AND reference = 'CC-PRE-1'`,
       [SA],
     );
-    // Uppercased at the boundary, the way the Stripe adapter already does.
     expect(row.rows[0]).toMatchObject({ currency: "NGN" });
+    // ₦2,500 went to the open naira bill; the $40 is still $40.
+    const spent = await admin.query(`SELECT COALESCE(SUM("amountMinor"),0)::int AS s FROM payment WHERE "invoiceId"=$1 AND kind='CREDIT'`, [ngnOpen]);
+    expect((spent.rows[0] as { s: number }).s).toBe(250_000);
     const bal = await svc.creditBalance(staff(), STUDENT);
-    expect(bal.balanceMinor).toBe(250_000); // ₦2,500 — and the $40 is still $40
+    // A naira ledger now exists (credited, then spent), so it is reported at
+    // zero rather than left out — "no naira credit" is a different answer
+    // from "there is no naira ledger".
     expect(bal.balances).toEqual([
-      { currency: "NGN", balanceMinor: 250_000 },
+      { currency: "NGN", balanceMinor: 0 },
       { currency: "USD", balanceMinor: 4_000 },
     ]);
   });
 
   it("a row written before the column existed is still spendable, in the school's currency", async () => {
-    // The back-compat half, exercised rather than asserted: a NULL-currency
-    // entry is the shape every live row has today.
     await admin.query(
       `INSERT INTO student_credit_entry (id,"schoolId","studentId","deltaMinor",reason,note) VALUES ($1,$2,$3,100000,'PREPAYMENT','legacy')`,
       [randomUUID(), SA, STUDENT],
     );
     const bal = await svc.creditBalance(staff(), STUDENT);
-    expect(bal.balanceMinor).toBe(350_000); // ₦2,500 + the ₦1,000 legacy row
+    expect(bal.balanceMinor).toBe(100_000); // the legacy row counts as naira
     const { appliedMinor } = await svc.applyCreditToInvoice(staff(), ngnOpen);
-    expect(appliedMinor).toBe(350_000);
+    expect(appliedMinor).toBe(100_000);
   });
 });

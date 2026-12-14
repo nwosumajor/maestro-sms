@@ -33,6 +33,7 @@
 // requester of the decision).
 // =============================================================================
 
+import { familyNoticeFor } from "./bill-facts";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@sms/db";
 import {
@@ -1058,13 +1059,18 @@ export class RefundService {
       });
       if (!recipients || recipients.ids.length === 0) return;
       const money = formatMoney(pl.amountMinor, pl.currency);
+      const msg = await familyNoticeFor(
+        this.db, ctx, { invoiceIds: [pl.invoiceId] },
+        what === "APPROVED" ? `Refund ${pl.number} approved` : `Refund ${pl.number} sent`,
+        what === "APPROVED"
+          ? `The school has approved returning ${money} on invoice ${recipients.reference}. You will be told when it has been sent.`
+          : `The school has returned ${money} on invoice ${recipients.reference}${method ? ` by ${method.toLowerCase().replace(/_/g, " ")}` : ""}. If it has not reached you within a few working days, contact the finance office quoting ${pl.number}.`,
+        formatMoney,
+        { showDue: false },
+      );
       await this.notifications.enqueueMany(ctx, recipients.ids, {
         type: "REFUND_UPDATE",
-        title: what === "APPROVED" ? `Refund ${pl.number} approved` : `Refund ${pl.number} sent`,
-        body:
-          what === "APPROVED"
-            ? `The school has approved returning ${money} on invoice ${recipients.reference}. You will be told when it has been sent.`
-            : `The school has returned ${money} on invoice ${recipients.reference}${method ? ` by ${method.toLowerCase().replace(/_/g, " ")}` : ""}. If it has not reached you within a few working days, contact the finance office quoting ${pl.number}.`,
+        ...msg,
         data: { refundRequestId: pl.refundRequestId, invoiceId: pl.invoiceId, number: pl.number },
         channels: ["EMAIL"],
       });

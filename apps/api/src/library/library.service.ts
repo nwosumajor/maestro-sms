@@ -8,6 +8,8 @@
 // only act on their OWN loans. Overdue fines accrue per day on return. Audited.
 // =============================================================================
 
+import { pendingByInvoice } from "../fees/open-invoices";
+import { pupilNoticeFor } from "../fees/bill-facts";
 import { nextInvoiceNumber } from "../fees/invoice-number";
 import type { NotificationTypeValue } from "@sms/types";
 import {
@@ -121,12 +123,18 @@ export class LibraryService {
         tx.parentChild.findMany({ where: { studentId: borrowerId }, select: { parentId: true } }),
       )) as Array<{ parentId: string }>;
       const recipients = [...new Set([borrowerId, ...guardians.map((g) => g.parentId)])];
+      // A PUPIL's fine names the pupil, so a family with several children knows
+      // whose it is (fees/bill-facts.ts). A borrower with no guardian is staff,
+      // and is told in their own words.
+      const told = guardians.length
+        ? await pupilNoticeFor(this.db, this.ctx(p), borrowerId, msg.title, msg.body)
+        : { title: msg.title, body: msg.body };
       for (const recipientId of recipients) {
         await this.notifications.enqueue(this.ctx(p), {
           recipientId,
           type: msg.type,
-          title: msg.title,
-          body: msg.body,
+          title: told.title,
+          body: told.body,
           data: msg.data,
           channels: ["EMAIL"],
         });
@@ -644,6 +652,23 @@ export class LibraryService {
         line = await findLine();
       }
       if (line) {
+        // NEVER TAKE MONEY THE BILL NO LONGER OWES. A fine lands on the pupil's
+        // open bill, and that bill can be paid by other doors — online by the
+        // family, or from credit applied automatically (fees/credit-apply.ts).
+        // Posting the whole fine regardless overpaid it, and the desk then
+        // handed over a receipt for money the school had already received.
+        // Money awaiting approval counts as committed, as everywhere else.
+        const billRow = await tx.invoice.findFirst({ where: { id: line.invoiceId }, select: { totalMinor: true, reference: true, currency: true } });
+        const owed =
+          (billRow?.totalMinor ?? 0) -
+          (await netPaidMinor(tx, line.invoiceId)) -
+          Math.max(0, (await pendingByInvoice(tx, [line.invoiceId])).get(line.invoiceId) ?? 0);
+        if (owed < loan.fineMinor) {
+          throw new BadRequestException(
+            `Invoice ${billRow?.reference ?? ""} that this fine is on has ${owed > 0 ? `only ${formatMoney(owed, billRow?.currency ?? paidCurrency)} left to pay` : "already been paid"} — ` +
+              "by the family online or from credit on the account — so do not take money for it here. Check the invoice on the Fees page.",
+          );
+        }
         const finePaid = await tx.payment.create({
           data: {
             schoolId: p.schoolId,

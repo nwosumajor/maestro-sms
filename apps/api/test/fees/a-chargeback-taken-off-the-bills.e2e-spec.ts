@@ -160,7 +160,7 @@ d("a lost chargeback, taken off the bills (real Postgres)", () => {
     expect(((await admin.query(`SELECT status, "voidReason" FROM receipt WHERE "paymentId" = $1`, [paymentId])).rows[0] as { status: string; voidReason: string })).toEqual({
       status: "VOID", voidReason: expect.stringMatching(/Charged back/),
     });
-    expect(notifications.enqueueMany).toHaveBeenCalledWith(expect.anything(), expect.arrayContaining([PARENT, ADA]), expect.objectContaining({ title: "A card payment was reversed by your bank" }));
+    expect(notifications.enqueueMany).toHaveBeenCalledWith(expect.anything(), expect.arrayContaining([PARENT, ADA]), expect.objectContaining({ title: expect.stringMatching(/^A card payment was reversed by your bank — /), body: expect.stringContaining("Pupil: ") }));
     const finance = (notifications.enqueue.mock.calls as unknown as Array<[unknown, { title: string; body: string }]>).map((c) => c[1]);
     expect(finance.find((m) => /LOST/.test(m.title))?.body).toMatch(/The ledger now says so: NGN\s?800\.00 off CB-INV-PSK-CB-1, and those bills are owed again\. Receipt RCT-.* is voided\./);
     expect(finance.some((m) => /record refund/i.test(m.body))).toBe(false); // the closed door is not named

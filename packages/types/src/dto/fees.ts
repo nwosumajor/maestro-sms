@@ -76,6 +76,13 @@ export interface InvoiceDetailDto {
   id: string;
   /** The billed student (drives the virtual-account card on the detail page). */
   studentId: string;
+  /**
+   * WHOSE bill and WHAT FOR, in the same words every email, PDF and gateway
+   * record about it uses (api fees/bill-facts.ts) — so a family with several
+   * children, and a bursar reconciling, can tell bills apart at a glance.
+   */
+  pupil: { name: string; className: string | null; admissionNumber: string | null };
+  purpose: string;
   reference: string;
   status: string;
   currency: string;
@@ -613,6 +620,9 @@ export interface CreditBalanceDto {
   /** Whether paying ahead ONLINE is open: only once the school has a settlement
    *  account, since a prepayment is the school's money and must be split to it. */
   prepayOnline: boolean;
+  /** Whether THIS reader may pay ahead: the pupil or a linked guardian only —
+   *  never staff by role (api fees/payer.ts). Optional for older responses. */
+  payer?: boolean;
 }
 
 /** A maker-checker discount/waiver on an invoice. */

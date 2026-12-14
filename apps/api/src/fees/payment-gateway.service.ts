@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { mayStartPaymentFor, STAFF_CANNOT_START_PAYMENT } from "./payer";
+import { billFacts, gatewayFields } from "./bill-facts";
 import { payloadHash, paystackEventId } from "../payments/webhook-event-id";
 import { netPaidMinor } from "./net-paid";
 import { MoneyControlService } from "./money-control.service";
@@ -315,6 +316,12 @@ export class PaymentGatewayService {
     // minor units of whatever currency the config was set in, so asking for the
     // wrong one applied a naira cap to a cedi payment — see PlatformFeeService.
     const cfg = await this.platformFees.effective(currency);
+    // Whose fees and what for, shown to the school on the gateway's own record
+    // of the charge (fees/bill-facts.ts gatewayFields). Best effort: a lookup
+    // that fails costs the label, never the payment.
+    const shown = await this.db
+      .runAsTenantReadOnly(this.ctx(p), async (tx) => gatewayFields([...(await billFacts(tx, spread ?? [invoiceId])).values()]))
+      .catch(() => []);
     const splitTo = usdRail ? undefined : subaccount;
     const feeMinor = splitTo ? computePlatformFeeMinor(balance, cfg) : 0;
     const bearer: PlatformFeeBearer =
@@ -352,6 +359,7 @@ export class PaymentGatewayService {
         payerId: p.userId,
         invoiceAmountMinor: balance,
         platformFeeMinor: feeMinor,
+        ...(shown.length ? { custom_fields: shown } : {}),
         feeBearer: bearer,
         seal: sealCheckout(
           invoiceSealFields({
