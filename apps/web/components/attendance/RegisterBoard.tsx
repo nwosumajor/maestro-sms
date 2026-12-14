@@ -8,7 +8,6 @@ import { todayIn } from "@/lib/format";
 import Link from "next/link";
 import { revealTakeRegister } from "./register-anchor";
 import { Badge } from "@/components/ui/badge";
-import { sendSms } from "@/components/game/play-ui";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
