@@ -1,5 +1,7 @@
 "use client";
 
+import { readApiError } from "@/lib/api-error";
+import { sendWithStepUp } from "@/lib/stepup";
 import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -70,16 +72,21 @@ export function PaymentChannels({
   const save = async (force: boolean) => {
     setBusy(true);
     setMsg(null);
-    const res = await sendSms("PUT", "operator/payment-channels", { enabled, force });
+    // Step-up: switching a payment rail asks for the password again.
+    // sendWithStepUp opens the prompt on the API's 403 and retries; a plain
+    // send here left the owner looking at "step-up required" with no way on.
+    const res = await sendWithStepUp("PUT", "operator/payment-channels", { enabled, force });
     setBusy(false);
     if (!res.ok) {
-      setMsg(res.error);
+      const error = await readApiError(res);
+      setMsg(error);
       // The server refuses a stranding change once; the operator may overrule
       // it, but only after being told exactly who it affects.
-      if (/no way to take payment/i.test(res.error ?? "")) setNeedsForce(true);
+      if (/no way to take payment/i.test(error)) setNeedsForce(true);
       return;
     }
-    setStranded((res.data as { stranded?: Stranded[] })?.stranded ?? []);
+    const body = (await res.json().catch(() => null)) as { stranded?: Stranded[] } | null;
+    setStranded(body?.stranded ?? []);
     setSaved(enabled);
     setNeedsForce(false);
     setMsg("Saved. Payers can now use only the channels marked Live.");

@@ -1,5 +1,7 @@
 "use client";
 
+import { readApiError } from "@/lib/api-error";
+import { sendWithStepUp } from "@/lib/stepup";
 import * as React from "react";
 import { useRegion } from "@/components/shell/RegionProvider";
 import { todayIn } from "@/lib/format";
@@ -102,15 +104,13 @@ export function RegisterBoard({ canConfigure = false }: { canConfigure?: boolean
 
   const saveHour = async (next: number | null) => {
     setSaving(null);
-    const res = await sendSms("PUT", "attendance/reminder-hour", { hour: next });
+    // Step-up: sendWithStepUp asks for the password when the API requires it.
+    const res = await sendWithStepUp("PUT", "attendance/reminder-hour", { hour: next });
     if (res.ok) {
       setHour({ hour: next, effectiveHour: next ?? 14 });
       setSaving("Saved.");
     } else {
-      // The SERVER's reason, with the step-up case as a fallback hint only.
-      // sendSms already interprets the server's own message; the hint is only
-      // a fallback for a status the server said nothing specific about.
-      setSaving(res.error ?? "Changing this needs a recent re-authentication.");
+      setSaving(await readApiError(res));
     }
   };
 
