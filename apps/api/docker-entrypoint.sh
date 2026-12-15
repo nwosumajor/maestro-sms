@@ -225,6 +225,7 @@ apply_rls packages/db/prisma/rls/130_school_settlement_account_rls.sql school_se
 apply_rls packages/db/prisma/rls/131_platform_held_receipt_rls.sql platform_held_receipt_update
 apply_rls packages/db/prisma/rls/132_encryption_key_check_rls.sql encryption_key_check_select
 apply_rls packages/db/prisma/rls/133_platform_finance_rls.sql platform_finance_marker
+apply_rls packages/db/prisma/rls/134_statement_issue_rls.sql statement_issue_insert
 
 # Seed on first provision (compose: SEED_ON_START=true; cloud migrate task: always).
 if [ "${SEED_ON_START}" = "true" ] || [ "$MODE" = "migrate" ]; then

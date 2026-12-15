@@ -194,6 +194,7 @@ model School {
   grades                  Grade[]
   reportCardRemarks       ReportCardRemark[]
   reportCardAttestations  ReportCardAttestation[]
+  statementIssues         StatementIssue[]
   studentTraitRatings     StudentTraitRating[]
   platformSettlementReleases PlatformSettlementRelease[]
   platformHeldReceipts       PlatformHeldReceipt[]

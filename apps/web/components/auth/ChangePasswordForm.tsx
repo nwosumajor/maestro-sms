@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 
-export function ChangePasswordForm() {
+export function ChangePasswordForm({ onDone }: { onDone?: () => void } = {}) {
   const [current, setCurrent] = React.useState("");
   const [next, setNext] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
@@ -29,6 +29,7 @@ export function ChangePasswordForm() {
     setBusy(false);
     if (res.ok) {
       setDone(true);
+      onDone?.();
       // Sign out so the next login mints a fresh session without the (now stale)
       // passwordExpired flag, THEN navigate to /login ourselves on the same
       // origin. We must NOT use signOut's own redirect: behind a reverse proxy
@@ -38,7 +39,9 @@ export function ChangePasswordForm() {
       // (same pattern as SessionIdleGuard).
       setTimeout(() => {
         void signOut({ redirect: false }).finally(() => {
-          window.location.href = "/login";
+          // The sign-in page says the change worked, so the family is not left
+          // wondering whether it took.
+          window.location.href = "/login?changed=1";
         });
       }, 1200);
       return;
@@ -50,7 +53,7 @@ export function ChangePasswordForm() {
   if (done) {
     return (
       <p className="text-sm text-muted-foreground">
-        Password changed. Signing you out — please log in again with your new password.
+        Your password was changed successfully. Signing you out — sign in again with your new password.
         <span className="mt-2 block">
           Anyone else signed in as you has been signed out too.
         </span>

@@ -1,6 +1,8 @@
 import { AllocationController } from "./allocation.controller";
 import { AllocationService } from "./allocation.service";
 import { PublicReceiptController } from "./public-receipt.controller";
+import { PublicStatementController } from "./public-statement.controller";
+import { StatementVerifyService } from "./statement-verify.service";
 import { ReceiptVerifyService } from "./receipt-verify.service";
 import { ReceiptService } from "./receipt.service";
 import { CashierController } from "./cashier.controller";
@@ -88,7 +90,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     BullModule.registerQueue({ name: SETTLEMENT_APPLY_QUEUE }),
     BullModule.registerQueue({ name: SETTLEMENT_SYNC_QUEUE }),
   ],
-  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController, FeeQueryController, FinanceReportsController],
+  controllers: [FeesController, FeeScheduleController, FeeDiscountController, GatewayInboxController, AllocationController, PublicReceiptController, PublicStatementController, CashierController, RefundController, SettlementController, SettlementHoldController, ReconciliationCaseController, FamilyFeesController, FeeQueryController, FinanceReportsController],
   providers: [
     FeesService,
     PaymentGatewayService,
@@ -107,6 +109,7 @@ import { AdmissionsModule } from "../admissions/admissions.module";
     AllocationService,
     // The public receipt check (stage 6a) — slug first, then the school's GUC.
     ReceiptVerifyService,
+    StatementVerifyService,
     // Voiding a receipt (stage 6b): RECEIPT_VOID requests finalised by its hook.
     ReceiptService,
     // The cash desk's end of day and pupil finder (stage 6c).

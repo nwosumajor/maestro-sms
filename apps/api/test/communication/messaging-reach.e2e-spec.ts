@@ -222,6 +222,30 @@ d("who a teacher may write to (real Postgres)", () => {
     expect(await canWrite(who(PRINCIPAL, ["principal"]), OTHER_PUPIL)).toBe(true);
   });
 
+  // A PARENT writes to the school — their child's teachers, the office,
+  // leadership — and to NO pupil and NO other family. A parent reaching another
+  // family's child is an adult opening a private channel to a minor they have
+  // no connection to; reaching another parent hands out a family's contact.
+  // Their OWN child is out too: a parent and child do not need the school's
+  // channel to talk, and it keeps "no pupil" a rule with no exceptions to audit.
+  const parent = () => who(MY_PARENT, ["parent"]);
+
+  it("a parent may write to their child's teacher", async () => {
+    expect(await canWrite(parent(), TEACHER)).toBe(true);
+  });
+
+  it("a parent may NOT write to another family's child", async () => {
+    expect(await canWrite(parent(), OTHER_PUPIL)).toBe(false);
+  });
+
+  it("a parent may NOT write to a pupil at all — not even their own child", async () => {
+    expect(await canWrite(parent(), MY_PUPIL)).toBe(false);
+  });
+
+  it("a parent may NOT write to another parent", async () => {
+    expect(await canWrite(parent(), OTHER_PARENT)).toBe(false);
+  });
+
   it("the bursar may write to any parent but to NO pupil", async () => {
     // Finance already sees every family's invoice; being unable to write to the
     // parent whose debt they are chasing was the same gap. Pupils are not part

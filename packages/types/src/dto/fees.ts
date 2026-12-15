@@ -1014,6 +1014,13 @@ export interface StatementLineDto {
    *  SCHOLARSHIP | MOVED (between this pupil's bills, or into credit). */
   kind: string;
   description: string;
+  /**
+   * What the money was FOR — the bill's purpose ("First Term · 2026/2027 —
+   * Tuition, Books"), in the same words as every bill, email and PDF
+   * (api fees/bill-facts.ts). A payment across several bills names each.
+   * Null only for an entry tied to no bill.
+   */
+  purpose: string | null;
   invoiceReference: string | null;
   receiptNumber: string | null;
   /** Signed: + adds to what is owed, − reduces it. */
@@ -1046,6 +1053,8 @@ export interface StatementDto {
   studentId: string;
   studentName: string;
   schoolName: string;
+  /** The school's postal address, when it has one — printed on the PDF. */
+  schoolAddress?: string | null;
   /** The period, as the SCHOOL's calendar days. */
   from: string;
   to: string;
@@ -1508,3 +1517,17 @@ export interface FinanceReportPageDto {
 /** The longest bill search (number, pupil name or admission number) — the
  *  same bound in the box and at the API. */
 export const INVOICE_SEARCH_MAX = 80;
+
+/** What a stranger holding a statement of account sees when they scan its QR. */
+export interface StatementVerificationDto {
+  schoolName: string;
+  schoolLocale: string;
+  schoolTimezone: string;
+  studentName: string;
+  /** The period the statement covers, as the school's calendar days. */
+  from: string;
+  to: string;
+  issuedAt: Date;
+  /** The figures the statement printed, per currency. */
+  currencies: Array<{ currency: string; openingMinor: number; debitsMinor: number; creditsMinor: number; closingMinor: number }>;
+}

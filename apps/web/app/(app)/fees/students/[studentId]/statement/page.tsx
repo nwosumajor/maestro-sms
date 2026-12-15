@@ -105,6 +105,7 @@ export default async function StatementPage({
                       <tr className="border-b border-border text-left text-xs text-muted-foreground">
                         <th className="px-6 py-1.5 font-medium">Date</th>
                         <th className="py-1.5 font-medium">Entry</th>
+                        <th className="py-1.5 pl-3 font-medium">Purpose</th>
                         <th className="py-1.5 text-right font-medium">Debit (charged)</th>
                         <th className="py-1.5 pl-4 text-right font-medium">Credit (paid)</th>
                         <th className="px-6 py-1.5 text-right font-medium">Balance</th>
@@ -114,6 +115,7 @@ export default async function StatementPage({
                       <tr className="border-b border-border/60">
                         <td className="px-6 py-1.5 text-muted-foreground">{st.from}</td>
                         <td className="py-1.5 text-muted-foreground">Opening balance</td>
+                        <td />
                         <td />
                         <td />
                         <td className="px-6 py-1.5 text-right tabular-nums">{m(c.openingMinor)}</td>
@@ -128,6 +130,9 @@ export default async function StatementPage({
                               <span className="ml-1 text-xs text-muted-foreground">({l.invoiceReference})</span>
                             )}
                           </td>
+                          {/* WHAT IT WAS FOR — the bill's purpose, in the same words as the
+                              bill, its emails and the PDF (api fees/bill-facts.ts). */}
+                          <td className="py-1.5 pl-3 text-xs text-muted-foreground">{l.purpose ?? ""}</td>
                           {/* The two legs apart: a charge is a debit, money off is a credit. */}
                           <td className="py-1.5 text-right tabular-nums">{l.amountMinor > 0 ? m(l.amountMinor) : ""}</td>
                           <td className="py-1.5 pl-4 text-right tabular-nums text-emerald-700 dark:text-emerald-400">{l.amountMinor < 0 ? m(-l.amountMinor) : ""}</td>
@@ -137,6 +142,7 @@ export default async function StatementPage({
                       <tr className="border-t border-border font-medium">
                         <td className="px-6 py-1.5" />
                         <td className="py-1.5">Totals for the period</td>
+                        <td />
                         <td className="py-1.5 text-right tabular-nums">{m(c.debitsMinor)}</td>
                         <td className="py-1.5 pl-4 text-right tabular-nums">{m(c.creditsMinor)}</td>
                         <td className="px-6 py-1.5 text-right tabular-nums">{m(c.closingMinor)}</td>
@@ -147,7 +153,7 @@ export default async function StatementPage({
                 {(c.awaitingApprovalMinor > 0 || c.creditMinor !== 0) && (
                   <div className="space-y-1 px-6 text-xs text-muted-foreground">
                     {c.awaitingApprovalMinor > 0 && <p>{m(c.awaitingApprovalMinor)} recorded and awaiting approval — not yet in the balance.</p>}
-                    {c.creditMinor !== 0 && <p>Credit held: {m(c.creditMinor)} — reduces a bill only when the school applies it.</p>}
+                    {c.creditMinor !== 0 && <p>Credit held: {m(c.creditMinor)} — applied automatically to the pupil&rsquo;s next bill.</p>}
                   </div>
                 )}
               </CardContent>

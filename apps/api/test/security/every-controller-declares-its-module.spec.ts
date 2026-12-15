@@ -54,6 +54,10 @@ const ALWAYS_ON: Record<string, string> = {
   GatewayInboxController:
     "The platform's webhook inbox (operator, cross-tenant). A delivery belongs to no school until resolved, and the platform's own org is not a school on a plan.",
   LegalController: "Records that a school accepted the terms — a precondition of using the product, not a feature of it.",
+  PublicStatementController:
+    "Checking a statement of account already in someone's hands — a sponsor, an embassy, a bank. " +
+    "Gating it on the school's current plan would stop a genuine statement verifying because the " +
+    "school changed tier; the figures it printed were true when it was issued.",
   PublicReceiptController:
     "Checking a receipt already in someone's hands — a sponsor, an employer reimbursing fees. " +
     "Gating it on the school's current plan would stop a genuine receipt verifying because the " +
