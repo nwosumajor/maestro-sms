@@ -396,8 +396,8 @@ const documentSubmissionA = randomUUID();
     );
     // A statement of account as issued (its QR verifies it).
     await a.query(
-      `INSERT INTO statement_issue (id,"schoolId","studentId",code,"periodFrom","periodTo",summary,"contentHash","issuedById") VALUES ($1,$2,$3,$4,'2026-01-01','2026-12-31','[]','h-'||$1::text,$5)`,
-      [statementIssueA, A, userA, statementIssueA.replace(/-/g, "").slice(0, 12).toUpperCase(), userA],
+      `INSERT INTO statement_issue (id,"schoolId","studentId",code,"periodFrom","periodTo",summary,"contentHash","issuedById") VALUES ($1,$2,$3,$4,'2026-01-01','2026-12-31','[]',$6,$5)`,
+      [statementIssueA, A, userA, statementIssueA.replace(/-/g, "").slice(0, 12).toUpperCase(), userA, `h-${statementIssueA}`],
     );
     await a.query(
       `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
