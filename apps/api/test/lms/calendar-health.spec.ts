@@ -37,12 +37,18 @@ const session = (over: Partial<CalendarSessionInput> = {}): CalendarSessionInput
   ...over,
 });
 
+// A FIXED "today", inside the sample First Term (1 Sep – 15 Dec 2026). The
+// calls defaulted to the real clock, so this file broke on the day the sample
+// term ended — 2026-12-15 — with every rule still correct. A test that passes
+// or fails by the calendar proves nothing about the code.
+const MID_TERM = new Date("2026-10-15T09:00:00Z");
+
 const titles = (f: ReturnType<typeof assessCalendar>) => f.map((x) => x.title).join(" | ");
 
 describe("a sound calendar", () => {
   it("reports nothing", () => {
-    expect(assessCalendar([session()])).toEqual([]);
-    expect(calendarIsSound(assessCalendar([session()]))).toBe(true);
+    expect(assessCalendar([session()], MID_TERM)).toEqual([]);
+    expect(calendarIsSound(assessCalendar([session()], MID_TERM))).toBe(true);
   });
 });
 
@@ -50,14 +56,14 @@ describe("the consequences it claims are the ones the code actually has", () => 
   it("names the REGISTER LOCK when the current term has no start date", () => {
     // markAttendance: `const lockBefore = await this.currentTermStart(...)` then
     // `if (lockBefore && date < lockBefore) throw`. Null lockBefore = no lock.
-    const f = assessCalendar([session({ terms: [term({ startDate: null })] })]);
+    const f = assessCalendar([session({ terms: [term({ startDate: null })] })], MID_TERM);
     const hit = f.find((x) => x.title.includes("no start date"));
     expect(hit?.severity).toBe("critical");
     expect(hit?.consequence).toMatch(/register lock is OFF/i);
   });
 
   it("names ROLL-OVER and ARCHIVING when the current term has no end date", () => {
-    const f = assessCalendar([session({ terms: [term({ endDate: null })] })]);
+    const f = assessCalendar([session({ terms: [term({ endDate: null })] })], MID_TERM);
     const hit = f.find((x) => x.title.includes("no end date"));
     expect(hit?.consequence).toMatch(/never roll/i);
     expect(hit?.consequence).toMatch(/never be archived/i);
@@ -73,7 +79,7 @@ describe("the consequences it claims are the ones the code actually has", () => 
 
 describe("states that make 'now' ambiguous", () => {
   it("flags no current term — the lock has nothing to read", () => {
-    const f = assessCalendar([session({ terms: [term({ isCurrent: false })] })]);
+    const f = assessCalendar([session({ terms: [term({ isCurrent: false })] })], MID_TERM);
     expect(titles(f)).toMatch(/No term is marked as the current one/);
     expect(calendarIsSound(f)).toBe(false);
   });
@@ -82,23 +88,23 @@ describe("states that make 'now' ambiguous", () => {
     // None is at least detectable at the point of use. Two is silently arbitrary.
     const f = assessCalendar([
       session({ terms: [term(), term({ id: "t-2", name: "Second Term", sequence: 2, startDate: "2027-01-05", endDate: "2027-04-01" })] }),
-    ]);
+    ], MID_TERM);
     expect(titles(f)).toMatch(/2 terms are marked current/);
   });
 
   it("flags two current SESSIONS", () => {
-    const f = assessCalendar([session(), session({ id: "s-2", name: "2027/2028" })]);
+    const f = assessCalendar([session(), session({ id: "s-2", name: "2027/2028" })], MID_TERM);
     expect(titles(f)).toMatch(/sessions are marked current/);
   });
 
   it("flags a session with no terms at all", () => {
-    const f = assessCalendar([session({ terms: [] })]);
+    const f = assessCalendar([session({ terms: [] })], MID_TERM);
     expect(titles(f)).toMatch(/no terms/);
   });
 
   it("flags having no session whatsoever, and stops there", () => {
     // No point listing term problems for a school that has not started setup.
-    const f = assessCalendar([]);
+    const f = assessCalendar([], MID_TERM);
     expect(f).toHaveLength(1);
     expect(f[0].severity).toBe("critical");
   });
@@ -113,7 +119,7 @@ describe("gaps between terms", () => {
           term({ id: "t-2", name: "Second Term", sequence: 2, isCurrent: false, startDate: secondStart, endDate: "2027-04-01" }),
         ],
       }),
-    ]);
+    ], MID_TERM);
 
   it("says nothing about a one-day boundary — that is the required gap", () => {
     // The term validator REQUIRES terms not to share a day, because report-card
@@ -143,7 +149,7 @@ describe("ordering", () => {
           term({ id: "t-2", name: "Second Term", sequence: 2, isCurrent: false, startDate: "2026-12-22", endDate: "2027-04-01" }),
         ],
       }),
-    ]);
+    ], MID_TERM);
     expect(f[0].severity).toBe("critical");
   });
 });

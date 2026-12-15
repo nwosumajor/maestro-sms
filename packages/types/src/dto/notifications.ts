@@ -74,4 +74,11 @@ export interface DeliveryProblemsDto {
   pending: number;
   /** How far back this looks. */
   windowDays: number;
+  /**
+   * Active staff and parents with NO usable email on file — counted once per
+   * PERSON, not once per message. Their notices reach the in-app inbox only.
+   * A missing address is a gap to fill, not a delivery failure, so it is not
+   * in `failures`. Optional for older responses.
+   */
+  noEmailOnFile?: { staff: number; parents: number };
 }

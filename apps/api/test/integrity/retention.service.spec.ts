@@ -113,12 +113,13 @@ describe("platform-wide purge of the unbounded growers", () => {
     // One partial batch each (3 < the batch size), so the loop stops after one.
     expect(out.gameGuesses).toBe(3);
     expect(out.readNotifications).toBe(3);
+    expect(out.unreadNotificationsOfAbsent).toBe(3);
   });
 
   it("does nothing at all without the privileged client", async () => {
     const svc = new IntegrityRetentionService({ client: null } as never);
     const out = (await (svc as unknown as { purgePlatformWide: () => Promise<Record<string, number>> })["purgePlatformWide"]()) as Record<string, number>;
-    expect(out).toEqual({ gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, jobRuns: 0 });
+    expect(out).toEqual({ gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, jobRuns: 0 });
   });
 });
 

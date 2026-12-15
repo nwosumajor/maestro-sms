@@ -34,7 +34,7 @@ export default async function NotificationsPage() {
         ) : (
           <>
             {/* Staff only, and silent unless something actually failed. */}
-            {canSend && <DeliveryProblems />}
+            {canSend && <DeliveryProblems canFixEmails={hasPermission(user.permissions, "rbac.manage")} />}
             {canSend && users && <SendAnnouncement users={users} />}
             <NotificationInbox initial={data} />
           </>

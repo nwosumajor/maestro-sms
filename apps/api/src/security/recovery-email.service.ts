@@ -21,6 +21,7 @@
 //      through the confirmation link, the member is told in-app, and an
 //      address that exists is never replaced by anybody but its owner.
 // =============================================================================
+import { noMailboxFrom } from "../common/no-mailbox";
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import {
   passwordResetAddress,
@@ -187,7 +188,6 @@ export class RecoveryEmailService {
   ): Promise<{ items: MemberRecoveryEmailDto[]; total: number; page: number; pageSize: number; byGroup: { staff: number; parents: number } }> {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const slug = await this.slugOf(tx, p.schoolId);
-      const minted = [`admin@${slug}.school`, `principal@${slug}.school`];
       const like = q?.trim() ? `%${likeLiteral(q.trim())}%` : null;
       // ONE PASS. Each person's roles are folded into two flags by an index
       // lookup on user_role: STAFF hold any role but student and parent, a
@@ -196,22 +196,8 @@ export class RecoveryEmailService {
       // 43,500-pupil school with 31,500 parents and staff: two EXISTS-per-flag
       // counts took 541 ms + 80 ms; this answers all three in 137 ms, and grows
       // with the people missing an address, never with the school's age.
-      const from = Prisma.sql`
-        FROM "user" u
-        JOIN LATERAL (
-          SELECT bool_or(r.name NOT IN ('student', 'parent')) AS staff, bool_or(r.name = 'parent') AS parent
-          FROM user_role ur JOIN role r ON r.id = ur."roleId"
-          WHERE ur."userId" = u.id
-        ) x ON x.staff OR x.parent
-        WHERE u."schoolId" = ${p.schoolId}::uuid
-          AND u.status = 'ACTIVE'
-          AND (u."loginEmailGenerated" OR lower(u.email) = ANY(${minted}) OR lower(u.email) LIKE '%@sms.platform')
-          AND (
-            u."contactEmail" IS NULL OR btrim(u."contactEmail") = ''
-            OR lower(btrim(u."contactEmail")) = lower(btrim(u.email))
-            OR lower(btrim(u."contactEmail")) = ANY(${minted})
-            OR lower(u."contactEmail") LIKE '%@sms.platform'
-          )`;
+      // The predicate is shared with the delivery-problems report (common/no-mailbox.ts).
+      const from = noMailboxFrom(p.schoolId, slug);
       // The tab and the search narrow the LIST and its total, never the split:
       // the split is the headline a school reads to decide who to chase.
       const narrow = Prisma.sql`(TRUE

@@ -44,7 +44,9 @@ function makeService(schoolIsActive: boolean, recipientStatus = "ACTIVE") {
       }),
     },
     notificationPreference: { findFirst: jest.fn().mockResolvedValue(null) },
-    user: { findFirst: jest.fn().mockResolvedValue({ status: recipientStatus }) },
+    // A recipient who CAN be reached: deliveries are now created only for a
+    // channel with a target (an unreachable channel is skipped at creation).
+    user: { findFirst: jest.fn().mockResolvedValue({ status: recipientStatus, contactEmail: "mum@example.com", loginEmailGenerated: false, phone: "+2348000000000" }) },
   } as unknown as TenantTx;
 
   const db = { runAsTenant: <T>(_c: TenantContext, fn: (t: TenantTx) => Promise<T>) => fn(tx) };
@@ -126,7 +128,7 @@ describe("what the guard costs, and when it declines to act", () => {
         }),
       },
       notificationPreference: { findFirst: jest.fn().mockResolvedValue(null) },
-      user: { findFirst: jest.fn().mockResolvedValue({ status: "ACTIVE" }) },
+      user: { findFirst: jest.fn().mockResolvedValue({ status: "ACTIVE", contactEmail: "mum@example.com", loginEmailGenerated: false, phone: "+2348000000000" }) },
     } as unknown as TenantTx;
     const svc = new NotificationService(
       db as never,

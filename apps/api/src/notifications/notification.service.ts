@@ -14,6 +14,7 @@
 //     permission-gated; the caller's Principal supplies tenant + actor.
 // =============================================================================
 
+import { countNoMailbox } from "../common/no-mailbox";
 import { InjectQueue } from "@nestjs/bullmq";
 import { studentIdsTaughtBy } from "../common/teaches";
 import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
@@ -874,9 +875,20 @@ export class NotificationService {
     const limit = Math.min(Math.max(opts?.limit ?? 50, 1), 200);
     const since = new Date(Date.now() - windowDays * 86_400_000);
     return this.db.runAsTenantReadOnly(this.ctx(p), async (tx) => {
-      const [rows, total, pending] = await Promise.all([
+      // A REAL failure only. Rows closed "no target for …" are a missing
+      // address — no longer created at all (see persist), but older ones
+      // remain and would bury a genuine bounce. The gap is counted per person
+      // below instead.
+      // (A NULL error is a real failure too: `NOT LIKE` on NULL is NULL, which
+      // would silently drop it, so it is named explicitly.)
+      const realFailure = {
+        status: "FAILED" as const,
+        createdAt: { gte: since },
+        OR: [{ error: null }, { NOT: { error: { startsWith: "no target for" } } }],
+      };
+      const [rows, total, pending, noEmailOnFile] = await Promise.all([
         tx.notificationDelivery.findMany({
-          where: { status: "FAILED", createdAt: { gte: since } },
+          where: realFailure,
           orderBy: { createdAt: "desc" },
           take: limit,
           select: {
@@ -889,8 +901,9 @@ export class NotificationService {
             notification: { select: { title: true, type: true, recipientId: true } },
           },
         }),
-        tx.notificationDelivery.count({ where: { status: "FAILED", createdAt: { gte: since } } }),
+        tx.notificationDelivery.count({ where: realFailure }),
         tx.notificationDelivery.count({ where: { status: "PENDING", createdAt: { gte: since } } }),
+        countNoMailbox(tx, p.schoolId),
       ]);
       type Row = {
         id: string;
@@ -914,6 +927,7 @@ export class NotificationService {
         windowDays,
         total,
         pending,
+        noEmailOnFile,
         failures: list.map((r) => ({
           id: r.id,
           notificationId: r.notificationId,
@@ -1023,12 +1037,28 @@ export class NotificationService {
     //
     // Checked once, HERE, rather than at each of the ~40 producers: a rule that
     // has to be remembered at every call site is one that will be missed.
+    // NO DELIVERY THAT CANNOT HAPPEN. A recipient with no usable mailbox (most
+    // pupils; a parent who never gave one) or no phone used to get a delivery
+    // row and a queued job anyway, which the worker then closed as FAILED "no
+    // target" — every message, for ever. That was wasted work per message,
+    // rows that piled up for people who never sign in, and a delivery-problems
+    // report drowned in "failures" that were really a missing address, burying
+    // the bounce a school needs to see. Decided HERE, by the SAME rule the
+    // worker applies (`deliverableEmail`, `resolveTarget`); the inbox row above
+    // is the record either way. The gap is reported once per PERSON instead
+    // (common/no-mailbox.ts), on the report and the members-without-email list.
+    let unreachable: NotificationChannelValue[] = [];
     if (channels.length > 0) {
       const recipient = await tx.user.findFirst({
         where: { id: input.recipientId },
-        select: { status: true },
+        select: { status: true, email: true, contactEmail: true, loginEmailGenerated: true, phone: true },
       });
       if (recipient && recipient.status !== "ACTIVE") channels = [];
+      else if (recipient) {
+        const email = deliverableEmail(recipient);
+        unreachable = channels.filter((c) => !this.resolveTarget(c, email, recipient.phone ?? null));
+        channels = channels.filter((c) => !unreachable.includes(c));
+      }
     }
 
     // AND NOTHING LEAVES THE BUILDING IN THE NAME OF A SCHOOL THAT IS SWITCHED
@@ -1070,7 +1100,7 @@ export class NotificationService {
         entity: "notification",
         entityId: notification.id,
         schoolId: actor.schoolId,
-        metadata: { recipientId: input.recipientId, type: input.type, channels },
+        metadata: { recipientId: input.recipientId, type: input.type, channels, ...(unreachable.length ? { noTarget: unreachable } : {}) },
       },
       tx,
     );
