@@ -450,6 +450,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.currency = (token.currency as string) || PLATFORM_REGION.currency;
       session.user.mfaEnrollRequired = (token.mfaEnrollRequired as boolean) ?? false;
       session.user.passwordExpired = (token.passwordExpired as boolean) ?? false;
+      // Never set a password of their own (a temporary one from an invite,
+      // import or reset): the change page greets them as a FIRST sign-in, not
+      // as an expired password. 0 = never set (the API's own encoding).
+      session.user.firstSignIn = token.passwordChangedAtMs === 0;
       session.user.impersonatedBy = (token.impersonatedBy as string | undefined) ?? undefined;
       return session;
     },

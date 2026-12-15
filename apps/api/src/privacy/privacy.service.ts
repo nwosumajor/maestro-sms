@@ -112,6 +112,7 @@ export class PrivacyService {
       remarks,
       traitRatings,
       cardAttestations,
+      statementsIssued,
       subjectSelections,
       guardians,
       credits,
@@ -170,6 +171,14 @@ export class PrivacyService {
       // child. The code is included on purpose — it is printed on their own card
       // and is how they check any copy of it.
       tx.reportCardAttestation.findMany({ where: { studentId }, orderBy: { issuedAt: "desc" } }),
+      // Every statement of account issued about the pupil: the period, the
+      // figures it printed and its verification code — what anyone holding a
+      // copy can check, so the family is entitled to the list.
+      tx.statementIssue.findMany({
+        where: { studentId },
+        orderBy: { issuedAt: "desc" },
+        select: { code: true, periodFrom: true, periodTo: true, summary: true, issuedAt: true },
+      }),
       // The subjects they offer, and who the school records as their guardians —
       // a relationship held ABOUT the pupil, which they are entitled to see.
       tx.subjectSelection.findMany({ where: { studentId } }),
@@ -289,6 +298,7 @@ export class PrivacyService {
       remarks,
       traitRatings,
       cardAttestations,
+      statementsIssued,
       subjectSelections,
       guardians,
       credits,
@@ -328,6 +338,7 @@ export class PrivacyService {
           "remarks",
           "traitRatings",
           "cardAttestations",
+          "statementsIssued",
           "subjectSelections",
           "guardians",
           "credits",

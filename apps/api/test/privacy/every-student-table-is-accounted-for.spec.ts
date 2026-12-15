@@ -64,6 +64,7 @@ const ACCOUNTED: Record<string, string> = {
   ReportCardRemark: "remarks",
   StudentTraitRating: "traitRatings",
   ReportCardAttestation: "cardAttestations",
+  StatementIssue: "statementsIssued",
   SubjectSelection: "subjectSelections",
   ParentChild: "guardians",
   StudentCreditEntry: "credits",

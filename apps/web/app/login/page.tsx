@@ -24,7 +24,7 @@ async function getBranding(slug: string | undefined): Promise<PublicBrandingDto 
 }
 
 /** Relative-path-only guard against open redirects ("//evil.com" is protocol-relative). */
-export default async function LoginPage({ searchParams }: { searchParams: { school?: string; next?: string } }) {
+export default async function LoginPage({ searchParams }: { searchParams: { school?: string; next?: string; changed?: string } }) {
   // Validated against the destination allowlist, not a prefix test.
   const next = safeRedirect(searchParams.next, DEFAULT_REDIRECT);
   // Already signed in -> straight to the app (or the interrupted destination).
@@ -127,6 +127,14 @@ export default async function LoginPage({ searchParams }: { searchParams: { scho
             <p className="mt-1.5 text-sm text-muted-foreground">
               {branding ? `Sign in to ${schoolName}.` : "Sign in to your school account."}
             </p>
+
+            {/* Arrived here from a successful password change: say it worked,
+                rather than presenting a bare sign-in form as if nothing happened. */}
+            {searchParams.changed === "1" && (
+              <p role="status" className="mt-4 rounded-md border border-emerald-600/40 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+                Password changed successfully. Sign in with your new password.
+              </p>
+            )}
 
             <div className="mt-7">
               <LoginForm next={next} />

@@ -1,6 +1,5 @@
 import { auth, signOut } from "@/lib/auth";
-import { ChangePasswordForm } from "@/components/auth/ChangePasswordForm";
-import { PageHeader } from "@/components/shell/PageHeader";
+import { PasswordChangeCard } from "@/components/auth/PasswordChangeCard";
 
 export const dynamic = "force-dynamic";
 
@@ -19,15 +18,7 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
           </span>
           <span className="text-sm font-semibold tracking-tight">{session?.user.schoolName ?? "Account"}</span>
         </div>
-        <PageHeader title={<>{expired ? "Your password has expired" : "Change your password"}</>} />
-        <p className="mt-1.5 text-sm text-muted-foreground">
-          {expired
-            ? "For security, passwords must be reset every 30 days. Set a new one to continue."
-            : "Choose a new password (at least 8 characters, different from your current one)."}
-        </p>
-        <div className="mt-7">
-          <ChangePasswordForm />
-        </div>
+        <PasswordChangeCard reason={session?.user.firstSignIn ? "FIRST_SIGN_IN" : expired ? "EXPIRED" : "CHOSEN"} />
         <form
           action={async () => {
             "use server";

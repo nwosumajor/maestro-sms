@@ -21,6 +21,8 @@ declare module "next-auth" {
       mfaEnrollRequired: boolean;
       /** Password older than 30 days (non-super_admin) — gate to /account/password. */
       passwordExpired: boolean;
+      /** Signed in with a temporary password and never set their own. */
+      firstSignIn?: boolean;
       /** Permissions the user holds only by an ACTIVE elevation grant — already
        *  folded into `permissions`, listed separately so a screen can say it is
        *  on loan rather than present borrowed authority as the user's own. */

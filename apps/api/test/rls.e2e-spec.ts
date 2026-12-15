@@ -67,6 +67,7 @@ d("RLS cross-tenant isolation", () => {
   const allocationA = randomUUID();
   // Receipts (rls/120, finance stage 6a).
   const receiptA = randomUUID();
+  const statementIssueA = randomUUID();
   // Proof of payment (rls/122, finance stage 6c).
   const paymentEvidenceA = randomUUID();
   const refundRequestA = randomUUID();
@@ -392,6 +393,11 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO receipt (id,"schoolId","paymentId",number,"issuedById","verificationCode") VALUES ($1,$2,$3,$4,$5,$6)`,
       [receiptA, A, paymentA, `RCT-RLS-${receiptA.slice(0, 6)}`, userA, receiptA.replace(/-/g, "").slice(0, 12).toUpperCase()],
+    );
+    // A statement of account as issued (its QR verifies it).
+    await a.query(
+      `INSERT INTO statement_issue (id,"schoolId","studentId",code,"periodFrom","periodTo",summary,"contentHash","issuedById") VALUES ($1,$2,$3,$4,'2026-01-01','2026-12-31','[]',$6,$5)`,
+      [statementIssueA, A, userA, statementIssueA.replace(/-/g, "").slice(0, 12).toUpperCase(), userA, `h-${statementIssueA}`],
     );
     await a.query(
       `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
@@ -1551,7 +1557,7 @@ const documentSubmissionA = randomUUID();
       "payment_dispute",
       "school_settlement_account",
       "fee_query_message", "fee_query", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
-      "refund_request", "payment_evidence", "receipt", "payment_allocation", "payment",
+      "refund_request", "payment_evidence", "receipt", "statement_issue", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1632,6 +1638,7 @@ const documentSubmissionA = randomUUID();
     ["payment_attempt", paymentAttemptA],
     ["payment_allocation", allocationA],
     ["receipt", receiptA],
+    ["statement_issue", statementIssueA],
     ["payment_evidence", paymentEvidenceA],
     ["refund_request", refundRequestA],
     ["settlement_import", settlementImportA],
@@ -2109,6 +2116,8 @@ const documentSubmissionA = randomUUID();
       // void columns alone — pinned by the write-grant gate below — and the
       // trigger refuses anything but ISSUED -> VOID.
       "receipt",
+      // A statement of account as issued: what its QR verifies must not change.
+      "statement_issue",
       // Proof of payment (6c): a wrong file is answered by a right one beside it.
       "payment_evidence",
       // A refund request (7a): no table-wide UPDATE and no DELETE. Its PROGRESS

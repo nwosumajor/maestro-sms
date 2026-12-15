@@ -4292,6 +4292,17 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Verify"
  },
  {
+  "method": "GET",
+  "path": "/public/statement/verify/:slug/:code",
+  "dir": "fees",
+  "section": "Fees, invoices & the ledger",
+  "permissions": [],
+  "module": null,
+  "stepUp": false,
+  "isPublic": true,
+  "purpose": "Verify"
+ },
+ {
   "method": "POST",
   "path": "/receipts/:id/void",
   "dir": "fees",

@@ -29,6 +29,7 @@ import { prisma } from "@sms/db";
 import { PrismaTenantService } from "../../src/foundation/prisma-tenant.service";
 import { AuditLogService } from "../../src/foundation/audit-log.service";
 import { StatementService } from "../../src/fees/statement.service";
+import { StatementVerifyService } from "../../src/fees/statement-verify.service";
 import { pdfLines } from "../support/pdf-text";
 
 jest.setTimeout(120_000);
@@ -133,7 +134,7 @@ d("a pupil's statement agrees with the ledger (real Postgres)", () => {
   });
 
   afterAll(async () => {
-    for (const t of ["audit_log", "receipt", "payment_allocation", "student_credit_entry", "payment", "invoice_line_item", "invoice", "parent_child", "user_role"]) {
+    for (const t of ["audit_log", "statement_issue", "receipt", "payment_allocation", "student_credit_entry", "payment", "invoice_line_item", "invoice", "parent_child", "user_role"]) {
       await admin.query(`DELETE FROM ${t} WHERE "schoolId" = $1`, [S]);
     }
     await admin.query(`DELETE FROM "user" WHERE "schoolId" = $1`, [S]);
@@ -216,6 +217,38 @@ d("a pupil's statement agrees with the ledger (real Postgres)", () => {
     await expect(svc.statement(staff as never, ADA, { from: "2026-03-01", to: "2026-02-01" })).rejects.toMatchObject({ status: 400 });
   });
 
+  // WHAT EACH ENTRY WAS FOR — the bill's purpose, the same words as the bill,
+  // its emails and PDFs (fees/bill-facts.ts), in the column after Entry.
+  it("says what each entry was FOR: the bill's purpose, on the bill and on the payment against it", async () => {
+    const n = await naira();
+    const bill = n.lines.find((l) => l.kind === "INVOICE" && l.invoiceReference === "ST-A");
+    expect(bill?.purpose).toMatch(/Tuition/);
+    const paid = n.lines.find((l) => l.kind === "PAYMENT" && (l.invoiceReference ?? "").includes("ST-A"));
+    if (paid) expect(paid.purpose).toMatch(/Tuition/);
+  });
+
+  // THE QR: one issue per DISTINCT statement, and the public check answers with
+  // the figures it printed — under the issuing school only.
+  it("issues ONE verification code per distinct statement, and the public check answers with the printed figures", async () => {
+    const first = pdfLines((await svc.statementPdf(parent as never, ADA, range)).buffer);
+    const again = pdfLines((await svc.statementPdf(parent as never, ADA, range)).buffer);
+    const codeOf = (t: string) => (/Verification code ([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})/.exec(t) ?? [])[1];
+    expect(codeOf(first)).toBeTruthy();
+    expect(codeOf(again)).toBe(codeOf(first)); // same statement, same code — downloads do not multiply
+    const issued = await admin.query(`SELECT count(*)::int AS n FROM statement_issue WHERE "schoolId" = $1`, [S]);
+    expect((issued.rows[0] as { n: number }).n).toBe(1);
+
+    const verify = new StatementVerifyService(new PrismaTenantService() as never, new AuditLogService(), { forSchool: async () => ({ locale: "en-NG", timezone: "Africa/Lagos", currency: "NGN" }) } as never);
+    const slug = ((await admin.query(`SELECT slug FROM school WHERE id = $1`, [S])).rows[0] as { slug: string }).slug;
+    const out = await verify.verify(slug, codeOf(first)!);
+    const n = await naira();
+    expect(out).toMatchObject({ studentName: "Ada Obi", from: range.from, to: range.to });
+    expect(out.currencies.find((c) => c.currency === "NGN")).toMatchObject({ openingMinor: n.openingMinor, closingMinor: n.closingMinor });
+    // Another slug, or a code that is not one, is the same miss.
+    await expect(verify.verify("not-a-school", codeOf(first)!)).rejects.toMatchObject({ status: 404 });
+    await expect(verify.verify(slug, "AAAA-AAAA-AAAA")).rejects.toMatchObject({ status: 404 });
+  });
+
   it("prints the same closing figure in the PDF", async () => {
     const { buffer, filename } = await svc.statementPdf(parent as never, ADA, range);
     expect(filename).toBe("statement-Ada-Obi-2026-01-01-to-2026-03-31.pdf");
@@ -226,5 +259,9 @@ d("a pupil's statement agrees with the ledger (real Postgres)", () => {
     // Minor units: 87,000 kobo is NGN 870.00 — the same figure as the JSON.
     expect(text).toMatch(/NGN 870\.00/);
     expect(text).toMatch(/awaiting approval/);
+    // The letterhead, the Purpose column and the verification block.
+    expect(text).toMatch(/Statements/);
+    expect(text).toMatch(/Purpose/);
+    expect(text).toMatch(/Verification code/);
   });
 });

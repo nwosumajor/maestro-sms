@@ -1235,3 +1235,30 @@ model SchoolSettlementAccount {
   @@index([schoolId])
   @@map("school_settlement_account")
 }
+
+/// A statement of account AS ISSUED (downloaded as a PDF) — what it said, so
+/// whoever holds the paper can verify it by its QR code (statement-verify).
+/// One row per DISTINCT statement: the same content downloaded again returns the
+/// same code. Append-only (rls/134).
+model StatementIssue {
+  id          String   @id @default(uuid()) @db.Uuid
+  schoolId    String   @db.Uuid
+  studentId   String   @db.Uuid
+  /// 12-character public verification code (common/verification-code.ts).
+  code        String
+  periodFrom  DateTime @db.Date
+  periodTo    DateTime @db.Date
+  /// Per currency: opening, debits, credits, closing — the figures printed.
+  summary     Json
+  /// Pupil + period + every printed figure; same hash => same issue and code.
+  contentHash String
+  issuedById  String   @db.Uuid
+  issuedAt    DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, code])
+  @@unique([schoolId, studentId, contentHash])
+  @@index([schoolId])
+  @@map("statement_issue")
+}
