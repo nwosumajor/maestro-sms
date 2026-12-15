@@ -29,11 +29,13 @@ import { isHhmm, normaliseHhmm } from "../common/time-of-day";
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { SYSTEM_ACTOR_ID } from "../billing/billing.constants";
 import { Prisma } from "@sms/db";
-import { DEFAULT_STAFF_RESUMPTION, schoolToday, STAFF_ATTENDANCE_AMENDMENT_CHAIN, STAFF_ATTENDANCE_AMEND_WINDOW_DAYS } from "@sms/types";
+import { DEFAULT_STAFF_RESUMPTION, KIOSK_OFFLINE_HOURS, schoolToday, STAFF_ATTENDANCE_AMENDMENT_CHAIN, STAFF_ATTENDANCE_AMEND_WINDOW_DAYS } from "@sms/types";
+import { resolveOccurredAt } from "../common/occurred-at";
 import type {
   AttendanceRegisterDto,
   AttendanceSummaryDto,
   KioskCodeDto,
+  KioskCodeScheduleDto,
   KioskConfigDto,
   StaffAttendanceDto,
   StaffAttendanceHistoryDto,
@@ -594,6 +596,31 @@ export class StaffAttendanceService {
   }
 
   /**
+   * The display's OFFLINE schedule (KioskCodeScheduleDto): the next
+   * KIOSK_OFFLINE_HOURS of codes, so a school-wide outage does not stop staff
+   * clocking in. Each code still proves presence at the display AT ITS TIME —
+   * a clock-in is checked against the moment it claims (clockIn), so a code
+   * read early is worth nothing until its own 30 seconds. Same permission as
+   * the live code; audited, because it discloses codes ahead of time.
+   */
+  async kioskCodeSchedule(p: Principal): Promise<KioskCodeScheduleDto> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const k = await tx.attendanceKiosk.findFirst({});
+      if (!k || !k.enabled) throw new NotFoundException("Clock-in kiosk is not enabled");
+      const secret = decryptField(k.secretEnc, p.schoolId);
+      const stepMs = KIOSK_STEP_SEC * 1000;
+      const fromMs = Math.floor(Date.now() / stepMs) * stepMs;
+      const count = (KIOSK_OFFLINE_HOURS * 3600) / KIOSK_STEP_SEC;
+      const codes = Array.from({ length: count }, (_, i) => totp(secret, fromMs + i * stepMs, KIOSK_STEP_SEC));
+      await this.audit.record(
+        { actorId: p.userId, action: "hr.attendance.kiosk.schedule", entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { hours: KIOSK_OFFLINE_HOURS } },
+        tx,
+      );
+      return { stepSeconds: KIOSK_STEP_SEC, fromMs, codes };
+    });
+  }
+
+  /**
    * Is this the kiosk's CURRENT code — asked in its OWN transaction, so that a
    * wrong one is recorded and STAYS recorded (F72).
    *
@@ -603,7 +630,7 @@ export class StaffAttendanceService {
    * this person's recent refusals is what limits them — read from the audit
    * trail itself, bounded by time so it prunes to the newest partition.
    */
-  private async assertKioskCode(p: Principal, code: string, ip: string | null, badAction: string): Promise<void> {
+  private async assertKioskCode(p: Principal, code: string, ip: string | null, badAction: string, at: Date = new Date()): Promise<void> {
     const outcome = await this.db.runAsTenant(this.ctx(p), async (tx) => {
       const k = await tx.attendanceKiosk.findFirst({});
       if (!k || !k.enabled) throw new NotFoundException("Clock-in kiosk is not enabled");
@@ -620,7 +647,9 @@ export class StaffAttendanceService {
       });
       if (recentBad >= KIOSK_BAD_CODE_LIMIT) return "locked" as const;
       const secret = decryptField(k.secretEnc, p.schoolId);
-      if (verifyTotp(secret, (code ?? "").trim(), 1, Date.now(), KIOSK_STEP_SEC)) return "ok" as const;
+      // Checked against the moment it claims: an offline clock-in can only claim a
+      // time with the code that was on the display AT that time.
+      if (verifyTotp(secret, (code ?? "").trim(), 1, at.getTime(), KIOSK_STEP_SEC)) return "ok" as const;
       // A wrong code is itself a signal — audited, and this transaction COMMITS.
       await this.audit.record(
         { actorId: p.userId, action: badAction, entity: "attendance_kiosk", entityId: p.schoolId, schoolId: p.schoolId, metadata: { ip, attempt: recentBad + 1 } },
@@ -641,9 +670,16 @@ export class StaffAttendanceService {
 
   /** Staff clock-in with the current kiosk code. Window enforced; wrong code
    *  409s; off-allowlist IP records a FLAG (signal). Idempotent per day. */
-  async clockIn(p: Principal, code: string, ip: string | null): Promise<StaffAttendanceDto> {
-    await this.assertKioskCode(p, code, ip, "hr.attendance.clockin.badcode");
-    const now = new Date();
+  async clockIn(p: Principal, code: string, ip: string | null, occurredAtRaw?: string | null): Promise<StaffAttendanceDto> {
+    // NOW, or the moment a device recorded it OFFLINE (bounded: common/occurred-at.ts).
+    // Every rule below — the code, the window, late-or-on-time, the day — is
+    // applied at that moment, exactly as it would have been online.
+    const { at: now, offline } = resolveOccurredAt(occurredAtRaw);
+    // An offline clock-in carries no on-site network address (it is sent from
+    // wherever the device next finds a connection), so it is judged like any
+    // request without one: flagged where the school keeps an address allowlist.
+    if (offline) ip = null;
+    await this.assertKioskCode(p, code, ip, "hr.attendance.clockin.badcode", now);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const emp = await tx.employee.findFirst({ where: { userId: p.userId, status: "ACTIVE" }, select: { id: true } });
       if (!emp) throw new BadRequestException("You need an active employment record to clock in");
@@ -662,9 +698,14 @@ export class StaffAttendanceService {
       // Toronto member of staff clocking in for an evening duty is already on
       // the server's tomorrow, so the shift filed against the wrong day and the
       // "already clocked in today" check looked at the wrong day too.
-      const date = await this.region.todayInTx(tx, p.schoolId);
+      const date = schoolToday(timezone, now);
       const existing = await tx.staffAttendance.findFirst({ where: { userId: p.userId, date } });
-      if (existing) return this.toDto(existing, null); // already clocked in today
+      // Already clocked in that day: nothing to do. EXCEPT the evening sweep's
+      // "No clock-in recorded" — an offline clock-in that syncs after 19:00 is
+      // the very record that sweep was missing, and must replace it rather than
+      // be swallowed by it. Anything a PERSON wrote (or approved leave) stands.
+      const closedAbsent = existing && existing.source === "SYSTEM" && existing.status === "ABSENT" && !existing.clockInAt;
+      if (existing && !closedAbsent) return this.toDto(existing, null);
       const flagged = !ipMatchesAllowlist(ip, k.allowedIps);
       const late = await this.staffLateRule(tx, p.schoolId);
       const span = await this.recordEvent(tx, {
@@ -676,22 +717,33 @@ export class StaffAttendanceService {
         source: "SELF_KIOSK",
         ip,
       });
-      const row = await tx.staffAttendance.create({
-        data: {
-          schoolId: p.schoolId,
-          userId: p.userId,
-          date,
-          status: deriveClockInStatus(late.time, now, timezone, late.grace),
-          source: "SELF_KIOSK",
-          markedById: p.userId,
-          clockInAt: span.clockInAt,
-          clockOutAt: span.clockOutAt,
-          ip,
-          flagged,
-        },
-      });
+      const fields = {
+        status: deriveClockInStatus(late.time, now, timezone, late.grace),
+        source: "SELF_KIOSK",
+        markedById: p.userId,
+        clockInAt: span.clockInAt,
+        clockOutAt: span.clockOutAt,
+        ip,
+        flagged,
+      };
+      const row = closedAbsent
+        ? await tx.staffAttendance.update({ where: { id: existing.id }, data: { ...fields, note: null } })
+        : await tx.staffAttendance.create({ data: { schoolId: p.schoolId, userId: p.userId, date, ...fields } });
       await this.audit.record(
-        { actorId: p.userId, action: "hr.attendance.clockin", entity: "staff_attendance", entityId: row.id, schoolId: p.schoolId, metadata: { status: row.status, flagged, ip } },
+        {
+          actorId: p.userId,
+          action: "hr.attendance.clockin",
+          entity: "staff_attendance",
+          entityId: row.id,
+          schoolId: p.schoolId,
+          metadata: {
+            status: row.status,
+            flagged,
+            ip,
+            ...(offline ? { offline: true, occurredAt: now.toISOString() } : {}),
+            ...(closedAbsent ? { replacedSweepAbsence: true } : {}),
+          },
+        },
         tx,
       );
       return this.toDto(row, null);
@@ -714,11 +766,12 @@ export class StaffAttendanceService {
    * Clocking out twice is not an error — it moves the departure later, which is
    * what actually happened.
    */
-  async clockOut(p: Principal, code: string, ip: string | null): Promise<StaffAttendanceDto> {
-    await this.assertKioskCode(p, code, ip, "hr.attendance.clockout.badcode");
-    const now = new Date();
+  async clockOut(p: Principal, code: string, ip: string | null, occurredAtRaw?: string | null): Promise<StaffAttendanceDto> {
+    const { at: now, offline } = resolveOccurredAt(occurredAtRaw);
+    if (offline) ip = null;
+    await this.assertKioskCode(p, code, ip, "hr.attendance.clockout.badcode", now);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
-      const date = await this.region.todayInTx(tx, p.schoolId);
+      const date = schoolToday((await this.region.inTx(tx, p.schoolId)).timezone, now);
       const existing = (await tx.staffAttendance.findFirst({ where: { userId: p.userId, date } })) as MarkRow | null;
       if (!existing || !existing.clockInAt) {
         throw new ConflictException("You have not clocked in today, so there is nothing to clock out of");
@@ -739,7 +792,7 @@ export class StaffAttendanceService {
         data: { clockOutAt: span.clockOutAt },
       })) as MarkRow;
       await this.audit.record(
-        { actorId: p.userId, action: "hr.attendance.clockout", entity: "staff_attendance", entityId: row.id, schoolId: p.schoolId, metadata: { ip } },
+        { actorId: p.userId, action: "hr.attendance.clockout", entity: "staff_attendance", entityId: row.id, schoolId: p.schoolId, metadata: { ip, ...(offline ? { offline: true, occurredAt: now.toISOString() } : {}) } },
         tx,
       );
       return this.toDto(row, null);

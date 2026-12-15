@@ -1,17 +1,30 @@
 "use client";
 import * as React from "react";
 import { useFormat } from "@/components/shell/RegionProvider";
-import type { Serialized, MemberScanDto, ScanRecordResultDto } from "@sms/types";
+import type { Serialized, MemberScanDto, ScanDirectoryDto, ScanRecordResultDto } from "@sms/types";
 import { SCAN_PURPOSES, SCAN_PURPOSE_LABELS } from "@sms/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { sendSms } from "@/components/game/play-ui";
+import { useOffline } from "@/components/offline/OfflineProvider";
+import { recall, remember } from "@/lib/offline/cache";
+import { serverNow } from "@/lib/offline/clock";
+import { isNetworkFailure, newKey } from "@/lib/offline/outbox";
+import { readJson } from "@/lib/read-json";
+
+/** The desk's member list is refreshed when older than this (it changes as
+ *  pupils join and leave, not by the minute). */
+const DIRECTORY_FRESH_MS = 6 * 3600_000;
+const DIRECTORY_KEY = "scan-directory";
 
 type ResolvedResult =
   | { kind: "lookup"; member: Serialized<MemberScanDto> }
-  | { kind: "record"; data: Serialized<ScanRecordResultDto> };
+  | { kind: "record"; data: Serialized<ScanRecordResultDto> }
+  /** No connection: identified from this device's list, and (when recording)
+   *  saved here to send later. `member` is null for a code not on the list. */
+  | { kind: "offline"; member: Serialized<MemberScanDto> | null; code: string; queued: boolean };
 
 /** One line of the desk's running log. Failures are entries too — a scan that
  *  did nothing must be as visible as one that worked. */
@@ -48,6 +61,43 @@ export function ScanConsole() {
   const [log, setLog] = React.useState<LogEntry[]>([]);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const seq = React.useRef(0);
+  const offline = useOffline();
+  const userId = offline?.userId ?? "";
+  const [directory, setDirectory] = React.useState<{ members: Map<string, Serialized<MemberScanDto>>; savedAt: number } | null>(null);
+
+  // THE OFFLINE LIST — who this desk may scan, so it can still say WHO it just
+  // scanned when the connection drops. Kept on the device for the person who
+  // fetched it, refreshed every few hours while connected, wiped on sign-out.
+  React.useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    const load = (d: Serialized<ScanDirectoryDto>, savedAt: number) => {
+      const members = new Map<string, Serialized<MemberScanDto>>();
+      // Tuples carry no dates, so the wire shape IS the server shape.
+      for (const [code, name, role, admissionNumber, ci] of d.members as ScanDirectoryDto["members"]) {
+        members.set(code.toUpperCase(), { userId: "", uniqueId: code, name, role, admissionNumber, className: ci >= 0 ? (d.classes[ci] ?? null) : null, status: "ACTIVE" });
+      }
+      if (!cancelled) setDirectory({ members, savedAt });
+    };
+    (async () => {
+      const kept = await recall<Serialized<ScanDirectoryDto>>(DIRECTORY_KEY, userId);
+      if (kept) load(kept.data, kept.savedAt);
+      if (kept && Date.now() - kept.savedAt < DIRECTORY_FRESH_MS) return;
+      try {
+        const res = await fetch("/api/sms/members/scan/directory", { cache: "no-store" });
+        const d = res.ok ? await readJson<Serialized<ScanDirectoryDto>>(res) : null;
+        if (d) {
+          await remember(DIRECTORY_KEY, userId, d);
+          load(d, Date.now());
+        }
+      } catch {
+        /* offline: whatever was kept is what the desk has */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   React.useEffect(() => {
     inputRef.current?.focus();
@@ -70,6 +120,9 @@ export function ScanConsole() {
     setBusy(true);
     setError(null);
     setResult(null);
+    // One key per scan — kept with it if it has to wait, so it is recorded ONCE.
+    const key = newKey();
+    const known = directory?.members.get(c.toUpperCase()) ?? null;
     try {
       if (mode === "identify") {
         const res = await fetch(`/api/sms/members/scan/${encodeURIComponent(c)}`, { cache: "no-store" });
@@ -83,9 +136,12 @@ export function ScanConsole() {
           push(false, c, m);
         }
       } else {
-        const res = await sendSms<Serialized<ScanRecordResultDto>>("POST", `members/scan/${encodeURIComponent(c)}`, {
-          purpose,
-        });
+        const res = await sendSms<Serialized<ScanRecordResultDto>>(
+          "POST",
+          `members/scan/${encodeURIComponent(c)}`,
+          { purpose },
+          { "Idempotency-Key": key },
+        );
         if (res.ok && res.data) {
           setResult({ kind: "record", data: res.data });
           push(
@@ -101,16 +157,36 @@ export function ScanConsole() {
           push(false, c, m);
         }
       }
-    } catch {
-      setError("Could not reach the server.");
-      push(false, c, "Could not reach the server");
+    } catch (err) {
+      if (offline && isNetworkFailure(err)) {
+        // NO CONNECTION. Identify from this device's list; a RECORD is saved
+        // here with the moment it happened, and the register is marked when it
+        // syncs — at THAT moment's time, so an on-time arrival stays on time.
+        if (mode === "record") {
+          await offline.save({
+            id: key,
+            path: `members/scan/${encodeURIComponent(c)}`,
+            body: { purpose, occurredAt: new Date(serverNow()).toISOString() },
+            label: `${purposeLabel} — ${known?.name ?? c}`,
+          });
+          push(true, known?.name ?? c, `${purposeLabel} — saved offline, sends when connected`);
+        } else {
+          push(Boolean(known), known?.name ?? c, known ? "Identified from this device's list" : "Not on this device's list");
+        }
+        setResult({ kind: "offline", member: known, code: c, queued: mode === "record" });
+      } else {
+        setError("Could not reach the server.");
+        push(false, c, "Could not reach the server");
+      }
     } finally {
       setBusy(false);
       setCode("");
     }
   };
 
-  const member = result?.kind === "lookup" ? result.member : result?.kind === "record" ? result.data.member : null;
+  const member =
+    result?.kind === "lookup" ? result.member : result?.kind === "record" ? result.data.member : result?.kind === "offline" ? result.member : null;
+  const offlineResult = result?.kind === "offline" ? result : null;
   const record = result?.kind === "record" ? result.data : null;
   const recording = mode === "record";
 
@@ -220,7 +296,20 @@ export function ScanConsole() {
           </CardHeader>
           <CardContent>
             {error && <p className="text-sm text-destructive">{error}</p>}
-            {!error && !member && <p className="text-sm text-muted-foreground">Waiting for a scan…</p>}
+            {offlineResult && (
+              <div className="mb-3 rounded-md border border-amber-400/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                <span className="font-medium">
+                  {offlineResult.queued ? `No connection — saved on this device: ${purposeLabel}.` : "No connection — identified from this device's list."}
+                </span>
+                <span className="block text-xs">
+                  {offlineResult.queued
+                    ? "It is sent automatically when the connection returns, with the time it happened. Any register mark is made then."
+                    : "Nothing is written when identifying."}
+                  {!offlineResult.member && ` The code ${offlineResult.code} is not on this device's list — the school's system checks it when it syncs.`}
+                </span>
+              </div>
+            )}
+            {!error && !member && !offlineResult && <p className="text-sm text-muted-foreground">Waiting for a scan…</p>}
             {member && (
               <div className="space-y-3">
                 {/* A member who is not ACTIVE should stop the desk, not be a
@@ -231,7 +320,7 @@ export function ScanConsole() {
                     This member is {member.status.toLowerCase()} — check before letting them through.
                   </div>
                 )}
-                {record ? (
+                {offlineResult ? null : record ? (
                   // A LATE arrival is recorded successfully and is still not
                   // good news: amber, and it says LATE — the desk once said
                   // "Marked present" above "Marked LATE" for the same pupil.

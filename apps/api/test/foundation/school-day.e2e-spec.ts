@@ -131,9 +131,12 @@ describe("no service decides a school's day from the server clock", () => {
     expect(read("exam/exam.service.ts")).toMatch(
       /Release is meant for the exam day[\s\S]*?const today = await this\.region\.todayInTx\(tx, p\.schoolId\)/,
     );
-    expect(read("hr/attendance.service.ts")).toMatch(
-      /const date = await this\.region\.todayInTx\(tx, p\.schoolId\)/,
-    );
+    // Staff clock-in/out: the school's day OF THE MOMENT it happened — now, or
+    // the moment a device recorded it offline (common/occurred-at.ts) — still
+    // in the SCHOOL's zone, never the server's.
+    const hr = read("hr/attendance.service.ts");
+    expect(hr).toMatch(/const \{ timezone \} = await this\.region\.inTx\(tx, p\.schoolId\);[\s\S]*?const date = schoolToday\(timezone, now\);/);
+    expect(hr).toMatch(/const date = schoolToday\(\(await this\.region\.inTx\(tx, p\.schoolId\)\)\.timezone, now\);/);
     expect(read("fees/payment-plans.service.ts")).toMatch(
       /const today = await this\.region\.todayInTx\(tx, p\.schoolId\)/,
     );

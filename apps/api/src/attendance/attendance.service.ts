@@ -17,6 +17,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Inject, Inj
 // VALUE import: Prisma.sql/join only resolve as values, not types (CLAUDE.md).
 import { Prisma } from "@sms/db";
 import type { AttendanceStatusValue, RegisterStatusDto } from "@sms/types";
+import { STALE_REGISTER_DAYS } from "@sms/types";
 import {
   isSchoolDay, ATTENDANCE_AMENDMENT_CHAIN, dayUtc, schoolToday, WORKFLOW_PERMISSIONS, attendanceRatePct,
   AttendanceHistoryPageDto,
@@ -116,7 +117,7 @@ export function canTakeRegister(p: Principal, supervisorId: string | null): bool
   return !!supervisorId && supervisorId === p.userId;
 }
 /** Edits to a register older than this (days) need maker-checker approval. */
-const STALE_REGISTER_DAYS = 7;
+// One definition, shared with the offline-sync window (common/occurred-at.ts).
 /** Statuses that notify the student's guardians. */
 const ALERTING_STATUSES = new Set<AttendanceStatusValue>(["ABSENT", "LATE"]);
 

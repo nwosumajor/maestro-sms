@@ -23750,3 +23750,45 @@ A new GLOBAL table rather than a column on `school`: the app role is SELECT-only
 The two Terraform additions the AWS move needs — `existing_data_encryption_key` / `existing_auth_secret` and an SSM-only `migration-bastion.tf` — were applied after the owner approved them.
 // GOTCHA: the first validation for the carried key, `length(base64decode(key)) == 32`, REFUSED EVERY REAL KEY: Terraform's `base64decode` decodes only to UTF-8 text and 32 random bytes are not text, so it errored inside `try()` and became false. Caught by feeding it five real keys before anyone needed one. It checks the encoded shape now (43 base64 characters + "="). A check that refuses the valid case fails at the worst moment: the night of the move.
 // NOT DONE: not run against real R2, Cloudflare or AWS: the rehearsal used an S3 stand-in, a copying stand-in for `age`, and a dummy tunnel token; the Terraform was validated offline, never applied.
+
+## Offline work (Phase 1) — registers, the scan desk, staff clock-in (Dec 2026)
+A device that loses its connection keeps recording, and sends when it returns
+(`apps/web/lib/offline/*`, `components/offline/*`, `/sync`). The rules a change
+is taken against:
+- **SENT TWICE, ACTED ON ONCE.** Every offline-capable write carries an
+  `Idempotency-Key`; `IdempotencyInterceptor` (`common/idempotency.interceptor.ts`,
+  `offline_submission`, rls/135) claims it per PERSON, replays the FIRST outcome
+  (a 4xx refusal included — so a wrong kiosk code is not counted toward the
+  lock-out again on each resend), and RELEASES it on a 5xx/408/429. Its own
+  "still running" is the ONE 409 a device retries, marked
+  `code: IDEMPOTENCY_IN_PROGRESS`. Rows go after 30 days (retention sweep).
+  Applied to: the class register, `POST /members/scan/:code`, clock-in/out.
+- **DECIDED AT THE MOMENT IT HAPPENED.** Scans and clock-ins take `occurredAt`
+  (`common/occurred-at.ts`): no more than 5 min in the future, no older than
+  `STALE_REGISTER_DAYS` (ONE constant in `@sms/types`, shared with the register's
+  direct-edit window). Every rule is applied AT that moment — the day it files
+  against, late-or-on-time, the term lock (judged from the REAL today), and a
+  kiosk code is verified against the 30-second window it CLAIMS, so an offline
+  clock-in is still proof of presence. The device corrects its own clock from
+  each reply's `Date` header (`lib/offline/clock.ts`).
+  // GOTCHA: the evening staff day-close writes SYSTEM/ABSENT for anyone not
+  // clocked in; an offline clock-in syncing after 19:00 REPLACES that row
+  // rather than being swallowed by "already clocked in". A row a person wrote stands.
+- **THE OUTBOX** (IndexedDB `maestro-offline`): sent oldest-first, one at a time,
+  stopping at the first passing failure so nothing overtakes it; only ever sent
+  as the person who recorded it; a final refusal goes to ATTENTION with the
+  server's words and is never dropped. It survives sign-out; the offline LISTS
+  (class rolls, the scan directory) do not — wiped on every sign-out, on idle
+  sign-out (the "Still there?" dialog is the presence check and works offline),
+  and when a different person signs in on the device; 24h max age.
+- **PAGES THAT OPEN OFFLINE** are exactly `OFFLINE_PAGES` (`/attendance`, `/scan`,
+  `/kiosk`, `/leave`, `/sync`), listed in BOTH `public/sw.js` and
+  `OfflineProvider` (a test asserts they agree). Their last copy is kept ≤12h and
+  wiped on sign-out; every other page still never persists rendered data, and
+  `/api/*` is never cached. A soft navigation is not a navigation, so the app
+  asks the worker to keep a page it opens (`keep-offline-page`, hourly at most).
+- Offline READS are bounded by school size, never age: `GET /members/scan/directory`
+  (ACTIVE members, roster fields only, one query, tuples, audited) and
+  `GET /hr/attendance/kiosk/codes` (the next `KIOSK_OFFLINE_HOURS` of codes, held
+  in the display's MEMORY only, audited).
+- NOT offline, by design: payments, approvals, anything maker-checker.

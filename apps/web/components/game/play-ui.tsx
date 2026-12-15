@@ -37,10 +37,12 @@ export async function sendSms<T = unknown>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
+  /** Extra request headers — e.g. an Idempotency-Key for an action a device may resend. */
+  extraHeaders?: Record<string, string>,
 ): Promise<{ ok: boolean; status: number; data: T | null; error: string | null }> {
   const res = await fetch(`/api/sms/${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(extraHeaders ?? {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   let data: T | null = null;

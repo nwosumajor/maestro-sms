@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1061 routes across 108 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1063 routes across 108 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -397,6 +397,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1061 routes across 1
 | GET | `/certificates/verify/:serial` | 🔑 `certificate.issue` · 📦 `certificate` | Whose certificate is this serial? — the question the document itself tells its holder to put to the school, and which the product could not answer. |
 | GET | `/members/scan/:code` | 🔑 `member.scan` · 📦 `certificate` | Resolve |
 | POST | `/members/scan/:code` | 🔑 `member.scan` · 📦 `certificate` | RECORD an action for a scanned member (check-in / check-out / library / exam). |
+| GET | `/members/scan/directory` | 🔑 `member.scan` · 📦 `certificate` | The desk's offline list — fetched while online, used when the connection drops. |
 | GET | `/members/scan/history/:memberId` | 🔑 `member.scan` · 📦 `certificate` | One member's movements — the answer to "when did they leave?", which the product could not give because nothing read scan_event. |
 | GET | `/members/scan/today` | 🔑 `member.scan` · 📦 `certificate` | The desk's own day. |
 
@@ -806,7 +807,8 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1061 routes across 1
 | DELETE | `/hr/attendance/enrollments/:id` | 🔑 `hr.write` · 📦 `hr` | Unenroll |
 | GET | `/hr/attendance/kiosk` | 🔑 `hr.read` · 📦 `hr` | Kiosk Config |
 | PUT | `/hr/attendance/kiosk` | 🔑 `hr.write` · 📦 `hr` | Update Kiosk |
-| GET | `/hr/attendance/kiosk/code` | 🔑 `hr.kiosk.display` · 📦 `hr` | The rotating gate-display code — on its OWN narrow permission. |
+| GET | `/hr/attendance/kiosk/code` | 🔑 `hr.kiosk.display` · 📦 `hr` | Kiosk Code |
+| GET | `/hr/attendance/kiosk/codes` | 🔑 `hr.kiosk.display` · 📦 `hr` | The next hours of codes, so the display keeps working through an outage. |
 | POST | `/hr/attendance/mark` | 🔑 `hr.attendance.amend` · 📦 `hr` | Mark |
 | GET | `/hr/attendance/me` | 🔑 `hr.self` · 📦 `hr` | My History |
 | GET | `/hr/attendance/me/calendar` | 🔑 `hr.self` · 📦 `hr` | The caller's own month, one cell per day — same gate as their history. |

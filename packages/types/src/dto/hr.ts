@@ -466,6 +466,19 @@ export interface KioskCodeDto {
   secondsRemaining: number;
 }
 
+/**
+ * The kiosk display's OFFLINE schedule: the codes for the next
+ * KIOSK_OFFLINE_HOURS, so a display whose connection drops keeps showing the
+ * right code. `codes[i]` is valid from `fromMs + i * stepSeconds * 1000`. Held
+ * in the display's MEMORY only (never stored), refreshed while online.
+ */
+export interface KioskCodeScheduleDto {
+  stepSeconds: number;
+  fromMs: number;
+  codes: string[];
+}
+export const KIOSK_OFFLINE_HOURS = 8;
+
 /** A dated duty-roster assignment (gate duty, night watch, weekend supervision). */
 export interface DutyAssignmentDto {
   id: string;

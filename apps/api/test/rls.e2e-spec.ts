@@ -68,6 +68,7 @@ d("RLS cross-tenant isolation", () => {
   // Receipts (rls/120, finance stage 6a).
   const receiptA = randomUUID();
   const statementIssueA = randomUUID();
+  const offlineSubmissionA = randomUUID();
   // Proof of payment (rls/122, finance stage 6c).
   const paymentEvidenceA = randomUUID();
   const refundRequestA = randomUUID();
@@ -398,6 +399,11 @@ const documentSubmissionA = randomUUID();
     await a.query(
       `INSERT INTO statement_issue (id,"schoolId","studentId",code,"periodFrom","periodTo",summary,"contentHash","issuedById") VALUES ($1,$2,$3,$4,'2026-01-01','2026-12-31','[]',$6,$5)`,
       [statementIssueA, A, userA, statementIssueA.replace(/-/g, "").slice(0, 12).toUpperCase(), userA, `h-${statementIssueA}`],
+    );
+    // An action a device saved offline and resent (the replay guard's record).
+    await a.query(
+      `INSERT INTO offline_submission (id,"schoolId","userId",key,route,status) VALUES ($1,$2,$3,$4,'POST /members/scan/:code','DONE')`,
+      [offlineSubmissionA, A, userA, `k-${offlineSubmissionA}`],
     );
     await a.query(
       `INSERT INTO payment_evidence (id,"schoolId","paymentId","fileKey","fileName","contentType","sizeBytes",sha256,"uploadedById") VALUES ($1,$2,$3,$4,'slip.png','image/png',10,'x',$5)`,
@@ -1557,7 +1563,7 @@ const documentSubmissionA = randomUUID();
       "payment_dispute",
       "school_settlement_account",
       "fee_query_message", "fee_query", "reconciliation_case", "settlement_transaction", "settlement", "settlement_import",
-      "refund_request", "payment_evidence", "receipt", "statement_issue", "payment_allocation", "payment",
+      "refund_request", "payment_evidence", "receipt", "statement_issue", "offline_submission", "payment_allocation", "payment",
       "invoice_line_item",
       "invoice",
       "fee_item",
@@ -1639,6 +1645,7 @@ const documentSubmissionA = randomUUID();
     ["payment_allocation", allocationA],
     ["receipt", receiptA],
     ["statement_issue", statementIssueA],
+    ["offline_submission", offlineSubmissionA],
     ["payment_evidence", paymentEvidenceA],
     ["refund_request", refundRequestA],
     ["settlement_import", settlementImportA],

@@ -20,6 +20,7 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
+import { forgetOfflineLists } from "@/lib/offline/cache";
 import { Button } from "@/components/ui/button";
 
 const IDLE_LIMIT_MS = 10 * 60_000; // hard sign-out
@@ -43,7 +44,13 @@ export function SessionIdleGuard() {
     if (signingOut.current) return;
     signingOut.current = true;
     const next = encodeURIComponent(pathname + window.location.search);
-    void signOut({ redirect: false }).finally(() => {
+    // An unattended device forgets the lists it fetched for offline use (a
+    // class roll, the scan desk's members) — even with no connection: the
+    // "Still there?" dialog above is the presence check, and it works offline.
+    // Work already RECORDED stays, and is sent once its owner signs in again.
+    void forgetOfflineLists()
+      .then(() => signOut({ redirect: false }))
+      .finally(() => {
       window.location.href = `/login?next=${next}`;
     });
   }, [pathname]);

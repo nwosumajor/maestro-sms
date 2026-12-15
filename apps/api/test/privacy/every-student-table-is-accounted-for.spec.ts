@@ -167,6 +167,12 @@ const PERSON_KEYED: Record<string, string> = {
   // The scan log behind StaffAttendance. Staff-only for the same reason: a pupil
   // holds no employment record, so nothing here can key on one.
   StaffAttendanceEvent: STAFF_ONLY,
+  // The offline replay guard (common/idempotency.interceptor). Keyed on the
+  // member of STAFF who sent the action — it guards only register, gate-scan
+  // and clock-in routes, none of which a pupil can reach. A stored reply can
+  // NAME a pupil (a scan's outcome), so it is not kept: 30 days, then the
+  // retention sweep, which is shorter than any export or erasure turnaround.
+  OfflineSubmission: STAFF_ONLY,
   StaffChecklist: STAFF_ONLY,
   StaffDocument: STAFF_ONLY,
   StaffExit: STAFF_ONLY,

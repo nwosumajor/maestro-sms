@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Param, Post , Query } from "@nestjs/common";
-import type { MemberScanDto, ScanRecordResultDto, ScanEventDto, ScanDayDto } from "@sms/types";
+import { Body, Controller, Get, Param, Post, Query, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
+import type { MemberScanDto, ScanDirectoryDto, ScanRecordResultDto, ScanEventDto, ScanDayDto } from "@sms/types";
 import { MODULES, SCAN_PURPOSES, SIS_PERMISSIONS, isScanPurpose } from "@sms/types";
 import { z } from "zod";
 import { ZodValidationPipe } from "../common/zod-validation.pipe";
@@ -43,6 +44,8 @@ import { boundedInt } from "../common/status-filter";
 const scanSchema = z.object({
   purpose: z.enum(SCAN_PURPOSES),
   note: z.string().max(500).nullish(),
+  /** When a device recorded the scan while OFFLINE (bounded server-side). */
+  occurredAt: z.string().datetime({ offset: true }).nullish(),
 });
 
 @Controller("members")
@@ -85,6 +88,13 @@ export class MemberScanController {
     });
   }
 
+  /** The desk's offline list — fetched while online, used when the connection drops. */
+  @Get("scan/directory")
+  @RequirePermission(SIS_PERMISSIONS.MEMBER_SCAN)
+  directory(@CurrentPrincipal() p: Principal): Promise<ScanDirectoryDto> {
+    return this.scan.directory(p);
+  }
+
   @Get("scan/:code")
   @RequirePermission(SIS_PERMISSIONS.MEMBER_SCAN)
   resolve(@CurrentPrincipal() p: Principal, @Param("code") code: string): Promise<MemberScanDto> {
@@ -98,11 +108,13 @@ export class MemberScanController {
    */
   @Post("scan/:code")
   @RequirePermission(SIS_PERMISSIONS.MEMBER_SCAN)
+  // A scan desk that lost its connection resends — acted on ONCE.
+  @UseInterceptors(IdempotencyInterceptor)
   record(
     @CurrentPrincipal() p: Principal,
     @Param("code") code: string,
     @Body(new ZodValidationPipe(scanSchema)) body: z.infer<typeof scanSchema>,
   ): Promise<ScanRecordResultDto> {
-    return this.scan.record(p, code, body.purpose, body.note ?? null);
+    return this.scan.record(p, code, body.purpose, body.note ?? null, body.occurredAt ?? null);
   }
 }

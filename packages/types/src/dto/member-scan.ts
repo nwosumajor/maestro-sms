@@ -29,3 +29,17 @@ export interface ScanRecordResultDto {
   attendanceStatus: "PRESENT" | "LATE" | null;
   attendanceNote: string | null;
 }
+
+/**
+ * The scan desk's OFFLINE list: every ACTIVE member of the school, so a desk
+ * whose connection drops can still say WHO it just scanned. Roster-level fields
+ * only — exactly what one online scan shows, never medical or contact details.
+ * Rows are tuples to keep a large school's list small on the wire:
+ * [code, name, role, admissionNumber, classIndex] — classIndex points into
+ * `classes` (−1 = none).
+ */
+export interface ScanDirectoryDto {
+  generatedAt: Date;
+  classes: string[];
+  members: Array<[string, string, string, string | null, number]>;
+}

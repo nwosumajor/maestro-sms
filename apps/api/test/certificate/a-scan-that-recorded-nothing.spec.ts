@@ -107,7 +107,10 @@ describe("a scan that recorded nothing", () => {
 
   it("marks no register outside the current term", async () => {
     const { service, execRaw, scanEventCreate } = makeService({
-      term: { startDate: new Date("2026-09-07T00:00:00.000Z") },
+      // A current term that starts AFTER the scan's day, so the day is in a
+      // term that has ended. Relative to the real clock: the scan's day is
+      // the school's day of the scan itself (an offline one carries its own).
+      term: { startDate: new Date(Date.now() + 30 * 86_400_000) },
     });
     const res = await service.record(P, "ABC00001", "CHECK_IN", null);
 

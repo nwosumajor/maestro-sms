@@ -40,6 +40,8 @@ const GAME_GUESS_RETENTION_DAYS = Number(process.env.GAME_GUESS_RETENTION_DAYS ?
  * their own tables.
  */
 const READ_NOTIFICATION_RETENTION_DAYS = Number(process.env.READ_NOTIFICATION_RETENTION_DAYS ?? 550);
+/** The offline replay guard's working record — longer than any device may still resend (OFFLINE_MAX_AGE_DAYS). */
+export const OFFLINE_SUBMISSION_RETENTION_DAYS = 30;
 /**
  * How long a scheduled job's run history is kept.
  *
@@ -400,10 +402,11 @@ export class IntegrityRetentionService {
     gameGuesses: number;
     readNotifications: number;
     unreadNotificationsOfAbsent: number;
+    offlineSubmissions: number;
     jobRuns: number;
   }> {
     const client = this.db.client;
-    if (!client) return { gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, jobRuns: 0 };
+    if (!client) return { gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, offlineSubmissions: 0, jobRuns: 0 };
 
     const cutoff = new Date(Date.now() - GATEWAY_EVENT_RETENTION_DAYS * 86_400_000);
     // Every event past the window, INCLUDING the school-less ones — EXCEPT a
@@ -483,12 +486,24 @@ export class IntegrityRetentionService {
 
     const unreadNotes = await this.purgeUnreadOfAbsent(client, noteCutoff);
 
+    // The offline replay guard's working record (common/idempotency.interceptor):
+    // a key only matters while its device might still resend, and a device can
+    // only sync for OFFLINE_MAX_AGE_DAYS. Past 30 days it guards nothing, so it
+    // goes — bounded by a month of offline traffic, never by a school's age.
+    // Uses the createdAt index; batched like every other sweep here.
+    const offlineCutoff = new Date(Date.now() - OFFLINE_SUBMISSION_RETENTION_DAYS * 86_400_000);
+    const offlineSubmissions = await this.deleteInBatches("offline submissions", (limit) => client.$executeRaw`
+      DELETE FROM offline_submission
+      WHERE id IN (SELECT id FROM offline_submission WHERE "createdAt" < ${offlineCutoff} LIMIT ${limit})
+    `);
+
     return {
       gatewayEvents: events.count,
       contentRevisions: Number(revisions),
       gameGuesses: guesses,
       readNotifications: readNotes,
       unreadNotificationsOfAbsent: unreadNotes,
+      offlineSubmissions,
       jobRuns,
     };
   }
