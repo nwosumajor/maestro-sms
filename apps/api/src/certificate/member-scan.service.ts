@@ -240,7 +240,8 @@ export class MemberScanService {
 
   /** Shared resolve: tenant-scoped lookup + optional audit (GET path only). */
   /**
-   * The desk's OFFLINE list (ScanDirectoryDto). ONE query, bounded by the
+   * The desk's OFFLINE list (ScanDirectoryDto). ONE SET-BASED query (no per-row
+   * lookups: at 0.06ms a pupil those made a 45,000-pupil school ~3s), bounded by the
    * school's ACTIVE membership — never by its age: leavers are not in it. RLS
    * confines it to the caller's school. Audited, because it names every pupil.
    */
@@ -249,22 +250,24 @@ export class MemberScanService {
       const rows = await tx.$queryRaw<
         Array<{ code: string; name: string; role: string | null; admission: string | null; className: string | null }>
       >`
+        WITH enr AS (
+          SELECT DISTINCT ON (e."studentId") e."studentId", c.name
+            FROM enrollment e JOIN class c ON c.id = e."classId"
+           WHERE e.status = 'ACTIVE'
+           ORDER BY e."studentId", e."enrolledAt" DESC
+        ), roles AS (
+          SELECT ur."userId", bool_or(r.name = 'student') AS "isStudent", min(r.name) AS "firstRole"
+            FROM user_role ur JOIN role r ON r.id = ur."roleId"
+           GROUP BY ur."userId"
+        )
         SELECT u."uniqueId" AS code, u.name,
-               COALESCE(
-                 (SELECT 'student' FROM user_role ur JOIN role r ON r.id = ur."roleId"
-                   WHERE ur."userId" = u.id AND r.name = 'student' LIMIT 1),
-                 (SELECT r.name FROM user_role ur JOIN role r ON r.id = ur."roleId"
-                   WHERE ur."userId" = u.id ORDER BY r.name LIMIT 1)
-               ) AS role,
+               CASE WHEN ro."isStudent" THEN 'student' ELSE ro."firstRole" END AS role,
                sp."admissionNumber" AS admission,
-               cls.name AS "className"
+               enr.name AS "className"
           FROM "user" u
-          LEFT JOIN student_profile sp ON sp."userId" = u.id
-          LEFT JOIN LATERAL (
-            SELECT c.name FROM enrollment e JOIN class c ON c.id = e."classId"
-             WHERE e."studentId" = u.id AND e.status = 'ACTIVE'
-             ORDER BY e."createdAt" DESC LIMIT 1
-          ) cls ON true
+          LEFT JOIN roles ro ON ro."userId" = u.id
+          LEFT JOIN student_profile sp ON sp."studentId" = u.id
+          LEFT JOIN enr ON enr."studentId" = u.id
          WHERE u.status = 'ACTIVE'
          ORDER BY u.name, u.id`;
       const classes: string[] = [];

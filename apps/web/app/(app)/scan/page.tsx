@@ -4,6 +4,8 @@ import { AppShell } from "@/components/shell/AppShell";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ScanConsole } from "@/components/scan/ScanConsole";
 import { DeskDay } from "@/components/scan/DeskDay";
+import { requireModule } from "@/lib/module-gate";
+import { MODULES } from "@sms/types";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,9 @@ export const dynamic = "force-dynamic";
 export default async function ScanPage() {
   const session = await auth();
   const user = session!.user;
+  // The scan routes are module-gated (Certificates & ID): without the plan, a
+  // desk drew here and every scan 404'd behind it.
+  requireModule(user, MODULES.CERTIFICATE);
   if (!hasPermission(user.permissions, "member.scan")) {
     return (
       <AppShell schoolName={user.schoolName} userName={user.name ?? "User"} active="scan" permissions={user.permissions}>

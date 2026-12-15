@@ -192,7 +192,7 @@ const NAV: {
   { key: "calendar", label: "Calendar", icon: CalendarIcon, href: "/calendar", perm: "event.read", module: MODULES.CALENDAR },
   { key: "meetings", label: "Meetings", icon: CalendarCheckIcon, href: "/meetings", anyPerm: ["meeting.host", "meeting.book"] },
   { key: "exams", label: "Exams", icon: ClipboardListIcon, href: "/exams", perm: "timetable.read" },
-  { key: "scan", label: "Scan ID", icon: ScanLineIcon, href: "/scan", perm: "member.scan" },
+  { key: "scan", label: "Scan ID", icon: ScanLineIcon, href: "/scan", perm: "member.scan", module: MODULES.CERTIFICATE },
   // A guardian was offered BOTH "Students" and "My children", and for them the
   // two lead to the same one child — the first under a label that reads like the
   // school's whole roster. "My children" is the honest framing, and it now links
