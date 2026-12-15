@@ -186,6 +186,14 @@ describe("the contract's topic files", () => {
     expect(dead).toEqual([]);
   });
 
+  it("each carry rules, not just a header — offline.md once shipped empty when a reflow moved its one line elsewhere", () => {
+    const empty = RULES.filter((r) => {
+      const body = r.text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith("# ") && !l.startsWith("Part of the project contract"));
+      return body.length < 5;
+    }).map((r) => r.file);
+    expect(empty).toEqual([]);
+  });
+
   it("are each listed in the root's table, so they are found even when not loaded", () => {
     const unlisted = RULE_FILES.filter((f) => !ROOT.includes(`.claude/rules/${f}`));
     expect(unlisted).toEqual([]);
