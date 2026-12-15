@@ -399,10 +399,11 @@ export class IntegrityRetentionService {
     contentRevisions: number;
     gameGuesses: number;
     readNotifications: number;
+    unreadNotificationsOfAbsent: number;
     jobRuns: number;
   }> {
     const client = this.db.client;
-    if (!client) return { gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, jobRuns: 0 };
+    if (!client) return { gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, jobRuns: 0 };
 
     const cutoff = new Date(Date.now() - GATEWAY_EVENT_RETENTION_DAYS * 86_400_000);
     // Every event past the window, INCLUDING the school-less ones — EXCEPT a
@@ -480,12 +481,38 @@ export class IntegrityRetentionService {
       )
     `);
 
+    const unreadNotes = await this.purgeUnreadOfAbsent(client, noteCutoff);
+
     return {
       gatewayEvents: events.count,
       contentRevisions: Number(revisions),
       gameGuesses: guesses,
       readNotifications: readNotes,
+      unreadNotificationsOfAbsent: unreadNotes,
       jobRuns,
     };
   }
+
+  // UNREAD notifications of people who will never read them: an account that
+  // has LEFT (not ACTIVE) or has NEVER signed in, past the same window as a
+  // read one. Unread is kept at any age for everybody else — it may still be
+  // an outstanding thing to tell them. Without this, a pupil or a leaver who
+  // never opens the portal accrued every notice the school ever sent them,
+  // for the life of the school. Driven FROM those people into the
+  // (schoolId, recipientId, readAt) index; deliveries go with each row by
+  // ON DELETE CASCADE. Its own method so it can be driven on its own.
+  async purgeUnreadOfAbsent(client: NonNullable<typeof this.db.client>, cutoff: Date): Promise<number> {
+    return this.deleteInBatches("unread notifications of absent members", (limit) => client.$executeRaw`
+      DELETE FROM notification
+      WHERE id IN (
+        SELECT n.id
+          FROM "user" u
+          JOIN notification n ON n."schoolId" = u."schoolId" AND n."recipientId" = u.id AND n."readAt" IS NULL
+         WHERE (u.status <> 'ACTIVE' OR u."lastLoginAt" IS NULL)
+           AND n."createdAt" < ${cutoff}
+         LIMIT ${limit}
+      )
+    `);
+  }
+
 }

@@ -16,6 +16,7 @@
 
 import type { DeliveryProblemsDto, Serialized } from "@sms/types";
 import * as React from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { readApiError } from "@/lib/api-error";
@@ -31,7 +32,7 @@ function advise(error: string | null): string | null {
   return null;
 }
 
-export function DeliveryProblems() {
+export function DeliveryProblems({ canFixEmails = false }: { canFixEmails?: boolean }) {
   const [data, setData] = React.useState<Problems | null>(null);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -63,8 +64,14 @@ export function DeliveryProblems() {
     void load();
   };
 
-  // Nothing to report and nothing stuck — stay off the page entirely.
-  if (!data || (data.total === 0 && data.pending === 0)) return null;
+  // People with NO email on file are counted once each, not once per message:
+  // their notices reach the in-app inbox only, and a missing address is a gap
+  // to fill, not a delivery failure (api common/no-mailbox.ts).
+  const noEmail = data?.noEmailOnFile ?? { staff: 0, parents: 0 };
+  const noEmailTotal = noEmail.staff + noEmail.parents;
+
+  // Nothing to report, nothing stuck, nobody unreachable — stay off the page.
+  if (!data || (data.total === 0 && data.pending === 0 && noEmailTotal === 0)) return null;
 
   return (
     <Card>
@@ -79,6 +86,22 @@ export function DeliveryProblems() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {noEmailTotal > 0 && (
+          <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+            {[
+              noEmail.parents > 0 ? `${noEmail.parents} parent${noEmail.parents === 1 ? "" : "s"}` : null,
+              noEmail.staff > 0 ? `${noEmail.staff} member${noEmail.staff === 1 ? "" : "s"} of staff` : null,
+            ]
+              .filter(Boolean)
+              .join(" and ")}{" "}
+            {noEmailTotal === 1 ? "has" : "have"} no email address on file, so school notices reach them in the app only.{" "}
+            {canFixEmails ? (
+              <Link href="/admin/roles" className="underline">Add their email addresses</Link>
+            ) : (
+              "An administrator can add their email addresses."
+            )}
+          </p>
+        )}
         {data.failures.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
