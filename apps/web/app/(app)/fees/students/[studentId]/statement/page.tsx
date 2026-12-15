@@ -100,7 +100,7 @@ export default async function StatementPage({
               </CardHeader>
               <CardContent className="space-y-3 p-0 pb-4">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[40rem] text-sm">
+                  <table className="w-full min-w-[48rem] text-sm">
                     <thead>
                       <tr className="border-b border-border text-left text-xs text-muted-foreground">
                         <th className="px-6 py-1.5 font-medium">Date</th>
