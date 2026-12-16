@@ -49,6 +49,8 @@ export interface OfflineStore {
   cacheGet<T>(key: string): Promise<CacheEntry<T> | null>;
   cachePut<T>(entry: CacheEntry<T>): Promise<void>;
   cacheClear(): Promise<void>;
+  /** Remove lists older than `before` (ms). Returns how many went. */
+  cachePrune(before: number): Promise<number>;
   draftGet<T>(key: string): Promise<CacheEntry<T> | null>;
   draftPut<T>(entry: CacheEntry<T>): Promise<void>;
   draftDelete(key: string): Promise<void>;
@@ -71,6 +73,11 @@ export function memoryStore(): OfflineStore {
     cacheGet: async <T,>(k: string) => (cache.get(k) as CacheEntry<T> | undefined) ?? null,
     cachePut: async (e) => void cache.set(e.key, e as CacheEntry),
     cacheClear: async () => cache.clear(),
+    cachePrune: async (before) => {
+      let n = 0;
+      for (const [k, e] of cache) if (e.savedAt < before) (cache.delete(k), n++);
+      return n;
+    },
   };
 }
 
@@ -118,6 +125,33 @@ export function indexedDbStore(): OfflineStore {
     cacheGet: <T,>(k: string) => run<CacheEntry<T> | undefined>("cache", "readonly", (s) => s.get(k)).then((e) => e ?? null),
     cachePut: (e) => run<void>("cache", "readwrite", (s) => s.put(e)),
     cacheClear: () => run<void>("cache", "readwrite", (s) => s.clear()),
+    // One cursor pass; the cache holds a device's working lists, so it is small.
+    cachePrune: (before) =>
+      open().then(
+        (db) =>
+          new Promise<number>((resolve, reject) => {
+            const tx = db.transaction("cache", "readwrite");
+            let n = 0;
+            const cur = tx.objectStore("cache").openCursor();
+            cur.onsuccess = () => {
+              const c = cur.result;
+              if (!c) return;
+              if ((c.value as CacheEntry).savedAt < before) {
+                c.delete();
+                n++;
+              }
+              c.continue();
+            };
+            tx.oncomplete = () => {
+              db.close();
+              resolve(n);
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error);
+            };
+          }),
+      ),
     draftGet: <T,>(k: string) => run<CacheEntry<T> | undefined>("drafts", "readonly", (s) => s.get(k)).then((e) => e ?? null),
     draftPut: (e) => run<void>("drafts", "readwrite", (s) => s.put(e)),
     draftDelete: (k) => run<void>("drafts", "readwrite", (s) => s.delete(k)),

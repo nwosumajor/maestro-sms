@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { flush, enqueue, listOutbox, retry } from "@/lib/offline/outbox";
 import { memoryStore, CACHE_MAX_AGE_MS } from "@/lib/offline/store";
-import { recall, remember } from "@/lib/offline/cache";
+import { pruneOfflineLists, recall, remember } from "@/lib/offline/cache";
 import { _setOffset, learnServerClock, serverNow } from "@/lib/offline/clock";
 import { codeFromSchedule } from "@/components/hr/KioskDisplay";
 import { OFFLINE_PAGES } from "@/components/offline/OfflineProvider";
@@ -200,5 +200,17 @@ describe("a send that never answers", () => {
     const ok = server([]);
     expect((await flush("t1", { store, fetchImpl: ok.impl, force: true })).sent).toBe(3);
     expect(ok.calls[0]!.key).toBe(first.id);
+  });
+});
+
+describe("the device does not fill up over the years", () => {
+  it("a list past its age is DELETED when the app opens, not merely ignored", async () => {
+    const store = memoryStore();
+    const old = Date.now() - CACHE_MAX_AGE_MS - 60_000;
+    for (let d = 0; d < 30; d++) await store.cachePut({ key: `roll:c1:day${d}`, userId: "t1", savedAt: old, data: {} });
+    await store.cachePut({ key: "roll:c1:today", userId: "t1", savedAt: Date.now(), data: {} });
+    expect(await pruneOfflineLists(store)).toBe(30);
+    expect(await store.cacheGet("roll:c1:day0")).toBeNull();
+    expect(await store.cacheGet("roll:c1:today")).not.toBeNull();
   });
 });

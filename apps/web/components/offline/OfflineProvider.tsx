@@ -12,7 +12,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { forgetOfflineLists } from "@/lib/offline/cache";
+import { forgetOfflineLists, pruneOfflineLists } from "@/lib/offline/cache";
 import { enqueue, flush, listOutbox, onOutboxChange, type FlushResult } from "@/lib/offline/outbox";
 
 /** Pages that open with no connection — must match OFFLINE_PAGES in public/sw.js. */
@@ -51,6 +51,7 @@ export function OfflineProvider({ userId, children }: { userId: string; children
     try {
       const prev = localStorage.getItem(OWNER_KEY);
       if (prev && prev !== userId) void forgetOfflineLists();
+      else void pruneOfflineLists();
       localStorage.setItem(OWNER_KEY, userId);
     } catch {
       /* no storage: nothing was kept to forget */

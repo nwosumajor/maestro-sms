@@ -76,3 +76,8 @@ is taken against:
   create a pupil exists. `/gradebook`, `/timetable`, `/classes`, `/admin/import`
   joined `OFFLINE_PAGES`. DB version 2 only ADDS a store; `offline.html` opens the
   database WITHOUT a version so it can never trigger an upgrade.
+- **THE DEVICE MUST NOT FILL UP OVER YEARS.** Rolls are kept per class PER DAY, so
+  a list past `CACHE_MAX_AGE_MS` is DELETED when the app opens
+  (`pruneOfflineLists`), not merely ignored — otherwise a phone gathers a dead
+  copy per class per school day for ever. The register's prefetch skips a class
+  whose roll for today is already kept (it re-fetched every class on every visit).

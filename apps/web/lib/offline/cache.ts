@@ -22,6 +22,20 @@ export async function recall<T>(key: string, userId: string, store: OfflineStore
   }
 }
 
+/**
+ * A LIST PAST ITS AGE IS DELETED, NOT MERELY IGNORED. Rolls are kept per class
+ * PER DAY, so a key that is never read again is written every school day: a
+ * teacher's phone gathered one dead copy per class per day, for ever. Run when
+ * the app opens; one pass over a small store.
+ */
+export async function pruneOfflineLists(store: OfflineStore = deviceStore(), now = Date.now()): Promise<number> {
+  try {
+    return await store.cachePrune(now - CACHE_MAX_AGE_MS);
+  } catch {
+    return 0;
+  }
+}
+
 /** Sign-out: forget every list fetched for offline use (the OUTBOX is kept). */
 export async function forgetOfflineLists(store: OfflineStore = deviceStore()): Promise<void> {
   try {
