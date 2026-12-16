@@ -1,4 +1,5 @@
-import { auth, signOut } from "@/lib/auth";
+import { auth } from "@/lib/auth";
+import { HeaderSignOut } from "@/components/shell/HeaderSignOut";
 import { PasswordChangeCard } from "@/components/auth/PasswordChangeCard";
 
 export const dynamic = "force-dynamic";
@@ -19,17 +20,13 @@ export default async function ChangePasswordPage({ searchParams }: { searchParam
           <span className="text-sm font-semibold tracking-tight">{session?.user.schoolName ?? "Account"}</span>
         </div>
         <PasswordChangeCard reason={session?.user.firstSignIn ? "FIRST_SIGN_IN" : expired ? "EXPIRED" : "CHOSEN"} />
-        <form
-          action={async () => {
-            "use server";
-            await signOut({ redirectTo: "/login" });
-          }}
-          className="mt-6"
-        >
-          <button type="submit" className="text-xs font-medium text-muted-foreground hover:text-foreground">
-            Sign out instead
-          </button>
-        </form>
+        {/* A client sign-out, not a Server Action: the app now has NO Server
+            Actions, which takes a class of Next.js advisories (Server Action
+            DoS / SSRF) off the table, and it forgets this device's offline
+            lists the way every other sign-out does. */}
+        <div className="mt-6">
+          <HeaderSignOut label="Sign out instead" variant="link" />
+        </div>
       </div>
     </main>
   );
