@@ -1,5 +1,4 @@
 import * as React from "react";
-import { signOut } from "@/lib/auth";
 import {
   LayoutDashboardIcon,
   UsersIcon,
@@ -58,6 +57,9 @@ import { RegionProvider } from "./RegionProvider";
 import { ImpersonationBanner } from "./ImpersonationBanner";
 import { ElevationNotice } from "./ElevationNotice";
 import { SessionIdleGuard } from "./SessionIdleGuard";
+import { HeaderSignOut } from "./HeaderSignOut";
+import { OfflineProvider } from "@/components/offline/OfflineProvider";
+import { OfflineStatus, OfflineStrip } from "@/components/offline/OfflineStatus";
 import { RecoveryEmailNudge } from "./RecoveryEmailNudge";
 import { CredentialPromptHost } from "@/components/security/CredentialPrompt";
 import { apiGet } from "@/lib/api";
@@ -190,7 +192,7 @@ const NAV: {
   { key: "calendar", label: "Calendar", icon: CalendarIcon, href: "/calendar", perm: "event.read", module: MODULES.CALENDAR },
   { key: "meetings", label: "Meetings", icon: CalendarCheckIcon, href: "/meetings", anyPerm: ["meeting.host", "meeting.book"] },
   { key: "exams", label: "Exams", icon: ClipboardListIcon, href: "/exams", perm: "timetable.read" },
-  { key: "scan", label: "Scan ID", icon: ScanLineIcon, href: "/scan", perm: "member.scan" },
+  { key: "scan", label: "Scan ID", icon: ScanLineIcon, href: "/scan", perm: "member.scan", module: MODULES.CERTIFICATE },
   // A guardian was offered BOTH "Students" and "My children", and for them the
   // two lead to the same one child — the first under a label that reads like the
   // school's whole roster. "My children" is the honest framing, and it now links
@@ -478,6 +480,7 @@ export async function AppShell({
     // (defaulting to the graphite dark console). Public pages pin themselves
     // light via .force-light, so the toggle only ever restyles the app.
     <RegionProvider region={region}>
+    <OfflineProvider userId={session?.user?.id ?? ""}>
     <div data-tenant style={brandStyle(theme, fontFamily)} className="min-h-screen bg-background text-foreground">
       <SessionIdleGuard />
       <CredentialPromptHost />
@@ -507,6 +510,7 @@ export async function AppShell({
           </div>
         </div>
         <div className="flex items-center gap-2.5">
+          <OfflineStatus />
           <GlobalSearch />
           {/* Light / Auto / Dark — the console defaults to the graphite dark theme. */}
           <ThemeToggle />
@@ -516,23 +520,12 @@ export async function AppShell({
               {userName.slice(0, 2).toUpperCase()}
             </div>
           </div>
-          {/* Sign out — available to every authenticated user (no permission gate). */}
-          <form
-            action={async () => {
-              "use server";
-              await signOut({ redirectTo: "/login" });
-            }}
-          >
-            <button
-              type="submit"
-              aria-label="Sign out"
-              className="rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              Sign out
-            </button>
-          </form>
+          {/* Sign out — available to every authenticated user (no permission gate).
+              A client step: it forgets this device's offline lists first. */}
+          <HeaderSignOut />
         </div>
       </header>
+      <OfflineStrip />
 
       {/* Clickwrap: current legal-pack version not yet accepted by this school. */}
       {legalPrompt && <LegalAcceptBanner version={legalPrompt.version} />}
@@ -620,6 +613,7 @@ export async function AppShell({
         </main>
       </div>
     </div>
+    </OfflineProvider>
     </RegionProvider>
   );
 }

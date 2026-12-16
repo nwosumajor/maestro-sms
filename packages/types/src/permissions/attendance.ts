@@ -27,3 +27,11 @@ export const ATTENDANCE_ROLE_PERMISSIONS = {
   parent: [ATTENDANCE_PERMISSIONS.ATTENDANCE_READ],
   student: [ATTENDANCE_PERMISSIONS.ATTENDANCE_READ],
 } as const;
+
+/**
+ * Days a register may be changed DIRECTLY. Past this, a correction raises an
+ * ATTENDANCE_AMENDMENT for a second person, and an action recorded OFFLINE can
+ * no longer be synced automatically (apps/api/src/common/occurred-at.ts) — one
+ * number, so the two windows cannot drift apart.
+ */
+export const STALE_REGISTER_DAYS = 7;

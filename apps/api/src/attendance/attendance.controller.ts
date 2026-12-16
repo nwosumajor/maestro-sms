@@ -1,5 +1,6 @@
 import { isoDay } from "../common/calendar-day";
-import { Body, Controller, Get, Param, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Put, Query, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
 import { MODULES } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
 import { z } from "zod";
@@ -116,6 +117,9 @@ export class AttendanceController {
   /** Take/correct a class register for a date. Teacher-of-class scoped. */
   @Post("classes/:classId/attendance")
   @RequirePermission(ATTENDANCE_PERMISSIONS.ATTENDANCE_WRITE)
+  // A register taken offline and resent after a dropped reply is acted on
+  // ONCE — no second round of absence notices to families.
+  @UseInterceptors(IdempotencyInterceptor)
   mark(
     @CurrentPrincipal() p: Principal,
     @Param("classId") classId: string,

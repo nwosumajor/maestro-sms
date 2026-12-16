@@ -19,6 +19,7 @@
 // =============================================================================
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type {
+  ScanDirectoryDto,
   MemberScanDto,
   ScanEventDto,
   ScanPurpose,
@@ -32,6 +33,7 @@ import { SCAN_PURPOSES, isLateArrival, isScanPurpose, minutesToHhmm, schoolMinut
 const SCAN_HISTORY_CAP = 200;
 import { randomUUID } from "node:crypto";
 import { registerClosedReason } from "../attendance/register-window";
+import { resolveOccurredAt } from "../common/occurred-at";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -72,9 +74,37 @@ export class MemberScanService {
     rawCode: string,
     purpose: ScanPurpose,
     note: string | null,
+    occurredAtRaw?: string | null,
   ): Promise<ScanRecordResultDto> {
+    // WHEN the scan happened — now, or the moment a device recorded it while
+    // offline (bounded: common/occurred-at.ts). Everything below is decided at
+    // THAT moment: the day it files against, late-or-on-time, the calendar.
+    const { at: scannedAt, offline } = resolveOccurredAt(occurredAtRaw);
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const member = await this.resolveInTx(tx, p, rawCode, false);
+
+      // THE SAME SCAN, ARRIVING TWICE. A desk whose reply was lost keeps the
+      // scan and sends it again later with the SAME moment. Identical member,
+      // desk, purpose and instant is that scan, not a second movement — so it
+      // is answered, not written. Only asked when the desk stated the moment.
+      // Seeks on (schoolId, createdAt) with an EQUALITY on the instant, so the
+      // cost never grows with a pupil's years of scans.
+      if (occurredAtRaw) {
+        const already = await tx.scanEvent.findFirst({
+          where: { createdAt: scannedAt, memberId: member.userId, scannedById: p.userId, purpose },
+          select: { id: true },
+        });
+        if (already) {
+          return {
+            member,
+            purpose,
+            recorded: true,
+            attendanceMarkedClass: null,
+            attendanceStatus: null,
+            attendanceNote: "Already recorded — this scan reached the school earlier.",
+          };
+        }
+      }
 
       await tx.scanEvent.create({
         data: {
@@ -83,6 +113,9 @@ export class MemberScanService {
           scannedById: p.userId,
           purpose,
           note: note?.trim() || null,
+          // The movement's own time, so "who came through the gate today"
+          // reads an offline scan on the day it happened.
+          createdAt: scannedAt,
         },
       });
 
@@ -108,7 +141,11 @@ export class MemberScanService {
             // The SCHOOL's calendar day. A gate scan at 07:30 in Singapore is
             // 23:30 the previous day in UTC — it was marking pupils present for
             // yesterday, on the one record that says who was physically there.
-            const today = await this.region.todayInTx(tx, p.schoolId);
+            const tz = (await this.region.inTx(tx, p.schoolId)).timezone;
+            // `today` is the day the scan HAPPENED (offline scans arrive later);
+            // the term lock is judged from the real today, as a register is.
+            const today = schoolToday(tz, scannedAt);
+            const realToday = schoolToday(tz);
             // IS TODAY A DAY A REGISTER MAY BE TAKEN AT ALL?
             //
             // The register screen asks this on two adjacent lines and the scan
@@ -120,7 +157,7 @@ export class MemberScanService {
             // exists to capture and it must survive whatever the calendar says;
             // the note explains why no register was marked, in the same shape as
             // the "Not a student" and "No active class" arms above.
-            const closed = await registerClosedReason(tx, today, today);
+            const closed = await registerClosedReason(tx, today, realToday);
             if (closed) {
               attendanceNote = `${closed.reason} Movement recorded.`;
             } else {
@@ -157,7 +194,7 @@ export class MemberScanService {
               // grace on the SCHOOL's clock. No resumption time set: never late
               // (a rule the school has not stated is not enforced for it). The
               // arrival time is kept either way, so the calendar can show it.
-              const arrivedAt = new Date();
+              const arrivedAt = scannedAt;
               const region = await this.region.inTx(tx, p.schoolId);
               const day = await tx.school.findFirst({
                 where: { id: p.schoolId },
@@ -204,6 +241,8 @@ export class MemberScanService {
           metadata: {
             uniqueId: member.uniqueId,
             purpose,
+            // A scan saved on a device while offline says so, and when it happened.
+            ...(offline ? { offline: true, occurredAt: scannedAt.toISOString() } : {}),
             attendanceMarkedClass,
             attendanceStatus,
           },
@@ -223,6 +262,58 @@ export class MemberScanService {
   }
 
   /** Shared resolve: tenant-scoped lookup + optional audit (GET path only). */
+  /**
+   * The desk's OFFLINE list (ScanDirectoryDto). ONE SET-BASED query (no per-row
+   * lookups: at 0.06ms a pupil those made a 45,000-pupil school ~3s), bounded by the
+   * school's ACTIVE membership — never by its age: leavers are not in it. RLS
+   * confines it to the caller's school. Audited, because it names every pupil.
+   */
+  async directory(p: Principal): Promise<ScanDirectoryDto> {
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ code: string; name: string; role: string | null; admission: string | null; className: string | null }>
+      >`
+        WITH enr AS (
+          SELECT DISTINCT ON (e."studentId") e."studentId", c.name
+            FROM enrollment e JOIN class c ON c.id = e."classId"
+           WHERE e.status = 'ACTIVE'
+           ORDER BY e."studentId", e."enrolledAt" DESC
+        ), roles AS (
+          SELECT ur."userId", bool_or(r.name = 'student') AS "isStudent", min(r.name) AS "firstRole"
+            FROM user_role ur JOIN role r ON r.id = ur."roleId"
+           GROUP BY ur."userId"
+        )
+        SELECT u."uniqueId" AS code, u.name,
+               CASE WHEN ro."isStudent" THEN 'student' ELSE ro."firstRole" END AS role,
+               sp."admissionNumber" AS admission,
+               enr.name AS "className"
+          FROM "user" u
+          LEFT JOIN roles ro ON ro."userId" = u.id
+          LEFT JOIN student_profile sp ON sp."studentId" = u.id
+          LEFT JOIN enr ON enr."studentId" = u.id
+         WHERE u.status = 'ACTIVE'
+         ORDER BY u.name, u.id`;
+      const classes: string[] = [];
+      const index = new Map<string, number>();
+      const members = rows.map((r): [string, string, string, string | null, number] => {
+        let ci = -1;
+        if (r.className) {
+          ci = index.get(r.className) ?? -1;
+          if (ci < 0) {
+            ci = classes.push(r.className) - 1;
+            index.set(r.className, ci);
+          }
+        }
+        return [r.code, r.name, r.role ?? "member", r.admission, ci];
+      });
+      await this.audit.record(
+        { actorId: p.userId, action: "member.scan.directory", entity: "school", entityId: p.schoolId, schoolId: p.schoolId, metadata: { members: members.length } },
+        tx,
+      );
+      return { generatedAt: new Date(), classes, members };
+    });
+  }
+
   private async resolveInTx(
     tx: TenantTx,
     p: Principal,

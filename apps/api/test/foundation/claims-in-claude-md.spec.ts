@@ -26,11 +26,19 @@
 // moves; a number a test reads cannot.
 // =============================================================================
 
-import { existsSync, readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROLE_PERMISSIONS } from "@sms/types";
 
-const DOC = readFileSync(join(__dirname, "../../../../CLAUDE.md"), "utf8");
+// The contract is the root file PLUS its topic files (.claude/rules/*.md), each
+// loaded when work touches the paths in its header. A claim may live in either.
+const REPO = join(__dirname, "../../../..");
+const ROOT = readFileSync(join(REPO, "CLAUDE.md"), "utf8");
+const RULES_DIR = join(REPO, ".claude/rules");
+const RULE_FILES = readdirSync(RULES_DIR).filter((f) => f.endsWith(".md")).sort();
+const RULES = RULE_FILES.map((f) => ({ file: f, text: readFileSync(join(RULES_DIR, f), "utf8") }));
+const DOC = [ROOT, ...RULES.map((r) => r.text)].join("\n");
 const ROLES = Object.keys(ROLE_PERMISSIONS);
 /** The two that are not scoped to a school. Everything else is a school role. */
 const PLATFORM_ROLES = ["super_admin", "manager_admin"];
@@ -137,7 +145,57 @@ describe("the index of where the detail lives", () => {
   it("is a contract file a session can actually hold, not a case history", () => {
     // The reason for the split. 12,719 lines went into context every session;
     // if it grows back the distillation has stopped happening and the rules are
-    // being buried in the instances again.
-    expect(DOC.split("\n").length).toBeLessThan(2600);
+    // being buried in the instances again. The ROOT loads on every task, so it
+    // holds only what applies to every task; a module's rules go in its file.
+    expect(ROOT.split("\n").length).toBeLessThan(1100);
+    for (const r of RULES) expect([r.file, r.text.split("\n").length < 700]).toEqual([r.file, true]);
+  });
+});
+
+describe("the contract's topic files", () => {
+  // Every file git tracks, to test each `paths:` glob against.
+  const tracked = execSync("git ls-files", { cwd: REPO, encoding: "utf8" }).split("\n").filter(Boolean);
+  const toRegex = (glob: string) =>
+    new RegExp(
+      "^" +
+        glob
+          .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+          .replace(/\*\*\//g, "\u0000")
+          .replace(/\*\*/g, ".*")
+          .replace(/\*/g, "[^/]*")
+          .replace(/\u0000/g, "(?:.*/)?") +
+        "$",
+    );
+  const pathsOf = (text: string) => {
+    const head = /^---\n([\s\S]*?)\n---\n/.exec(text);
+    return head ? [...head[1]!.matchAll(/^\s+- "([^"]+)"$/gm)].map((m) => m[1]!) : [];
+  };
+
+  it("exist — a walk that finds nothing must not pass", () => {
+    expect(RULES.length).toBeGreaterThan(10);
+    expect(tracked.length).toBeGreaterThan(1000);
+  });
+
+  it("each say WHEN they load, and every glob matches a real file (a rule that can never load is not a rule)", () => {
+    const dead: string[] = [];
+    for (const r of RULES) {
+      const globs = pathsOf(r.text);
+      if (globs.length === 0) dead.push(`${r.file}: no paths`);
+      for (const g of globs) if (!tracked.some((t) => toRegex(g).test(t))) dead.push(`${r.file}: ${g}`);
+    }
+    expect(dead).toEqual([]);
+  });
+
+  it("each carry rules, not just a header — offline.md once shipped empty when a reflow moved its one line elsewhere", () => {
+    const empty = RULES.filter((r) => {
+      const body = r.text.replace(/^---\n[\s\S]*?\n---\n/, "").split("\n").filter((l) => l.trim() && !l.startsWith("# ") && !l.startsWith("Part of the project contract"));
+      return body.length < 5;
+    }).map((r) => r.file);
+    expect(empty).toEqual([]);
+  });
+
+  it("are each listed in the root's table, so they are found even when not loaded", () => {
+    const unlisted = RULE_FILES.filter((f) => !ROOT.includes(`.claude/rules/${f}`));
+    expect(unlisted).toEqual([]);
   });
 });

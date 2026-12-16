@@ -9,7 +9,7 @@
     "lint": "eslint \"src/**/*.ts\"",
     "loadtest": "node scripts/loadtest.mjs",
     "start": "node dist/main.js",
-    "test": "jest",
+    "test": "JEST_PHASE=rest jest && JEST_PHASE=fleet jest --runInBand",
     "test:db": "node scripts/test-with-db.mjs",
     "typecheck": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit",
     "write-coverage": "rm -f /tmp/write-coverage.txt && WRITE_COVERAGE=1 jest --silent --setupFilesAfterEnv ./test/write-coverage.setup.js; node scripts/write-coverage-report.mjs"

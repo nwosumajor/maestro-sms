@@ -953,6 +953,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /hr/attendance/kiosk/codes": {
+      "kind": "ui",
+      "note": "components/hr/KioskDisplay.tsx \u2014 the display's offline code schedule on /kiosk, held in memory"
+    },
     "GET /hr/attendance/kiosk/code": {
       "kind": "ui",
       "note": "reached via a runtime-built path (web builds \"/hr/attendance/kiosk\")"
@@ -1244,6 +1248,10 @@
     "GET /members/scan/history/:p": {
       "kind": "ui",
       "note": "reviewed: components/sis/MovementLog.tsx on the pupil record \u2014 the gate/library/exam scan log, which was written on every scan and read by nothing"
+    },
+    "GET /members/scan/directory": {
+      "kind": "ui",
+      "note": "components/scan/ScanConsole.tsx \u2014 the desk's offline member list on /scan, fetched while connected"
     },
     "GET /members/scan/today": {
       "kind": "ui",

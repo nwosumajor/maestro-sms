@@ -20,6 +20,9 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { NumberInput } from "@/components/ui/number-input";
+import { useOffline } from "@/components/offline/OfflineProvider";
+import { serverNow } from "@/lib/offline/clock";
+import { isNetworkFailure, newKey } from "@/lib/offline/outbox";
 type Mark = Serialized<StaffAttendanceDto>;
 
 const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive"> = {
@@ -40,17 +43,50 @@ export function MyAttendance({ initial }: { initial: Mark[] }) {
   const { timezone } = useRegion();
   const today = todayIn(timezone);
   const todayMark = history.find((m) => String(m.date).slice(0, 10) === today);
+  const offline = useOffline();
+  /** A clock-in saved on this device while offline — so the next control is Clock out. */
+  const [pendingIn, setPendingIn] = React.useState(false);
+  const [pendingOut, setPendingOut] = React.useState(false);
 
   async function punch(action: "clock-in" | "clock-out") {
     if (!code.trim()) return;
     setBusy(true);
     setErr(null);
     setMsg(null);
-    const res = await fetch(`/api/sms/hr/attendance/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: code.trim() }),
-    });
+    // The moment the code was TYPED — the server checks it against the code
+    // that was on the display then, which is why an offline clock-in is proof
+    // of presence and not a claim. The key travels only with a QUEUED copy: a
+    // clock-in is once per day already, and a repeated clock-out at the same
+    // moment changes nothing.
+    const key = newKey();
+    const occurredAt = new Date(serverNow()).toISOString();
+    let res: Response;
+    try {
+      res = await fetch(`/api/sms/hr/attendance/${action}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: code.trim() }),
+      });
+    } catch (e) {
+      setBusy(false);
+      if (offline && isNetworkFailure(e)) {
+        await offline.save({
+          id: key,
+          path: `hr/attendance/${action}`,
+          body: { code: code.trim(), occurredAt },
+          label: action === "clock-in" ? "Clock in" : "Clock out",
+        });
+        setCode("");
+        if (action === "clock-in") setPendingIn(true);
+        else setPendingOut(true);
+        setMsg(
+          `No connection — your ${action === "clock-in" ? "clock-in" : "clock-out"} is saved on this device with the time you entered the code, and is sent automatically when the connection returns.`,
+        );
+      } else {
+        setErr("Could not reach the school's system. Check the connection and try again.");
+      }
+      return;
+    }
     const raw = await res.text();
     const data = raw ? JSON.parse(raw) : null;
     setBusy(false);
@@ -93,7 +129,7 @@ export function MyAttendance({ initial }: { initial: Mark[] }) {
         {/* Clocking OUT is offered only once there is something to close, and
             clocking IN only once per day — so the control on screen is always
             the one thing that can actually happen next. */}
-        {(!todayMark || (todayMark.clockInAt && !todayMark.clockOutAt)) && (
+        {!pendingOut && (!todayMark || (todayMark.clockInAt && !todayMark.clockOutAt)) && (
           <div className="flex items-end gap-2">
             <NumberInput
               className="w-36 font-mono tracking-widest"
@@ -104,10 +140,10 @@ export function MyAttendance({ initial }: { initial: Mark[] }) {
             />
             <Button
               size="sm"
-              onClick={() => punch(todayMark ? "clock-out" : "clock-in")}
+              onClick={() => punch(todayMark || pendingIn ? "clock-out" : "clock-in")}
               disabled={busy || code.trim().length < 6}
             >
-              {todayMark ? "Clock out" : "Clock in"}
+              {todayMark || pendingIn ? "Clock out" : "Clock in"}
             </Button>
           </div>
         )}

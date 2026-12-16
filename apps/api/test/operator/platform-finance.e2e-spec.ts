@@ -299,8 +299,14 @@ d("platform finance (real Postgres)", () => {
 
   it("a run replaces a month's rows rather than adding to them", async () => {
     const M1 = addMonths(M0, 1);
-    const count = async () => (await admin.query(`SELECT count(*)::int AS n FROM platform_finance_month WHERE month = $1`, [M1])).rows[0].n;
+    // THIS suite's schools only. The rollup walks the whole fleet, and other
+    // suites create and delete schools in parallel on the same database, so a
+    // fleet-wide count moved between the two reads (4 -> 6 in CI) while the
+    // property — a re-run REPLACES rather than adds — held for every school.
+    const count = async () =>
+      (await admin.query(`SELECT count(*)::int AS n FROM platform_finance_month WHERE month = $1 AND "schoolId" = ANY($2::uuid[])`, [M1, [S1, S2]])).rows[0].n;
     const before = await count();
+    expect(before).toBeGreaterThan(0); // a count of nothing proves nothing
     await svc.rollup("MANUAL");
     expect(await count()).toBe(before);
   });

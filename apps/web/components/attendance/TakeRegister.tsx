@@ -9,6 +9,16 @@ import { readApiError } from "@/lib/api-error";
 import { readJson } from "@/lib/read-json";
 
 import { useFormat } from "@/components/shell/RegionProvider";
+import { useOffline } from "@/components/offline/OfflineProvider";
+import { recall, remember } from "@/lib/offline/cache";
+import { isNetworkFailure, newKey } from "@/lib/offline/outbox";
+
+/** How a register's lists are kept on the device for offline use. */
+const rollKey = (classId: string, date: string) => `roll:${classId}:${date}`;
+const regKey = (classId: string, date: string) => `register:${classId}:${date}`;
+/** A teacher's own classes are fetched ahead for offline use; a school-wide
+ *  list (an administrator's hundreds) is not — they open the one they need. */
+const PREFETCH_MAX_CLASSES = 10;
 
 const STATUSES = ["PRESENT", "ABSENT", "LATE", "EXCUSED"] as const;
 type Status = (typeof STATUSES)[number];
@@ -100,6 +110,34 @@ export function TakeRegister({
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
+  const offline = useOffline();
+  const userId = offline?.userId ?? "";
+  /** When the roll on screen came from this device rather than the server. */
+  const [fromDevice, setFromDevice] = React.useState<number | null>(null);
+
+  // TODAY'S ROLL FOR EACH OF MY CLASSES, kept on the device while there is a
+  // connection, so a register can still be taken if it drops — without the
+  // teacher having to remember to open every class first. Once per page, one
+  // class at a time, and only for a teacher-sized list.
+  React.useEffect(() => {
+    if (!userId || classes.length > PREFETCH_MAX_CLASSES) return;
+    let cancelled = false;
+    (async () => {
+      for (const c of classes) {
+        if (cancelled || !navigator.onLine) return;
+        try {
+          const res = await fetch(`/api/sms/classes/${c.id}/attendance/roll?date=${schoolToday}`, { cache: "no-store" });
+          if (res.ok) await remember(rollKey(c.id, schoolToday), userId, await readJson(res));
+        } catch {
+          return; // the connection went — stop; what was fetched is kept
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reason: once per page and day, not per render of `classes`
+  }, [userId, schoolToday]);
 
   // Auto-load the roster AND any existing register whenever class/date changes —
   // no separate "Load roster" click. Existing marks (incl. gate scan check-ins)
@@ -112,8 +150,29 @@ export function TakeRegister({
       setLoading(true);
       setMsg(null);
       setRoster(null);
+      setFromDevice(null);
       try {
-        const [clsRes, regRes] = await Promise.all([
+        // NO CONNECTION: the copy this device kept, if there is one. It is the
+        // roll as it stood when fetched — the server re-checks it on sync and
+        // refuses (visibly) a register that no longer matches the day's roll.
+        const fromCache = async () => {
+          const roll = await recall<{ date: string; students: Student[] }>(rollKey(classId, date), userId);
+          if (!roll) {
+            setMsg("No connection, and this class's list for that day was not saved on this device. Open the register while connected to keep a copy.");
+            return;
+          }
+          const reg = await recall<NonNullable<Session>>(regKey(classId, date), userId);
+          const existing = new Map((reg?.data.records ?? []).map((r) => [r.studentId, r.status]));
+          const students = roll.data.students ?? [];
+          setRoster(students);
+          setSavedSession(reg?.data ?? null);
+          setMarks(Object.fromEntries(students.map((s) => [s.id, existing.get(s.id) ?? ("PRESENT" as Status)])));
+          setFromDevice(roll.savedAt);
+        };
+        let clsRes: Response;
+        let regRes: Response;
+        try {
+          [clsRes, regRes] = await Promise.all([
           // THE ROLL FOR THAT DAY, not today's class list. Today's list left a
           // pupil who has since LEFT off a past register (so they went
           // unrecorded) and put a pupil who joined LATER on it (so the server
@@ -121,7 +180,11 @@ export function TakeRegister({
           // on the day's roll, so the form must offer exactly them.
           fetch(`/api/sms/classes/${classId}/attendance/roll?date=${date}`, { cache: "no-store" }),
           fetch(`/api/sms/classes/${classId}/attendance?date=${date}`, { cache: "no-store" }),
-        ]);
+          ]);
+        } catch (e) {
+          if (!cancelled && isNetworkFailure(e)) await fromCache();
+          return;
+        }
         if (cancelled) return;
         if (!clsRes.ok) {
           setMsg("Could not load the roster.");
@@ -141,6 +204,10 @@ export function TakeRegister({
         setRoster(students);
         setSavedSession(session);
         setMarks(Object.fromEntries(students.map((s) => [s.id, existing.get(s.id) ?? ("PRESENT" as Status)])));
+        if (userId) {
+          void remember(rollKey(classId, date), userId, cls);
+          if (session) void remember(regKey(classId, date), userId, session);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -156,8 +223,9 @@ export function TakeRegister({
     if (!classId) return;
     let cancelled = false;
     (async () => {
-      const res = await fetch(`/api/sms/classes/${classId}/attendance`, { cache: "no-store" });
-      if (cancelled || !res.ok) return;
+      // Offline the history simply stays as it was — a browse aid, not the register.
+      const res = await fetch(`/api/sms/classes/${classId}/attendance`, { cache: "no-store" }).catch(() => null);
+      if (cancelled || !res || !res.ok) return;
       // Same rule: a list endpoint answering nothing must not take the screen
       // down with it.
       setHistory((await readJson<SessionSummary[]>(res)) ?? []);
@@ -185,11 +253,30 @@ export function TakeRegister({
     setBusy(true);
     setMsg(null);
     const records = roster.map((s) => ({ studentId: s.id, status: marks[s.id] ?? "PRESENT" }));
-    const res = await fetch(`/api/sms/classes/${classId}/attendance`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, records }),
-    });
+    // The key goes with the item IF it has to wait (the queue sends it, so its
+    // resends act once). The online save needs none: saving the same register
+    // again changes nothing and notifies nobody — only CHANGED marks alert a
+    // family — and a key on every save would be a stored row per save, for ever.
+    const key = newKey();
+    const body = { date, records };
+    let res: Response;
+    try {
+      res = await fetch(`/api/sms/classes/${classId}/attendance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (e) {
+      setBusy(false);
+      if (offline && isNetworkFailure(e)) {
+        const className = classes.find((c) => c.id === classId)?.name ?? "class";
+        await offline.save({ id: key, path: `classes/${classId}/attendance`, body, label: `Register — ${className}, ${shortDate(date)}` });
+        setMsg("No connection — this register is saved on this device and will be sent automatically when the connection returns. Families are notified then.");
+      } else {
+        setMsg("Could not reach the school's system. Check the connection and try again.");
+      }
+      return;
+    }
     setBusy(false);
     if (res.ok) {
       const data = (await res.json()) as Session | { pendingApproval: true };
@@ -198,6 +285,7 @@ export function TakeRegister({
         setMsg("This register is over 7 days old, so your change was submitted for approval by a head teacher, school admin or principal. It applies once approved (see Approvals).");
       } else {
         setSavedSession(data as Session); // refresh "saved by / when"
+        if (userId && data) void remember(regKey(classId, date), userId, data);
         setMsg("Register saved. Guardians of absent/late students were notified.");
       }
     } else {
@@ -254,6 +342,7 @@ export function TakeRegister({
             : savedSession
               ? `Saved${savedSession.takenBy ? ` by ${savedSession.takenBy.name}` : ""}. Editing updates it.`
               : "Not yet taken — everyone starts Present; mark the exceptions."}
+          {fromDevice !== null && ` Offline — using the class list saved on this device at ${timeOfDay(new Date(fromDevice).toISOString())}.`}
         </p>
       )}
 

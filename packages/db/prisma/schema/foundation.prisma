@@ -195,6 +195,7 @@ model School {
   reportCardRemarks       ReportCardRemark[]
   reportCardAttestations  ReportCardAttestation[]
   statementIssues         StatementIssue[]
+  offlineSubmissions      OfflineSubmission[]
   studentTraitRatings     StudentTraitRating[]
   platformSettlementReleases PlatformSettlementRelease[]
   platformHeldReceipts       PlatformHeldReceipt[]
@@ -1134,4 +1135,29 @@ model UserNameToken {
 
   @@unique([userId, token])
   @@map("user_name_token")
+}
+
+/// The replay guard for an action a device saved WHILE OFFLINE and sent later
+/// (common/idempotency.interceptor.ts): keyed by its Idempotency-Key, so a
+/// resend returns the first outcome instead of acting twice. A working record,
+/// cleared after 30 days by the retention sweep.
+model OfflineSubmission {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolId   String   @db.Uuid
+  userId     String   @db.Uuid
+  key        String
+  route      String
+  /// PENDING while the first attempt runs; DONE once its outcome is stored.
+  status     String
+  httpStatus Int?
+  response   Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, userId, key])
+  @@index([schoolId])
+  @@index([createdAt])
+  @@map("offline_submission")
 }

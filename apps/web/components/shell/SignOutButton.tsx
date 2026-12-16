@@ -1,6 +1,7 @@
 "use client";
 
 import { signOut } from "next-auth/react";
+import { forgetOfflineLists } from "@/lib/offline/cache";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -15,7 +16,10 @@ export function SignOutButton({ label = "Sign out" }: { label?: string }) {
     <Button
       variant="outline"
       onClick={() => {
-        void signOut({ redirect: false }).finally(() => {
+        // Forget the lists fetched for offline use; recorded work is kept.
+        void forgetOfflineLists()
+          .then(() => signOut({ redirect: false }))
+          .finally(() => {
           window.location.href = "/login";
         });
       }}

@@ -85,7 +85,9 @@ describe("platform-wide purge of the unbounded growers", () => {
     const svc = new IntegrityRetentionService({ client: c } as never);
     await (svc as unknown as { purgePlatformWide: () => Promise<unknown> })["purgePlatformWide"]();
     void c;
-    const bounded = raw.filter((r) => r.includes("DELETE FROM guess") || r.includes("DELETE FROM notification"));
+    const bounded = raw.filter((r) => r.includes("DELETE FROM guess") || r.includes("DELETE FROM notification") || r.includes("DELETE FROM offline_submission"));
+    // The offline replay guard's purge is one of them — present, and batched.
+    expect(raw.some((r) => r.includes("DELETE FROM offline_submission"))).toBe(true);
     expect(bounded.length).toBeGreaterThan(0);
     for (const sql of bounded) expect(sql).toMatch(/LIMIT/);
   });
@@ -114,12 +116,13 @@ describe("platform-wide purge of the unbounded growers", () => {
     expect(out.gameGuesses).toBe(3);
     expect(out.readNotifications).toBe(3);
     expect(out.unreadNotificationsOfAbsent).toBe(3);
+    expect(out.offlineSubmissions).toBe(3);
   });
 
   it("does nothing at all without the privileged client", async () => {
     const svc = new IntegrityRetentionService({ client: null } as never);
     const out = (await (svc as unknown as { purgePlatformWide: () => Promise<Record<string, number>> })["purgePlatformWide"]()) as Record<string, number>;
-    expect(out).toEqual({ gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, jobRuns: 0 });
+    expect(out).toEqual({ gatewayEvents: 0, contentRevisions: 0, gameGuesses: 0, readNotifications: 0, unreadNotificationsOfAbsent: 0, offlineSubmissions: 0, jobRuns: 0 });
   });
 });
 

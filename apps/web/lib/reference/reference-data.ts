@@ -1499,6 +1499,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/members/scan/directory",
+  "dir": "certificate",
+  "section": "Certificates & ID cards",
+  "permissions": [
+   "member.scan"
+  ],
+  "module": "certificate",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The desk's offline list — fetched while online, used when the connection drops."
+ },
+ {
+  "method": "GET",
   "path": "/members/scan/history/:memberId",
   "dir": "certificate",
   "section": "Certificates & ID cards",
@@ -6420,7 +6433,20 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "module": "hr",
   "stepUp": false,
   "isPublic": false,
-  "purpose": "The rotating gate-display code — on its OWN narrow permission."
+  "purpose": "Kiosk Code"
+ },
+ {
+  "method": "GET",
+  "path": "/hr/attendance/kiosk/codes",
+  "dir": "hr",
+  "section": "HR, payroll & staff lifecycle",
+  "permissions": [
+   "hr.kiosk.display"
+  ],
+  "module": "hr",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The next hours of codes, so the display keeps working through an outage."
  },
  {
   "method": "POST",

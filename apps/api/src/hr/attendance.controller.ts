@@ -4,7 +4,8 @@
 
 import { isoDay } from "../common/calendar-day";
 import { hhmm } from "../common/time-of-day";
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, RawBodyRequest, Req, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
 import type { Request } from "express";
 import { z } from "zod";
 import { clientIp } from "../common/client-ip";
@@ -16,6 +17,7 @@ import type {
   AttendanceRegisterDto,
   AttendanceSummaryDto,
   KioskCodeDto,
+  KioskCodeScheduleDto,
   KioskConfigDto,
   StaffAttendanceDto,
   StaffAttendanceHistoryDto,
@@ -46,7 +48,11 @@ const kioskSchema = z.object({
   // (PUT /attendance/school-day), one setting for pupils and staff.
   rotateSecret: z.boolean().optional(),
 });
-const clockInSchema = z.object({ code: z.string().min(4).max(10) });
+const clockInSchema = z.object({
+  code: z.string().min(4).max(10),
+  /** When a device recorded it while OFFLINE — the code is checked against THAT moment. */
+  occurredAt: z.string().datetime({ offset: true }).nullish(),
+});
 const deviceSchema = z.object({ name: z.string().min(1).max(120) });
 const enrollSchema = z.object({ deviceUserId: z.string().min(1).max(40), userId: z.string().uuid() });
 const deviceBatchSchema = z.object({
@@ -183,6 +189,13 @@ export class StaffAttendanceController {
    * month's roll-up. A display in a corridor should open one number and nothing
    * else.
    */
+  /** The next hours of codes, so the display keeps working through an outage. */
+  @Get("kiosk/codes")
+  @RequirePermission(HR_PERMISSIONS.HR_KIOSK_DISPLAY)
+  kioskCodeSchedule(@CurrentPrincipal() p: Principal): Promise<KioskCodeScheduleDto> {
+    return this.attendance.kioskCodeSchedule(p);
+  }
+
   @Get("kiosk/code")
   @RequirePermission(HR_PERMISSIONS.HR_KIOSK_DISPLAY)
   kioskCode(@CurrentPrincipal() p: Principal): Promise<KioskCodeDto> {
@@ -258,12 +271,14 @@ export class StaffAttendanceController {
   /** Staff clock-in with the current display code (hr.self). */
   @Post("clock-in")
   @RequirePermission(HR_PERMISSIONS.HR_SELF)
+  // Saved offline and resent after a dropped reply — acted on ONCE.
+  @UseInterceptors(IdempotencyInterceptor)
   clockIn(
     @CurrentPrincipal() p: Principal,
     @Body(new ZodValidationPipe(clockInSchema)) b: z.infer<typeof clockInSchema>,
     @Req() req: Request,
   ): Promise<StaffAttendanceDto> {
-    return this.attendance.clockIn(p, b.code, kioskIp(req));
+    return this.attendance.clockIn(p, b.code, kioskIp(req), b.occurredAt ?? null);
   }
 
   /**
@@ -274,12 +289,14 @@ export class StaffAttendanceController {
    */
   @Post("clock-out")
   @RequirePermission(HR_PERMISSIONS.HR_SELF)
+  // Saved offline and resent after a dropped reply — acted on ONCE.
+  @UseInterceptors(IdempotencyInterceptor)
   clockOut(
     @CurrentPrincipal() p: Principal,
     @Body(new ZodValidationPipe(clockInSchema)) b: z.infer<typeof clockInSchema>,
     @Req() req: Request,
   ): Promise<StaffAttendanceDto> {
-    return this.attendance.clockOut(p, b.code, kioskIp(req));
+    return this.attendance.clockOut(p, b.code, kioskIp(req), b.occurredAt ?? null);
   }
 }
 
