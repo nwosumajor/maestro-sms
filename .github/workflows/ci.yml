@@ -61,6 +61,12 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # No NEW high/critical advisory in a production dependency. Known ones
+      # are listed, each with why it does not reach production and a review
+      # date, in security/accepted-advisories.json — see scripts/audit-gate.mjs.
+      - name: Dependency audit (high/critical)
+        run: node scripts/audit-gate.mjs
+
       - name: Create least-privilege app role
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -d sms_test \

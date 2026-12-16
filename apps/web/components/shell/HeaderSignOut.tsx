@@ -7,11 +7,11 @@
 import { signOut } from "next-auth/react";
 import { forgetOfflineLists } from "@/lib/offline/cache";
 
-export function HeaderSignOut() {
+export function HeaderSignOut({ label = "Sign out", variant = "button" }: { label?: string; variant?: "button" | "link" } = {}) {
   return (
     <button
       type="button"
-      aria-label="Sign out"
+      aria-label={label}
       onClick={() => {
         void forgetOfflineLists()
           .then(() => signOut({ redirect: false }))
@@ -19,9 +19,13 @@ export function HeaderSignOut() {
             window.location.href = "/login";
           });
       }}
-      className="rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      className={
+        variant === "link"
+          ? "text-xs font-medium text-muted-foreground hover:text-foreground"
+          : "rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+      }
     >
-      Sign out
+      {label}
     </button>
   );
 }

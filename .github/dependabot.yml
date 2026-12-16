@@ -1,0 +1,21 @@
+# Weekly pull requests for dependency updates, so a fixed vulnerability reaches
+# us as a reviewable PR rather than waiting for somebody to remember to look.
+# Minor and patch updates are GROUPED (one PR a week, not dozens); a major
+# version arrives on its own, because it can change behaviour. CI — including
+# the dependency audit gate — runs on every one of them.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"

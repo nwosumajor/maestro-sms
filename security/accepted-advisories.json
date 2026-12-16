@@ -1,0 +1,18 @@
+{
+  "_doc": "High/critical advisories ACCEPTED for a bounded time, each with why it does not reach production or what limits it. scripts/audit-gate.mjs fails CI on any high/critical not listed here, on an entry past its reviewBy date, and on an entry whose advisory has gone (so the list cannot rot). Remove entries as the upgrades land.",
+  "accepted": [
+    { "id": "GHSA-2xp9-vwfh-vxw4", "package": "next", "reviewBy": "2027-02-28", "reason": "Image Optimization RCE (AVIF). The optimizer endpoint is disabled — images.loader is 'custom' — and /_next/image answers 404 in production (verified 2026-12-16). Removed by the Next 15 upgrade." },
+    { "id": "GHSA-2464-fhr4-w9xw", "package": "next", "reviewBy": "2027-02-28", "reason": "Image Optimization RCE (SVG). Same: the endpoint is disabled and answers 404 in production. Removed by the Next 15 upgrade." },
+    { "id": "GHSA-p293-qw3h-jr36", "package": "next", "reviewBy": "2027-02-28", "reason": "RCE on Windows-hosted servers only; production runs Linux containers." },
+    { "id": "GHSA-m99w-x7hq-7vfj", "package": "next", "reviewBy": "2027-02-28", "reason": "Server Actions DoS. The app has NO Server Actions (gate: apps/web no-server-actions.test.ts)." },
+    { "id": "GHSA-p3m5-59mp-jv5r", "package": "next", "reviewBy": "2027-02-28", "reason": "Server Actions DoS. No Server Actions (gated)." },
+    { "id": "GHSA-89xv-2m56-2m9x", "package": "next", "reviewBy": "2027-02-28", "reason": "SSRF in Server Actions on custom servers. No Server Actions (gated); the standalone server is not custom." },
+    { "id": "GHSA-p9j2-gv94-2wf4", "package": "next", "reviewBy": "2027-02-28", "reason": "SSRF via rewrites. next.config has no rewrites." },
+    { "id": "GHSA-36qx-fr4f-26g5", "package": "next", "reviewBy": "2027-02-28", "reason": "Middleware bypass in PAGES Router with i18n. The app is App Router with no i18n routing config." },
+    { "id": "GHSA-c4j6-fc7j-m34r", "package": "next", "reviewBy": "2027-02-28", "reason": "SSRF via WebSocket upgrades handled by Next. WebSockets are routed by nginx/the ALB to the API, never to the Next server." },
+    { "id": "GHSA-h25m-26qc-wcjf", "package": "next", "reviewBy": "2027-01-31", "reason": "APPLIES (App Router uses Server Components): request-deserialization DoS. Limited by the edge (Cloudflare rate limiting / WAF). Fixed only in Next 15 — the upgrade is scheduled; short review date on purpose." },
+    { "id": "GHSA-q4gf-8mx6-v5v3", "package": "next", "reviewBy": "2027-01-31", "reason": "APPLIES: Server Components DoS. Same mitigation and plan as GHSA-h25m-26qc-wcjf." },
+    { "id": "GHSA-8h8q-6873-q5fj", "package": "next", "reviewBy": "2027-01-31", "reason": "APPLIES: Server Components DoS. Same mitigation and plan as GHSA-h25m-26qc-wcjf." },
+    { "id": "GHSA-mrhx-c7xc-m3w5", "package": "zod", "reviewBy": "2027-02-28", "reason": "Memory exhaustion validating oversized collections. Input is bounded: the API body limit is 2mb (main.ts useBodyParser json). Fixed only in zod 4 (a major migration across every boundary schema)." }
+  ]
+}
