@@ -176,7 +176,11 @@ export const MONEY_GUIDES: ModuleGuide[] = [
     summary:
       "Platform-sponsored scholarships open to every school: a school-side approval chain with guardian consent, verified signals (grades, attendance, fees, discipline) for a human to judge, a qualifying exam, and awards credited against the pupil's fee invoice in the matching currency.",
     paths: ["/scholarships"],
+    rules: [
+      "Scholarship exams use the same offline exam room and the same sync rules as CBT, through POST /scholarships/sittings/:id/sync.",
+    ],
     flows: [
+      { title: "Exam answers given offline", steps: [{ who: "Candidate", text: "The same offline exam room as CBT: answers kept on the device and sent in one batch when the connection returns.", routes: ["POST /scholarships/sittings/:id/sync"] }] },
       {
         title: "Apply",
         steps: [

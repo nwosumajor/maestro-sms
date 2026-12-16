@@ -120,7 +120,10 @@ describe("what the exam hall promises, and still keeps", () => {
 
   it("auto-marks objective questions only, and claims the finalise", () => {
     const body = bodyOf(SERVICE, "finalize");
-    expect(body).toMatch(/q\.type !== "THEORY"/);
+    // The objective-only rule lives in ONE scorer, shared with the re-score of a
+    // paper whose answers arrived offline after the clock closed it.
+    expect(body).toMatch(/this\.scoreOf\(tx, sitting\)/);
+    expect(bodyOf(SERVICE, "scoreOf")).toMatch(/q\.type !== "THEORY"/);
     expect(body).toMatch(/updateMany\(\{[\s\S]*?status: "IN_PROGRESS"/);
   });
 

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1063 routes across 108 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1065 routes across 108 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -380,6 +380,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1063 routes across 1
 | POST | `/cbt/sittings/:id/answer-theory` | 🔑 `cbt.take` · 📦 `cbt` | Candidate saves a THEORY answer (one row upserted, not a JSON blob). |
 | POST | `/cbt/sittings/:id/integrity` | 🔑 `cbt.take` · 📦 `cbt` | Candidate's own sitting reports integrity events (left the tab, pasted). |
 | POST | `/cbt/sittings/:id/submit` | 🔑 `cbt.take` · 📦 `cbt` | Submit + auto-mark (idempotent) |
+| POST | `/cbt/sittings/:id/sync` | 🔑 `cbt.take` · 📦 `cbt` | Answers given offline reach the school here — once, however often resent. |
 | GET | `/question-banks` | 🔑 `cbt.manage` · 📦 `lms` | List — question banks |
 | POST | `/question-banks` | 🔑 `cbt.manage` · 📦 `lms` | Create — question banks |
 | GET | `/question-banks/:id/questions` | 🔑 `cbt.manage` · 📦 `lms` | Questions |
@@ -1244,6 +1245,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1063 routes across 1
 | POST | `/scholarships/sittings/:id/answer-theory` | 🔑 `scholarship.apply` · 📦 `cbt` | Answer Exam Theory |
 | POST | `/scholarships/sittings/:id/integrity` | 🔑 `scholarship.apply` · 📦 `cbt` | Exam Integrity |
 | POST | `/scholarships/sittings/:id/submit` | 🔑 `scholarship.apply` · 📦 `cbt` | Submit Exam |
+| POST | `/scholarships/sittings/:id/sync` | 🔑 `scholarship.apply` · 📦 `cbt` | The scholarship door to the same offline sync as /cbt — one exam room, two doors. |
 | GET | `/scholarships/subjects` | 🔑 `scholarship.admin` · 📦 `cbt` | The subjects a bank can be created for — the catalogue's secondary concepts across every curriculum, so the picker is never one school's. |
 
 ---

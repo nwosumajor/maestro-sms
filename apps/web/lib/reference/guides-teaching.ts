@@ -180,6 +180,7 @@ export const TEACHING_GUIDES: ModuleGuide[] = [
       },
     ],
     rules: [
+      "Score entry works OFFLINE: a queued mark carries `expected` (what each changed component was on the device) and is REFUSED with a 409 naming both values if that component changed meanwhile — never last-writer-wins. Publishing is blocked on the device while marks wait to sync.",
       "Positions and averages count PUBLISHED results only.",
       "Record CBT grades before a term is published: a mark written onto a published result sends it back to draft until re-approved.",
     ],
@@ -224,6 +225,7 @@ export const TEACHING_GUIDES: ModuleGuide[] = [
       },
     ],
     rules: [
+      "Works OFFLINE: a register taken without a connection is kept on the device and sent when it returns (once — the send carries an Idempotency-Key). The class roll is kept for the day when the register is opened while connected. A register older than seven days arrives as a correction for a senior to approve, as online.",
       "Only the class's named supervisor (plus a school administrator as cover) takes its register.",
       "A day nobody recorded is counted beside the attendance figure, never inside it.",
       "Days follow the school's own calendar and week — holidays and days outside term owe no register.",
@@ -305,7 +307,11 @@ export const TEACHING_GUIDES: ModuleGuide[] = [
     summary:
       "Computer-based tests: banks of objective and theory questions, timed exams that sample questions per sitting, answer keys withheld until a sitting closes, anonymous human marking of theory, and recording into the gradebook.",
     paths: ["/cbt"],
+    rules: [
+      "Works OFFLINE once started: answers are kept on the pupil's device and sent in one batch to POST /cbt/sittings/:id/sync. Only answers GIVEN by the deadline count, the newest per question wins, the batch must arrive within eight hours of the end, a marked theory answer is not changed, and a paper the clock closed is re-scored. Late arrivals show as “sent late (offline)” on Results — a fact, never a penalty. The answer key never leaves the server.",
+    ],
     flows: [
+      { title: "Answers given offline", steps: [{ who: "Student", text: "Keeps answering after the connection drops; the exam room keeps each answer on the device and sends the unconfirmed ones in one batch when it can. A paper that ends with no connection is closed on the device and sent with its submission.", routes: ["POST /cbt/sittings/:id/sync"] }] },
       {
         title: "Author and publish",
         steps: [

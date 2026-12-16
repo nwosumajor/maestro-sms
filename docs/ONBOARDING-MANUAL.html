@@ -1033,9 +1033,45 @@
       <p>&ldquo;Today&rdquo; means today at <em>your</em> school, not on the server, so a register taken in the evening still files against the correct local date.</p>
 
       <h3>When the connection drops</h3>
-      <p>The class register, the ID-card scan desk, staff clock-in, gradebook score entry and pupil registration keep working through a network or power cut, and the timetable and class lists stay readable. Open them once while connected that day and the device keeps what they need: today&rsquo;s class lists, the marks a teacher opened, the scan desk&rsquo;s member list, and the clock-in display&rsquo;s codes. A mark entered offline is never allowed to overwrite one somebody changed in the meantime &mdash; it is refused, with both values shown, for the teacher to decide &mdash; and results cannot be published while a teacher&rsquo;s marks are still waiting to sync. Pupils registered during an outage are kept on the device as they are typed and go as one batch for a second administrator to approve, the same review as an uploaded spreadsheet. Anything recorded offline is saved on the device <em>with the time it happened</em> and sent automatically when the connection returns &mdash; so a pupil scanned at 07:40 is on time even if the scan reaches the school&rsquo;s system at noon, and a teacher&rsquo;s register files against the right day.</p>
+      <p>The class register, the ID-card scan desk, staff clock-in, gradebook score entry and pupil registration keep working through a network or power cut, and the timetable and class lists stay readable. Open them once while connected that day and the device keeps what they need: today&rsquo;s class lists, the marks a teacher opened, the scan desk&rsquo;s member list, and the clock-in display&rsquo;s codes. A mark entered offline is never allowed to overwrite one somebody changed in the meantime &mdash; it is refused, with both values shown, for the teacher to decide &mdash; and results cannot be published while a teacher&rsquo;s marks are still waiting to sync. Pupils registered during an outage are kept on the device as they are typed and go as one batch for a second administrator to approve, the same review as an uploaded spreadsheet.</p>
+      <p><strong>CBT exams keep going through a dropped connection.</strong> Once a pupil has started a paper, every answer is kept on their device first and sent when the connection allows; a pupil who loses the connection at minute 30 of a 60-minute paper keeps working, and loses nothing. The rules do not move: the clock is still the school&rsquo;s and only answers given before time ended count; the answer key never reaches the device and marking stays with the school; a paper that ends with no connection is closed on the device and sent with its submission once one returns (within eight hours of the exam ending &mdash; after that, the teacher decides). Answers that reach the school after time ended are marked on the teacher&rsquo;s results as <em>sent late (offline)</em>: a fact for a person to see, because a device&rsquo;s clock can be wrong, never a penalty. Anything recorded offline is saved on the device <em>with the time it happened</em> and sent automatically when the connection returns &mdash; so a pupil scanned at 07:40 is on time even if the scan reaches the school&rsquo;s system at noon, and a teacher&rsquo;s register files against the right day.</p>
       <p>Three things keep it honest. <strong>Each item is recorded once</strong>, however many times a device has to send it, so a resend never doubles a scan or sends families a second absence notice. <strong>The same rules apply as online</strong>, at the moment it happened: a register in a term that has ended is still refused, and a clock-in is checked against the code that was on the display at that moment, so it remains proof of presence. <strong>Nothing is dropped quietly</strong>: anything refused stays on the device under <em>Waiting to sync</em>, with the reason, until a person puts it right or dismisses it. Work older than seven days can no longer be synced and must be recorded by the office as a correction. Payments, approvals and everything else still need a connection.</p>
       <p>Signing out removes the saved lists from the device, and so does a device left idle until it signs itself out; another person signing in on the same device never sends someone else&rsquo;s work under their own name.</p>
+
+      <h3>Running a school through power cuts &mdash; what to tell your staff</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Keeps working offline</th><th>Always needs a connection</th></tr></thead>
+          <tbody>
+            <tr><td>Class registers</td><td>Payments, refunds and anything to do with money</td></tr>
+            <tr><td>The ID-card scan desk and gate check-in</td><td>Approvals of every kind</td></tr>
+            <tr><td>Staff clock-in and out, and the kiosk display (eight hours of codes)</td><td>Publishing results</td></tr>
+            <tr><td>Score entry in the gradebook</td><td>Starting a new exam</td></tr>
+            <tr><td>Registering pupils one at a time (Admin &rarr; Import)</td><td>Messages and announcements</td></tr>
+            <tr><td>CBT and scholarship exams already started</td><td>Changing settings</td></tr>
+            <tr><td>Reading the timetable and class lists</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>One habit makes it work: open the pages you need each morning while connected.</strong> Opening a page is what keeps a copy on the device &mdash; today&rsquo;s class lists, the scan desk&rsquo;s member list, the marks a teacher is entering, the kiosk&rsquo;s codes. Copies last the day (lists 24 hours, pages 12), so yesterday&rsquo;s is never used by mistake. Exams are the same in spirit: a pupil must <em>start</em> the paper while connected, because that is when the questions are downloaded; after that the connection can come and go.</p>
+      <p>The bar at the top of every screen says when something is waiting to sync, and <em>Waiting to sync</em> lists it. Anything the school&rsquo;s system refused &mdash; a register for a term that has ended, a mark somebody else changed meanwhile &mdash; stays there as <em>needs attention</em>, with the reason, until a person sends it again or dismisses it.</p>
+      <p><strong>Do</strong></p>
+      <ul>
+        <li>Open the register, scan desk, gradebook and kiosk display each morning while connected.</li>
+        <li>Keep working when the connection drops &mdash; the portal says &ldquo;saved on this device&rdquo;.</li>
+        <li>Check the bar at the top before leaving for the day, and resolve anything that needs attention.</li>
+        <li>Use the device the work was started on until it has synced.</li>
+        <li>Sign out of shared devices (office, labs, the gate) at the end of the day.</li>
+        <li>Leave devices on automatic date and time.</li>
+      </ul>
+      <p><strong>Don&rsquo;t</strong></p>
+      <ul>
+        <li>Don&rsquo;t use private or incognito windows, or clear browser data, while work is waiting &mdash; that is where it is kept.</li>
+        <li>Don&rsquo;t change a device&rsquo;s date or time by hand.</li>
+        <li>Don&rsquo;t leave work unsynced for long: gate scans and clock-ins older than seven days, and exam answers more than eight hours after an exam ended, can no longer be sent automatically and are recorded by the office as corrections; a register older than seven days still arrives, as a correction a senior approves.</li>
+        <li>Don&rsquo;t publish results while a teacher&rsquo;s marks are still waiting to sync &mdash; the portal will stop you.</li>
+        <li>Don&rsquo;t plan on payments, approvals or messages working offline.</li>
+      </ul>
 
       <h3>Attendance at a glance &mdash; the month calendar</h3>
       <p>Every attendance record can be read as a calendar of the month, one square per day, in the same colours everywhere:</p>

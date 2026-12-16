@@ -78,7 +78,7 @@ describe("a class is not a flood", () => {
   // people of one school act at one instant BY DESIGN.
   it("is applied to exactly the exam and class-game surfaces", () => {
     const tagged = routes.filter((r) => /@PerCandidateRateLimit\(\)/.test(r.block)).map((r) => r.key);
-    expect(tagged.length).toBe(PLAYER_ROUTES.length + 13);
+    expect(tagged.length).toBe(PLAYER_ROUTES.length + 15); // + the offline answer sync on both exam doors (cbt, scholarships)
     for (const key of tagged)
       expect(key).toMatch(/\/(cbt|scholarships|quiz-sessions|races|typing-races|rings)\b/);
   });

@@ -156,6 +156,13 @@ model CbtSitting {
   answers     Json      @default("{}")
   score       Int?
   total       Int?
+  /// { [questionId]: ISO instant } — when each answer was GIVEN (server clock),
+  /// so a late offline answer never overwrites a newer one.
+  answerTimes     Json      @default("{}")
+  /// Answers that reached the school after time ended (given before it) — a
+  /// fact shown to staff with the result, never a penalty.
+  lateSyncAt      DateTime?
+  lateSyncAnswers Int?
 
   theoryAnswers    CbtTheoryAnswer[]
   integritySignals IntegritySignal[]

@@ -8,11 +8,14 @@
 // are step-up gated.
 // =============================================================================
 
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
+import { cbtSyncSchema } from "../cbt/sync-schema";
 import { z } from "zod";
 import { DISBURSABLE_AWARD_KINDS, SCHOLARSHIP_APPLICATION_STATUSES, SCHOLARSHIP_PERMISSIONS, WORKFLOW_PERMISSIONS } from "@sms/types";
 import type {
   CbtSittingViewDto,
+  CbtSyncResultDto,
   PublishedScholarshipResultsDto,
   ScholarshipBankDetailDto,
   ScholarshipBankPageDto,
@@ -323,6 +326,19 @@ export class ScholarshipController {
     @Body(new ZodValidationPipe(answerSchema)) body: z.infer<typeof answerSchema>,
   ): Promise<{ ok: true }> {
     return this.scholarships.answerExam(p, id, body.questionId, body.choiceIndex);
+  }
+
+  /** The scholarship door to the same offline sync as /cbt — one exam room, two doors. */
+  @PerCandidateRateLimit()
+  @Post("sittings/:id/sync")
+  @RequirePermission(SCHOLARSHIP_PERMISSIONS.APPLY)
+  @UseInterceptors(IdempotencyInterceptor)
+  syncExam(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(cbtSyncSchema)) body: z.infer<typeof cbtSyncSchema>,
+  ): Promise<CbtSyncResultDto> {
+    return this.scholarships.syncExamAnswers(p, id, body);
   }
 
   @PerCandidateRateLimit()

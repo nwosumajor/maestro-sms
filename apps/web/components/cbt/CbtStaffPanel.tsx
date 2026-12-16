@@ -936,6 +936,19 @@ export function CbtStaffPanel({
                         <Badge variant={r.status === "SUBMITTED" ? "secondary" : r.status === "EXPIRED" ? "destructive" : "default"}>
                           {r.status}
                         </Badge>
+                        {/* ANSWERED OFFLINE, ARRIVED LATE. Every answer counted
+                            was GIVEN within time (the server refuses the rest),
+                            but it reached the school after time ended — and a
+                            device's clock can be wrong or altered, so a teacher
+                            should see it. A fact, never a penalty. */}
+                        {r.lateSync && (
+                          <span
+                            className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:text-sky-300"
+                            title={`${r.lateSync.answers} answer${r.lateSync.answers === 1 ? "" : "s"} given offline reached the school ${dateTime(r.lateSync.at)}, after time ended. Each was given before time ended, or it was refused.`}
+                          >
+                            {r.lateSync.answers} sent late (offline)
+                          </span>
+                        )}
                       </td>
                       <td className="tnum px-4 py-2 text-right font-medium">
                         {r.score != null ? `${r.score} / ${r.total}` : "—"}

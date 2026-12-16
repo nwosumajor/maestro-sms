@@ -19,6 +19,9 @@ export const RECORDS_GUIDES: ModuleGuide[] = [
     summary:
       "The pupil's file: profile, contacts, guardians and the encrypted medical record; bulk import of pupils and parents (maker-checker, idempotent on the admission number); the completion figure and the submit → check → approve review chain.",
     paths: ["/students/:studentId/profile", "/students/:studentId/contacts", "/students/:studentId/guardians", "/students/:studentId/medical", "/students/profile-reviews", "/students/my-profiles", "/admin/students/import", "/admin/import", "/admin/parents", "/family", "/admin/sis", "/admin/export"],
+    rules: [
+      "Pupils can be registered OFFLINE one at a time on Admin → Import: rows are kept on the device as typed and go as ONE batch to POST /admin/students/import — the same maker-checker import, matched on admission number.",
+    ],
     flows: [
       {
         title: "Put pupils and parents on the system",
@@ -120,6 +123,9 @@ export const RECORDS_GUIDES: ModuleGuide[] = [
     summary:
       "Certificates with a unique serial that can be checked; ID cards with a scannable QR resolved only within the scanner's own school. A gate check-in marks the pupil present — or late, after the resumption time + grace — in today's register, and never overwrites a teacher's mark.",
     paths: ["/certificates", "/members"],
+    rules: [
+      "The scan desk works OFFLINE: GET /members/scan/directory gives it the school's ACTIVE members (roster fields only, audited) so it can still say who a card belongs to; a scan recorded offline carries `occurredAt` (bounded: not in the future, not older than seven days) and marks the register for the day it HAPPENED. An identical scan arriving twice is answered, not written again.",
+    ],
     flows: [
       {
         title: "Issue and verify",
