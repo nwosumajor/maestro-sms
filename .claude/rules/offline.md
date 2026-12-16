@@ -81,3 +81,22 @@ is taken against:
   (`pruneOfflineLists`), not merely ignored — otherwise a phone gathers a dead
   copy per class per school day for ever. The register's prefetch skips a class
   whose roll for today is already kept (it re-fetched every class on every visit).
+- **PHASE 3: CBT exams survive a dropped connection.** The exam room keeps every
+  answer in a per-sitting LOG on the device first (`lib/offline/exam-log.ts`, the
+  `drafts` store, owner-only, cleared once the paper is closed and confirmed) and
+  sends unconfirmed answers in ONE batch to `POST …/sittings/:id/sync` (both
+  doors, `/cbt` and `/scholarships`, ONE schema `cbt/sync-schema.ts`).
+  `CbtService.syncAnswers`: the clock stays server law — an answer counts only if
+  GIVEN by the deadline (+ `SUBMIT_GRACE_MS`), and the batch must ARRIVE within
+  `OFFLINE_EXAM_SYNC_WINDOW_MS` (8h) of the end; the NEWEST answer per question
+  wins (`cbt_sitting.answerTimes`, stamped by every save path); a MARKED theory
+  answer is not changed; a SUBMITTED paper takes nothing; an EXPIRED one takes
+  what was given in time and is RE-SCORED by the one `scoreOf`. Every answer not
+  taken is COUNTED in the reply. A late arrival is recorded on the sitting
+  (`lateSyncAt`/`lateSyncAnswers`) and shown on staff results — a fact, never a
+  penalty (Golden Rule #8), and not an integrity signal (no consent question: it
+  is about the paper, not behaviour). The countdown runs on the SERVER's clock.
+  A paper that ends with no connection is CLOSED on the device and its answers go
+  through the outbox with `submit: true`; it stays closed across a reload.
+  Exam pages open offline via `OFFLINE_PAGE_PREFIXES` (`/cbt/sitting/`,
+  `/scholarships/sitting/`) — the kept page holds the questions, never the key.

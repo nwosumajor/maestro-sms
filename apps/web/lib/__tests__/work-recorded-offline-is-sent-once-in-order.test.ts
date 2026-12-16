@@ -7,7 +7,7 @@ import { memoryStore, CACHE_MAX_AGE_MS } from "@/lib/offline/store";
 import { pruneOfflineLists, recall, remember } from "@/lib/offline/cache";
 import { _setOffset, learnServerClock, serverNow } from "@/lib/offline/clock";
 import { codeFromSchedule } from "@/components/hr/KioskDisplay";
-import { OFFLINE_PAGES } from "@/components/offline/OfflineProvider";
+import { OFFLINE_PAGES, OFFLINE_PAGE_PREFIXES } from "@/components/offline/OfflineProvider";
 
 type Reply = { status: number; body?: unknown } | "network";
 function server(replies: Reply[]) {
@@ -144,6 +144,9 @@ describe("the pages that open offline", () => {
     const fromSw = JSON.parse(m![1]!) as string[];
     expect(fromSw.length).toBeGreaterThan(0);
     expect(fromSw).toEqual([...OFFLINE_PAGES]);
+    const p = /const OFFLINE_PAGE_PREFIXES = (\[[^\]]*\]);/.exec(sw);
+    expect(p).not.toBeNull();
+    expect(JSON.parse(p![1]!)).toEqual([...OFFLINE_PAGE_PREFIXES]);
   });
   it("never include the API — tenant data is network-only", () => {
     expect(sw).toMatch(/url\.pathname\.startsWith\("\/api\/"\)\) return;/);

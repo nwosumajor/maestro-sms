@@ -26,6 +26,11 @@ const VERSION = "v2";
 const STATIC_CACHE = `sms-static-${VERSION}`;
 const PAGES_CACHE = "sms-offline-pages-v1";
 const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync", "/gradebook", "/timetable", "/classes", "/admin/import"];
+// An exam is reached at a path with its sitting's id in it, so these are
+// PREFIXES: one kept copy per sitting opened, bounded by the 12h age and wiped
+// on sign-out like the rest.
+const OFFLINE_PAGE_PREFIXES = ["/cbt/sitting/", "/scholarships/sitting/"];
+const isOfflinePage = (path) => OFFLINE_PAGES.includes(path) || OFFLINE_PAGE_PREFIXES.some((p) => path.startsWith(p));
 const PAGE_MAX_AGE_MS = 12 * 3600 * 1000;
 const PRECACHE = ["/offline.html", "/icon.svg", "/manifest.webmanifest"];
 
@@ -84,7 +89,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (req.mode === "navigate") {
-    if (OFFLINE_PAGES.includes(url.pathname)) {
+    if (isOfflinePage(url.pathname)) {
       event.respondWith(offlineCapablePage(req, url.pathname));
       return;
     }
@@ -124,7 +129,7 @@ async function offlineCapablePage(req, path) {
 // kept instead ("keep-offline-page"); refreshed at most hourly per page.
 const KEEP_REFRESH_MS = 3600 * 1000;
 async function keepPage(path) {
-  if (!OFFLINE_PAGES.includes(path)) return;
+  if (!isOfflinePage(path)) return;
   const cache = await caches.open(PAGES_CACHE);
   const kept = await cache.match(path);
   const at = kept ? Number(kept.headers.get("x-sms-kept-at") || 0) : 0;

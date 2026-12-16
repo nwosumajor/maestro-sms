@@ -62,7 +62,8 @@ describe("F78 — closing an exam closes every open sitting", () => {
 
   it("answering and releasing the key both refuse while the exam is not open / someone is still in", () => {
     const cbt = src("cbt/cbt.service.ts");
-    expect(cbt.match(/if \(exam\.status !== "PUBLISHED"\) throw new ConflictException\("This exam has been closed"\)/g) ?? []).toHaveLength(2);
+    // answer, answerTheory, and the offline sync — every way an answer reaches a sitting.
+    expect(cbt.match(/if \(exam\.status !== "PUBLISHED"\) throw new ConflictException\("This exam has been closed"\)/g) ?? []).toHaveLength(3);
     const from = cbt.indexOf("async requestAnswerRelease");
     const release = cbt.slice(from, cbt.indexOf('answerRelease: "REQUESTED"', from));
     expect(release.length).toBeGreaterThan(100);

@@ -5,15 +5,21 @@
 // auto-marks. The answer key exists on this screen only after the sitting
 // closes — the server withholds it until then.
 
-import type { CbtSittingViewDto, Serialized } from "@sms/types";
+import type { CbtSittingViewDto, CbtSyncResultDto, Serialized } from "@sms/types";
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { readApiError } from "@/lib/api-error";
+import { useOffline } from "@/components/offline/OfflineProvider";
+import { serverNow } from "@/lib/offline/clock";
+import { listOutbox } from "@/lib/offline/outbox";
+import { clearExamLog, loadExamLog, markSynced, merged, record, saveExamLog, unsynced, type ExamLog } from "@/lib/offline/exam-log";
 
 type Sitting = Serialized<CbtSittingViewDto>;
+/** saveAnswer's answer when there was no connection at all (the log holds it). */
+const OFFLINE = "__offline__";
 
 /**
  * Is this a question whose options fit two to a row?
@@ -29,10 +35,12 @@ export function shortOptions(choices: string[]): boolean {
   return choices.every((c) => c.length <= SHORT_OPTION_CHARS);
 }
 
+// The SERVER's clock as this device knows it (lib/offline/clock.ts): a pupil's
+// device set wrong must not show more — or less — time than the server allows.
 function useCountdown(deadline: string): number {
-  const [now, setNow] = React.useState(() => Date.now());
+  const [now, setNow] = React.useState(() => serverNow());
   React.useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
+    const id = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(id);
   }, []);
   return Math.max(0, Math.floor((new Date(deadline).getTime() - now) / 1000));
@@ -104,7 +112,50 @@ export function CbtExamRoom({
   const [s, setS] = React.useState<Sitting>(initial);
   const [msg, setMsg] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const open = s.status === "IN_PROGRESS";
+  const offline = useOffline();
+  const userId = offline?.userId ?? "";
+
+  // THE ANSWER LOG — every answer kept on the device first (lib/offline/exam-log).
+  // `onDevice` is what the school has not yet confirmed; `closedHere` is a paper
+  // that ended (submitted, or time up) with no connection: its answers are on
+  // the device and on their way, and nothing more may be written.
+  const logRef = React.useRef<ExamLog>({});
+  const [onDevice, setOnDevice] = React.useState<Record<string, true>>({});
+  const [closedHere, setClosedHere] = React.useState(false);
+  const putLog = React.useCallback(
+    (next: ExamLog) => {
+      logRef.current = next;
+      setOnDevice(Object.fromEntries(unsynced(next).map((e) => [e.questionId, true as const])));
+      if (userId) void saveExamLog(initial.sittingId, userId, next);
+    },
+    [initial.sittingId, userId],
+  );
+  // On arrival (including a reload with no connection), lay the answers the
+  // school has not confirmed over the paper the server last returned.
+  React.useEffect(() => {
+    if (!userId) return;
+    void (async () => {
+      // A paper this device already CLOSED (its submission waits in the
+      // outbox) stays closed after a reload — nothing more may be written.
+      const queued = (await listOutbox().catch(() => [])).some(
+        (i) => i.userId === userId && i.path === `${basePath}/sittings/${initial.sittingId}/sync`,
+      );
+      if (queued) setClosedHere(true);
+      const log = await loadExamLog(initial.sittingId, userId);
+      if (Object.keys(log).length === 0) return;
+      // A paper the pupil SUBMITTED takes nothing more: what is left here would
+      // only be refused. (One the CLOCK closed still takes what was given in time.)
+      if (!queued && initial.status === "SUBMITTED") {
+        void clearExamLog(initial.sittingId);
+        return;
+      }
+      logRef.current = log;
+      setOnDevice(Object.fromEntries(unsynced(log).map((e) => [e.questionId, true as const])));
+      setS((cur) => ({ ...cur, ...merged(cur, log) }));
+    })();
+  }, [initial.sittingId, initial.status, userId, basePath]);
+
+  const open = s.status === "IN_PROGRESS" && !closedHere;
 
   // Which questions are DONE. An objective question counts once a choice is
   // picked; a theory question once it holds non-blank text. (The old count used
@@ -258,22 +309,93 @@ export function CbtExamRoom({
           body: JSON.stringify(body),
         }).catch(() => null as unknown as Response);
         if (last?.ok) return null;
+        // NO CONNECTION is not a refusal: the answer is safe in the device's
+        // log and goes with the next sync. Only an answer the SERVER turned
+        // down is marked red.
+        if (!last) continue;
         mark(questionId, true);
         // A REFUSAL IS NOT A BLIP. 400/403/409 mean the server has decided —
         // the sitting is closed, the question is not on this paper — and
         // retrying it three more times only delays telling the candidate.
-        if (last && last.status < 500 && last.status !== 429) break;
+        if (last.status < 500 && last.status !== 429) break;
       }
-      return last ? await readApiError(last) : "The answer could not be sent. Check your connection.";
+      return last ? await readApiError(last) : OFFLINE;
     },
     [basePath, s.sittingId],
   );
+
+  /**
+   * Send every answer the school has not confirmed, in ONE batch. The server
+   * takes those given before the deadline, newest per question, and says what
+   * it did not take — so this says it too. With `submit`, the paper closes.
+   * Returns false when there was no connection.
+   */
+  const syncNow = React.useCallback(
+    async (submitIt: boolean): Promise<boolean> => {
+      const sent = unsynced(logRef.current);
+      if (sent.length === 0 && !submitIt) return true;
+      const body = { answers: sent.map(({ synced: _s, ...a }) => a), submit: submitIt || undefined };
+      const res = await fetch(`/api/sms/${basePath}/sittings/${s.sittingId}/sync`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).catch(() => null);
+      if (!res) return false;
+      if (!res.ok) {
+        setMsg(await readApiError(res));
+        return true;
+      }
+      const out = (await res.json()) as Serialized<CbtSyncResultDto>;
+      putLog(markSynced(logRef.current, sent));
+      for (const e of sent) mark(e.questionId, false);
+      setS({ ...out.sitting, ...merged(out.sitting, logRef.current) });
+      const notTaken = [
+        out.givenAfterTime ? `${out.givenAfterTime} given after time ended` : "",
+        out.olderThanHeld ? `${out.olderThanHeld} older than an answer the school already had` : "",
+        out.alreadyMarked ? `${out.alreadyMarked} already marked by your teacher` : "",
+      ].filter(Boolean);
+      if (notTaken.length) setMsg(`Not added: ${notTaken.join("; ")}.`);
+      return true;
+    },
+    [basePath, s.sittingId, putLog],
+  );
+
+  // While anything waits on the device, try every 15 seconds (never in a hidden
+  // tab). Each try is one request for all of them.
+  const waitingCount = Object.keys(onDevice).length;
+  React.useEffect(() => {
+    if (waitingCount === 0 || closedHere) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") void syncNow(false);
+    }, 15_000);
+    return () => window.clearInterval(t);
+  }, [waitingCount, closedHere, syncNow]);
+
+  // A closed paper whose answers are all confirmed leaves nothing on the device.
+  React.useEffect(() => {
+    if (s.status !== "IN_PROGRESS" && waitingCount === 0) void clearExamLog(s.sittingId);
+  }, [s.status, waitingCount, s.sittingId]);
+
+  /** Keep it on the device FIRST, then tell the school. */
+  const keep = (questionId: string, value: { choiceIndex?: number; text?: string }) => {
+    const entry = { questionId, ...value, at: new Date(serverNow()).toISOString() };
+    putLog(record(logRef.current, entry));
+    return entry;
+  };
+  const confirmed = (entry: { questionId: string; at: string }) => putLog(markSynced(logRef.current, [{ ...entry, synced: false }]));
 
   const pick = async (questionId: string, choiceIndex: number) => {
     if (!open) return;
     // Optimistic: the local mark lands immediately; the server save follows.
     setS((cur) => ({ ...cur, answers: { ...cur.answers, [questionId]: choiceIndex } }));
+    const entry = keep(questionId, { choiceIndex });
     const err = await saveAnswer(questionId, "answer", { questionId, choiceIndex });
+    if (err === null) confirmed(entry);
+    if (err === OFFLINE) {
+      mark(questionId, false);
+      setMsg(null);
+      return;
+    }
     mark(questionId, err !== null);
     setMsg(err);
   };
@@ -289,7 +411,14 @@ export function CbtExamRoom({
       // The same retry and the same marker. Reverting is NOT the answer here —
       // the candidate has typed an essay and destroying it would be worse than
       // the bug — so the text stays and the question is flagged unsaved.
+      const entry = keep(questionId, { text });
       const err = await saveAnswer(questionId, "answer-theory", { questionId, text });
+      if (err === null) confirmed(entry);
+      if (err === OFFLINE) {
+        mark(questionId, false);
+        setMsg(null);
+        return;
+      }
       mark(questionId, err !== null);
       setMsg(err);
     }, 800);
@@ -298,10 +427,36 @@ export function CbtExamRoom({
   async function submit() {
     setBusy(true);
     setMsg(null);
-    const res = await fetch(`/api/sms/${basePath}/sittings/${s.sittingId}/submit`, { method: "POST" });
+    // Answers still on the device go WITH the submission, in one batch.
+    if (unsynced(logRef.current).length > 0) {
+      const reached = await syncNow(true);
+      setBusy(false);
+      if (!reached) closeHere();
+      return;
+    }
+    const res = await fetch(`/api/sms/${basePath}/sittings/${s.sittingId}/submit`, { method: "POST" }).catch(() => null);
     setBusy(false);
-    if (res.ok) setS((await res.json()) as Sitting);
+    if (!res) closeHere();
+    else if (res.ok) setS((await res.json()) as Sitting);
     else setMsg(await readApiError(res));
+  }
+
+  /**
+   * NO CONNECTION AT THE END (submitted, or time up). The paper closes HERE —
+   * nothing more may be written — and its answers go to the device's outbox,
+   * which sends them once, with the submission, when the connection returns.
+   * The server still takes only answers given before the deadline.
+   */
+  function closeHere() {
+    setClosedHere(true);
+    if (offline) {
+      void offline.save({
+        path: `${basePath}/sittings/${s.sittingId}/sync`,
+        body: { answers: unsynced(logRef.current).map(({ synced: _s, ...a }) => a), submit: true },
+        label: `Exam — ${s.examTitle}`,
+      });
+    }
+    setMsg(null);
   }
 
   return (
@@ -423,13 +578,14 @@ export function CbtExamRoom({
                 // not taken is neither "answered" nor "still to do", and
                 // colouring it as answered is the lie being fixed.
                 const notSaved = unsaved[q.id] === true;
+                const here = !notSaved && onDevice[q.id] === true;
                 return (
                   <button
                     key={q.id}
                     type="button"
                     onClick={() => jumpTo(q.id)}
-                    aria-label={`Question ${i + 1}: ${notSaved ? "answered but NOT saved" : done ? "answered" : "not answered"}${q.type === "THEORY" ? " (theory)" : ""}`}
-                    title={notSaved ? `Question ${i + 1} — your answer has not been saved` : done ? `Question ${i + 1} — answered` : `Question ${i + 1} — not answered yet`}
+                    aria-label={`Question ${i + 1}: ${notSaved ? "answered but NOT saved" : here ? "answered, saved on this device" : done ? "answered" : "not answered"}${q.type === "THEORY" ? " (theory)" : ""}`}
+                    title={notSaved ? `Question ${i + 1} — your answer has not been saved` : here ? `Question ${i + 1} — saved on this device, sent when connected` : done ? `Question ${i + 1} — answered` : `Question ${i + 1} — not answered yet`}
                     className={cn(
                       "tnum grid h-8 w-8 place-items-center rounded-md border text-xs font-semibold transition-colors",
                       notSaved
@@ -490,6 +646,11 @@ export function CbtExamRoom({
                 {open && unsaved[q.id] && (
                   <span className="ml-2 rounded bg-destructive/15 px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase text-destructive">
                     not saved — choose again
+                  </span>
+                )}
+                {open && done && !unsaved[q.id] && onDevice[q.id] && (
+                  <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[0.65rem] font-semibold uppercase text-sky-700 dark:text-sky-300">
+                    saved on this device
                   </span>
                 )}
                 {open && !done && !unsaved[q.id] && (
@@ -570,6 +731,22 @@ export function CbtExamRoom({
           {s.questions.map((q, i) => (unsaved[q.id] ? i + 1 : null)).filter(Boolean).join(", ")}.
           Choose {unsavedCount === 1 ? "it" : "them"} again. Your paper is scored from what the
           server holds, not from what is shown here.
+        </p>
+      )}
+      {/* ON THE DEVICE, NOT LOST. Said in a calm colour on purpose: nothing is
+          wrong with these answers, the school just has not got them yet. */}
+      {open && waitingCount > 0 && (
+        <p className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-800 dark:text-sky-200">
+          No connection — {waitingCount === 1 ? "one answer is" : `${waitingCount} answers are`} saved on this device and will be
+          sent automatically when the connection returns. Keep working; the clock is the school&rsquo;s, and only answers given
+          before it ends count.
+        </p>
+      )}
+      {closedHere && (
+        <p className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-800 dark:text-sky-200">
+          Your paper is closed on this device. There is no connection, so your answers are saved here and will be sent to the
+          school — with your submission — as soon as there is one. If you close this page, they are sent the next time you
+          are signed in on this device with a connection; the bar at the top shows when they have gone.
         </p>
       )}
       {msg && <p className="text-sm text-destructive">{msg}</p>}

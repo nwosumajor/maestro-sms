@@ -2,9 +2,12 @@
 // and run exams; students (cbt.take) sit them. Every answer key stays
 // server-side until a sitting closes; the clock is server law.
 
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, Res, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
+import { cbtSyncSchema } from "./sync-schema";
 import { CBT_PERMISSIONS, CBT_BLUEPRINT_MAX_ITEMS, CBT_QUESTION_TYPES, CBT_INTEGRITY_BATCH_MAX, MODULES } from "@sms/types";
-import type { CbtAuthoringOptionsDto, CbtBankDto, CbtExamDto, CbtExamPageDto, CbtExamResultsDto, CbtSittingViewDto, CbtBankQuestionsDto, CbtAvailabilityDto, CbtMarkingQueueDto, CbtMarkingProgressDto, CbtIntegritySummaryDto } from "@sms/types";
+import type { CbtAuthoringOptionsDto, CbtBankDto, CbtExamDto, CbtExamPageDto, CbtExamResultsDto, CbtSittingViewDto,
+  CbtSyncResultDto, CbtBankQuestionsDto, CbtAvailabilityDto, CbtMarkingQueueDto, CbtMarkingProgressDto, CbtIntegritySummaryDto } from "@sms/types";
 import { z } from "zod";
 import { RequireModule } from "../auth/require-module.decorator";
 import { PerCandidateRateLimit } from "../auth/per-candidate-rate-limit.decorator";
@@ -413,6 +416,19 @@ export class CbtController {
     @Body(new ZodValidationPipe(integritySchema)) body: z.infer<typeof integritySchema>,
   ) {
     return this.cbt.recordIntegrityEvents(p, id, body.events);
+  }
+
+  /** Answers given offline reach the school here — once, however often resent. */
+  @PerCandidateRateLimit()
+  @Post("sittings/:id/sync")
+  @RequirePermission(CBT_PERMISSIONS.CBT_TAKE)
+  @UseInterceptors(IdempotencyInterceptor)
+  sync(
+    @CurrentPrincipal() p: Principal,
+    @Param("id") id: string,
+    @Body(new ZodValidationPipe(cbtSyncSchema)) body: z.infer<typeof cbtSyncSchema>,
+  ): Promise<CbtSyncResultDto> {
+    return this.cbt.syncAnswers(p, id, body);
   }
 
   @PerCandidateRateLimit()

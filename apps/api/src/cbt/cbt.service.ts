@@ -38,6 +38,8 @@ import type {
   CbtExamDto,
   CbtExamResultsDto,
   CbtSittingViewDto,
+  CbtSyncAnswerInput,
+  CbtSyncResultDto,
   CbtBankQuestionsDto,
   CbtBlueprintItem,
   CbtAvailabilityDto,
@@ -65,6 +67,9 @@ import { NotificationService } from "../notifications/notification.service";
 import { BrandingService } from "../branding/branding.service";
 import { renderPaperPdf } from "./paper-pdf";
 import { SUBMIT_GRACE_MS } from "../common/exam-grace";
+
+/** How long after an exam ends answers given offline may still reach the school (a power cut, not a week). */
+export const OFFLINE_EXAM_SYNC_WINDOW_MS = 8 * 3_600_000;
 import { likeLiteral } from "../common/like-literal";
 
 
@@ -1351,11 +1356,143 @@ export class CbtService {
       const order = sitting.questionIds as unknown as string[];
       if (!order.includes(questionId)) throw new BadRequestException("Not one of your questions");
       const answers = { ...((sitting.answers as Record<string, number> | null) ?? {}), [questionId]: choiceIndex };
+      // WHEN it was given — so an answer that reaches the school later from a
+      // device that was offline never overwrites this one (syncAnswers).
+      const answerTimes = { ...((sitting.answerTimes as Record<string, string> | null) ?? {}), [questionId]: new Date().toISOString() };
       await tx.cbtSitting.update({
         where: { id: sitting.id },
-        data: { answers: answers as unknown as Prisma.InputJsonValue },
+        data: { answers: answers as unknown as Prisma.InputJsonValue, answerTimes: answerTimes as Prisma.InputJsonValue },
       });
       return { ok: true as const };
+    });
+  }
+
+  /**
+   * ANSWERS GIVEN WITHOUT A CONNECTION, reaching the school later.
+   *
+   * The exam room saves each answer on the device first (with WHEN it was
+   * given) and sends it when it can. A connection that drops at minute 30 of a
+   * 60-minute paper used to cost the pupil everything after minute 30: every
+   * later save failed, and the first read after the deadline closed the sitting
+   * with them missing. Rules, each one a way this could be wrong:
+   *   - THE CLOCK IS STILL SERVER LAW for what counts: an answer is taken only
+   *     if it was GIVEN by the deadline (+ the shared submit grace). One given
+   *     after time ended is refused and COUNTED, never silently kept.
+   *   - The batch must ARRIVE within OFFLINE_EXAM_SYNC_WINDOW_MS of the end —
+   *     long enough for a power cut, short enough that a paper is not open for
+   *     days. Later than that, a teacher decides.
+   *   - A newer answer already held wins (answerTimes), so a device that was
+   *     offline cannot overwrite one the pupil gave later elsewhere.
+   *   - A theory answer a teacher has ALREADY MARKED is not changed under them.
+   *   - A paper the pupil SUBMITTED takes nothing more. One the clock closed
+   *     (EXPIRED) takes what was given in time, and is RE-SCORED.
+   *   - Answers that arrive after time ended are RECORDED on the sitting
+   *     (lateSyncAt / lateSyncAnswers) and shown to staff with the result — a
+   *     device clock can be wrong or altered, so a person should see it. A FACT
+   *     about the paper, never a penalty (Golden Rule #8).
+   * The answer key never travels to the device; marking stays here.
+   */
+  async syncAnswers(
+    p: Principal,
+    sittingId: string,
+    input: { answers: CbtSyncAnswerInput[]; submit?: boolean },
+  ): Promise<CbtSyncResultDto> {
+    for (const a of input.answers) {
+      if (typeof a.text === "string" && a.text.length > CBT_THEORY_ANSWER_MAX) {
+        throw new BadRequestException(`An answer may be at most ${CBT_THEORY_ANSWER_MAX} characters`);
+      }
+    }
+    return this.db.runAsTenant(this.ctx(p), async (tx) => {
+      const sitting = await tx.cbtSitting.findFirst({ where: { id: sittingId, studentId: p.userId } });
+      if (!sitting) throw new NotFoundException("Sitting not found");
+      const exam = await tx.cbtExam.findFirst({ where: { id: sitting.examId } });
+      if (!exam) throw new NotFoundException("Sitting not found");
+      if (sitting.status === "SUBMITTED") {
+        throw new ConflictException("You submitted this paper, so answers given after that were not added.");
+      }
+      if (exam.status !== "PUBLISHED") throw new ConflictException("This exam has been closed");
+      const now = Date.now();
+      const deadline = Math.min(sitting.startedAt.getTime() + exam.durationMinutes * 60_000, exam.endAt.getTime());
+      if (now > deadline + OFFLINE_EXAM_SYNC_WINDOW_MS) {
+        throw new ConflictException(
+          `These answers reached the school more than ${OFFLINE_EXAM_SYNC_WINDOW_MS / 3_600_000} hours after the exam ended, so they could not be added automatically. Show this screen to your teacher.`,
+        );
+      }
+
+      const order = new Set(sitting.questionIds as unknown as string[]);
+      const ids = [...new Set(input.answers.map((a) => a.questionId))].filter((id) => order.has(id));
+      const types = new Map(
+        (await tx.cbtQuestion.findMany({ where: { id: { in: ids } }, select: { id: true, type: true } })).map((q) => [q.id, q.type]),
+      );
+      const marked = new Set(
+        (
+          await tx.cbtTheoryAnswer.findMany({
+            where: { sittingId: sitting.id, marksAwarded: { not: null } },
+            select: { questionId: true },
+          })
+        ).map((r) => r.questionId),
+      );
+      const answers = { ...((sitting.answers as Record<string, number | null> | null) ?? {}) };
+      const times = { ...((sitting.answerTimes as Record<string, string> | null) ?? {}) };
+      const out = { applied: 0, givenAfterTime: 0, olderThanHeld: 0, alreadyMarked: 0 };
+
+      const sorted = [...input.answers].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      for (const a of sorted) {
+        if (!order.has(a.questionId)) throw new BadRequestException("Not one of your questions");
+        const at = Date.parse(a.at);
+        if (Number.isNaN(at)) throw new BadRequestException("Each answer needs the time it was given");
+        // Given before the paper existed, or after time ended: not an answer to this sitting.
+        if (at < sitting.startedAt.getTime() - 60_000 || at > deadline + SUBMIT_GRACE_MS) {
+          out.givenAfterTime++;
+          continue;
+        }
+        const held = times[a.questionId] ? Date.parse(times[a.questionId]!) : -Infinity;
+        if (held >= at) {
+          out.olderThanHeld++;
+          continue;
+        }
+        if (types.get(a.questionId) === "THEORY") {
+          if (marked.has(a.questionId)) {
+            out.alreadyMarked++;
+            continue;
+          }
+          const text = a.text ?? "";
+          await tx.cbtTheoryAnswer.upsert({
+            where: { sittingId_questionId: { sittingId: sitting.id, questionId: a.questionId } },
+            update: { text },
+            create: { schoolId: p.schoolId, examId: sitting.examId, sittingId: sitting.id, questionId: a.questionId, studentId: p.userId, text },
+          });
+        } else {
+          if (a.choiceIndex === null || a.choiceIndex === undefined) delete answers[a.questionId];
+          else answers[a.questionId] = a.choiceIndex;
+        }
+        times[a.questionId] = new Date(at).toISOString();
+        out.applied++;
+      }
+
+      const late = now > deadline + SUBMIT_GRACE_MS && out.applied > 0;
+      const lateByMinutes = late ? Math.ceil((now - deadline) / 60_000) : null;
+      await tx.cbtSitting.update({
+        where: { id: sitting.id },
+        data: {
+          answers: answers as unknown as Prisma.InputJsonValue,
+          answerTimes: times as Prisma.InputJsonValue,
+          ...(late ? { lateSyncAt: new Date(now), lateSyncAnswers: (sitting.lateSyncAnswers ?? 0) + out.applied } : {}),
+        },
+      });
+
+      if (sitting.status === "EXPIRED" && out.applied > 0) {
+        // Closed by the clock while the pupil was offline: what they gave in
+        // time now counts, so the score is recomputed by the SAME rule.
+        const { score, total } = await this.scoreOf(tx, { questionIds: sitting.questionIds, answers });
+        await tx.cbtSitting.update({ where: { id: sitting.id }, data: { score, total } });
+      } else if (sitting.status === "IN_PROGRESS" && (input.submit || this.timeUp(sitting.startedAt, exam, new Date(now)))) {
+        await this.finalize(tx, p, sitting.id, input.submit && now <= deadline + SUBMIT_GRACE_MS ? "SUBMITTED" : "EXPIRED");
+      }
+      await this.log(tx, p, "cbt.sitting.sync", sitting.id, { ...out, lateByMinutes, submit: Boolean(input.submit) });
+
+      const fresh = await tx.cbtSitting.findFirst({ where: { id: sitting.id } });
+      return { ...out, lateByMinutes, sitting: await this.sittingView(tx, exam, fresh!, p) };
     });
   }
 
@@ -1588,6 +1725,7 @@ export class CbtService {
         total: s.total,
         startedAt: s.startedAt,
         submittedAt: s.submittedAt,
+        lateSync: s.lateSyncAt ? { at: s.lateSyncAt, answers: s.lateSyncAnswers ?? 0 } : null,
       }));
       // Sorted HERE, not in SQL: the theory marks live in another table, so the
       // database cannot order by what a script actually scored.
@@ -1644,6 +1782,8 @@ export class CbtService {
           text,
         },
       });
+      const answerTimes = { ...((sitting.answerTimes as Record<string, string> | null) ?? {}), [questionId]: new Date().toISOString() };
+      await tx.cbtSitting.update({ where: { id: sitting.id }, data: { answerTimes: answerTimes as Prisma.InputJsonValue } });
       return { ok: true as const };
     });
   }
@@ -2243,6 +2383,19 @@ export class CbtService {
   private async finalize(tx: TenantTx, p: Principal, sittingId: string, status: "SUBMITTED" | "EXPIRED"): Promise<void> {
     const sitting = await tx.cbtSitting.findFirst({ where: { id: sittingId } });
     if (!sitting || sitting.status !== "IN_PROGRESS") return;
+    const { score, total } = await this.scoreOf(tx, sitting);
+    const updated = await tx.cbtSitting.updateMany({
+      where: { id: sittingId, status: "IN_PROGRESS" },
+      data: { status, submittedAt: new Date(), score, total },
+    });
+    if (updated.count > 0) {
+      await this.log(tx, p, "cbt.sitting.finalize", sittingId, { status, score, total });
+    }
+  }
+
+  /** The objective score and the paper's ceiling — ONE rule, used on close and
+   *  when answers given offline reach a closed sitting (syncAnswers). */
+  private async scoreOf(tx: TenantTx, sitting: { questionIds: unknown; answers: unknown }): Promise<{ score: number; total: number }> {
     const order = sitting.questionIds as unknown as string[];
     const answers = (sitting.answers as Record<string, number> | null) ?? {};
     const questions = await tx.cbtQuestion.findMany({
@@ -2261,13 +2414,7 @@ export class CbtService {
     // `total` is the whole paper's mark ceiling: 1 per objective + maxMarks per
     // theory, so a partially-marked script never looks like a low score.
     const total = questions.reduce((n, q) => n + (q.type === "THEORY" ? q.maxMarks : 1), 0);
-    const updated = await tx.cbtSitting.updateMany({
-      where: { id: sittingId, status: "IN_PROGRESS" },
-      data: { status, submittedAt: new Date(), score, total },
-    });
-    if (updated.count > 0) {
-      await this.log(tx, p, "cbt.sitting.finalize", sittingId, { status, score, total });
-    }
+    return { score, total };
   }
 
   /** The student-safe view: answerIndex appears ONLY after the sitting closes
