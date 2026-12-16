@@ -72,6 +72,7 @@ export const PEOPLE_GUIDES: ModuleGuide[] = [
       },
     ],
     rules: [
+      "Clock-in works OFFLINE: the kiosk display keeps the next eight hours of codes in memory (GET /hr/attendance/kiosk/codes, audited) and a clock-in recorded offline is checked against the code for the moment it CLAIMS, so it stays proof of presence. It replaces the evening sweep's automatic absence if it syncs after 19:00.",
       "A candidate who is not hired has their CV removed 6 months after being turned down.",
       "Payroll is implemented for Nigeria and the UK (England, Wales, Northern Ireland); elsewhere a run is refused rather than computed with the wrong rules.",
     ],

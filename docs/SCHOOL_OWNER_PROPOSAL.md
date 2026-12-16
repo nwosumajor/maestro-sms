@@ -162,7 +162,7 @@ Add to that: two-factor authentication, escalating lockout after repeated failed
 
 ### 2. Built for Nigeria, not localized to it
 
-Naira-first with kobo-exact accounting. Paystack settlement to your own account. PAYE bands, pension, and NHF in payroll. WAEC/JAMB-style CBT. NDPR-aligned consent, retention, and data-subject rights (export and governed erasure). Report cards and letters in the formats Nigerian schools actually use. Competing products bolt this on; we started here.
+Naira-first with kobo-exact accounting. Paystack settlement to your own account. PAYE bands, pension, and NHF in payroll. WAEC/JAMB-style CBT. NDPR-aligned consent, retention, and data-subject rights (export and governed erasure). Report cards and letters in the formats Nigerian schools actually use. And it keeps working through NEPA and a dropped network: registers, the gate scan desk, staff clock-in, score entry, pupil registration and CBT exams carry on offline and sync on their own when the connection returns — each record once, at the time it happened, under the same rules as online. Competing products bolt this on; we started here.
 
 ### 3. Governance, not just record-keeping
 
@@ -216,6 +216,8 @@ Your branding (logo, colours) applies across the portal, report cards, and certi
 **Where does fee money go?** Directly to your school's bank account via gateway settlement split. The platform never holds your funds.
 
 **What if we stop paying?** Your data is never destroyed and your plan is never erased. Access narrows to the core teaching tier after a grace period, and full access restores the moment payment lands. Financial and academic records are append-only throughout.
+
+**What happens when the power or the network goes?** Registers, the ID-card scan desk, staff clock-in, score entry, pupil registration and CBT exams already started keep working on the device, and sync automatically when the connection returns — each item once, timed when it happened, so a pupil scanned at 07:40 is on time even if the scan arrives at noon. A pupil who loses the connection mid-exam loses nothing, and the answer key never leaves the school's server. Payments, approvals and publishing results always need a connection, by design. The one habit we ask of staff: open the pages they need each morning while connected.
 
 **Can our data leak to another school on the platform?** The database itself enforces school isolation on every row of every table — verified by automated tests on every release. Cross-school access attempts don't even learn a record exists.
 
