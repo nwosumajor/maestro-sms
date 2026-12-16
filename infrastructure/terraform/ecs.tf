@@ -182,6 +182,9 @@ resource "aws_ecs_task_definition" "web" {
       { name = "API_BASE_URL", value = "http://${local.api_service_dns}:3001" },
       { name = "AUTH_URL", value = "https://${var.domain_name}" },
       { name = "AUTH_TRUST_HOST", value = "true" },
+      # connect-src must admit the bucket, or every browser upload (a PUT to a
+      # presigned URL, virtual-hosted on AWS) is refused as "Failed to fetch".
+      { name = "STORAGE_UPLOAD_ORIGINS", value = "https://${aws_s3_bucket.documents.bucket_regional_domain_name}" },
     ]
     secrets = [
       { name = "AUTH_SECRET", valueFrom = local.secret_arns["auth-secret"] },

@@ -166,6 +166,9 @@ services:
       SESSION_CLAIMS_REFRESH_SEC: ${SESSION_CLAIMS_REFRESH_SEC:-}
       # Server-side + BFF calls reach the backend over the internal network.
       API_BASE_URL: http://backend:3001
+      # Origins the browser may upload to (CSP connect-src). Empty locally: the
+      # stub storage is same-origin. Production sets it from S3_ENDPOINT.
+      STORAGE_UPLOAD_ORIGINS: ${STORAGE_UPLOAD_ORIGINS:-}
     depends_on:
       - backend
     networks: [appnet]
