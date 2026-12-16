@@ -1151,6 +1151,12 @@ model OfflineSubmission {
   status     String
   httpStatus Int?
   response   Json?
+  /// When the work was DONE on the device (the outbox's `occurredAt`, on the
+  /// server's clock) — so the admin report can say how late it arrived. Null
+  /// for a row written before this column, or a value the server refused.
+  recordedAt DateTime?
+  /// What the person saw in their own queue ("Register — JSS 1A, 15 Dec").
+  label      String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
 
@@ -1159,5 +1165,6 @@ model OfflineSubmission {
   @@unique([schoolId, userId, key])
   @@index([schoolId])
   @@index([createdAt])
+  @@index([schoolId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("offline_submission")
 }

@@ -1,6 +1,6 @@
 # API Reference — School Management System
 
-Every HTTP endpoint the NestJS API (`apps/api`) declares: **1065 routes across 108 controllers.**
+Every HTTP endpoint the NestJS API (`apps/api`) declares: **1066 routes across 109 controllers.**
 
 > **This file is GENERATED** — `pnpm --filter @sms/api build:api-doc`. Do not hand-edit it; a route added to a controller appears here on the next run, and `api-doc-is-current.spec.ts` fails the build if it has not been. To improve a description, edit `apps/api/scripts/api-doc-purposes.json` or write a doc comment on the handler.
 
@@ -1256,6 +1256,7 @@ Every HTTP endpoint the NestJS API (`apps/api`) declares: **1065 routes across 1
 |---|---|---|---|
 | GET | `/admin/export/staff.csv` | 🔑 `rbac.manage` | Staff Csv |
 | GET | `/admin/export/students.csv` | 🔑 `rbac.manage` | Students Csv |
+| GET | `/admin/offline-sync` | 🔑 `offline.sync.read` | Report |
 | GET | `/admin/roles` | 🔑 `rbac.manage` | Roles |
 | GET | `/admin/security/mfa-policy` | 🔑 `rbac.manage` | Per-school "require MFA for all staff" policy (staff = any role but student/parent; super_admin exempt) |
 | PUT | `/admin/security/mfa-policy` | 🔑 `rbac.manage` · ⬆️ step-up | Per-school "require MFA for all staff" policy (staff = any role but student/parent; super_admin exempt) |

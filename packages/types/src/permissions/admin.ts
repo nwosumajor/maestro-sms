@@ -22,5 +22,11 @@ export const ADMIN_PERMISSIONS = {
    *  hold: authorising an exam roster through a messaging permission means the
    *  roster breaks silently the day someone revokes messaging. */
   PEOPLE_READ: "directory.people.read",
+  /** Read the school's offline-sync report: what staff devices sent from the
+   *  offline queue in the last 30 days, what the server REFUSED (which only the
+   *  sender's own device otherwise knows), and who last synced. principal /
+   *  school_admin. Read-only: nothing on it can be sent or changed by anyone
+   *  but the person who recorded it. */
+  OFFLINE_SYNC_READ: "offline.sync.read",
 } as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[keyof typeof ADMIN_PERMISSIONS];

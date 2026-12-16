@@ -41,6 +41,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
  },
  {
   "method": "GET",
+  "path": "/admin/offline-sync",
+  "dir": "admin",
+  "section": "School administration",
+  "permissions": [
+   "offline.sync.read"
+  ],
+  "module": null,
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Report"
+ },
+ {
+  "method": "GET",
   "path": "/admin/roles",
   "dir": "admin",
   "section": "School administration",

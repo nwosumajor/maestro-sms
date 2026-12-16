@@ -29,7 +29,16 @@ async function proxy(req: NextRequest, ctx: { params: { path: string[] } }) {
   // A retried mutation names itself so the API can answer it ONCE (stage 4:
   // a payment checkout is never opened twice for one click).
   const idem = req.headers.get("idempotency-key");
-  if (idem) headers["Idempotency-Key"] = idem;
+  if (idem) {
+    headers["Idempotency-Key"] = idem;
+    // Only beside a key (i.e. from the offline queue): when the work was done
+    // and what its owner saw, for the admin offline-sync report. The API
+    // validates both and never decides anything on them.
+    for (const h of ["x-offline-recorded-at", "x-offline-label"]) {
+      const v = req.headers.get(h);
+      if (v) headers[h] = v;
+    }
+  }
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     // Pass the ORIGINAL content type through and forward RAW BYTES, matching the

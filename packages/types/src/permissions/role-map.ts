@@ -61,7 +61,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
   board: ["poll.vote", "discussion.participate", "discipline.file", "form.respond", "class.read", "grade.read", "integrity.report.read", "workflow.read", "workflow.veto", "notification.read", "fee.read", "fee.report.read", "document.read", "timetable.read", "message.read", "message.send", "event.read", "announcement.read", "billing.read", "scholarship.read",
   ],
   // Principal: full operational view of their school (can grade, review workflows).
-  principal: ["directory.people.read", "cbt.review", "attendance.amend.review", "member.scan", 
+  principal: ["directory.people.read", "offline.sync.read", "cbt.review", "attendance.amend.review", "member.scan", 
     // Stage 2 of a pupil's exit — the principal ALONE authorises it.
     //
     // AND DELIBERATELY NOT THE STAGE-1 PERMISSION. A principal holding both is
@@ -108,7 +108,7 @@ export const ROLE_PERMISSIONS: Record<string, readonly string[]> = {
     "scholarship.read", "scholarship.apply",
   ],
   // School Administrator: SIS / enrollment / workflows — but NOT grade books, NOT veto.
-  school_admin: ["directory.people.read", "cbt.review", "attendance.amend.review", "member.scan", 
+  school_admin: ["directory.people.read", "offline.sync.read", "cbt.review", "attendance.amend.review", "member.scan", 
     // Stage 1 of a pupil exit — raise it, or approve one a colleague raised.
     // NOT the approve half: ending a child's access takes two people.
     "student.exit.request",

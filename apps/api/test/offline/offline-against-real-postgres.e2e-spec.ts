@@ -12,7 +12,10 @@ import { prisma } from "@sms/db";
 import { PrismaTenantService } from "../../src/foundation/prisma-tenant.service";
 import { AuditLogService } from "../../src/foundation/audit-log.service";
 import { MemberScanService } from "../../src/certificate/member-scan.service";
+import { ConflictException } from "@nestjs/common";
+import { throwError } from "rxjs";
 import { IdempotencyInterceptor } from "../../src/common/idempotency.interceptor";
+import { OfflineSyncService } from "../../src/admin/offline-sync.service";
 import { ensureRoles } from "../support/ensure-roles";
 import { ensureSystemActor } from "../support/system-actor";
 
@@ -94,5 +97,52 @@ d("offline work (real Postgres)", () => {
     expect(second).toEqual(first);
     const rows = (await admin.query(`SELECT status, "schoolId" FROM offline_submission WHERE "userId" = $1`, [DESK])).rows;
     expect(rows).toEqual([{ status: "DONE", schoolId: S }]);
+  });
+
+  it("the admin offline-sync report: what arrived, what was refused and why, who sent it — this school only", async () => {
+    const guard = new IdempotencyInterceptor(tenant);
+    const recordedAt = Date.now() - 3 * 60 * 60 * 1000; // done three hours ago, offline
+    const send = (key: string, path: string, by: string, handler: { handle: () => unknown }) => {
+      const res = { statusCode: 201, status(n: number) { this.statusCode = n; return this; } };
+      const req = {
+        headers: { "idempotency-key": key, "x-offline-recorded-at": String(recordedAt), "x-offline-label": encodeURIComponent("Register — JSS 2A, 15 Dec") },
+        principal: { schoolId: S, userId: by }, method: "POST", route: { path },
+      };
+      const ctx = { switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }) } as never;
+      return lastValueFrom(guard.intercept(ctx, handler as never)).catch((e: unknown) => e);
+    };
+    await send("report-ok-0001", "/classes/:classId/attendance", PUPIL, { handle: () => of({ saved: true }) });
+    await send("report-no-0001", "/term-results", PUPIL, {
+      handle: () => throwError(() => new ConflictException("Test score changed on the server since this was entered (was 12, now 15).")),
+    });
+    // A claim that never finished, and one in ANOTHER school that must not show.
+    await admin.query(`INSERT INTO offline_submission (id,"schoolId","userId",key,route,status,"createdAt","updatedAt") VALUES ($1,$2,$3,'report-stuck-01','POST /members/scan/:code','PENDING',now() - interval '20 minutes',now())`, [randomUUID(), S, DESK]);
+    await admin.query(`INSERT INTO offline_submission (id,"schoolId","userId",key,route,status,"httpStatus","updatedAt") VALUES ($1,$2,$3,'report-other-01','POST /term-results','DONE',409,now())`, [randomUUID(), OTHER, FOREIGN]);
+
+    const svc = new OfflineSyncService(tenant, new AuditLogService());
+    const me = { schoolId: S, userId: DESK, roles: ["principal"], permissions: ["offline.sync.read"] } as never;
+    const all = await svc.report(me, { view: "all", page: 1 });
+    // The earlier test left one DONE scan by the desk; plus the three above in THIS school.
+    expect(all.summary).toMatchObject({ sent: 4, accepted: 2, refused: 1, stuck: 1, people: 2 });
+    expect(all.total).toBe(4);
+    expect(all.rows.map((r) => r.userName)).not.toContain("Elsewhere Pupil");
+
+    const refused = await svc.report(me, { view: "refused", page: 1 });
+    expect(refused.total).toBe(1);
+    const [r] = refused.rows;
+    expect(r).toMatchObject({ kind: "Marks", outcome: "REFUSED", userName: "Ada Pupil", label: "Register — JSS 2A, 15 Dec" });
+    expect(r.reason).toContain("was 12, now 15");
+    expect(r.delayMinutes).toBeGreaterThanOrEqual(179);
+    expect(refused.summary.sent).toBe(4); // the summary never narrows with the view
+
+    const ada = await svc.report(me, { view: "all", userId: PUPIL, page: 1 });
+    expect(ada.total).toBe(2);
+    expect(ada.people.find((x) => x.userId === PUPIL)).toMatchObject({ sent: 2, refused: 1 });
+
+    const processing = await svc.report(me, { view: "processing", page: 1 });
+    expect(processing.rows.map((x) => x.outcome)).toEqual(["PROCESSING"]);
+
+    const audited = (await admin.query(`SELECT count(*)::int AS n FROM audit_log WHERE "schoolId" = $1 AND action = 'offline_sync.report.read'`, [S])).rows[0].n;
+    expect(audited).toBe(4);
   });
 });

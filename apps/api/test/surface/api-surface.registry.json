@@ -265,6 +265,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "GET /admin/offline-sync": {
+      "kind": "ui",
+      "note": "referenced by a literal path in apps/web"
+    },
     "GET /admin/users": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"

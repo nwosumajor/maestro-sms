@@ -145,7 +145,14 @@ async function doFlush(
       res = await Promise.race([
         fetchImpl(`/api/sms/${item.path}`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "Idempotency-Key": item.id },
+          headers: {
+            "Content-Type": "application/json",
+            "Idempotency-Key": item.id,
+            // For the school's offline-sync report: when it was done, and what
+            // its owner saw in their queue. Encoded — a header is ASCII.
+            "X-Offline-Recorded-At": String(Math.round(item.occurredAt)),
+            "X-Offline-Label": encodeURIComponent(item.label.slice(0, 120)),
+          },
           body: JSON.stringify(item.body),
           cache: "no-store",
           signal: abort.signal,

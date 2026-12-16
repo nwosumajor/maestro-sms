@@ -47,6 +47,7 @@ const ALWAYS_ON: Record<string, string> = {
     "Accessibility accommodations for integrity monitoring. CLAUDE.md is explicit that paste-blocking MUST have a per-student exemption or it becomes discriminatory; making that accommodation contingent on a paid module would be exactly the wrong way round.",
   NotificationController: "The inbox. Every module notifies through it, including the ones telling a school its subscription lapsed.",
   AdminController: "The admin dashboard and RBAC. A school must be able to manage its own people at any tier.",
+  OfflineSyncController: "The offline-sync report. Offline registers, clock-ins and marks work on every plan, so seeing what they sent must too.",
   OperatorController: "The platform owner's console. It manages subscriptions and cannot depend on one.",
   StaleGameController:
     "The operator's run-now for the stale-game sweep (cross-tenant, platform.operate). The platform's own " +
