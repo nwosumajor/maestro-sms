@@ -45,6 +45,55 @@ import { TENANT_DATABASE, type Principal, type TenantDatabase } from "../integri
 export const IDEMPOTENCY_KEY_SHAPE = /^[A-Za-z0-9_-]{8,100}$/;
 /** The body `code` of the one 409 that means "still running — send again later". */
 export const IDEMPOTENCY_IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS";
+/** Headers the outbox sends beside the key, for the admin report only. */
+export const OFFLINE_RECORDED_AT_HEADER = "x-offline-recorded-at";
+export const OFFLINE_LABEL_HEADER = "x-offline-label";
+const LABEL_MAX = 120;
+/** A recorded moment older than this is not believed (the report's window is 30 days). */
+const RECORDED_MAX_AGE_MS = 60 * 24 * 60 * 60 * 1000;
+const RECORDED_MAX_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * What the device says about the item, for the REPORT. Never trusted for any
+ * decision — each route judges the moment from its own validated body
+ * (`occurredAt`) — so a bad value is dropped to null rather than refused:
+ * a mis-set label must never stop a register from being saved.
+ */
+export function offlineReportFields(
+  headers: Record<string, string | string[] | undefined>,
+  nowMs: number = Date.now(),
+): { recordedAt: Date | null; label: string | null } {
+  const one = (h: string) => {
+    const v = headers[h];
+    return (Array.isArray(v) ? v[0] : v)?.trim() || undefined;
+  };
+  let recordedAt: Date | null = null;
+  const at = one(OFFLINE_RECORDED_AT_HEADER);
+  if (at && /^\d{1,15}$/.test(at)) {
+    const ms = Number(at);
+    if (ms <= nowMs + RECORDED_MAX_SKEW_MS && ms >= nowMs - RECORDED_MAX_AGE_MS) recordedAt = new Date(ms);
+  }
+  let label: string | null = null;
+  const raw = one(OFFLINE_LABEL_HEADER);
+  if (raw) {
+    try {
+      // Sent URI-encoded (a header is ASCII; a class may be "JSS 1 — Ọ̀mọ").
+      // Control characters are stripped: this is shown on an admin page.
+      const decoded = decodeURIComponent(raw);
+      let clean = "";
+      for (const ch of decoded) {
+        const c = ch.charCodeAt(0);
+        clean += c < 0x20 || c === 0x7f ? " " : ch;
+      }
+      const text = clean.replace(/\s+/g, " ").trim();
+      label = text ? text.slice(0, LABEL_MAX) : null;
+    } catch {
+      label = null;
+    }
+  }
+  return { recordedAt, label };
+}
+
 /** A 4xx that is a FINAL answer (stored and replayed), not a passing condition. */
 const isFinalRefusal = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429;
 
@@ -70,8 +119,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
     if (!p) return next.handle(); // the guard has already refused anybody unauthenticated
     const tctx = { schoolId: p.schoolId, userId: p.userId };
     const route = `${req.method} ${req.route?.path ?? ""}`.slice(0, 200);
+    const report = offlineReportFields(req.headers);
 
-    return from(this.claim(tctx, key, route)).pipe(
+    return from(this.claim(tctx, key, route, report)).pipe(
       mergeMap((prior) => {
         if (prior) {
           // Already decided: give back exactly what the first attempt got.
@@ -103,10 +153,13 @@ export class IdempotencyInterceptor implements NestInterceptor {
     tctx: { schoolId: string; userId: string },
     key: string,
     route: string,
+    report: { recordedAt: Date | null; label: string | null } = { recordedAt: null, label: null },
   ): Promise<{ httpStatus: number; response: unknown } | null> {
     try {
       await this.db.runAsTenant(tctx, (tx) =>
-        tx.offlineSubmission.create({ data: { schoolId: tctx.schoolId, userId: tctx.userId, key, route, status: "PENDING" } }),
+        tx.offlineSubmission.create({
+          data: { schoolId: tctx.schoolId, userId: tctx.userId, key, route, status: "PENDING", recordedAt: report.recordedAt, label: report.label },
+        }),
       );
       return null;
     } catch (e) {

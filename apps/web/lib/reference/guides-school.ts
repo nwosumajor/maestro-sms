@@ -13,10 +13,11 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
     roles: [
       { role: "School administrator / principal (rbac.manage)", does: "Creates staff accounts, assigns and removes roles, sets the staff MFA policy." },
       { role: "A different senior", does: "Approves any grant touching the junior-administrator tier." },
+      { role: "Principal / school administrator (offline.sync.read)", does: "Reads the offline-sync report: what staff devices sent from their offline queue in the last 30 days, and what the server refused." },
     ],
     summary:
       "Staff accounts and roles. Nobody may remove their own administrator or principal role, the last managing role cannot be removed, and appointing a junior administrator is maker-checker. Role changes need the password again.",
-    paths: ["/admin/users", "/admin/roles", "/admin/security", "/dashboard", "/search", "/directory"],
+    paths: ["/admin/users", "/admin/roles", "/admin/security", "/admin/offline-sync", "/dashboard", "/search", "/directory"],
     flows: [
       {
         title: "People and roles",
@@ -24,6 +25,12 @@ export const SCHOOL_GUIDES: ModuleGuide[] = [
           { who: "Administrator", text: "List and create staff accounts (they receive a set-password link); see the roles available.", routes: ["GET /admin/users", "POST /admin/users", "GET /admin/roles"] },
           { who: "Administrator", text: "Assign or remove a role (password re-confirmed; your own managing role and the school's last one are protected; a junior-administrator grant becomes an approval).", routes: ["POST /admin/users/:userId/roles", "DELETE /admin/users/:userId/roles/:roleName"] },
           { who: "Administrator", text: "Require two-factor authentication for all staff.", routes: ["GET /admin/security/mfa-policy", "PUT /admin/security/mfa-policy"] },
+        ],
+      },
+      {
+        title: "Offline sync",
+        steps: [
+          { who: "Principal / administrator", text: "Admin → Offline sync: everything staff devices sent from their offline queue in the last 30 days (who, what, when it was done on the device, when it arrived, how late), what the server REFUSED and in its own words, anything stuck, and who last sent offline work. Read-only and audited; only the person who recorded an item can resend or fix it, on their own Sync page. Work still WAITING on a device cannot be listed — the server has not received it.", routes: ["GET /admin/offline-sync"] },
         ],
       },
       {

@@ -100,3 +100,16 @@ is taken against:
   through the outbox with `submit: true`; it stays closed across a reload.
   Exam pages open offline via `OFFLINE_PAGE_PREFIXES` (`/cbt/sitting/`,
   `/scholarships/sitting/`) — the kept page holds the questions, never the key.
+- **THE SCHOOL SEES WHAT ARRIVED, NEVER WHAT WAITS.** `/admin/offline-sync`
+  (`GET /admin/offline-sync`, `offline.sync.read`: principal / school_admin,
+  audited, read-only) reads `offline_submission`: the last 30 days of outbox
+  sends — who, what, done-on-device vs arrived, SAVED / REFUSED (the server's own
+  `message`, never the stored body) / PROCESSING, a stuck count (PENDING > 5 min)
+  and who last sent. A refusal used to be known only to the sender's device.
+  The outbox sends `X-Offline-Recorded-At` (its `occurredAt`) and
+  `X-Offline-Label` (URI-encoded) beside the key; the BFF forwards them ONLY with
+  a key, and `offlineReportFields` DROPS a bad value to null rather than refusing
+  — they feed the report and decide nothing. Work still WAITING on a device
+  cannot be listed (the server has not got it) and the page says so.
+  `OFFLINE_ROUTE_KINDS` names every offline door; gate
+  `the-offline-sync-report.spec` computes the doors from the controllers.
