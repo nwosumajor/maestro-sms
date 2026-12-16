@@ -19,7 +19,9 @@ import {
 } from "@sms/types";
 import { classIdsTaughtBy, teacherIdsOfClasses, teachesAnyOf } from "../common/teaches";
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import { reportedTermGrade, resolveGradeBands, SCHOLARSHIP_APPLICATION_STATUSES, type StoredTermResult, type ScholarshipPortalDto, type ScholarshipApplicationDto, type ScholarshipApplicationStatus, type ScholarshipSchoolPageDto, type CbtSittingViewDto, type ScholarshipExamPaperDto } from "@sms/types";
+import { reportedTermGrade, resolveGradeBands, SCHOLARSHIP_APPLICATION_STATUSES, type StoredTermResult, type ScholarshipPortalDto, type ScholarshipApplicationDto, type ScholarshipApplicationStatus, type ScholarshipSchoolPageDto, type CbtSittingViewDto,
+  CbtSyncAnswerInput,
+  CbtSyncResultDto, type ScholarshipExamPaperDto } from "@sms/types";
 import {
   AUDIT_LOG_SERVICE,
   TENANT_DATABASE,
@@ -203,6 +205,11 @@ export class ScholarshipService {
   async answerExam(p: Principal, sittingId: string, questionId: string, choiceIndex: number): Promise<{ ok: true }> {
     await this.assertScholarshipSitting(p, sittingId);
     return this.cbt.answer(p, sittingId, questionId, choiceIndex);
+  }
+
+  async syncExamAnswers(p: Principal, sittingId: string, input: { answers: CbtSyncAnswerInput[]; submit?: boolean }): Promise<CbtSyncResultDto> {
+    await this.assertScholarshipSitting(p, sittingId);
+    return this.cbt.syncAnswers(p, sittingId, input);
   }
 
   async submitExam(p: Principal, sittingId: string): Promise<CbtSittingViewDto> {

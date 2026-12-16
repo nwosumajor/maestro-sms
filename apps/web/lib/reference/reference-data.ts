@@ -1368,6 +1368,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "purpose": "Submit + auto-mark (idempotent)"
  },
  {
+  "method": "POST",
+  "path": "/cbt/sittings/:id/sync",
+  "dir": "cbt",
+  "section": "CBT exam hall",
+  "permissions": [
+   "cbt.take"
+  ],
+  "module": "cbt",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "Answers given offline reach the school here — once, however often resent."
+ },
+ {
   "method": "GET",
   "path": "/question-banks",
   "dir": "cbt",
@@ -12340,6 +12353,19 @@ export const REFERENCE_ROUTES: ReferenceRoute[] = [
   "stepUp": false,
   "isPublic": false,
   "purpose": "Submit Exam"
+ },
+ {
+  "method": "POST",
+  "path": "/scholarships/sittings/:id/sync",
+  "dir": "scholarship",
+  "section": "Scholarships (platform-sponsored)",
+  "permissions": [
+   "scholarship.apply"
+  ],
+  "module": "cbt",
+  "stepUp": false,
+  "isPublic": false,
+  "purpose": "The scholarship door to the same offline sync as /cbt — one exam room, two doors."
  },
  {
   "method": "GET",

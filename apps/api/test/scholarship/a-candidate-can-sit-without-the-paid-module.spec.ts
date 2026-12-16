@@ -60,7 +60,7 @@ describe("the scholarship surface serves the exam, and stays always-on", () => {
     const sitting = CONTROLLER.slice(CONTROLLER.indexOf('@Post("exams/:programId/start")'));
     const block = sitting.slice(0, sitting.indexOf('@Get("programs")'));
     expect(block.length).toBeGreaterThan(500);
-    expect(block.match(/@RequirePermission\(SCHOLARSHIP_PERMISSIONS\.APPLY\)/g) ?? []).toHaveLength(6);
+    expect(block.match(/@RequirePermission\(SCHOLARSHIP_PERMISSIONS\.APPLY\)/g) ?? []).toHaveLength(7); // + sync (answers given offline)
     expect(block).not.toMatch(/CBT_PERMISSIONS/);
   });
 });
@@ -79,7 +79,7 @@ describe("it cannot become a way round the paid module", () => {
 
   it("guards every sitting route with that check, not just the first", () => {
     const calls = SERVICE.match(/await this\.assertScholarshipSitting\(p, sittingId\)/g) ?? [];
-    expect(calls.length).toBe(5); // get, answer, submit, answer-theory, integrity
+    expect(calls.length).toBe(6); // get, answer, submit, answer-theory, integrity, sync (answers given offline)
   });
 
   it("answers 404 for somebody else's sitting and for an ordinary exam alike", () => {

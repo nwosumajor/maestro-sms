@@ -17,6 +17,8 @@ import { enqueue, flush, listOutbox, onOutboxChange, type FlushResult } from "@/
 
 /** Pages that open with no connection — must match OFFLINE_PAGES in public/sw.js. */
 export const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync", "/gradebook", "/timetable", "/classes", "/admin/import"] as const;
+/** Exam sittings are reached at a path carrying their id — must match public/sw.js. */
+export const OFFLINE_PAGE_PREFIXES = ["/cbt/sitting/", "/scholarships/sitting/"] as const;
 const OWNER_KEY = "maestro-offline-owner";
 import type { OutboxItem } from "@/lib/offline/store";
 
@@ -61,7 +63,9 @@ export function OfflineProvider({ userId, children }: { userId: string; children
   // Keep a copy of an offline-capable page the person has just opened, so it
   // opens again with no connection (see public/sw.js).
   React.useEffect(() => {
-    if (!pathname || !(OFFLINE_PAGES as readonly string[]).includes(pathname) || !navigator.onLine) return;
+    const keepable =
+      pathname && ((OFFLINE_PAGES as readonly string[]).includes(pathname) || OFFLINE_PAGE_PREFIXES.some((p) => pathname.startsWith(p)));
+    if (!keepable || !navigator.onLine) return;
     try {
       navigator.serviceWorker?.controller?.postMessage({ type: "keep-offline-page", path: pathname });
     } catch {

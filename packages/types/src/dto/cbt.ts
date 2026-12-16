@@ -99,6 +99,10 @@ export interface CbtExamResultRowDto {
   provisional: boolean;
   startedAt: Date;
   submittedAt: Date | null;
+  /** Answers given OFFLINE that reached the school after time ended (each was
+   *  given within time, or it was refused). A fact for a teacher to see — a
+   *  device clock can be wrong or altered — never a penalty. Null = none. */
+  lateSync: { at: Date; answers: number } | null;
 }
 
 export interface CbtExamResultsDto {
@@ -312,4 +316,33 @@ export interface CbtExamPageDto {
   shown: number;
   page: number;
   pageSize: number;
+}
+
+/** One answer a candidate gave — possibly OFFLINE — with WHEN they gave it. */
+export interface CbtSyncAnswerInput {
+  questionId: string;
+  /** Objective: the choice; null clears it. */
+  choiceIndex?: number | null;
+  /** Theory: the text. */
+  text?: string | null;
+  /** When it was given, on the server's clock as the device knows it. */
+  at: string;
+}
+
+/**
+ * What happened to a batch of answers that reached the school — every outcome
+ * counted, so the exam room can SAY what was not taken rather than imply it was.
+ */
+export interface CbtSyncResultDto {
+  /** Taken: given within time, and newer than what the school held. */
+  applied: number;
+  /** Refused: given after the exam's time had ended. */
+  givenAfterTime: number;
+  /** Not taken: the school already held a NEWER answer to that question. */
+  olderThanHeld: number;
+  /** Not taken: a teacher had already marked that theory answer. */
+  alreadyMarked: number;
+  /** Minutes after the exam's time ended that these reached the school (null = on time). */
+  lateByMinutes: number | null;
+  sitting: CbtSittingViewDto;
 }

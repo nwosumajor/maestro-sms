@@ -2261,6 +2261,10 @@
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
     },
+    "POST /cbt/sittings/:p/sync": {
+      "kind": "ui",
+      "note": "components/cbt/CbtExamRoom.tsx \u2014 answers kept on the device while offline, sent in one batch (and through the outbox at submission)"
+    },
     "POST /cbt/sittings/:p/submit": {
       "kind": "ui",
       "note": "referenced by a literal path in apps/web"
@@ -3600,6 +3604,10 @@
     "POST /scholarships/sittings/:p/integrity": {
       "kind": "ui",
       "note": "reviewed: components/cbt/CbtExamRoom.tsx posts client integrity signals here when basePath is scholarships"
+    },
+    "POST /scholarships/sittings/:p/sync": {
+      "kind": "ui",
+      "note": "components/cbt/CbtExamRoom.tsx (basePath scholarships) \u2014 the same offline answer sync, scholarship door"
     },
     "POST /scholarships/sittings/:p/submit": {
       "kind": "ui",
