@@ -125,7 +125,7 @@ jobs:
           echo "API did not become healthy"; tail -50 api.log; exit 1
 
       - name: Restore the capacity history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: capacity-history.jsonl
           key: capacity-history-${{ github.run_id }}
@@ -147,7 +147,7 @@ jobs:
       # (the judge refuses to record it), so this only ever keeps good history.
       - name: Save the capacity history
         if: always() && hashFiles('capacity-history.jsonl') != ''
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: capacity-history.jsonl
           key: capacity-history-${{ github.run_id }}
