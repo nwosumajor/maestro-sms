@@ -13,10 +13,10 @@
 import * as React from "react";
 import { usePathname } from "next/navigation";
 import { forgetOfflineLists } from "@/lib/offline/cache";
-import { enqueue, flush, listOutbox, onOutboxChange } from "@/lib/offline/outbox";
+import { enqueue, flush, listOutbox, onOutboxChange, type FlushResult } from "@/lib/offline/outbox";
 
 /** Pages that open with no connection — must match OFFLINE_PAGES in public/sw.js. */
-export const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync"] as const;
+export const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync", "/gradebook", "/timetable", "/classes", "/admin/import"] as const;
 const OWNER_KEY = "maestro-offline-owner";
 import type { OutboxItem } from "@/lib/offline/store";
 
@@ -30,7 +30,10 @@ export interface OfflineState {
   /** Another account's actions on this device, waiting for that person to sign in. */
   others: number;
   save(input: { path: string; body: unknown; label: string; id?: string; occurredAt?: number }): Promise<OutboxItem>;
-  sendNow(): Promise<void>;
+  /** Send what is waiting NOW. Returns what actually happened — a screen must
+   *  report THAT, not the browser's "online" flag, which stays true on a Wi-Fi
+   *  router whose internet is down. */
+  sendNow(): Promise<FlushResult>;
 }
 
 const Ctx = React.createContext<OfflineState | null>(null);
@@ -78,9 +81,10 @@ export function OfflineProvider({ userId, children }: { userId: string; children
     }
   }, [userId]);
 
-  const sendNow = React.useCallback(async () => {
-    await flush(userId, { force: true }).catch(() => undefined);
-  }, [userId]);
+  const sendNow = React.useCallback(
+    () => flush(userId, { force: true }).catch((): FlushResult => ({ sent: 0, attention: 0, stoppedOn: "offline" })),
+    [userId],
+  );
 
   React.useEffect(() => {
     setOnline(navigator.onLine);

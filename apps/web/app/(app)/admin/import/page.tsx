@@ -7,6 +7,7 @@ import { apiGet } from "@/lib/api";
 import { AppShell } from "@/components/shell/AppShell";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { SisImport } from "@/components/admin/SisImport";
+import { OfflineRegistration } from "@/components/admin/OfflineRegistration";
 import { PageHeader } from "@/components/shell/PageHeader";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,7 @@ export default async function ImportPage() {
             </AlertDescription>
           </Alert>
         )}
+        <OfflineRegistration />
         <SisImport batches={batches ?? []} currentUserId={user.id} />
       </div>
     </AppShell>
