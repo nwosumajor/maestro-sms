@@ -253,16 +253,17 @@ export function TakeRegister({
     setBusy(true);
     setMsg(null);
     const records = roster.map((s) => ({ studentId: s.id, status: marks[s.id] ?? "PRESENT" }));
-    // ONE key per press of Save, sent on the request AND kept with the item if
-    // it has to wait — so however this ends, the register is applied once and
-    // families are notified once.
+    // The key goes with the item IF it has to wait (the queue sends it, so its
+    // resends act once). The online save needs none: saving the same register
+    // again changes nothing and notifies nobody — only CHANGED marks alert a
+    // family — and a key on every save would be a stored row per save, for ever.
     const key = newKey();
     const body = { date, records };
     let res: Response;
     try {
       res = await fetch(`/api/sms/classes/${classId}/attendance`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
     } catch (e) {

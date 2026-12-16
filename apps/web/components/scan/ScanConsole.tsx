@@ -120,8 +120,13 @@ export function ScanConsole() {
     setBusy(true);
     setError(null);
     setResult(null);
-    // One key per scan — kept with it if it has to wait, so it is recorded ONCE.
+    // THE MOMENT OF THE SCAN, sent online too: if the reply is lost and the scan
+    // waits on the device, the copy carries the SAME moment, and the server
+    // answers a scan it already has instead of writing it twice. The replay key
+    // is only for the queue's sends (see lib/offline/outbox.ts) — a key on
+    // every online scan would be a stored row per scan, fleet-wide, for ever.
     const key = newKey();
+    const occurredAt = new Date(serverNow()).toISOString();
     const known = directory?.members.get(c.toUpperCase()) ?? null;
     try {
       if (mode === "identify") {
@@ -139,8 +144,7 @@ export function ScanConsole() {
         const res = await sendSms<Serialized<ScanRecordResultDto>>(
           "POST",
           `members/scan/${encodeURIComponent(c)}`,
-          { purpose },
-          { "Idempotency-Key": key },
+          { purpose, occurredAt },
         );
         if (res.ok && res.data) {
           setResult({ kind: "record", data: res.data });
@@ -166,7 +170,7 @@ export function ScanConsole() {
           await offline.save({
             id: key,
             path: `members/scan/${encodeURIComponent(c)}`,
-            body: { purpose, occurredAt: new Date(serverNow()).toISOString() },
+            body: { purpose, occurredAt },
             label: `${purposeLabel} — ${known?.name ?? c}`,
           });
           push(true, known?.name ?? c, `${purposeLabel} — saved offline, sends when connected`);

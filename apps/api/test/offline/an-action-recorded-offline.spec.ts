@@ -30,8 +30,14 @@ describe("the moment an offline action claims is bounded", () => {
   it("the future is refused (beyond a few minutes of drift), naming the device clock", () => {
     const now = new Date();
     expect(() => resolveOccurredAt(new Date(now.getTime() + 10 * 60_000).toISOString(), now)).toThrow(/device's date and time/);
-    expect(resolveOccurredAt(new Date(now.getTime() + 60_000).toISOString(), now).offline).toBe(true);
+    expect(() => resolveOccurredAt(new Date(now.getTime() + 60_000).toISOString(), now)).not.toThrow();
   });
+  it("a moment stated ONLINE (seconds old) is not reported as offline — only a real delay is", () => {
+    const now = new Date();
+    expect(resolveOccurredAt(new Date(now.getTime() - 5_000).toISOString(), now).offline).toBe(false);
+    expect(resolveOccurredAt(new Date(now.getTime() - 10 * 60_000).toISOString(), now).offline).toBe(true);
+  });
+
   it("older than the direct-correction window is refused, and names the way out", () => {
     const now = new Date();
     const old = new Date(now.getTime() - (OFFLINE_MAX_AGE_DAYS + 1) * 24 * HOUR);
@@ -111,7 +117,8 @@ describe("a gate scan recorded offline", () => {
     const tx = {
       user: { findFirst: async () => ({ id: "stu", uniqueId: "SMS-1", name: "Ada", status: "ACTIVE", roles: [{ role: { name: "student" } }], studentProfile: null }) },
       enrollment: { findFirst: async () => ({ classId: "c1", class: { name: "JSS1" } }) },
-      scanEvent: { create: scanEventCreate },
+      // No earlier copy of this scan: it is written.
+      scanEvent: { create: scanEventCreate, findFirst: async () => null },
       school: { findFirst: async () => ({ pupilResumptionTime: null, lateGraceMinutes: null }) },
       attendanceSession: { upsert: jest.fn(async () => ({ id: "sess" })) },
       schoolHoliday: { findFirst: async () => null },
@@ -130,5 +137,26 @@ describe("a gate scan recorded offline", () => {
     expect(session.where.classId_date.date).toEqual(schoolToday("Africa/Lagos", at));
     // ...and the arrival time on the register is the scan's, not the sync's.
     expect((execRaw.mock.calls[0] as unknown[]).some((v) => v instanceof Date && v.getTime() === at.getTime())).toBe(true);
+  });
+
+  it("the SAME scan arriving twice (a lost reply, resent) is answered, not written again", async () => {
+    const at = new Date(Date.now() - 60 * 60_000);
+    const scanEventCreate = jest.fn(async () => ({ id: "se" }));
+    const find = jest.fn(async () => ({ id: "already" }));
+    const tx = {
+      user: { findFirst: async () => ({ id: "stu", uniqueId: "SMS-1", name: "Ada", status: "ACTIVE", roles: [{ role: { name: "student" } }], studentProfile: null }) },
+      enrollment: { findFirst: async () => ({ classId: "c1", class: { name: "JSS1" } }) },
+      scanEvent: { create: scanEventCreate, findFirst: find },
+    };
+    const svc = new MemberScanService(
+      { runAsTenant: (_c: unknown, fn: (t: unknown) => unknown) => fn(tx) } as never,
+      { record: jest.fn(async () => undefined) } as never,
+      { inTx: async () => ({ timezone: "Africa/Lagos" }) } as never,
+    );
+    const out = await svc.record({ schoolId: SCHOOL, userId: "desk" } as never, "SMS-1", "CHECK_IN", null, at.toISOString());
+    expect(scanEventCreate).not.toHaveBeenCalled();
+    expect(out.attendanceNote).toMatch(/Already recorded/);
+    // The lookup is an EQUALITY on the instant — what keeps it cheap in year ten.
+    expect((find.mock.calls[0] as unknown as [{ where: Record<string, unknown> }])[0].where).toMatchObject({ createdAt: at, memberId: "stu", scannedById: "desk", purpose: "CHECK_IN" });
   });
 });

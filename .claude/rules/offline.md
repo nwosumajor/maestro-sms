@@ -25,6 +25,14 @@ is taken against:
   "still running" is the ONE 409 a device retries, marked
   `code: IDEMPOTENCY_IN_PROGRESS`. Rows go after 30 days (retention sweep).
   Applied to: the class register, `POST /members/scan/:code`, clock-in/out.
+  **Only the OUTBOX sends a key** (gate: `work-recorded-offline-is-sent-once-in-order`):
+  a key on every ONLINE save was a stored row per register/scan/clock-in —
+  ~68M rows kept at 5,000 schools. An online repeat is harmless on its own: an
+  unchanged register notifies nobody (only CHANGED marks alert), clock-in is
+  once a day, and a scan always states `occurredAt`, so the server ANSWERS an
+  identical scan it already has (member, desk, purpose, instant — an equality
+  seek on `(schoolId, createdAt)`, never a pupil's whole history). `offline`
+  in the audit means a real delay (> 2 min), not merely a stated moment.
 - **DECIDED AT THE MOMENT IT HAPPENED.** Scans and clock-ins take `occurredAt`
   (`common/occurred-at.ts`): no more than 5 min in the future, no older than
   `STALE_REGISTER_DAYS` (ONE constant in `@sms/types`, shared with the register's

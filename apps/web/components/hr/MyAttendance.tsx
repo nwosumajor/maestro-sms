@@ -55,14 +55,16 @@ export function MyAttendance({ initial }: { initial: Mark[] }) {
     setMsg(null);
     // The moment the code was TYPED — the server checks it against the code
     // that was on the display then, which is why an offline clock-in is proof
-    // of presence and not a claim. One key, kept if it has to wait.
+    // of presence and not a claim. The key travels only with a QUEUED copy: a
+    // clock-in is once per day already, and a repeated clock-out at the same
+    // moment changes nothing.
     const key = newKey();
     const occurredAt = new Date(serverNow()).toISOString();
     let res: Response;
     try {
       res = await fetch(`/api/sms/hr/attendance/${action}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: code.trim() }),
       });
     } catch (e) {

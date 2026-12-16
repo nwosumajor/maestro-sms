@@ -83,6 +83,29 @@ export class MemberScanService {
     return this.db.runAsTenant(this.ctx(p), async (tx) => {
       const member = await this.resolveInTx(tx, p, rawCode, false);
 
+      // THE SAME SCAN, ARRIVING TWICE. A desk whose reply was lost keeps the
+      // scan and sends it again later with the SAME moment. Identical member,
+      // desk, purpose and instant is that scan, not a second movement — so it
+      // is answered, not written. Only asked when the desk stated the moment.
+      // Seeks on (schoolId, createdAt) with an EQUALITY on the instant, so the
+      // cost never grows with a pupil's years of scans.
+      if (occurredAtRaw) {
+        const already = await tx.scanEvent.findFirst({
+          where: { createdAt: scannedAt, memberId: member.userId, scannedById: p.userId, purpose },
+          select: { id: true },
+        });
+        if (already) {
+          return {
+            member,
+            purpose,
+            recorded: true,
+            attendanceMarkedClass: null,
+            attendanceStatus: null,
+            attendanceNote: "Already recorded — this scan reached the school earlier.",
+          };
+        }
+      }
+
       await tx.scanEvent.create({
         data: {
           schoolId: p.schoolId,

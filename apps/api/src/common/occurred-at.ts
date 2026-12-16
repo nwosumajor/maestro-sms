@@ -24,6 +24,10 @@ import { STALE_REGISTER_DAYS } from "@sms/types";
 
 export const OFFLINE_MAX_AGE_DAYS = STALE_REGISTER_DAYS;
 export const OFFLINE_FUTURE_SKEW_MS = 5 * 60_000;
+/** A claim this much older than its arrival was recorded OFFLINE (a desk now
+ *  sends `occurredAt` on every scan, online too, so a duplicate can be told
+ *  apart; only a real delay is reported as offline). */
+export const OFFLINE_DELAY_MS = 2 * 60_000;
 
 /** The moment an action happened: `now` when not given, else the bounded claim. */
 export function resolveOccurredAt(raw: string | null | undefined, now: Date = new Date()): { at: Date; offline: boolean } {
@@ -38,5 +42,5 @@ export function resolveOccurredAt(raw: string | null | undefined, now: Date = ne
       `This was recorded offline more than ${OFFLINE_MAX_AGE_DAYS} days ago and can no longer be synced automatically — ask the office to record it as a correction.`,
     );
   }
-  return { at, offline: true };
+  return { at, offline: now.getTime() - at.getTime() > OFFLINE_DELAY_MS };
 }

@@ -1,6 +1,6 @@
 // The outbox is where a register taken in a dead zone, or a gate scan in a power
 // cut, waits. Each rule below is a way it could lose or double a record.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { flush, enqueue, listOutbox, retry } from "@/lib/offline/outbox";
 import { memoryStore, CACHE_MAX_AGE_MS } from "@/lib/offline/store";
@@ -148,5 +148,31 @@ describe("the pages that open offline", () => {
   it("never include the API — tenant data is network-only", () => {
     expect(sw).toMatch(/url\.pathname\.startsWith\("\/api\/"\)\) return;/);
     expect(OFFLINE_PAGES.some((p) => p.startsWith("/api"))).toBe(false);
+  });
+});
+
+describe("the replay guard grows with OFFLINE use, not with all traffic", () => {
+  // Every keyed request stores a row. A key on every ONLINE register save, scan
+  // and clock-in was a row per action, fleet-wide: ~68 million kept at 5,000
+  // schools. Only the queue's sends carry one (plus the payment checkout, whose
+  // key guards a charge). Online repeats are harmless on their own: an unchanged
+  // register notifies nobody, a clock-in is once a day, and a scan states its
+  // moment so the server answers one it already has.
+  const ALLOWED = ["lib/offline/outbox.ts", "components/fees/PayOnlineButton.tsx", "components/fees/PayBillsForm.tsx"];
+  const root = join(__dirname, "../..");
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const n of readdirSync(d)) {
+      if (n === "node_modules" || n === ".next" || n === "__tests__") continue;
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(ts|tsx)$/.test(n)) files.push(p.slice(root.length + 1));
+    }
+  };
+  for (const d of ["components", "lib", "app"]) walk(join(root, d));
+  it("walked the app", () => expect(files.length).toBeGreaterThan(300));
+  it("only the outbox (and the payment checkout) send an Idempotency-Key", () => {
+    const senders = files.filter((f) => /["']Idempotency-Key["']\s*:/.test(readFileSync(join(root, f), "utf8")));
+    expect(senders.sort()).toEqual([...ALLOWED].sort());
   });
 });
