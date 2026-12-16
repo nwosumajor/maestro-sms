@@ -168,6 +168,10 @@ services:
       NEXT_PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:?PUBLIC_WEB_URL is required}
       REDIRECT_ALLOWED_HOSTS: ${REDIRECT_ALLOWED_HOSTS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # The page's connect-src must admit the storage origin, or the browser
+      # refuses every upload ("Failed to fetch"). Path-style R2 presigns
+      # against S3_ENDPOINT itself, so that IS the origin.
+      STORAGE_UPLOAD_ORIGINS: ${S3_ENDPOINT:?S3_ENDPOINT is required - uploads go straight to it from the browser}
     deploy:
       resources:
         limits:

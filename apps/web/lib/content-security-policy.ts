@@ -29,8 +29,45 @@ import { THEME_SCRIPT_CSP_HASH } from "@/lib/theme-script";
  *                                server-side (youtube-nocookie / vimeo).
  *   connect-src ws: wss:       — the live game/watch socket, which in local dev
  *                                is a different origin (NEXT_PUBLIC_WS_URL).
+ *   connect-src <storage>      — every upload PUTs the bytes straight to object
+ *                                storage on a presigned URL (FileAttach, the
+ *                                Vault, submissions, recordings). connect-src
+ *                                was 'self' only, so the browser refused EVERY
+ *                                upload in production with a bare "Failed to
+ *                                fetch" — the media-src defect again, on its
+ *                                sibling directive, and invisible locally for
+ *                                the same reason (the stub is same-origin).
+ *                                Unlike img/media this is NOT `https:`:
+ *                                connect-src is the directive that stops an
+ *                                injected script POSTing data anywhere, so it
+ *                                names the ONE storage origin the server signs
+ *                                for (STORAGE_UPLOAD_ORIGINS, set from
+ *                                S3_ENDPOINT / the bucket host by the deploy).
  */
-export function policy(nonce: string): string {
+export function storageOrigins(raw: string | undefined): string[] {
+  const out: string[] = [];
+  for (const part of (raw ?? "").split(",")) {
+    const s = part.trim();
+    if (!s) continue;
+    try {
+      const u = new URL(s);
+      const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+      // SECURITY: an origin only — never a scheme-wide source or a wildcard,
+      // and plain http only for a local endpoint.
+      if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) continue;
+      if (u.hostname.includes("*")) continue;
+      if (!out.includes(u.origin)) out.push(u.origin);
+    } catch {
+      // Not a URL: ignored rather than written into the header verbatim.
+    }
+  }
+  return out;
+}
+
+export function policy(
+  nonce: string,
+  uploadOrigins: string[] = storageOrigins(process.env.STORAGE_UPLOAD_ORIGINS),
+): string {
   return [
     "default-src 'self'",
     // The theme bootstrap is inline, blocking and must run before paint, so it
@@ -43,7 +80,7 @@ export function policy(nonce: string): string {
     "font-src 'self' data:",
     "media-src 'self' blob: https:",
 
-    "connect-src 'self' ws: wss:",
+    ["connect-src 'self' ws: wss:", ...uploadOrigins].join(" "),
     "frame-src 'self' https:",
     "object-src 'none'",
     "base-uri 'self'",
