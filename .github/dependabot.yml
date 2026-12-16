@@ -14,6 +14,15 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    ignore:
+      # pdfkit 0.20+ depends on fontkit 3, which ships ONLY as an ES module. The
+      # API is CommonJS (Node 20 in production) and its tests run under ts-jest:
+      # 0.21 broke every suite that renders a PDF — report cards, receipts,
+      # statements, exam papers — and risks the same at runtime. Lift this when
+      # the API can load ESM-only dependencies (Node 22 / an ESM build), and
+      # then render the PDFs and look (see .claude/rules/academics.md).
+      - dependency-name: "pdfkit"
+        versions: [">=0.20.0"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
