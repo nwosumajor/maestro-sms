@@ -79,7 +79,13 @@ export function offlineReportFields(
     try {
       // Sent URI-encoded (a header is ASCII; a class may be "JSS 1 — Ọ̀mọ").
       // Control characters are stripped: this is shown on an admin page.
-      const text = decodeURIComponent(raw).replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+      const decoded = decodeURIComponent(raw);
+      let clean = "";
+      for (const ch of decoded) {
+        const c = ch.charCodeAt(0);
+        clean += c < 0x20 || c === 0x7f ? " " : ch;
+      }
+      const text = clean.replace(/\s+/g, " ").trim();
       label = text ? text.slice(0, LABEL_MAX) : null;
     } catch {
       label = null;
