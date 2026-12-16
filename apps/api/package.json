@@ -34,7 +34,7 @@
     "jsonwebtoken": "^9.0.2",
     "nestjs-pino": "^4",
     "pdfkit": "^0.19.1",
-    "pino": "^9",
+    "pino": "^10",
     "pino-http": "^10",
     "prom-client": "^15",
     "qrcode": "^1.5.4",
