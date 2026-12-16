@@ -89,6 +89,42 @@ interface UpsertResultInput extends ComponentInput {
   classId: string;
   subjectId: string;
   studentId: string;
+  /** What each changed component WAS on the device (an offline entry). */
+  expected?: Partial<Record<keyof ComponentInput, number | null>>;
+}
+
+const COMPONENT_LABEL: Record<keyof ComponentInput, string> = {
+  exam: "exam",
+  midterm: "mid-term",
+  assignment: "assignment",
+  classNote: "class note",
+};
+
+/**
+ * A MARK ENTERED OFFLINE MUST NOT OVERWRITE A NEWER ONE. A teacher's device
+ * holds an entry for hours; meanwhile a CBT push, the LMS or a colleague may
+ * have written the same component. Each component the device CHANGED is checked
+ * against what the device SAW: if the stored value moved, the save is refused
+ * and names both, so a person decides — never last-writer-wins on a grade.
+ * Only the components being changed are compared, so a CBT exam push does not
+ * block an offline class-note entry. Returns the conflicts (empty = none).
+ */
+export function staleComponents(
+  input: UpsertResultInput,
+  existing: Partial<Record<keyof ComponentInput, number | null>> | null,
+): string[] {
+  if (!input.expected) return [];
+  const out: string[] = [];
+  for (const k of Object.keys(COMPONENT_LABEL) as Array<keyof ComponentInput>) {
+    if (input[k] === undefined || !(k in input.expected)) continue;
+    const saw = input.expected[k] ?? null;
+    const now = existing?.[k] ?? null;
+    const same = saw === null || now === null ? saw === now : Number(saw) === Number(now);
+    if (!same) {
+      out.push(`${COMPONENT_LABEL[k]} is now ${now ?? "blank"} (you saw ${saw ?? "blank"})`);
+    }
+  }
+  return out;
 }
 
 @Injectable()
@@ -560,6 +596,12 @@ export class TermResultService {
       if (existing?.status === "PENDING_APPROVAL") {
         throw new ConflictException(
           "These grades are awaiting head-teacher/principal approval and can't be edited until the review completes.",
+        );
+      }
+      const stale = staleComponents(input, existing);
+      if (stale.length > 0) {
+        throw new ConflictException(
+          `${student.name}'s ${subject.name} marks changed since you entered them offline: ${stale.join("; ")}. Open the gradebook, check, and enter them again if yours are right.`,
         );
       }
       // SECURITY: editing a PUBLISHED grade reverts it to DRAFT — the change is

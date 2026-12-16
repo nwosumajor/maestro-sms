@@ -63,3 +63,21 @@ is taken against:
   in the display's MEMORY only, audited).
 - NOT offline, by design: payments, approvals, anything maker-checker.
 - The scan desk's directory is ONE set-based SQL query (no per-row lookups), pinned against real Postgres by `test/offline/offline-against-real-postgres.e2e-spec.ts` — the unit doubles never ran SQL and two wrong column names shipped past them.
+- **PHASE 2: marks, registration, read-only pages.** A mark entered offline carries
+  `expected` (what each CHANGED component was on the device);
+  `staleComponents` refuses it with a 409 naming both values if that component
+  moved since — never last-writer-wins on a grade, and only CHANGED components
+  are compared, so a CBT exam push does not block an offline class note.
+  Publishing is refused on the device while any item waits to sync (the batch
+  would silently leave them out). Pupils registered offline are DRAFTS (a third
+  IndexedDB store, `drafts` — NOT wiped on sign-out, owner-only) and are
+  submitted as ONE `POST /admin/students/import` batch through the outbox: the
+  existing maker-checker import, matched on admission number, so no new way to
+  create a pupil exists. `/gradebook`, `/timetable`, `/classes`, `/admin/import`
+  joined `OFFLINE_PAGES`. DB version 2 only ADDS a store; `offline.html` opens the
+  database WITHOUT a version so it can never trigger an upgrade.
+- **THE DEVICE MUST NOT FILL UP OVER YEARS.** Rolls are kept per class PER DAY, so
+  a list past `CACHE_MAX_AGE_MS` is DELETED when the app opens
+  (`pruneOfflineLists`), not merely ignored — otherwise a phone gathers a dead
+  copy per class per school day for ever. The register's prefetch skips a class
+  whose roll for today is already kept (it re-fetched every class on every visit).

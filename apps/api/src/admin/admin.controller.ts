@@ -1,6 +1,7 @@
 import { BULK_IMPORT_MAX_ROWS, bulkImportTooLarge } from "@sms/types";
 import { isoDay } from "../common/calendar-day";
-import { Body, Controller, Delete, Get, Header, Param, Post, Put } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Header, Param, Post, Put, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
 import { z } from "zod";
 import { ADMIN_PERMISSIONS, SIS_PERMISSIONS } from "@sms/types";
 import type { SisImportColumnKey, StudentImportBatchDto } from "@sms/types";
@@ -218,6 +219,9 @@ export class AdminController {
   /** Stage a PENDING SIS batch (creates nothing yet; returns a dry-run summary). */
   @Post("students/import")
   @RequirePermission(SIS_PERMISSIONS.STUDENT_IMPORT)
+  // Pupils registered offline go as one batch from the device's outbox; a
+  // resend after a dropped reply stages it ONCE.
+  @UseInterceptors(IdempotencyInterceptor)
   stageImport(
     @CurrentPrincipal() p: Principal,
     @Body(new ZodValidationPipe(sisImportSchema)) body: z.infer<typeof sisImportSchema>,

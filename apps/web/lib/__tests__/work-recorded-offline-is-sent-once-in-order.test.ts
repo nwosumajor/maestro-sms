@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { flush, enqueue, listOutbox, retry } from "@/lib/offline/outbox";
 import { memoryStore, CACHE_MAX_AGE_MS } from "@/lib/offline/store";
-import { recall, remember } from "@/lib/offline/cache";
+import { pruneOfflineLists, recall, remember } from "@/lib/offline/cache";
 import { _setOffset, learnServerClock, serverNow } from "@/lib/offline/clock";
 import { codeFromSchedule } from "@/components/hr/KioskDisplay";
 import { OFFLINE_PAGES } from "@/components/offline/OfflineProvider";
@@ -174,5 +174,43 @@ describe("the replay guard grows with OFFLINE use, not with all traffic", () => 
   it("only the outbox (and the payment checkout) send an Idempotency-Key", () => {
     const senders = files.filter((f) => /["']Idempotency-Key["']\s*:/.test(readFileSync(join(root, f), "utf8")));
     expect(senders.sort()).toEqual([...ALLOWED].sort());
+  });
+});
+
+describe("pupils typed in during an outage (drafts)", () => {
+  it("survive what the offline LISTS do not — a sign-out clears the lists, never the drafts", async () => {
+    const store = memoryStore();
+    await store.draftPut({ key: "sis-registration", userId: "t1", savedAt: 1, data: [{ name: "Ada Obi" }] });
+    await store.cachePut({ key: "roll:c1:d", userId: "t1", savedAt: Date.now(), data: {} });
+    await store.cacheClear(); // what sign-out does
+    expect(await store.draftGet("sis-registration")).toMatchObject({ userId: "t1", data: [{ name: "Ada Obi" }] });
+    expect(await store.cacheGet("roll:c1:d")).toBeNull();
+  });
+});
+
+describe("a send that never answers", () => {
+  it("does not hold the queue — it times out, is kept, and the NEXT run sends it", async () => {
+    const store = await three();
+    const hang = (() => new Promise<Response>(() => undefined)) as unknown as typeof fetch;
+    const out = await flush("t1", { store, fetchImpl: hang, timeoutMs: 20 });
+    expect(out.stoppedOn).toBe("offline");
+    const first = (await listOutbox(store))[0]!;
+    expect(first).toMatchObject({ state: "WAITING", attempts: 1, error: "No answer from the school's system" });
+    // A later run is not stuck behind the first.
+    const ok = server([]);
+    expect((await flush("t1", { store, fetchImpl: ok.impl, force: true })).sent).toBe(3);
+    expect(ok.calls[0]!.key).toBe(first.id);
+  });
+});
+
+describe("the device does not fill up over the years", () => {
+  it("a list past its age is DELETED when the app opens, not merely ignored", async () => {
+    const store = memoryStore();
+    const old = Date.now() - CACHE_MAX_AGE_MS - 60_000;
+    for (let d = 0; d < 30; d++) await store.cachePut({ key: `roll:c1:day${d}`, userId: "t1", savedAt: old, data: {} });
+    await store.cachePut({ key: "roll:c1:today", userId: "t1", savedAt: Date.now(), data: {} });
+    expect(await pruneOfflineLists(store)).toBe(30);
+    expect(await store.cacheGet("roll:c1:day0")).toBeNull();
+    expect(await store.cacheGet("roll:c1:today")).not.toBeNull();
   });
 });

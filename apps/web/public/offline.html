@@ -22,7 +22,7 @@
     <img class="icon" src="/icon.svg" alt=""/>
     <h1>You're offline</h1>
     <p>This page needs a connection. Registers, the scan desk and clock-in still work offline on this device if you opened them while connected today:</p>
-    <p class="links"><a href="/attendance">Registers</a> · <a href="/scan">Scan desk</a> · <a href="/leave">Clock in / out</a> · <a href="/sync">Waiting to sync</a></p>
+    <p class="links"><a href="/attendance">Registers</a> · <a href="/scan">Scan desk</a> · <a href="/leave">Clock in / out</a> · <a href="/gradebook">Gradebook</a> · <a href="/timetable">Timetable</a> · <a href="/sync">Waiting to sync</a></p>
     <p id="waiting" hidden></p>
     <button onclick="location.reload()">Try again</button>
   </div>
@@ -30,7 +30,9 @@
   // How much offline work this device is holding — read from the same store the
   // app writes to (web lib/offline/store.ts). Counts only; nothing is shown.
   try {
-    var r = indexedDB.open("maestro-offline", 1);
+    // No version: open whatever version the app created (an older number on a
+    // newer database is an error, and this page must never upgrade it).
+    var r = indexedDB.open("maestro-offline");
     r.onupgradeneeded = function () { r.transaction.abort(); };
     r.onsuccess = function () {
       var db = r.result;

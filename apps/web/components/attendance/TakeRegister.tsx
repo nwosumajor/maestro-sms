@@ -125,6 +125,9 @@ export function TakeRegister({
     (async () => {
       for (const c of classes) {
         if (cancelled || !navigator.onLine) return;
+        // Already kept for today: nothing to fetch. Without this every visit to
+        // the page re-fetched every class's roll.
+        if (await recall(rollKey(c.id, schoolToday), userId)) continue;
         try {
           const res = await fetch(`/api/sms/classes/${c.id}/attendance/roll?date=${schoolToday}`, { cache: "no-store" });
           if (res.ok) await remember(rollKey(c.id, schoolToday), userId, await readJson(res));

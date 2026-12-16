@@ -37,7 +37,13 @@ export function SyncList() {
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        {o.online ? "Connected." : "No connection — anything you record is kept on this device and sent when the connection returns."}{" "}
+        {!o.online
+          ? "No connection — anything you record is kept on this device and sent when the connection returns."
+          : waiting.some((i) => i.attempts > 0)
+            ? // The browser's "online" flag stays true on a Wi-Fi router whose
+              // internet is down — so say what the last TRY found, not what it claims.
+              "This device has a network, but the school's system could not be reached on the last try — it keeps trying."
+            : "Connected."}{" "}
         Each item is sent once, however many times the device has to try.
       </p>
 

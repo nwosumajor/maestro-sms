@@ -23,6 +23,16 @@ import { deviceStore, type OfflineStore, type OutboxItem } from "./store";
 
 export const IN_PROGRESS = "IDEMPOTENCY_IN_PROGRESS";
 const BASE_BACKOFF_MS = 5_000;
+/**
+ * A SEND THAT NEVER ANSWERS MUST NOT HOLD THE QUEUE. `fetch` has no timeout of
+ * its own, and a connection that dies mid-request can leave one pending for
+ * ever — and because only one run goes at a time, every later run waited on it:
+ * measured on the local stack, a due batch sat unsent with the server answering
+ * in 118ms, until the page was reloaded. A timed-out send is a PASSING failure:
+ * retried with the same key, so if the server did act, the resend is answered
+ * with the first outcome rather than acting twice.
+ */
+export const SEND_TIMEOUT_MS = 30_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 
 export interface FlushResult {
@@ -98,7 +108,10 @@ async function reason(res: Response): Promise<{ text: string; code?: string }> {
 let running: Promise<FlushResult> | null = null;
 
 /** Send what is due, in order, as `userId`. One run at a time per page. */
-export function flush(userId: string, opts: { store?: OfflineStore; fetchImpl?: typeof fetch; now?: () => number; force?: boolean } = {}): Promise<FlushResult> {
+export function flush(
+  userId: string,
+  opts: { store?: OfflineStore; fetchImpl?: typeof fetch; now?: () => number; force?: boolean; timeoutMs?: number } = {},
+): Promise<FlushResult> {
   if (running) return running;
   running = doFlush(userId, opts).finally(() => {
     running = null;
@@ -108,7 +121,13 @@ export function flush(userId: string, opts: { store?: OfflineStore; fetchImpl?: 
 
 async function doFlush(
   userId: string,
-  { store = deviceStore(), fetchImpl = fetch, now = Date.now, force = false }: { store?: OfflineStore; fetchImpl?: typeof fetch; now?: () => number; force?: boolean },
+  {
+    store = deviceStore(),
+    fetchImpl = fetch,
+    now = Date.now,
+    force = false,
+    timeoutMs = SEND_TIMEOUT_MS,
+  }: { store?: OfflineStore; fetchImpl?: typeof fetch; now?: () => number; force?: boolean; timeoutMs?: number },
 ): Promise<FlushResult> {
   const out: FlushResult = { sent: 0, attention: 0 };
   const items = (await listOutbox(store)).filter((i) => i.userId === userId && i.state === "WAITING");
@@ -120,18 +139,32 @@ async function doFlush(
       break; // in order: nothing after it may overtake it
     }
     let res: Response;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      res = await fetchImpl(`/api/sms/${item.path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": item.id },
-        body: JSON.stringify(item.body),
-        cache: "no-store",
-      });
-    } catch {
-      await backoff(store, item, now(), "No connection");
+      res = await Promise.race([
+        fetchImpl(`/api/sms/${item.path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Idempotency-Key": item.id },
+          body: JSON.stringify(item.body),
+          cache: "no-store",
+          signal: abort.signal,
+        }),
+        // Raced as well as aborted: an implementation that ignores the signal
+        // must not be able to hold the queue either.
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            abort.abort();
+            reject(new Error("timeout"));
+          }, timeoutMs);
+        }),
+      ]);
+    } catch (e) {
+      await backoff(store, item, now(), e instanceof Error && e.message === "timeout" ? "No answer from the school's system" : "No connection");
       out.stoppedOn = "offline";
       break;
     }
+    clearTimeout(timer);
     learnServerClock(res);
     if (res.ok) {
       await store.outboxDelete(item.id);

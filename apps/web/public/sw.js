@@ -25,7 +25,7 @@
 const VERSION = "v2";
 const STATIC_CACHE = `sms-static-${VERSION}`;
 const PAGES_CACHE = "sms-offline-pages-v1";
-const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync"];
+const OFFLINE_PAGES = ["/attendance", "/scan", "/kiosk", "/leave", "/sync", "/gradebook", "/timetable", "/classes", "/admin/import"];
 const PAGE_MAX_AGE_MS = 12 * 3600 * 1000;
 const PRECACHE = ["/offline.html", "/icon.svg", "/manifest.webmanifest"];
 

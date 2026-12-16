@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query, Res, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Query, Res, StreamableFile, UseInterceptors } from "@nestjs/common";
+import { IdempotencyInterceptor } from "../common/idempotency.interceptor";
 import type { Response } from "express";
 import { MODULES } from "@sms/types";
 import { RequireModule } from "../auth/require-module.decorator";
@@ -45,6 +46,13 @@ const upsertResultSchema = z.object({
   midterm: markField(),
   assignment: markField(),
   classNote: markField(),
+  /** What each component WAS when the teacher changed it — sent with a mark
+   *  entered OFFLINE. If somebody has changed that component since, the save is
+   *  refused (409) naming both values, never silently overwritten. */
+  expected: z
+    .object({ exam: markField(), midterm: markField(), assignment: markField(), classNote: markField() })
+    .partial()
+    .optional(),
 });
 const publishSchema = z.object({ classId: uuid, subjectId: uuid, termId: uuid });
 const broadsheetQuerySchema = z.object({ classId: uuid, termId: uuid });
@@ -127,13 +135,12 @@ export class GradebookController {
   /** Enter/update a student's four component scores for a subject+term. */
   @Post("term-results")
   @RequirePermission(GRADEBOOK_PERMISSIONS.GRADE_WRITE)
+  // Marks entered offline and resent after a dropped reply — acted on ONCE.
+  @UseInterceptors(IdempotencyInterceptor)
   upsertResult(
     @CurrentPrincipal() p: Principal,
     @Body(new ZodValidationPipe(upsertResultSchema))
-    body: {
-      termId: string; classId: string; subjectId: string; studentId: string;
-      exam?: number | null; midterm?: number | null; assignment?: number | null; classNote?: number | null;
-    },
+    body: z.infer<typeof upsertResultSchema>,
   ) {
     return this.termResults.upsertResult(p, body);
   }

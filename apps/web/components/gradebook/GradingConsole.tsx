@@ -18,6 +18,14 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 import { NumberInput } from "@/components/ui/number-input";
+import { useOffline } from "@/components/offline/OfflineProvider";
+import { useFormat } from "@/components/shell/RegionProvider";
+import { recall, remember } from "@/lib/offline/cache";
+import { isNetworkFailure } from "@/lib/offline/outbox";
+
+/** How the grading lists are kept on the device for offline entry. */
+const subjectsKey = (classId: string) => `class-subjects:${classId}`;
+const rosterKey = (classId: string, subjectId: string, termId: string) => `grade-roster:${classId}:${subjectId}:${termId}`;
 type Named = Serialized<IdNameDto>;
 type Session = Serialized<AcademicSessionDto>;
 type Roster = Serialized<GradingRosterDto>;
@@ -75,21 +83,34 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
   const [drafts, setDrafts] = React.useState<Record<string, Draft>>({});
   const [busy, setBusy] = React.useState(false);
   const [msg, setMsg] = React.useState<string | null>(null);
+  const offline = useOffline();
+  const userId = offline?.userId ?? "";
+  const { timeOfDay } = useFormat();
+  /** When the roster on screen came from this device rather than the server. */
+  const [fromDevice, setFromDevice] = React.useState<number | null>(null);
 
-  // Load a class's subject offerings when the class changes.
+  // Load a class's subject offerings when the class changes — kept on the
+  // device so marks can still be entered when the connection drops.
   React.useEffect(() => {
     if (!classId) return;
     let live = true;
+    const use = (subs: Offering[]) => {
+      if (!live) return;
+      setOfferings(subs);
+      setSubjectId((cur) => (subs.some((s) => s.subjectId === cur) ? cur : subs[0]?.subjectId ?? ""));
+    };
     fetch(`/api/sms/classes/${classId}/subjects`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((subs: Offering[]) => {
-        if (!live) return;
-        setOfferings(subs);
-        setSubjectId((cur) => (subs.some((s) => s.subjectId === cur) ? cur : subs[0]?.subjectId ?? ""));
+      .then(async (r) => {
+        const subs = (r.ok ? await r.json() : []) as Offering[];
+        if (r.ok && userId) void remember(subjectsKey(classId), userId, subs);
+        use(subs);
       })
-      .catch(() => live && setOfferings([]));
+      .catch(async () => {
+        const kept = userId ? await recall<Offering[]>(subjectsKey(classId), userId) : null;
+        use(kept?.data ?? []);
+      });
     return () => { live = false; };
-  }, [classId]);
+  }, [classId, userId]);
 
   // What the server last said each row holds — "unsaved" is a draft that
   // differs from this.
@@ -106,14 +127,36 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
     if (!classId || !subjectId || !termId) { setRoster(null); return; }
     setBusy(true);
     if (!keepUnsaved) setMsg(null);
+    setFromDevice(null);
     try {
-      const res = await fetch(`/api/sms/term-results/roster?classId=${classId}&subjectId=${subjectId}&termId=${termId}`);
+      let res: Response;
+      try {
+        res = await fetch(`/api/sms/term-results/roster?classId=${classId}&subjectId=${subjectId}&termId=${termId}`);
+      } catch (e) {
+        // NO CONNECTION: the roster this device kept — the marks as they stood
+        // when it was fetched. A mark saved from it carries those values, and
+        // the server refuses one that somebody has changed since.
+        const kept = isNetworkFailure(e) && userId ? await recall<Roster>(rosterKey(classId, subjectId, termId), userId) : null;
+        if (!kept) {
+          setRoster(null);
+          setMsg("No connection, and this class's marks were not saved on this device. Open them while connected to keep a copy.");
+          return;
+        }
+        if (!keepUnsaved) {
+          savedRef.current = Object.fromEntries(kept.data.students.map((s) => [s.studentId, toDraft(s)]));
+          setDrafts(savedRef.current);
+        }
+        setRoster(kept.data);
+        setFromDevice(kept.savedAt);
+        return;
+      }
       if (!res.ok) {
         setRoster(null);
         setMsg(await readApiError(res, res.status === 404 ? "You can't grade this subject, or it doesn't exist." : undefined));
         return;
       }
       const data = (await res.json()) as Roster;
+      if (userId) void remember(rosterKey(classId, subjectId, termId), userId, data);
       const before = savedRef.current;
       const fresh: Record<string, Draft> = Object.fromEntries(data.students.map((s) => [s.studentId, toDraft(s)]));
       savedRef.current = fresh;
@@ -133,7 +176,7 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
     } finally {
       setBusy(false);
     }
-  }, [classId, subjectId, termId]);
+  }, [classId, subjectId, termId, userId]);
 
   React.useEffect(() => { void loadRoster(); }, [loadRoster]);
 
@@ -159,10 +202,23 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
     const was = savedRef.current[studentId];
     const num = (s: string) => (s.trim() === "" ? null : Number(s));
     const changed = (["exam", "midterm", "assignment", "classNote"] as const).filter((k) => !was || d[k] !== was[k]);
-    return sendSms("POST", "term-results", {
+    const body = {
       termId, classId, subjectId, studentId,
       ...Object.fromEntries(changed.map((k) => [k, num(d[k])])),
-    }).catch(() => ({ ok: false, status: 0, data: null, error: "did not reach the server" }));
+    };
+    return sendSms("POST", "term-results", body).catch(async (e: unknown) => {
+      if (!offline || !isNetworkFailure(e)) return { ok: false, status: 0, data: null, error: "did not reach the server", queued: false };
+      // NO CONNECTION: kept on the device with what each changed mark WAS, so
+      // the server refuses it rather than overwrite a mark changed meanwhile.
+      const subject = offerings.find((o) => o.subjectId === subjectId)?.subjectName ?? "subject";
+      await offline.save({
+        path: "term-results",
+        body: { ...body, expected: Object.fromEntries(changed.map((k) => [k, was ? num(was[k]) : null])) },
+        label: `Marks — ${nameOf(studentId)}, ${subject}`,
+      });
+      savedRef.current = { ...savedRef.current, [studentId]: d };
+      return { ok: false, status: 0, data: null, error: null, queued: true };
+    });
   };
 
   /** Save the given rows, then ONE refresh — and say exactly what did not save. */
@@ -170,27 +226,39 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
     if (ids.length === 0) return;
     setBusy(true); setMsg(null);
     const failed: string[] = [];
+    let queued = 0;
     try {
       for (const id of ids) {
         const res = await saveOne(id);
-        if (!res.ok) failed.push(`${nameOf(id)}: ${res.error ?? `failed (${res.status})`}`);
+        if ("queued" in res && res.queued) queued++;
+        else if (!res.ok) failed.push(`${nameOf(id)}: ${res.error ?? `failed (${res.status})`}`);
       }
     } finally {
       setBusy(false);
     }
-    const saved = ids.length - failed.length;
-    await loadRoster(true);
-    setMsg(
-      failed.length === 0
-        ? `Saved ${saved} pupil${saved === 1 ? "" : "s"}.`
-        : `Saved ${saved} of ${ids.length}. Not saved — ${failed.join("; ")}.`,
-    );
+    const saved = ids.length - failed.length - queued;
+    // A refresh needs the server; with work queued there is none to ask.
+    if (queued === 0) await loadRoster(true);
+    const parts = [
+      saved > 0 ? `Saved ${saved} pupil${saved === 1 ? "" : "s"}.` : "",
+      queued > 0 ? `No connection — ${queued} saved on this device and sent automatically when the connection returns.` : "",
+      failed.length > 0 ? `Not saved — ${failed.join("; ")}.` : "",
+    ].filter(Boolean);
+    setMsg(parts.join(" "));
   };
 
   const publish = async () => {
     // Unsaved marks are not on the server, so they would not be in the batch.
     if (unsavedIds.length > 0) {
       setMsg(`Save your ${unsavedIds.length} unsaved change${unsavedIds.length === 1 ? "" : "s"} first — they are not included until saved.`);
+      return;
+    }
+    // Marks entered offline are not on the server until they sync, so the batch
+    // sent for approval would silently leave them out.
+    if (offline && (offline.waiting > 0 || offline.attention > 0)) {
+      setMsg(
+        `${offline.waiting + offline.attention} item${offline.waiting + offline.attention === 1 ? " is" : "s are"} still waiting to sync on this device (see the bar at the top). Publish once they have reached the school, so none are left out.`,
+      );
       return;
     }
     const blankNow = (roster?.students ?? []).filter((s) => {
@@ -331,6 +399,12 @@ export function GradingConsole({ classes, sessions }: { classes: Named[]; sessio
               </div>
             )}
           </>
+        )}
+        {fromDevice !== null && (
+          <p className="text-sm text-amber-700 dark:text-amber-300">
+            Offline — showing the marks saved on this device at {timeOfDay(new Date(fromDevice).toISOString())}. Marks you save now are sent
+            when the connection returns, and refused (with the reason) if somebody changed the same mark meanwhile.
+          </p>
         )}
         {msg && <p className="text-sm text-muted-foreground">{msg}</p>}
       </CardContent>
